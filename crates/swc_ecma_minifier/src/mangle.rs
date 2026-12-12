@@ -23,11 +23,11 @@ use std::cmp::Reverse;
 use rustc_hash::FxHashSet;
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
-    AssignmentOperator, Ast, AstUtf8, ClassType, Expr, ExprData, FunctionType, NodeId, NodeKind,
-    NodeKindData, ScopeId, SymbolId,
+    AssignmentOperator, Ast, AstUtf8, AstWtf8, ClassType, Expr, ExprData, FunctionType, NodeId,
+    NodeKind, NodeKindData, ScopeId, SymbolId,
 };
 use swc_next_ecma_semantic::{
-    Declaration, NameResolution, Semantic, SymbolFlags, scope::ScopeKind,
+    NameResolution, ReferenceId, ReferenceSpace, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
 use crate::{MangleOptions, compress::skip_parentheses, dynamic::DynamicScopes};
@@ -100,7 +100,10 @@ impl Alphabet {
     /// source text without the names of mangled symbols (`renamed_chars`), and
     /// builds the alphabet ordered by frequency.
     fn from_source(ast: &Ast<'_>, renamed_chars: &[i64; 256]) -> Self {
-        let source = ast.source().as_bytes();
+        Self::from_bytes(ast.source().as_bytes(), renamed_chars)
+    }
+
+    fn from_bytes(source: &[u8], renamed_chars: &[i64; 256]) -> Self {
         let mut scores = [0i64; 64];
         if source.len() < SAMPLE_BLOCK {
             let mut table = [0u32; 256];
@@ -116,27 +119,71 @@ impl Alphabet {
             // of every `stride`, scaled back up.
             let blocks = source.len().div_ceil(SAMPLE_BLOCK);
             let stride = blocks.div_ceil(SAMPLE_BLOCKS).max(1);
-            // Separate tables avoid a dependency between repeated bytes.
-            let mut tables = [[0u32; 256]; 4];
-            for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
-                let (chunks, remainder) = block.as_chunks::<4>();
-                for chunk in chunks {
-                    for (table, &byte) in tables.iter_mut().zip(chunk) {
-                        table[usize::from(byte)] += 1;
+            let stride_i64 = stride as i64;
+            if source.len() < 256 * 1024 {
+                // Four independent tables unrolled 8-way stay within 4 KB while
+                // avoiding repeated-byte store-to-load stalls on medium inputs.
+                let mut t0 = [0u32; 256];
+                let mut t1 = [0u32; 256];
+                let mut t2 = [0u32; 256];
+                let mut t3 = [0u32; 256];
+                for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
+                    let (chunks, remainder) = block.as_chunks::<8>();
+                    for &chunk in chunks {
+                        t0[usize::from(chunk[0])] += 1;
+                        t1[usize::from(chunk[1])] += 1;
+                        t2[usize::from(chunk[2])] += 1;
+                        t3[usize::from(chunk[3])] += 1;
+                        t0[usize::from(chunk[4])] += 1;
+                        t1[usize::from(chunk[5])] += 1;
+                        t2[usize::from(chunk[6])] += 1;
+                        t3[usize::from(chunk[7])] += 1;
+                    }
+                    for &byte in remainder {
+                        t0[usize::from(byte)] += 1;
                     }
                 }
-                for &byte in remainder {
-                    tables[0][usize::from(byte)] += 1;
+                for (score, &byte) in scores.iter_mut().zip(REST) {
+                    let index = usize::from(byte);
+                    let count = i64::from(t0[index])
+                        + i64::from(t1[index])
+                        + i64::from(t2[index])
+                        + i64::from(t3[index]);
+                    *score = count * stride_i64 - renamed_chars[index];
                 }
-            }
-            let stride = stride as i64;
-            for (score, &byte) in scores.iter_mut().zip(REST) {
-                let index = usize::from(byte);
-                let count = i64::from(tables[0][index])
-                    + i64::from(tables[1][index])
-                    + i64::from(tables[2][index])
-                    + i64::from(tables[3][index]);
-                *score = count * stride - renamed_chars[index];
+            } else {
+                // Eight padded tables eliminate both 4-byte repeated-byte
+                // forwarding stalls (e.g. indentation) and 4K cache aliasing on
+                // large inputs.
+                let mut tables = [[0u32; 272]; 8];
+                for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
+                    let (chunks, remainder) = block.as_chunks::<8>();
+                    for &chunk in chunks {
+                        tables[0][usize::from(chunk[0])] += 1;
+                        tables[1][usize::from(chunk[1])] += 1;
+                        tables[2][usize::from(chunk[2])] += 1;
+                        tables[3][usize::from(chunk[3])] += 1;
+                        tables[4][usize::from(chunk[4])] += 1;
+                        tables[5][usize::from(chunk[5])] += 1;
+                        tables[6][usize::from(chunk[6])] += 1;
+                        tables[7][usize::from(chunk[7])] += 1;
+                    }
+                    for &byte in remainder {
+                        tables[0][usize::from(byte)] += 1;
+                    }
+                }
+                for (score, &byte) in scores.iter_mut().zip(REST) {
+                    let index = usize::from(byte);
+                    let count = i64::from(tables[0][index])
+                        + i64::from(tables[1][index])
+                        + i64::from(tables[2][index])
+                        + i64::from(tables[3][index])
+                        + i64::from(tables[4][index])
+                        + i64::from(tables[5][index])
+                        + i64::from(tables[6][index])
+                        + i64::from(tables[7][index]);
+                    *score = count * stride_i64 - renamed_chars[index];
+                }
             }
         }
         Self::from_rest_scores(&scores)
@@ -290,17 +337,28 @@ impl<'a> Reserved<'a> {
     }
 }
 
-/// Per-scope state packed together so parent walks and list updates touch one
-/// cache line per scope.
+/// Per-scope state packed together so ancestor checks, parent walks, and slot
+/// assignment touch one cache line per scope.
 #[derive(Clone, Copy)]
 struct ScopeState {
     parent: Option<ScopeId>,
-    /// The symbol that last marked this scope.
-    mark: u32,
+    /// Exclusive DFS subtree end when the scope tree is in DFS pre-order.
+    end: u32,
     /// Head of the enclosing-symbol list for this scope, or `KEPT`.
     enclosing_head: u32,
     /// Head of the own-mangled-symbol list for this scope, or `KEPT`.
     symbol_head: u32,
+}
+
+/// Per-symbol occurrence tracking packed into 8 bytes so sequential reference
+/// scans stay cache-hot.
+#[derive(Clone, Copy)]
+struct SymMark {
+    /// Last verified and marked scope for this symbol (initially `home`), or
+    /// `KEPT` if kept/demoted.
+    last_scope: u32,
+    /// Home scope index of the symbol.
+    home: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -333,12 +391,16 @@ impl Renames {
             reserved.insert_short(name.as_bytes());
         }
 
-        let mut scopes = Vec::new();
+        let scope_cap = semantic.iter_scopes().size_hint().1.unwrap_or(0);
+        let mut scopes: Vec<ScopeState> = Vec::with_capacity(scope_cap);
         let mut program_scope_0 = None;
         let mut program_scope_1 = None;
         let mut extra_program_scopes = false;
+        let mut is_dfs_preorder = true;
+        let mut open_scope = 0u32;
         for entry in semantic.iter_scopes() {
-            debug_assert_eq!(scopes.len(), entry.id.index());
+            let idx = entry.id.index();
+            debug_assert_eq!(scopes.len(), idx);
             if entry.scope.node == program {
                 if program_scope_0.is_none() {
                     program_scope_0 = Some(entry.id);
@@ -348,54 +410,143 @@ impl Renames {
                     extra_program_scopes = true;
                 }
             }
+            let parent = entry.scope.parent;
+            if is_dfs_preorder {
+                if idx == 0 {
+                    if parent.is_some() {
+                        is_dfs_preorder = false;
+                    } else {
+                        open_scope = 0;
+                    }
+                } else if let Some(parent_id) = parent {
+                    let parent_idx = parent_id.index() as u32;
+                    debug_assert!((parent_idx as usize) < idx);
+                    let mut cur = open_scope;
+                    while cur != parent_idx {
+                        if cur < parent_idx {
+                            is_dfs_preorder = false;
+                            break;
+                        }
+                        scopes[cur as usize].end = idx as u32;
+                        let Some(next) = scopes[cur as usize].parent else {
+                            is_dfs_preorder = false;
+                            break;
+                        };
+                        cur = next.index() as u32;
+                    }
+                    open_scope = idx as u32;
+                } else {
+                    is_dfs_preorder = false;
+                }
+            }
             scopes.push(ScopeState {
-                parent: entry.scope.parent,
-                mark: KEPT,
+                parent,
+                end: 0,
                 enclosing_head: KEPT,
                 symbol_head: KEPT,
             });
+        }
+        if is_dfs_preorder && !scopes.is_empty() {
+            let total = scopes.len() as u32;
+            let mut cur = Some(ScopeId::from_usize(open_scope as usize));
+            while let Some(id) = cur {
+                scopes[id.index()].end = total;
+                cur = scopes[id.index()].parent;
+            }
         }
         let mut named = named_bindings(ast, semantic, options);
         if !options.top_level {
             keep_blocked_global_annex_b(ast, semantic, &mut named);
         }
 
-        // The mangled symbols that occur in each scope or its descendants but
-        // belong to an ancestor. A symbol of the scope must not take their
-        // slots, or it would capture their references.
-        let mut enclosing = Enclosing {
-            scopes,
-            values: Vec::new(),
-        };
-        let mut own_symbols: Vec<OwnSymbol> = Vec::new();
-        let mut slots: Vec<u32> = Vec::new();
+        let sym_count = semantic.iter_symbols().len();
+        let mut own_symbols: Vec<OwnSymbol> = Vec::with_capacity(sym_count);
+        let mut slots: Vec<u32> = Vec::with_capacity(sym_count);
+        let mut sym_marks: Vec<SymMark> = Vec::with_capacity(sym_count);
+        let mut extra_decl_sites: Vec<(u32, SymbolId)> = Vec::new();
+        let mut has_annex_b_targets = false;
+        let has_reserved_opts = !options.reserved.is_empty();
         // The characters of the mangled names in the source text.
         let mut renamed_chars = [0i64; 256];
+
         for entry in semantic.iter_symbols() {
             let id = entry.id;
-            debug_assert_eq!(slots.len(), id.index());
+            let sym_idx = id.index();
+            debug_assert_eq!(slots.len(), sym_idx);
             let first_decl = semantic.declaration(entry.symbol.declaration);
             let home = first_decl.scope;
+            let home_idx = home.index() as u32;
             let flags = entry.symbol.flags;
-            let name = ast.get_wtf8(entry.symbol.name).as_bytes();
+            let name_id = entry.symbol.name;
             let is_program = Some(home) == program_scope_0
                 || Some(home) == program_scope_1
                 || (extra_program_scopes && semantic.scope(home).node == program);
             let is_kept = keeps_name(
-                semantic, dynamic, options, &named, id, home, flags, name, is_program,
-            );
-            let count = if is_kept {
-                None
-            } else {
-                mark_occurrences(ast, semantic, dynamic, &mut enclosing, id, home, first_decl)
-            };
-            let Some(count) = count else {
-                reserved.insert_short(name);
+                ast,
+                semantic,
+                dynamic,
+                options,
+                &named,
+                id,
+                home,
+                flags,
+                name_id,
+                is_program,
+                has_reserved_opts,
+            ) || ast.node_kind(first_decl.node) != NodeKind::BindingIdentifier;
+            if is_kept {
+                if name_id.len() <= 3 {
+                    reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
+                }
                 slots.push(KEPT);
+                sym_marks.push(SymMark {
+                    last_scope: KEPT,
+                    home: home_idx,
+                });
                 continue;
-            };
+            }
+            let mut decl_count = 1u32;
+            let mut declarations = semantic.declarations(id);
+            if declarations.len() > 1 {
+                declarations.next();
+                let mut decl_kept = false;
+                for declaration in declarations {
+                    let decl_scope = declaration.scope;
+                    let decl_scope_idx = decl_scope.index() as u32;
+                    if dynamic.is_visible(decl_scope)
+                        || ast.node_kind(declaration.node) != NodeKind::BindingIdentifier
+                    {
+                        decl_kept = true;
+                        break;
+                    }
+                    if decl_scope_idx != home_idx {
+                        if !is_ancestor(home_idx, decl_scope_idx, is_dfs_preorder, &scopes) {
+                            decl_kept = true;
+                            break;
+                        }
+                        extra_decl_sites.push((decl_scope_idx, id));
+                    }
+                    decl_count += 1;
+                }
+                if decl_kept {
+                    if name_id.len() <= 3 {
+                        reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
+                    }
+                    slots.push(KEPT);
+                    sym_marks.push(SymMark {
+                        last_scope: KEPT,
+                        home: home_idx,
+                    });
+                    continue;
+                }
+            }
+            let count = decl_count + semantic.uses(id).len() as u32;
             slots.push(PENDING);
-            for &byte in name {
+            sym_marks.push(SymMark {
+                last_scope: home_idx,
+                home: home_idx,
+            });
+            for &byte in ast.get_wtf8(name_id).as_bytes() {
                 renamed_chars[usize::from(byte)] += i64::from(count);
             }
             // The name of a function expression is declared first but takes a
@@ -405,11 +556,18 @@ impl Renames {
                 && !flags.intersects(
                     SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::NON_ANNEX_B_FUNCTION,
                 );
-            debug_assert!(id.index() <= ID_MASK as usize);
-            let tagged_id = (id.index() as u32)
+            let has_annex_b =
+                if maybe_annex_b && annex_b_target_for(semantic, flags, home).is_some() {
+                    has_annex_b_targets = true;
+                    true
+                } else {
+                    false
+                };
+            debug_assert!(sym_idx <= ID_MASK as usize);
+            let tagged_id = (sym_idx as u32)
                 | if last { LAST_FLAG } else { 0 }
-                | if maybe_annex_b { ANNEX_B_FLAG } else { 0 };
-            let head = &mut enclosing.scopes[home.index()].symbol_head;
+                | if has_annex_b { ANNEX_B_FLAG } else { 0 };
+            let head = &mut scopes[home.index()].symbol_head;
             own_symbols.push(OwnSymbol {
                 tagged_id,
                 count,
@@ -421,6 +579,103 @@ impl Renames {
             return Self::default();
         }
 
+        // The mangled symbols that occur in each scope or its descendants but
+        // belong to an ancestor. A symbol of the scope must not take their
+        // slots, or it would capture their references.
+        let mut enclosing_values: Vec<EnclosingEntry> = Vec::new();
+        for (decl_scope, id) in extra_decl_sites {
+            let mark = &mut sym_marks[id.index()];
+            if mark.last_scope == KEPT {
+                continue;
+            }
+            mark_enclosing_path(
+                decl_scope,
+                mark,
+                id,
+                is_dfs_preorder,
+                has_annex_b_targets,
+                &mut scopes,
+                &mut enclosing_values,
+            );
+        }
+
+        // Single sequential pass over all references: collects short unresolved
+        // reserved names, validates references of renamable symbols, and marks
+        // enclosing scopes in source order (stopping at the LCA with the last
+        // marked scope for each symbol).
+        let all_value_refs_are_ident = !ast.is_ts() && semantic.jsx_usages().is_empty();
+        for entry in semantic.iter_references() {
+            let reference = entry.reference;
+            let Some(symbol) = reference.symbol else {
+                if reference.name.len() <= 3 {
+                    reserved.insert_short(ast.get_utf8(reference.name).as_bytes());
+                }
+                continue;
+            };
+            if reference.flags.is_uncertain() {
+                demote_uncertain_candidates(
+                    ast,
+                    semantic,
+                    entry.id,
+                    &mut sym_marks,
+                    &mut slots,
+                    &mut reserved,
+                    &mut renamed_chars,
+                );
+                continue;
+            }
+            let mark = &mut sym_marks[symbol.index()];
+            let last_scope = mark.last_scope;
+            if last_scope == KEPT {
+                continue;
+            }
+            if all_value_refs_are_ident && reference.flags.space == ReferenceSpace::Value {
+                debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
+            } else if ast.node_kind(reference.node) != NodeKind::IdentifierReference {
+                demote_symbol(
+                    ast,
+                    semantic,
+                    symbol,
+                    mark,
+                    &mut slots,
+                    &mut reserved,
+                    &mut renamed_chars,
+                );
+                continue;
+            }
+            let ref_scope = reference.scope.index() as u32;
+            if ref_scope == last_scope {
+                continue;
+            }
+            let home = mark.home;
+            if ref_scope == home {
+                mark.last_scope = home;
+                continue;
+            }
+            if !is_ancestor(home, ref_scope, is_dfs_preorder, &scopes) {
+                demote_symbol(
+                    ast,
+                    semantic,
+                    symbol,
+                    mark,
+                    &mut slots,
+                    &mut reserved,
+                    &mut renamed_chars,
+                );
+                continue;
+            }
+            mark_enclosing_path(
+                ref_scope,
+                mark,
+                symbol,
+                is_dfs_preorder,
+                has_annex_b_targets,
+                &mut scopes,
+                &mut enclosing_values,
+            );
+        }
+        drop(sym_marks);
+
         // Each symbol takes the lowest slot that no symbol of its scope and no
         // enclosed symbol uses. Scopes are created before their descendants,
         // in id order, so ancestor symbols have slots already.
@@ -429,8 +684,8 @@ impl Renames {
         let mut own: Vec<(u32, u32)> = Vec::new();
         // The slots that the names visible in an Annex B hoist target use.
         let mut hoisted: Option<(ScopeId, Vec<u32>)> = None;
-        for scope in 0..enclosing.scopes.len() {
-            let state = enclosing.scopes[scope];
+        for scope in 0..scopes.len() {
+            let state = scopes[scope];
             if state.symbol_head == KEPT {
                 continue;
             }
@@ -444,7 +699,7 @@ impl Renames {
                 }
                 let mut next = state.enclosing_head;
                 while next != KEPT {
-                    let enclosing_entry = enclosing.values[next as usize];
+                    let enclosing_entry = enclosing_values[next as usize];
                     let slot = slots[enclosing_entry.symbol.index()];
                     if slot != KEPT {
                         debug_assert_ne!(slot, PENDING);
@@ -476,7 +731,7 @@ impl Renames {
             // `var` declarations of a separate function body start with the
             // value of the parameter of the same name.
             if let Some(parent) = state.parent {
-                let parent_head = enclosing.scopes[parent.index()].symbol_head;
+                let parent_head = scopes[parent.index()].symbol_head;
                 if parent_head != KEPT
                     && separates_parameters(
                         ast,
@@ -494,10 +749,11 @@ impl Renames {
                         let item = own_symbols[next as usize];
                         let id = (item.tagged_id & ID_MASK) as usize;
                         let slot = slots[id];
-                        debug_assert_ne!(slot, KEPT);
-                        debug_assert_ne!(slot, PENDING);
-                        blocked[slot as usize] = stamp;
-                        has_blocked = true;
+                        if slot != KEPT {
+                            debug_assert_ne!(slot, PENDING);
+                            blocked[slot as usize] = stamp;
+                            has_blocked = true;
+                        }
                         next = item.prev;
                     }
                 }
@@ -530,35 +786,46 @@ impl Renames {
             };
             let mut slot = 0;
             for &(tagged_id, count) in scope_symbols {
+                let id_idx = (tagged_id & ID_MASK) as usize;
+                if slots[id_idx] == KEPT {
+                    continue;
+                }
+                let id = SymbolId::from_usize(id_idx);
                 if has_blocked {
                     while blocked.get(slot) == Some(&stamp) {
                         slot += 1;
                     }
                 }
                 let mut chosen = slot;
-                let id = SymbolId::from_usize((tagged_id & ID_MASK) as usize);
                 // A sloppy block function that a lexical name keeps from
                 // Annex B hoisting can lose that name. Its new name must then
                 // be unused where it would hoist to, or the hoisted `var`
                 // would overwrite or shadow a binding there.
                 if (tagged_id & ANNEX_B_FLAG) != 0
-                    && let Some(target) = annex_b_target(semantic, id)
+                    && let Some(target) =
+                        annex_b_target_for(semantic, semantic.symbol(id).flags, scope_id)
                 {
                     let avoided = match &mut hoisted {
                         Some((scope, avoided)) if *scope == target => avoided,
                         hoisted => {
-                            let target_state = enclosing.scopes[target.index()];
+                            let target_state = scopes[target.index()];
                             let mut avoided = Vec::new();
                             let mut next = target_state.symbol_head;
                             while next != KEPT {
                                 let item = own_symbols[next as usize];
-                                avoided.push(slots[(item.tagged_id & ID_MASK) as usize]);
+                                let s = slots[(item.tagged_id & ID_MASK) as usize];
+                                if s != KEPT {
+                                    avoided.push(s);
+                                }
                                 next = item.prev;
                             }
                             let mut next = target_state.enclosing_head;
                             while next != KEPT {
-                                let item = enclosing.values[next as usize];
-                                avoided.push(slots[item.symbol.index()]);
+                                let item = enclosing_values[next as usize];
+                                let s = slots[item.symbol.index()];
+                                if s != KEPT {
+                                    avoided.push(s);
+                                }
                                 next = item.prev;
                             }
                             avoided.sort_unstable();
@@ -575,7 +842,7 @@ impl Renames {
                     frequencies.resize(chosen + 1, 0);
                 }
                 frequencies[chosen] += count;
-                slots[id.index()] = chosen as u32;
+                slots[id_idx] = chosen as u32;
                 if chosen == slot {
                     slot += 1;
                 } else {
@@ -589,10 +856,8 @@ impl Renames {
         }
 
         let slot_count = frequencies.len();
-        for entry in semantic.iter_references() {
-            if entry.reference.symbol.is_none() && entry.reference.name.len() <= 3 {
-                reserved.insert_short(ast.get_utf8(entry.reference.name).as_bytes());
-            }
+        if slot_count == 0 {
+            return Self::default();
         }
 
         let alphabet = Alphabet::from_source(ast, &renamed_chars);
@@ -717,14 +982,17 @@ fn separates_parameters(
 /// under Annex B if no lexical declaration of its name prevented it: the
 /// function scope of an ordinary sloppy function declared in a block or as the
 /// body of an `if` statement.
-fn annex_b_target(semantic: &Semantic<'_>, id: SymbolId) -> Option<ScopeId> {
-    let flags = semantic.symbol(id).flags;
+fn annex_b_target_for(
+    semantic: &Semantic<'_>,
+    flags: SymbolFlags,
+    home: ScopeId,
+) -> Option<ScopeId> {
     if !flags.contains(SymbolFlags::FUNCTION)
         || flags.intersects(SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::NON_ANNEX_B_FUNCTION)
     {
         return None;
     }
-    let home = semantic.scope(semantic.scope_of_symbol(id));
+    let home = semantic.scope(home);
     // The name of an `if` statement body is local to the function's own scope.
     let block = if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
         semantic.scope(home.parent?)
@@ -736,44 +1004,124 @@ fn annex_b_target(semantic: &Semantic<'_>, id: SymbolId) -> Option<ScopeId> {
     Some(block.hoist_target)
 }
 
-/// Records the scopes that each mangled symbol occurs in, between an
-/// occurrence and the scope of the symbol.
-struct Enclosing {
-    scopes: Vec<ScopeState>,
-    values: Vec<EnclosingEntry>,
+#[inline]
+fn is_ancestor(home: u32, scope: u32, is_dfs_preorder: bool, scopes: &[ScopeState]) -> bool {
+    if is_dfs_preorder {
+        let result = home <= scope && scope < scopes[home as usize].end;
+        debug_assert_eq!(result, is_ancestor_slow(home, scope, scopes));
+        result
+    } else {
+        is_ancestor_slow(home, scope, scopes)
+    }
 }
 
-impl Enclosing {
-    /// Marks the scopes from `scope` up to `home`, excluding `home`. Returns
-    /// `false` if `home` is not an ancestor of `scope`.
-    #[inline]
-    fn mark(&mut self, scope: ScopeId, home: ScopeId, id: SymbolId) -> bool {
-        let mark = id.index() as u32;
-        if scope == home || self.scopes[scope.index()].mark == mark {
-            return true;
-        }
-        self.mark_slow(scope, home, id, mark)
+#[cold]
+#[inline(never)]
+fn is_ancestor_slow(home: u32, mut scope: u32, scopes: &[ScopeState]) -> bool {
+    while scope > home {
+        let Some(parent) = scopes[scope as usize].parent else {
+            return false;
+        };
+        debug_assert!((parent.index() as u32) < scope);
+        scope = parent.index() as u32;
     }
+    scope == home
+}
 
-    #[inline(never)]
-    fn mark_slow(&mut self, scope: ScopeId, home: ScopeId, id: SymbolId, mark: u32) -> bool {
-        let mut current = Some(scope);
-        while let Some(scope_id) = current {
-            if scope_id == home {
-                return true;
+/// Marks the ancestor scopes from `scope` up to `mark.home` (excluding `home`),
+/// stopping as soon as an ancestor of `mark.last_scope` is reached when the
+/// scope tree is in DFS pre-order.
+#[inline(never)]
+fn mark_enclosing_path(
+    scope: u32,
+    mark: &mut SymMark,
+    symbol: SymbolId,
+    is_dfs_preorder: bool,
+    has_annex_b_targets: bool,
+    scopes: &mut [ScopeState],
+    enclosing_values: &mut Vec<EnclosingEntry>,
+) {
+    let home = mark.home;
+    let last_scope = mark.last_scope;
+    mark.last_scope = scope;
+    let mut cur = scope;
+    if is_dfs_preorder {
+        while cur != home {
+            let state = &mut scopes[cur as usize];
+            if cur <= last_scope && last_scope < state.end {
+                break;
             }
-            let state = &mut self.scopes[scope_id.index()];
-            // A marked scope means the path above it is marked already.
-            if state.mark == mark {
-                return true;
+            if state.symbol_head != KEPT || has_annex_b_targets {
+                let prev = state.enclosing_head;
+                state.enclosing_head = enclosing_values.len() as u32;
+                enclosing_values.push(EnclosingEntry { symbol, prev });
             }
-            state.mark = mark;
-            let prev = state.enclosing_head;
-            state.enclosing_head = self.values.len() as u32;
-            current = state.parent;
-            self.values.push(EnclosingEntry { symbol: id, prev });
+            let Some(parent) = state.parent else {
+                unreachable!("verified ancestor home must be reached");
+            };
+            cur = parent.index() as u32;
         }
-        false
+    } else {
+        while cur != home {
+            let state = &mut scopes[cur as usize];
+            if state.symbol_head != KEPT || has_annex_b_targets {
+                let prev = state.enclosing_head;
+                state.enclosing_head = enclosing_values.len() as u32;
+                enclosing_values.push(EnclosingEntry { symbol, prev });
+            }
+            let Some(parent) = state.parent else {
+                unreachable!("verified ancestor home must be reached");
+            };
+            cur = parent.index() as u32;
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn demote_symbol(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    symbol: SymbolId,
+    mark: &mut SymMark,
+    slots: &mut [u32],
+    reserved: &mut Reserved<'_>,
+    renamed_chars: &mut [i64; 256],
+) {
+    mark.last_scope = KEPT;
+    slots[symbol.index()] = KEPT;
+    let name = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
+    let count = (semantic.declarations(symbol).len() + semantic.uses(symbol).len()) as i64;
+    for &byte in name {
+        renamed_chars[usize::from(byte)] -= count;
+    }
+    reserved.insert_short(name);
+}
+
+#[cold]
+#[inline(never)]
+fn demote_uncertain_candidates(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    reference_id: ReferenceId,
+    sym_marks: &mut [SymMark],
+    slots: &mut [u32],
+    reserved: &mut Reserved<'_>,
+    renamed_chars: &mut [i64; 256],
+) {
+    for candidate in semantic.reference_candidates(reference_id) {
+        let mark = &mut sym_marks[candidate.index()];
+        if mark.last_scope != KEPT {
+            demote_symbol(
+                ast,
+                semantic,
+                candidate,
+                mark,
+                slots,
+                reserved,
+                renamed_chars,
+            );
+        }
     }
 }
 
@@ -781,6 +1129,7 @@ impl Enclosing {
 /// occurrences.
 #[expect(clippy::too_many_arguments)]
 fn keeps_name(
+    ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     options: &MangleOptions,
@@ -788,11 +1137,12 @@ fn keeps_name(
     id: SymbolId,
     home: ScopeId,
     flags: SymbolFlags,
-    name: &[u8],
+    name_id: AstWtf8,
     is_program: bool,
+    has_reserved_opts: bool,
 ) -> bool {
     // Top-level names are visible to other scripts and modules.
-    (is_program && (!options.top_level || flags.contains(SymbolFlags::EXPORTED)))
+    if (is_program && (!options.top_level || flags.contains(SymbolFlags::EXPORTED)))
         // The `name` property of a function or class reads its name.
         || (options.keep_fn_names
             && flags.intersects(SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_EXPRESSION))
@@ -800,15 +1150,25 @@ fn keeps_name(
             && flags.intersects(SymbolFlags::CLASS | SymbolFlags::CLASS_EXPRESSION))
         // `eval` and `with` look names up at run time.
         || dynamic.is_visible(home)
-        // `var arguments` keeps the arguments object, and the shorthand `{ __proto__ }`
-        // defines an own property where `{ __proto__: a }` sets the prototype.
-        || matches!(name, b"arguments" | b"__proto__")
-        || (!options.reserved.is_empty()
-            && options
-                .reserved
-                .iter()
-                .any(|reserved| reserved.as_bytes() == name))
-        || (!named.is_empty() && named.contains(&id))
+    {
+        return true;
+    }
+    // `var arguments` keeps the arguments object, and the shorthand `{ __proto__ }`
+    // defines an own property where `{ __proto__: a }` sets the prototype.
+    // Both names are 9 bytes long, so avoid reading the AST string table otherwise.
+    if has_reserved_opts || name_id.len() == 9 {
+        let name = ast.get_wtf8(name_id).as_bytes();
+        if matches!(name, b"arguments" | b"__proto__")
+            || (has_reserved_opts
+                && options
+                    .reserved
+                    .iter()
+                    .any(|reserved| reserved.as_bytes() == name))
+        {
+            return true;
+        }
+    }
+    (!named.is_empty() && named.contains(&id))
         // Linked symbols share one name across scopes.
         || semantic.linked_symbols(id).nth(1).is_some()
 }
@@ -879,8 +1239,16 @@ fn keep_blocked_global_annex_b(
     kept: &mut FxHashSet<SymbolId>,
 ) {
     for entry in semantic.iter_symbols() {
+        let flags = entry.symbol.flags;
+        if !flags.contains(SymbolFlags::FUNCTION)
+            || flags
+                .intersects(SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::NON_ANNEX_B_FUNCTION)
+        {
+            continue;
+        }
         let id = entry.id;
-        let Some(target) = annex_b_target(semantic, id) else {
+        let home = semantic.scope_of_symbol(id);
+        let Some(target) = annex_b_target_for(semantic, flags, home) else {
             continue;
         };
         if semantic.scope(target).kind != ScopeKind::Global
@@ -890,7 +1258,7 @@ fn keep_blocked_global_annex_b(
         }
         let name = ast.get_wtf8(entry.symbol.name).as_bytes();
         kept.insert(id);
-        let mut scope = semantic.scope(semantic.scope_of_symbol(id)).parent;
+        let mut scope = semantic.scope(home).parent;
         while let Some(current) = scope {
             if let Some(blocker) = semantic.binding(current, name) {
                 kept.insert(blocker);
@@ -921,48 +1289,6 @@ pub(crate) fn takes_name(ast: &Ast<'_>, value: Expr, functions: bool, classes: b
         }
         _ => false,
     }
-}
-
-/// Records the scopes that the declarations and uses of a symbol occur in.
-/// Returns their count, or `None` when the symbol must keep its name.
-fn mark_occurrences(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    dynamic: &DynamicScopes,
-    enclosing: &mut Enclosing,
-    id: SymbolId,
-    home: ScopeId,
-    first_decl: Declaration,
-) -> Option<u32> {
-    if ast.node_kind(first_decl.node) != NodeKind::BindingIdentifier {
-        return None;
-    }
-    let mut count = 1u32;
-    let mut declarations = semantic.declarations(id);
-    if declarations.len() > 1 {
-        declarations.next();
-        for declaration in declarations {
-            if dynamic.is_visible(declaration.scope)
-                || ast.node_kind(declaration.node) != NodeKind::BindingIdentifier
-                || (declaration.scope != home && !enclosing.mark(declaration.scope, home, id))
-            {
-                return None;
-            }
-            count += 1;
-        }
-    }
-    let uses = semantic.uses(id);
-    for &reference in uses {
-        let reference = semantic.reference(reference);
-        if !matches!(reference.resolution(), NameResolution::Resolved(_))
-            || ast.node_kind(reference.node) != NodeKind::IdentifierReference
-            // Keep a symbol whose uses are outside its scope.
-            || (reference.scope != home && !enclosing.mark(reference.scope, home, id))
-        {
-            return None;
-        }
-    }
-    Some(count + uses.len() as u32)
 }
 
 #[cfg(test)]
@@ -1097,5 +1423,116 @@ mod tests {
         assert_eq!(alphabet.name(2), "a");
         assert_eq!(alphabet.name(54), "ee");
         assert_eq!(alphabet.name(54 + 54), "e1");
+    }
+
+    #[test]
+    fn alphabet_sampling_exact() {
+        use super::{REST, SAMPLE_BLOCK, SAMPLE_BLOCKS};
+
+        fn reference_alphabet(source: &[u8], renamed_chars: &[i64; 256]) -> Alphabet {
+            let mut table = [0u32; 256];
+            let stride = if source.len() < SAMPLE_BLOCK {
+                for &byte in source {
+                    table[usize::from(byte)] += 1;
+                }
+                1i64
+            } else {
+                let blocks = source.len().div_ceil(SAMPLE_BLOCK);
+                let stride = blocks.div_ceil(SAMPLE_BLOCKS).max(1);
+                for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
+                    for &byte in block {
+                        table[usize::from(byte)] += 1;
+                    }
+                }
+                stride as i64
+            };
+            let scores = std::array::from_fn(|index| {
+                let b = usize::from(REST[index]);
+                i64::from(table[b]) * stride - renamed_chars[b]
+            });
+            Alphabet::from_rest_scores(&scores)
+        }
+
+        let mut renamed = [0i64; 256];
+        renamed[usize::from(b'e')] = 17;
+        renamed[usize::from(b'a')] = 5;
+
+        for len in [
+            0,
+            37,
+            SAMPLE_BLOCK - 1,
+            SAMPLE_BLOCK,
+            SAMPLE_BLOCK * 3 + 7,
+            260 * 1024 + 13,
+            SAMPLE_BLOCK * (SAMPLE_BLOCKS + 10) + 5,
+        ] {
+            let source: Vec<u8> = (0..len)
+                .map(|i| b' ' + ((i * 31 + (i >> 4)) % 95) as u8)
+                .collect();
+            let actual = Alphabet::from_bytes(&source, &renamed);
+            let expected = reference_alphabet(&source, &renamed);
+            assert_eq!(actual.first, expected.first, "first mismatch for len={len}");
+            assert_eq!(actual.rest, expected.rest, "rest mismatch for len={len}");
+        }
+    }
+
+    #[test]
+    fn mangle_edge_cases() {
+        use swc_next_ecma_ast::Lang;
+
+        let minify_with = |source: &str, lang: Lang| -> String {
+            let allocator = Allocator::new();
+            let result = Parser::init(
+                &allocator,
+                source,
+                Options {
+                    lang,
+                    ..Options::default()
+                },
+                NoTokenParserConfig,
+            )
+            .parse();
+            assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+            let mut ast = result.ast;
+            Minifier::minify(
+                &mut ast,
+                MinifierOptions {
+                    compress: None,
+                    ..MinifierOptions::default()
+                },
+            );
+            generate(
+                &ast,
+                GeneratorOptions {
+                    minify: true,
+                    ..GeneratorOptions::default()
+                },
+            )
+            .code
+        };
+
+        // Decorated class declaration whose decorator creates a nested scope
+        // produces a non-DFS scope ordering.
+        let out = minify_with(
+            "function f() { let outer = 1; @((target) => { let inner = outer; return target; }) class C { m() { let local = outer; return local; } } return C; }",
+            Lang::Js,
+        );
+        assert!(out.contains("class "), "{out}");
+
+        // Sloppy Annex B block function whose hoist target has no own symbols
+        // must still avoid outer symbols referenced inside the hoist target.
+        let out = minify_with(
+            "function outer(first) { function empty() { { function blk() {} use(first, blk); } } return empty; }",
+            Lang::Js,
+        );
+        assert!(is_valid(&out), "{out}");
+
+        // Demoting all renamable symbols (via JSX references) must not panic
+        // and must preserve the demoted name.
+        let out = minify_with(
+            "function f() { const Comp = () => null; return <Comp />; }",
+            Lang::Jsx,
+        );
+        assert!(out.contains("Comp"), "{out}");
     }
 }
