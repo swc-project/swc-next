@@ -44,34 +44,40 @@ impl Reduction {
         // Only the conditionals rewrite removes a repeated read.
         let max_uses = if context.options.conditionals { 2 } else { 1 };
         // Most symbols have no use or more than one.
-        let uses = semantic.uses(symbol).len();
-        if uses == 0
-            || uses > max_uses && self.removed_count == 0
-            || !info.flags.intersects(
-                SymbolFlags::FUNCTION_SCOPED_VAR
-                    | SymbolFlags::BLOCK_SCOPED_VAR
-                    | SymbolFlags::CONST_VAR,
-            )
+        if !info.flags.intersects(
+            SymbolFlags::FUNCTION_SCOPED_VAR
+                | SymbolFlags::BLOCK_SCOPED_VAR
+                | SymbolFlags::CONST_VAR,
+        ) {
+            return;
+        }
+        let live = self.live_use_count(semantic, symbol);
+        if live == 0
+            || live > max_uses
             || !context.in_function.contains(symbol)
             || self.removed_symbols.contains(symbol)
             || self.inlined_symbols.contains(symbol)
         {
             return;
         }
-        let mut uses = self.live_uses(semantic, symbol);
-        let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
-            return;
+        let raw_uses = semantic.uses(symbol);
+        let (read, second) = if live == raw_uses.len() {
+            (raw_uses[0], raw_uses.get(1).copied())
+        } else {
+            let mut uses = self.live_uses(semantic, symbol);
+            let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
+                return;
+            };
+            (read, second)
         };
-        drop(uses);
-        if second.is_some() && max_uses < 2 {
-            return;
-        }
         // `arguments` can also name the arguments object, and a value
         // in place of `__proto__` in `{ __proto__ }` sets the prototype.
-        if matches!(
-            ast.get_wtf8(info.name).as_bytes(),
-            b"arguments" | b"__proto__"
-        ) {
+        if info.name.len() == 9
+            && matches!(
+                ast.get_wtf8(info.name).as_bytes(),
+                b"arguments" | b"__proto__"
+            )
+        {
             return;
         }
         let mut iter = semantic.declarations(symbol);
@@ -84,15 +90,21 @@ impl Reduction {
         let Some(init) = declarator.init else {
             return;
         };
+        let mut any_nested = false;
         for read in std::iter::once(read).chain(second) {
             let reference = semantic.reference(read);
             if in_nested_code(semantic, reference.scope, declaration.scope) {
                 self.nested_collapse_reads.insert(reference.node);
+                any_nested = true;
             }
         }
         // A function that moves to its use leaves its declarator, and a
         // binding that keeps a function from moving stays.
-        if self.moved.declarators.contains(declaration.node)
+        // A read in a function or a class is not a target. Such a
+        // declarator stays and stops the earlier values that can call
+        // the function, which would see the binding initialized.
+        if any_nested
+            || self.moved.declarators.contains(declaration.node)
             || self.moved.blockers.contains(declaration.node)
         {
             return;
@@ -104,15 +116,6 @@ impl Reduction {
             }
             _ => false,
         };
-        // A read in a function or a class is not a target. Such a
-        // declarator stays and stops the earlier values that can call
-        // the function, which would see the binding initialized.
-        let nested = |read: ReferenceId| {
-            in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
-        };
-        if nested(read) || second.is_some_and(nested) {
-            return;
-        }
         let movable = |read: ReferenceId| {
             let reference = semantic.reference(read);
             (reference.resolution() == NameResolution::Resolved(symbol)
@@ -175,42 +178,32 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) {
-        if declarations.writes.is_empty() {
+        if declarations.writes.is_empty() || declarations.uninit_vars.is_empty() {
             return;
         }
         let semantic = context.semantic;
-        let mut candidates = IdSet::default();
         let mut plain_writes = IdSet::default();
-        for &(node, _) in &declarations.writes {
-            let Some(id) = semantic.reference_of(node) else {
-                continue;
-            };
-            if self.is_removed(id) {
-                continue;
-            }
-            let reference = semantic.reference(id);
-            if reference.flags.is_write()
-                && !reference.flags.is_read()
-                && let NameResolution::Resolved(symbol) = reference.resolution()
-                && context.in_function.contains(symbol)
-                && !self.removed_symbols.contains(symbol)
-                && !self.inlined_symbols.contains(symbol)
-            {
-                candidates.insert(symbol);
-                plain_writes.insert(node);
-            }
-        }
+        let mut built_plain_writes = false;
         let mut writes = Vec::new();
-        for symbol in candidates.iter() {
+        for &(symbol, binding_id) in &declarations.uninit_vars {
+            if !context.in_function.contains(symbol)
+                || self.removed_symbols.contains(symbol)
+                || self.inlined_symbols.contains(symbol)
+                || !context.not_read_only.contains(symbol)
+                || self.live_use_count(semantic, symbol) < 2
+            {
+                continue;
+            }
             let info = semantic.symbol(symbol);
             if !info
                 .flags
                 .intersects(SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::BLOCK_SCOPED_VAR)
                 || info.flags.contains(SymbolFlags::CONST_VAR)
-                || matches!(
-                    ast.get_wtf8(info.name).as_bytes(),
-                    b"arguments" | b"__proto__"
-                )
+                || (info.name.len() == 9
+                    && matches!(
+                        ast.get_wtf8(info.name).as_bytes(),
+                        b"arguments" | b"__proto__"
+                    ))
             {
                 continue;
             }
@@ -218,6 +211,9 @@ impl Reduction {
             let (Some(declaration), None) = (iter.next(), iter.next()) else {
                 continue;
             };
+            if declaration.node != binding_id {
+                continue;
+            }
             let Some(declarator) = declarations.statement(symbol, declaration.node) else {
                 continue;
             };
@@ -231,6 +227,13 @@ impl Reduction {
                 VariableKind::Var => {}
                 VariableKind::Let if !declarations.blocks_function(ast, info.name) => {}
                 _ => continue,
+            }
+            if !built_plain_writes {
+                plain_writes = IdSet::with_capacity(ast.node_count());
+                for &(node, _) in &declarations.writes {
+                    plain_writes.insert(node);
+                }
+                built_plain_writes = true;
             }
             writes.clear();
             let mut sole_read = None;

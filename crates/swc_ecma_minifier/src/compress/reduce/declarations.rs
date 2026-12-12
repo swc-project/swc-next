@@ -32,6 +32,67 @@ pub(super) const DECL_TAG_FUNC_DECLARATOR: u32 = 2 << 29;
 pub(super) const DECL_TAG_FUNCTION: u32 = 3 << 29;
 pub(super) const DECL_TAG_CLASS: u32 = 4 << 29;
 
+/// Set of block-level sloppy function names, stored without per-name `Vec<u8>`
+/// allocations for the common case of zero or few names.
+#[derive(Default)]
+pub(in crate::compress) struct BlockFunctions {
+    small: Vec<AstWtf8>,
+    large: Option<Box<FxHashSet<Box<[u8]>>>>,
+}
+
+impl BlockFunctions {
+    const SMALL_LIMIT: usize = 16;
+
+    #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        self.small.is_empty() && self.large.is_none()
+    }
+
+    #[inline]
+    pub(super) fn contains(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
+        if self.is_empty() {
+            return false;
+        }
+        let target = ast.get_wtf8(name).as_bytes();
+        if let Some(large) = self.large.as_deref() {
+            return large.contains(target);
+        }
+        self.small
+            .iter()
+            .any(|&existing| existing == name || ast.get_wtf8(existing).as_bytes() == target)
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn insert(&mut self, ast: &Ast<'_>, name: AstWtf8) {
+        let target = ast.get_wtf8(name).as_bytes();
+        if let Some(large) = self.large.as_deref_mut() {
+            if !large.contains(target) {
+                large.insert(target.into());
+            }
+            return;
+        }
+        if self
+            .small
+            .iter()
+            .any(|&existing| existing == name || ast.get_wtf8(existing).as_bytes() == target)
+        {
+            return;
+        }
+        if self.small.len() < Self::SMALL_LIMIT {
+            self.small.push(name);
+        } else {
+            let mut set =
+                FxHashSet::with_capacity_and_hasher(Self::SMALL_LIMIT * 2, Default::default());
+            for existing in self.small.drain(..) {
+                set.insert(ast.get_wtf8(existing).as_bytes().into());
+            }
+            set.insert(target.into());
+            self.large = Some(Box::new(set));
+        }
+    }
+}
+
 /// The declarations of the AST that removal and inlining inspect, found in
 /// one walk of the tree. Nodes that a transform detached from the tree stay
 /// in the arena, but they are not found.
@@ -107,7 +168,12 @@ pub(in crate::compress) struct Declarations {
     /// Names of function declarations in blocks. Outside strict code, such
     /// a function also binds its name in the enclosing function unless a
     /// `let` or `const` of the name in an enclosing block prevents it.
-    pub(super) block_functions: FxHashSet<Vec<u8>>,
+    pub(super) block_functions: BlockFunctions,
+    /// Generator `Function` nodes found during `Declarations::scan`.
+    pub(in crate::compress) generator_functions: IdSet<NodeId>,
+    /// `(enclosing_fn, function_body)` pairs whose `FunctionBody` has at least
+    /// one directive, found during `Declarations::scan`.
+    pub(in crate::compress) directive_bodies: Vec<(NodeId, NodeId)>,
     /// Calls whose callee is a function expression.
     pub(in crate::compress) iife_calls: Vec<parameters::Iife>,
     /// The list that holds the parameters of `function_list` and of
@@ -144,6 +210,14 @@ pub(in crate::compress) struct Declarations {
     /// Additional enclosing function nodes directly containing a `typeof`
     /// expression.
     pub(in crate::compress) typeof_functions: Vec<NodeId>,
+    /// Function-local `var` bindings whose initializers can be primitive at
+    /// `enter_var_declaration_stmt`, collected during `Declarations::scan` so
+    /// `typeofs` does not scan every binding of enclosing function scopes.
+    pub(in crate::compress) typeof_vars: Vec<(SymbolId, NodeId)>,
+    /// Uninitialized `var`/`let` statement bindings, collected during
+    /// `Declarations::scan` so `collect_single_read_writes` skips scanning
+    /// every assignment in the program when filtering candidates.
+    pub(super) uninit_vars: Vec<(SymbolId, NodeId)>,
 }
 
 /// A call with the reference that it calls and the number of its arguments.
@@ -241,28 +315,31 @@ impl Declarations {
         semantic: &Semantic<'_>,
         symbol: SymbolId,
         info: Symbol,
+        first_decl: Option<Declaration>,
+        has_multiple_decls: bool,
     ) {
         let flags = info.flags;
         if !flags.contains(SymbolFlags::FUNCTION) {
             return;
         }
         // Strict code has no such binding in the enclosing function.
+        let is_block_decl = |declaration: Declaration| {
+            let scope = semantic.scope(declaration.scope);
+            !scope.flags.strict
+                && !matches!(
+                    scope.kind,
+                    ScopeKind::Function
+                        | ScopeKind::FunctionBody
+                        | ScopeKind::Global
+                        | ScopeKind::Module
+                )
+        };
         let in_block = || {
-            semantic.declarations(symbol).any(|declaration| {
-                let scope = semantic.scope(declaration.scope);
-                !scope.flags.strict
-                    && !matches!(
-                        scope.kind,
-                        ScopeKind::Function
-                            | ScopeKind::FunctionBody
-                            | ScopeKind::Global
-                            | ScopeKind::Module
-                    )
-            })
+            first_decl.is_some_and(is_block_decl)
+                || (has_multiple_decls && semantic.declarations(symbol).skip(1).any(is_block_decl))
         };
         if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block() {
-            let name = ast.get_wtf8(info.name).as_bytes().to_vec();
-            self.block_functions.insert(name);
+            self.block_functions.insert(ast, info.name);
         }
     }
 
@@ -699,9 +776,9 @@ impl Declarations {
 
     /// Whether a `let` or `const` named `name` can keep a function in a
     /// nested block from binding its name in the enclosing function.
+    #[inline]
     pub(in crate::compress) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
-        !self.block_functions.is_empty()
-            && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
+        self.block_functions.contains(ast, name)
     }
 
     /// The declarator of a binding and the declaration statement that holds

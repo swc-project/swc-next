@@ -139,7 +139,7 @@ pub(super) fn compress(
         derived_this: false,
         removed_reads: RefCell::default(),
         bindings: Vec::new(),
-        var_scopes: vec![None],
+        var_scopes: Vec::new(),
         extracted: IdSet::default(),
         extracted_len: 0,
         trailing: FxHashSet::default(),
