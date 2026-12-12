@@ -17,10 +17,10 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, AstWtf8, BinaryOperator, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId,
-    SymbolId, VariableDeclarator, VariableKind,
+    Ast, AstWtf8, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
+    VariableDeclarator, VariableKind,
 };
-use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, SymbolFlags};
+use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags};
 
 use super::{
     Constant, Context, Declarations, Declarator, Reduction, cost, declarations::InitConstantHint,
@@ -48,6 +48,16 @@ pub(super) struct InlineCandidate {
     binding: NodeId,
     scope: ScopeId,
     init: Expr,
+}
+
+/// Inline candidates with a non-read-only use, kept off the hot path until
+/// all their non-read-only uses are removed.
+#[derive(Default)]
+pub(super) struct DormantWrittenInline {
+    pub(super) candidates: Vec<InlineCandidate>,
+    pub(super) symbols: IdSet<SymbolId>,
+    pub(super) promoted: Vec<SymbolId>,
+    pub(super) dropped: Vec<InlineCandidate>,
 }
 
 impl Reduction {
@@ -150,8 +160,7 @@ impl Reduction {
             && (init_always_const
                 || self.may_become_constant_init(ast, context, declarations, init))
         {
-            self.inline_candidate_symbols.insert(symbol);
-            self.inline_candidates.push(InlineCandidate {
+            let candidate = InlineCandidate {
                 holder: var_holder,
                 declarator: declarator.node,
                 extent: declarator.extent,
@@ -159,7 +168,107 @@ impl Reduction {
                 binding: declaration.node,
                 scope: declaration.scope,
                 init,
-            });
+            };
+            if context.not_read_only.contains(symbol) {
+                let dormant = self.dormant_written.get_or_insert_default();
+                dormant.symbols.insert(symbol);
+                dormant.candidates.push(candidate);
+            } else {
+                self.inline_candidate_symbols.insert(symbol);
+                self.inline_candidates.push(candidate);
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn maybe_queue_written_promotion(
+        &mut self,
+        semantic: &Semantic<'_>,
+        symbol: SymbolId,
+    ) {
+        let Some(dormant) = self.dormant_written.as_deref_mut() else {
+            return;
+        };
+        if !dormant.symbols.contains(symbol) {
+            return;
+        }
+        if semantic.uses(symbol).iter().all(|&use_id| {
+            self.removed_references.contains(use_id)
+                || semantic.reference(use_id).flags.is_read_only()
+        }) {
+            dormant.symbols.remove(symbol);
+            dormant.promoted.push(symbol);
+        }
+    }
+
+    /// Promotes dormant written inline candidates whose non-read-only uses have
+    /// all been removed, restoring any active candidates dropped by `Eval::Never`
+    /// and scheduling branch rechecks in the promoted candidates' scopes.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn promote_written_candidates(&mut self, context: &Context<'_, '_>) {
+        let Some(mut dormant) = self.dormant_written.take() else {
+            return;
+        };
+        let promoted = std::mem::take(&mut dormant.promoted);
+        let semantic = context.semantic;
+        let dead_code = context.options.dead_code;
+        let need_recheck = dead_code && self.decided_with != 0;
+        let mut promoted_set = IdSet::default();
+        for &symbol in &promoted {
+            promoted_set.insert(symbol);
+        }
+        let mut moved_any = false;
+        let mut write = 0;
+        for read in 0..dormant.candidates.len() {
+            let candidate = dormant.candidates[read];
+            if promoted_set.contains(candidate.symbol) {
+                moved_any = true;
+                self.inline_candidates.push(candidate);
+                self.inline_candidate_symbols.insert(candidate.symbol);
+                if dead_code {
+                    let symbol = candidate.symbol;
+                    for &use_id in semantic.uses(symbol) {
+                        let reference = semantic.reference(use_id);
+                        if reference.resolution() == NameResolution::Resolved(symbol) {
+                            self.inline_candidate_reads.insert(reference.node);
+                        }
+                    }
+                    if need_recheck {
+                        let scope_node = semantic.scope(candidate.scope).node;
+                        let scope_extent = context.order.extent(scope_node);
+                        let extent = if scope_extent.start != 0 {
+                            scope_extent
+                        } else {
+                            Extent {
+                                start: 0,
+                                end: u32::MAX,
+                            }
+                        };
+                        if self.recheck_extents.last() != Some(&extent) {
+                            self.recheck_extents.push(extent);
+                        }
+                    }
+                }
+            } else {
+                dormant.candidates[write] = candidate;
+                write += 1;
+            }
+        }
+        dormant.candidates.truncate(write);
+        if moved_any {
+            if !dormant.dropped.is_empty() {
+                self.inline_candidates.append(&mut dormant.dropped);
+            }
+            self.inline_candidates
+                .sort_unstable_by_key(|candidate| candidate.extent.start);
+            self.has_inline_candidates = !self.inline_candidates.is_empty();
+            self.compared_reads_computed = false;
+            self.compared_reads.clear();
+        }
+        if !dormant.candidates.is_empty() {
+            self.dormant_written = Some(dormant);
         }
     }
 
@@ -192,6 +301,9 @@ impl Reduction {
         remaining: impl Iterator<Item = &'a InlineCandidate>,
     ) {
         self.compared_reads_computed = true;
+        if declarations.eq_binaries.is_empty() {
+            return;
+        }
         let semantic = context.semantic;
         let mut candidate_reads = IdSet::default();
         let mut any_reads = false;
@@ -214,24 +326,7 @@ impl Reduction {
         if !any_reads {
             return;
         }
-        for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
-            if kind != NodeKind::BinaryExpression {
-                continue;
-            }
-            let NodeKindData::BinaryExpression(binary) = ast.kind_data(NodeId::from_usize(index))
-            else {
-                unreachable!();
-            };
-            let operator = binary.operator(ast);
-            if !matches!(
-                operator,
-                BinaryOperator::Equal
-                    | BinaryOperator::NotEqual
-                    | BinaryOperator::StrictEqual
-                    | BinaryOperator::StrictNotEqual
-            ) {
-                continue;
-            }
+        for &binary in &declarations.eq_binaries {
             let left_raw = binary.left(ast);
             let right_raw = binary.right(ast);
             let left_id = left_raw.node_id();
@@ -243,6 +338,7 @@ impl Reduction {
             if !left_may && !right_may {
                 continue;
             }
+            let operator = binary.operator(ast);
             let (left, right) = (
                 skip_parentheses(ast, left_raw),
                 skip_parentheses(ast, right_raw),
@@ -266,10 +362,14 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> bool {
+        if self.inline_candidates.is_empty() {
+            return false;
+        }
         let semantic = context.semantic;
         let mut changed = false;
         let mut uses = Vec::new();
         let mut candidates = std::mem::take(&mut self.inline_candidates);
+        let has_dormant = self.dormant_written.is_some();
         let mut write = 0;
         for read in 0..candidates.len() {
             let candidate = candidates[read];
@@ -291,14 +391,19 @@ impl Reduction {
                 continue;
             }
             // Cheap checks first: most initializers are not constant.
-            let value = match self.eval::<true, true>(ast, context, declarations, init) {
+            let value = match self.eval::<true, true, false>(ast, context, declarations, init) {
                 Eval::Constant(value) => value,
                 Eval::Pending => {
                     candidates[write] = candidate;
                     write += 1;
                     continue;
                 }
-                Eval::Never => continue,
+                Eval::Never => {
+                    if has_dormant && let Some(dormant) = self.dormant_written.as_deref_mut() {
+                        dormant.dropped.push(candidate);
+                    }
+                    continue;
+                }
             };
             let Some(cost) = cost(value, context.options.booleans) else {
                 continue;
@@ -314,14 +419,10 @@ impl Reduction {
             if live.is_empty() {
                 continue;
             }
-            if !live
-                .iter()
-                .all(|&id| semantic.reference(id).flags.is_read_only())
-            {
-                candidates[write] = candidate;
-                write += 1;
-                continue;
-            }
+            debug_assert!(
+                live.iter()
+                    .all(|&id| semantic.reference(id).flags.is_read_only())
+            );
             let name = (context.name_length)(ast, binding);
             // The declarator `a=value,` is removed.
             let limit = live.len() * name + name + cost + 2;

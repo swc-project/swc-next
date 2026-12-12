@@ -2,10 +2,10 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    AssignmentExpression, Ast, AstWtf8, BindingPattern, BindingPatternData, CallExpression, Class,
-    Expr, ExprData, Function, MemberExpression, NodeId, NodeKind, NodeKindData, ScopeId,
-    SimpleAssignmentTargetData, Stmt, SubRange, SymbolId, VariableDeclaration, VariableDeclarator,
-    VariableKind,
+    AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
+    CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
+    NodeKindData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
+    VariableDeclaration, VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags, scope::ScopeKind};
 
@@ -49,8 +49,17 @@ pub(super) enum CalleeFunctionKind {
 /// in the arena, but they are not found.
 #[derive(Default)]
 pub(in crate::compress) struct Declarations {
-    /// Nested statement lists in tree order, for unreachable-code and return-guard analysis.
+    /// Nested statement lists in tree order, for return-guard analysis.
     pub(in crate::compress) statement_lists: Vec<StatementListInfo>,
+    /// Statement lists (`len >= 2`) with at least one non-final statement that
+    /// can always jump without any newly decided `if` branch.
+    pub(super) always_jump_lists: Vec<SubRange<Stmt>>,
+    /// Statement lists (`len >= 2`) with at least one non-final statement that
+    /// can jump only if an `if` branch inside its extent is decided.
+    pub(super) conditional_jump_lists: Vec<(SubRange<Stmt>, Extent)>,
+    /// Equality `BinaryExpression`s with at least one identifier (or
+    /// parenthesized identifier) operand, for `Reduction::collect_compared_reads`.
+    pub(super) eq_binaries: Vec<BinaryExpression>,
     /// Per-symbol tagged index into `declarator_list`, `function_list`, or
     /// `class_list`, or `DECL_OVERFLOW` when a symbol has multiple declarations
     /// and falls back to the `overflow_*` maps.

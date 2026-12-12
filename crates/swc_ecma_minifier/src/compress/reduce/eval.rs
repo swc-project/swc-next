@@ -436,13 +436,15 @@ impl Reduction {
     }
 
     #[inline]
-    fn may_inline_identifier<const ALLOW_IIFE_PARAMS: bool>(
+    fn may_inline_identifier<const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
         &self,
         context: &Context<'_, '_>,
         node: NodeId,
     ) -> bool {
         let allow_params = ALLOW_IIFE_PARAMS && context.options.iife_params;
-        if !self.has_inline_candidates && !allow_params {
+        let has_candidates =
+            self.has_inline_candidates || (INCLUDE_DORMANT && self.dormant_written.is_some());
+        if !has_candidates && !allow_params {
             return false;
         }
         let semantic = context.semantic;
@@ -453,6 +455,11 @@ impl Reduction {
             return false;
         };
         self.inline_candidate_symbols.contains(symbol)
+            || (INCLUDE_DORMANT
+                && self
+                    .dormant_written
+                    .as_ref()
+                    .is_some_and(|dormant| dormant.symbols.contains(symbol)))
             || (allow_params
                 && semantic
                     .symbol(symbol)
@@ -463,7 +470,12 @@ impl Reduction {
     /// Evaluates `expr` in a single pass, reporting whether it is currently a
     /// constant, may become constant once more bindings are inlined, or can
     /// never become constant.
-    pub(super) fn eval<'a, const CALL_MAY_BECOME_CONSTANT: bool, const ALLOW_IIFE_PARAMS: bool>(
+    pub(super) fn eval<
+        'a,
+        const CALL_MAY_BECOME_CONSTANT: bool,
+        const ALLOW_IIFE_PARAMS: bool,
+        const INCLUDE_DORMANT: bool,
+    >(
         &self,
         ast: &Ast<'a>,
         context: &Context<'_, '_>,
@@ -473,7 +485,7 @@ impl Reduction {
         let options = context.options;
         match ast.expr_data(expr) {
             ExprData::ParenthesizedExpression(parenthesized) => self
-                .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                     ast,
                     context,
                     declarations,
@@ -499,7 +511,7 @@ impl Reduction {
                     return Eval::Constant(constant.value(ast));
                 }
                 let may_inline = if CALL_MAY_BECOME_CONSTANT {
-                    self.may_inline_identifier::<ALLOW_IIFE_PARAMS>(context, node)
+                    self.may_inline_identifier::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(context, node)
                 } else {
                     self.inline_candidate_reads.contains(node)
                 };
@@ -524,7 +536,7 @@ impl Reduction {
                 if operator == UnaryOperator::Delete {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                         ast,
                         context,
                         declarations,
@@ -544,7 +556,7 @@ impl Reduction {
                 if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                         ast,
                         context,
                         declarations,
@@ -553,7 +565,7 @@ impl Reduction {
                         Eval::Never => Eval::Never,
                         Eval::Pending => {
                             if matches!(
-                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                                     ast,
                                     context,
                                     declarations,
@@ -567,7 +579,7 @@ impl Reduction {
                             }
                         }
                         Eval::Constant(left) => {
-                            match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                            match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                                 ast,
                                 context,
                                 declarations,
@@ -584,7 +596,7 @@ impl Reduction {
                 }
             }
             ExprData::LogicalExpression(logical) if options.dead_code => {
-                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                     ast,
                     context,
                     declarations,
@@ -592,37 +604,40 @@ impl Reduction {
                 ) {
                     Eval::Constant(left) => match keeps_left(logical.operator(ast), left) {
                         Some(true) => Eval::Constant(left),
-                        Some(false) => self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
-                            ast,
-                            context,
-                            declarations,
-                            logical.right(ast),
-                        ),
+                        Some(false) => self
+                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                                ast,
+                                context,
+                                declarations,
+                                logical.right(ast),
+                            ),
                         None => Eval::Never,
                     },
                     other => other,
                 }
             }
             ExprData::ConditionalExpression(conditional) if options.dead_code => {
-                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                     ast,
                     context,
                     declarations,
                     conditional.test(ast),
                 ) {
                     Eval::Constant(test) => match test.to_boolean() {
-                        Some(true) => self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
-                            ast,
-                            context,
-                            declarations,
-                            conditional.consequent(ast),
-                        ),
-                        Some(false) => self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
-                            ast,
-                            context,
-                            declarations,
-                            conditional.alternate(ast),
-                        ),
+                        Some(true) => self
+                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                                ast,
+                                context,
+                                declarations,
+                                conditional.consequent(ast),
+                            ),
+                        Some(false) => self
+                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                                ast,
+                                context,
+                                declarations,
+                                conditional.alternate(ast),
+                            ),
                         None => Eval::Never,
                     },
                     other => other,
@@ -664,7 +679,7 @@ impl Reduction {
                 let mut evaluated = 0usize;
                 let value = |expr| {
                     evaluated += 1;
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                         ast,
                         context,
                         declarations,
@@ -686,7 +701,7 @@ impl Reduction {
                     None if saw_pending
                         && template.expressions(ast).iter().skip(evaluated).all(|id| {
                             !matches!(
-                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                                     ast,
                                     context,
                                     declarations,
@@ -709,7 +724,7 @@ impl Reduction {
                 if items.any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id))) {
                     return Eval::Never;
                 }
-                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                     ast,
                     context,
                     declarations,

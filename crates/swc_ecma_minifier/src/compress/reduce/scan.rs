@@ -2,11 +2,11 @@
 
 use swc_next_ecma_ast::{
     Argument, ArrayPattern, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentExpression,
-    AssignmentOperator, AssignmentPattern, AssignmentTarget, Ast, BindingIdentifier,
-    BindingPattern, BindingProperty, BindingRestElement, BlockStatement, CallExpression,
-    CatchClause, Class, ClassBody, ClassElementData, ClassType, CommentKind, ConditionalExpression,
-    Decl, Decorator, ExportDefaultDeclarationKind, ExportSpecifier, Expr, ExprData,
-    FormalParameter, FormalParameterItemData, FormalParameters, Function, FunctionBody,
+    AssignmentOperator, AssignmentPattern, AssignmentTarget, Ast, BinaryOperator,
+    BindingIdentifier, BindingPattern, BindingProperty, BindingRestElement, BlockStatement,
+    CallExpression, CatchClause, Class, ClassBody, ClassElementData, ClassType, CommentKind,
+    ConditionalExpression, Decl, Decorator, ExportDefaultDeclarationKind, ExportSpecifier, Expr,
+    ExprData, FormalParameter, FormalParameterItemData, FormalParameters, Function, FunctionBody,
     FunctionType, IdentifierReference, ImportDeclarationSpecifierData, JsxIdentifier,
     LogicalExpression, MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData,
     PrivateIdentifier, Program, PropertyKeyData, SequenceExpression, SimpleAssignmentTarget,
@@ -26,7 +26,7 @@ use crate::{
         inline::noinline,
         order::{Extent, TreeOrder},
         parameters,
-        value::skip_parentheses,
+        value::{Value, skip_parentheses},
     },
     id_set::IdSet,
 };
@@ -44,22 +44,30 @@ enum TopLevelState {
     Joinable,
 }
 
-const SCAN_STATEMENT_LISTS: u16 = 1 << 0;
-const SCAN_BRANCHES: u16 = 1 << 1;
-const SCAN_CONDITIONALS: u16 = 1 << 2;
-const SCAN_REDUCE_FUNCS: u16 = 1 << 3;
-const SCAN_INLINE: u16 = 1 << 4;
-const SCAN_WRITES: u16 = 1 << 5;
-const SCAN_PROPERTY_WRITES: u16 = 1 << 6;
-const SCAN_UNUSED_ASSIGNMENTS: u16 = 1 << 7;
-const SCAN_NOINLINE: u16 = 1 << 8;
-const SCAN_PURE: u16 = 1 << 9;
-const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
-const SCAN_LOOPS: u16 = 1 << 11;
-const SCAN_RETURN_GUARDS: u16 = 1 << 12;
-const SCAN_TYPEOFS: u16 = 1 << 13;
-const SCAN_CALLEES: u16 = 1 << 14;
-const SCAN_DROP_CONSOLE: u16 = 1 << 15;
+const SCAN_STATEMENT_LISTS: u32 = 1 << 0;
+const SCAN_BRANCHES: u32 = 1 << 1;
+const SCAN_CONDITIONALS: u32 = 1 << 2;
+const SCAN_REDUCE_FUNCS: u32 = 1 << 3;
+const SCAN_INLINE: u32 = 1 << 4;
+const SCAN_WRITES: u32 = 1 << 5;
+const SCAN_PROPERTY_WRITES: u32 = 1 << 6;
+const SCAN_UNUSED_ASSIGNMENTS: u32 = 1 << 7;
+const SCAN_NOINLINE: u32 = 1 << 8;
+const SCAN_PURE: u32 = 1 << 9;
+const SCAN_TRACK_GLOBALS: u32 = 1 << 10;
+const SCAN_LOOPS: u32 = 1 << 11;
+const SCAN_RETURN_GUARDS: u32 = 1 << 12;
+const SCAN_TYPEOFS: u32 = 1 << 13;
+const SCAN_CALLEES: u32 = 1 << 14;
+const SCAN_EQ_BINARIES: u32 = 1 << 15;
+const SCAN_DROP_CONSOLE: u32 = 1 << 16;
+
+/// Whether a statement can cause `always_jumps` to return `true`.
+const JUMP_NONE: u8 = 0;
+/// Only if an `if` statement within the statement is decided.
+const JUMP_IF_DECIDED: u8 = 1;
+/// Even when no `if` statement has been decided.
+const JUMP_ALWAYS: u8 = 2;
 
 const NAMESPACE_GLOBAL_MASK: u32 = (1 << crate::compress::collapse::STABLE_NAMESPACES) - 1;
 const PROTO_GLOBAL_MASK: u32 =
@@ -70,7 +78,7 @@ struct Scan<'a, 'b> {
     ast: &'b Ast<'a>,
     semantic: &'b Semantic<'a>,
     order: TreeOrder,
-    flags: u16,
+    flags: u32,
     top_level_state: TopLevelState,
     async_generator: bool,
     enclosing_fn: Option<NodeId>,
@@ -109,7 +117,7 @@ fn maybe_collect_callable(ast: &Ast<'_>, expr: Expr, out: &mut Vec<NodeId>) {
 
 impl Scan<'_, '_> {
     #[inline]
-    fn flag(&self, bit: u16) -> bool {
+    fn flag(&self, bit: u32) -> bool {
         self.flags & bit != 0
     }
 
@@ -215,7 +223,50 @@ impl Scan<'_, '_> {
     }
 
     #[inline]
-    fn walk_safe_global_expr(&mut self, expr: Expr) {
+    fn record_unreachable_list(&mut self, list: SubRange<Stmt>, extent: Extent, jump: u8) {
+        match jump {
+            JUMP_ALWAYS => self.declarations.always_jump_lists.push(list),
+            JUMP_IF_DECIDED => self
+                .declarations
+                .conditional_jump_lists
+                .push((list, extent)),
+            _ => {}
+        }
+    }
+
+    /// Walks `list` and returns `(non_final_jump, any_jump)`.
+    fn walk_stmt_list<const NEED_ANY: bool>(&mut self, list: SubRange<Stmt>) -> (u8, u8) {
+        let len = list.len();
+        if len == 0 {
+            return (JUMP_NONE, JUMP_NONE);
+        }
+        let ast = self.ast;
+        if !self.flag(SCAN_STATEMENT_LISTS) || (!NEED_ANY && len < 2) {
+            for id in list.iter() {
+                let _ = self.walk_stmt(ast.get_node_in_sub_range(id));
+            }
+            return (JUMP_NONE, JUMP_NONE);
+        }
+        let mut non_final_jump = JUMP_NONE;
+        let mut any_jump = JUMP_NONE;
+        let last = len - 1;
+        for (index, id) in list.iter().enumerate() {
+            let jump = self.walk_stmt(ast.get_node_in_sub_range(id));
+            if jump > any_jump {
+                any_jump = jump;
+            }
+            if index < last && jump > non_final_jump {
+                non_final_jump = jump;
+            }
+        }
+        (non_final_jump, any_jump)
+    }
+
+    /// Walks `expr` and returns whether its unwrapped node is an
+    /// `IdentifierReference` (reused by `BinaryExpression` without a second
+    /// `kind_data` lookup).
+    #[inline]
+    fn walk_safe_global_expr(&mut self, expr: Expr) -> bool {
         let ast = self.ast;
         let inner = unwrap_parens(ast, expr);
         let id = inner.node_id();
@@ -225,6 +276,7 @@ impl Scan<'_, '_> {
                 if self.flag(SCAN_TRACK_GLOBALS) {
                     self.declarations.safe_global_reads.insert(id);
                 }
+                true
             }
             NodeKindData::NumericLiteral(_)
             | NodeKindData::StringLiteral(_)
@@ -234,8 +286,11 @@ impl Scan<'_, '_> {
             | NodeKindData::Super(_)
             | NodeKindData::BigIntLiteral(_)
             | NodeKindData::RegExpLiteral(_)
-            | NodeKindData::MetaProperty(_) => {}
-            _ => self.walk_expr_id(id),
+            | NodeKindData::MetaProperty(_) => false,
+            _ => {
+                self.walk_expr_id(id);
+                false
+            }
         }
     }
 
@@ -545,13 +600,13 @@ impl Scan<'_, '_> {
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::TopLevel;
         for id in program.body(ast).iter() {
-            self.walk_stmt(ast.get_node_in_sub_range(id));
+            let _ = self.walk_stmt(ast.get_node_in_sub_range(id));
         }
         self.top_level_state = saved;
         self.order.finish(program.node_id(), start);
     }
 
-    fn walk_stmt(&mut self, stmt: Stmt) {
+    fn walk_stmt(&mut self, stmt: Stmt) -> u8 {
         let ast = self.ast;
         match ast.kind_data(stmt.node_id()) {
             NodeKindData::ExpressionStatement(statement) => {
@@ -592,13 +647,13 @@ impl Scan<'_, '_> {
                         }
                     }
                 }
+                JUMP_NONE
             }
             NodeKindData::VariableDeclaration(decl) => {
                 self.walk_variable_declaration(decl);
+                JUMP_NONE
             }
-            NodeKindData::BlockStatement(block) => {
-                self.walk_block_statement(block);
-            }
+            NodeKindData::BlockStatement(block) => self.walk_block_statement(block),
             NodeKindData::IfStatement(statement) => {
                 let node = statement.node_id();
                 let scan_branches = self.flag(SCAN_BRANCHES);
@@ -607,19 +662,42 @@ impl Scan<'_, '_> {
                 if saved == TopLevelState::TopLevel {
                     self.declarations.top_level_ifs.insert(node);
                 }
-                self.walk_expr_id(statement.test(ast).node_id());
+                let test = statement.test(ast);
+                self.walk_expr_id(test.node_id());
                 self.top_level_state = if saved == TopLevelState::None {
                     TopLevelState::None
                 } else {
                     TopLevelState::Joinable
                 };
-                self.walk_stmt(statement.consequent(ast));
-                if let Some(alternate) = statement.alternate(ast) {
-                    self.walk_stmt(alternate);
-                }
+                let cons_jump = self.walk_stmt(statement.consequent(ast));
+                let alternate = statement.alternate(ast);
+                let alt_jump = if let Some(alternate) = alternate {
+                    self.walk_stmt(alternate)
+                } else {
+                    JUMP_NONE
+                };
                 self.top_level_state = saved;
                 if scan_branches {
                     self.declarations.branches.push((node, start));
+                }
+                if !self.flag(SCAN_STATEMENT_LISTS) {
+                    JUMP_NONE
+                } else if alternate.is_some() {
+                    if cons_jump == JUMP_ALWAYS && alt_jump == JUMP_ALWAYS {
+                        JUMP_ALWAYS
+                    } else if cons_jump != JUMP_NONE || alt_jump != JUMP_NONE {
+                        if Value::of(ast, test).is_some() {
+                            JUMP_ALWAYS
+                        } else {
+                            JUMP_IF_DECIDED
+                        }
+                    } else {
+                        JUMP_NONE
+                    }
+                } else if cons_jump != JUMP_NONE {
+                    JUMP_IF_DECIDED
+                } else {
+                    JUMP_NONE
                 }
             }
             NodeKindData::ReturnStatement(statement) => {
@@ -633,9 +711,11 @@ impl Scan<'_, '_> {
                         );
                     }
                 }
+                JUMP_ALWAYS
             }
             NodeKindData::Function(function) => {
                 self.walk_function(function);
+                JUMP_NONE
             }
             NodeKindData::ForStatement(statement) => {
                 let node = statement.node_id();
@@ -665,7 +745,7 @@ impl Scan<'_, '_> {
                 if let Some(update) = statement.update(ast) {
                     self.walk_expr_id(update.node_id());
                 }
-                self.walk_stmt(statement.body(ast));
+                let _ = self.walk_stmt(statement.body(ast));
                 self.top_level_state = saved;
                 let extent = self.order.finish(node, start);
                 if scan_loops {
@@ -674,6 +754,7 @@ impl Scan<'_, '_> {
                 if self.flag(SCAN_BRANCHES) {
                     self.declarations.branches.push((node, start));
                 }
+                JUMP_NONE
             }
             NodeKindData::ForInStatement(statement) => {
                 let node = statement.node_id();
@@ -708,12 +789,13 @@ impl Scan<'_, '_> {
                     }
                 }
                 self.walk_expr_id(statement.right(ast).node_id());
-                self.walk_stmt(statement.body(ast));
+                let _ = self.walk_stmt(statement.body(ast));
                 self.top_level_state = saved;
                 let extent = self.order.finish(node, start);
                 if scan_loops {
                     self.declarations.loops[loop_idx].end = extent.end;
                 }
+                JUMP_NONE
             }
             NodeKindData::ForOfStatement(statement) => {
                 let node = statement.node_id();
@@ -748,12 +830,13 @@ impl Scan<'_, '_> {
                     }
                 }
                 self.walk_expr_id(statement.right(ast).node_id());
-                self.walk_stmt(statement.body(ast));
+                let _ = self.walk_stmt(statement.body(ast));
                 self.top_level_state = saved;
                 let extent = self.order.finish(node, start);
                 if scan_loops {
                     self.declarations.loops[loop_idx].end = extent.end;
                 }
+                JUMP_NONE
             }
             NodeKindData::WhileStatement(statement) => {
                 let scan_loops = self.flag(SCAN_LOOPS);
@@ -770,7 +853,7 @@ impl Scan<'_, '_> {
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
                 self.walk_expr_id(statement.test(ast).node_id());
-                self.walk_stmt(statement.body(ast));
+                let _ = self.walk_stmt(statement.body(ast));
                 self.top_level_state = saved;
                 if need_extent {
                     if scan_loops {
@@ -782,6 +865,7 @@ impl Scan<'_, '_> {
                             .push((statement.node_id(), start));
                     }
                 }
+                JUMP_NONE
             }
             NodeKindData::DoWhileStatement(statement) => {
                 let scan_loops = self.flag(SCAN_LOOPS);
@@ -795,26 +879,28 @@ impl Scan<'_, '_> {
                 };
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
-                self.walk_stmt(statement.body(ast));
+                let _ = self.walk_stmt(statement.body(ast));
                 self.walk_expr_id(statement.test(ast).node_id());
                 self.top_level_state = saved;
                 if scan_loops {
                     self.declarations.loops[loop_idx].end = self.order.end();
                 }
+                JUMP_NONE
             }
             NodeKindData::SwitchStatement(statement) => {
                 let start = self.order.tick();
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
-                self.walk_expr_id(statement.discriminant(ast).node_id());
+                let discriminant = statement.discriminant(ast);
+                self.walk_expr_id(discriminant.node_id());
                 let scan_return_guards = self.flag(SCAN_RETURN_GUARDS);
-                let scan_stmt_lists = self.flag(SCAN_STATEMENT_LISTS);
+                let const_disc = self.flag(SCAN_STATEMENT_LISTS)
+                    && matches!(Value::of(ast, discriminant), Some(v) if v != Value::BigInt);
+                let mut any_case_jump = JUMP_NONE;
                 for id in statement.cases(ast).iter() {
                     let case = ast.get_node_in_sub_range(id);
                     let consequent = case.consequent(ast);
-                    if (scan_return_guards && !consequent.is_empty())
-                        || (scan_stmt_lists && consequent.len() >= 2)
-                    {
+                    if scan_return_guards && !consequent.is_empty() {
                         self.declarations.statement_lists.push(StatementListInfo {
                             list: consequent,
                             function_body: false,
@@ -824,45 +910,62 @@ impl Scan<'_, '_> {
                     if let Some(test) = case.test(ast) {
                         self.walk_expr_id(test.node_id());
                     }
-                    for stmt_id in consequent.iter() {
-                        self.walk_stmt(ast.get_node_in_sub_range(stmt_id));
+                    let list_start = self.order.end();
+                    let (non_final_jump, any_jump) = self.walk_stmt_list::<true>(consequent);
+                    let list_end = self.order.end();
+                    self.record_unreachable_list(
+                        consequent,
+                        Extent {
+                            start: list_start,
+                            end: list_end,
+                        },
+                        non_final_jump,
+                    );
+                    if any_jump > any_case_jump {
+                        any_case_jump = any_jump;
                     }
                 }
                 self.top_level_state = saved;
                 self.order.finish(statement.node_id(), start);
+                if const_disc { any_case_jump } else { JUMP_NONE }
             }
             NodeKindData::TryStatement(statement) => {
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
-                self.walk_block_statement(statement.block(ast));
+                let _ = self.walk_block_statement(statement.block(ast));
                 if let Some(handler) = statement.handler(ast) {
                     self.walk_catch_clause(handler);
                 }
                 if let Some(finalizer) = statement.finalizer(ast) {
-                    self.walk_block_statement(finalizer);
+                    let _ = self.walk_block_statement(finalizer);
                 }
                 self.top_level_state = saved;
+                JUMP_NONE
             }
             NodeKindData::ThrowStatement(statement) => {
                 self.walk_expr_id(statement.argument(ast).node_id());
+                JUMP_ALWAYS
             }
             NodeKindData::LabeledStatement(statement) => {
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
-                self.walk_stmt(statement.body(ast));
+                let _ = self.walk_stmt(statement.body(ast));
                 self.top_level_state = saved;
+                JUMP_NONE
             }
             NodeKindData::WithStatement(statement) => {
                 let start = self.order.tick();
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
                 self.walk_expr_id(statement.object(ast).node_id());
-                self.walk_stmt(statement.body(ast));
+                let _ = self.walk_stmt(statement.body(ast));
                 self.top_level_state = saved;
                 self.order.finish(statement.node_id(), start);
+                JUMP_NONE
             }
             NodeKindData::Class(class) => {
                 self.walk_class(class);
+                JUMP_NONE
             }
             NodeKindData::ImportDeclaration(decl) => {
                 for id in decl.specifiers(ast).iter() {
@@ -878,6 +981,7 @@ impl Scan<'_, '_> {
                     };
                     self.order.leaf(local.node_id());
                 }
+                JUMP_NONE
             }
             NodeKindData::ExportNamedDeclaration(decl) => {
                 let saved = self.top_level_state;
@@ -892,6 +996,7 @@ impl Scan<'_, '_> {
                     }
                 }
                 self.top_level_state = saved;
+                JUMP_NONE
             }
             NodeKindData::ExportDefaultDeclaration(decl) => {
                 let start = self.order.tick();
@@ -908,18 +1013,19 @@ impl Scan<'_, '_> {
                 }
                 self.top_level_state = saved;
                 self.order.finish(decl.node_id(), start);
+                JUMP_NONE
             }
-            NodeKindData::BreakStatement(_)
-            | NodeKindData::ContinueStatement(_)
-            | NodeKindData::EmptyStatement(_)
+            NodeKindData::BreakStatement(_) | NodeKindData::ContinueStatement(_) => JUMP_ALWAYS,
+            NodeKindData::EmptyStatement(_)
             | NodeKindData::DebuggerStatement(_)
             | NodeKindData::ExportAllDeclaration(_)
             | NodeKindData::TsTypeAliasDeclaration(_)
             | NodeKindData::TsInterfaceDeclaration(_)
             | NodeKindData::TsGlobalDeclaration(_)
-            | NodeKindData::TsNamespaceExportDeclaration(_) => {}
+            | NodeKindData::TsNamespaceExportDeclaration(_) => JUMP_NONE,
             _ => {
                 self.walk_stmt_fallback(stmt);
+                JUMP_NONE
             }
         }
     }
@@ -943,9 +1049,7 @@ impl Scan<'_, '_> {
         let ast = self.ast;
         let start = self.order.tick();
         let stmts = body.body(ast);
-        if (self.flag(SCAN_RETURN_GUARDS) && !stmts.is_empty())
-            || (self.flag(SCAN_STATEMENT_LISTS) && stmts.len() >= 2)
-        {
+        if self.flag(SCAN_RETURN_GUARDS) && !stmts.is_empty() {
             self.declarations.statement_lists.push(StatementListInfo {
                 list: stmts,
                 function_body: true,
@@ -954,54 +1058,43 @@ impl Scan<'_, '_> {
         }
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::TopLevel;
-        for id in stmts.iter() {
-            self.walk_stmt(ast.get_node_in_sub_range(id));
-        }
+        let (non_final_jump, _) = self.walk_stmt_list::<false>(stmts);
         self.top_level_state = saved;
-        self.order.finish(body.node_id(), start);
+        let extent = self.order.finish(body.node_id(), start);
+        self.record_unreachable_list(stmts, extent, non_final_jump);
     }
 
     #[inline]
-    fn walk_block_statement(&mut self, block: BlockStatement) {
+    fn walk_block_statement(&mut self, block: BlockStatement) -> u8 {
         let ast = self.ast;
         let start = self.order.tick();
         let body = block.body(ast);
-        if (self.flag(SCAN_RETURN_GUARDS) && !body.is_empty())
-            || (self.flag(SCAN_STATEMENT_LISTS) && body.len() >= 2)
-        {
+        if self.flag(SCAN_RETURN_GUARDS) && !body.is_empty() {
             self.declarations.statement_lists.push(StatementListInfo {
                 list: body,
                 function_body: false,
                 async_generator: self.async_generator,
             });
         }
-        for id in body.iter() {
-            self.walk_stmt(ast.get_node_in_sub_range(id));
-        }
-        self.order.finish(block.node_id(), start);
+        let (non_final_jump, any_jump) = self.walk_stmt_list::<true>(body);
+        let extent = self.order.finish(block.node_id(), start);
+        self.record_unreachable_list(body, extent, non_final_jump);
+        any_jump
     }
 
     fn walk_static_block(&mut self, block: StaticBlock) {
         let ast = self.ast;
         let start = self.order.tick();
         let body = block.body(ast);
-        if self.flag(SCAN_STATEMENT_LISTS) && body.len() >= 2 {
-            self.declarations.statement_lists.push(StatementListInfo {
-                list: body,
-                function_body: false,
-                async_generator: false,
-            });
-        }
         let saved = self.top_level_state;
         let saved_async_gen = self.async_generator;
         self.top_level_state = TopLevelState::None;
         self.async_generator = false;
-        for id in body.iter() {
-            self.walk_stmt(ast.get_node_in_sub_range(id));
-        }
+        let (non_final_jump, _) = self.walk_stmt_list::<false>(body);
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
-        self.order.finish(block.node_id(), start);
+        let extent = self.order.finish(block.node_id(), start);
+        self.record_unreachable_list(body, extent, non_final_jump);
     }
 
     fn walk_catch_clause(&mut self, catch: CatchClause) {
@@ -1019,7 +1112,7 @@ impl Scan<'_, '_> {
                 self.order.finish(param_id, param_start);
             }
         }
-        self.walk_block_statement(catch.body(ast));
+        let _ = self.walk_block_statement(catch.body(ast));
         self.top_level_state = saved;
         self.order.finish(catch.node_id(), start);
     }
@@ -1493,16 +1586,16 @@ impl Scan<'_, '_> {
                     return;
                 }
                 NodeKindData::BinaryExpression(binary) => {
-                    self.walk_safe_global_expr(binary.left(ast));
+                    let left_is_ident = self.walk_safe_global_expr(binary.left(ast));
                     let right = unwrap_parens(ast, binary.right(ast));
                     let right_id = right.node_id();
-                    match ast.kind_data(right_id) {
+                    let right_is_ident = match ast.kind_data(right_id) {
                         NodeKindData::IdentifierReference(_) => {
                             self.order.leaf(right_id);
                             if self.flag(SCAN_TRACK_GLOBALS) {
                                 self.declarations.safe_global_reads.insert(right_id);
                             }
-                            return;
+                            true
                         }
                         NodeKindData::NumericLiteral(_)
                         | NodeKindData::StringLiteral(_)
@@ -1512,11 +1605,37 @@ impl Scan<'_, '_> {
                         | NodeKindData::Super(_)
                         | NodeKindData::BigIntLiteral(_)
                         | NodeKindData::RegExpLiteral(_)
-                        | NodeKindData::MetaProperty(_) => return,
+                        | NodeKindData::MetaProperty(_) => false,
                         _ => {
+                            if left_is_ident
+                                && self.flag(SCAN_EQ_BINARIES)
+                                && matches!(
+                                    binary.operator(ast),
+                                    BinaryOperator::Equal
+                                        | BinaryOperator::NotEqual
+                                        | BinaryOperator::StrictEqual
+                                        | BinaryOperator::StrictNotEqual
+                                )
+                            {
+                                self.declarations.eq_binaries.push(binary);
+                            }
                             node_id = right_id;
+                            continue;
                         }
+                    };
+                    if (left_is_ident || right_is_ident)
+                        && self.flag(SCAN_EQ_BINARIES)
+                        && matches!(
+                            binary.operator(ast),
+                            BinaryOperator::Equal
+                                | BinaryOperator::NotEqual
+                                | BinaryOperator::StrictEqual
+                                | BinaryOperator::StrictNotEqual
+                        )
+                    {
+                        self.declarations.eq_binaries.push(binary);
                     }
+                    return;
                 }
                 NodeKindData::LogicalExpression(logical) => {
                     if self.flag(SCAN_BRANCHES) {
@@ -1550,7 +1669,7 @@ impl Scan<'_, '_> {
                             return;
                         }
                         UnaryOperator::Typeof => {
-                            self.walk_safe_global_expr(argument);
+                            let _ = self.walk_safe_global_expr(argument);
                             if self.flag(SCAN_TYPEOFS)
                                 && let Some(enclosing_fn) = self.enclosing_fn
                             {
@@ -1618,7 +1737,7 @@ impl Scan<'_, '_> {
                     return;
                 }
                 NodeKindData::NewExpression(new_expr) => {
-                    self.walk_safe_global_expr(new_expr.callee(ast));
+                    let _ = self.walk_safe_global_expr(new_expr.callee(ast));
                     let args = new_expr.arguments(ast);
                     if !args.is_empty() {
                         self.walk_arguments(args);
@@ -1843,7 +1962,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     #[inline]
     fn visit_stmt(&mut self, node: Stmt) {
-        self.walk_stmt(node);
+        let _ = self.walk_stmt(node);
     }
 
     #[inline]
@@ -1914,7 +2033,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     }
 
     fn visit_block_statement(&mut self, block: BlockStatement) {
-        self.walk_block_statement(block);
+        let _ = self.walk_block_statement(block);
     }
 
     fn visit_variable_declaration(&mut self, declaration: VariableDeclaration) {
@@ -1976,7 +2095,7 @@ impl Declarations {
             options.unused && !options.keep_fn_names && !options.keep_class_names;
         let collect_writes = collect_write_only || (options.unused && options.collapse_vars);
         let collect_property_writes = options.unused && options.pristine_globals;
-        let mut flags = 0u16;
+        let mut flags = 0u32;
         if options.dead_code {
             flags |= SCAN_STATEMENT_LISTS | SCAN_BRANCHES | SCAN_CONDITIONALS;
         }
@@ -2018,6 +2137,9 @@ impl Declarations {
         }
         if options.drop_console {
             flags |= SCAN_DROP_CONSOLE;
+        }
+        if options.reduce_vars && options.evaluate {
+            flags |= SCAN_EQ_BINARIES;
         }
         let mut scan = Scan {
             ast,

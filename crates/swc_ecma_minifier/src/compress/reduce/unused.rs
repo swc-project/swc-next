@@ -557,6 +557,19 @@ impl Reduction {
                 NameResolution::Unresolved => {}
             }
         }
+        if !reference.flags.is_read_only() && self.dormant_written.is_some() {
+            match reference.resolution() {
+                NameResolution::Resolved(symbol) => {
+                    self.maybe_queue_written_promotion(semantic, symbol);
+                }
+                NameResolution::Uncertain { .. } => {
+                    for symbol in semantic.reference_candidates(id) {
+                        self.maybe_queue_written_promotion(semantic, symbol);
+                    }
+                }
+                NameResolution::Unresolved => {}
+            }
+        }
         let Some(target) = reference.symbol else {
             return;
         };
