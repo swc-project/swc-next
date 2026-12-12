@@ -1,8 +1,38 @@
-//! Width-independent logical queries over the primary contents of a flat DAG.
+//! Width-independent logical queries over a flat DAG.
 
 use rustc_hash::FxHashSet;
 
-use super::{FlatLineBounds, Fragment, Group, GroupRequest, Instruction as I, Text, flat_summary};
+use super::{
+    FlatLineBounds, Fragment, Group, GroupRequest, Instruction as I, Text, flat_summary,
+    transform::{Operation, children, key},
+};
+
+pub(super) fn any_text(root: Fragment<'_>, predicate: impl Fn(&str) -> bool) -> bool {
+    let mut visited = FxHashSet::default();
+    let mut pending = vec![root];
+    while let Some(fragment) = pending.pop() {
+        for &element in fragment.elements() {
+            let text = match element {
+                I::Text { source, .. }
+                | I::TextIfBreak { source, .. }
+                | I::TextIfFlat { source, .. } => source.as_str(),
+                I::StartAlignText(align) => align.source,
+                _ => {
+                    children(element, Operation::Clean, |child| {
+                        if visited.insert(key(child.elements())) {
+                            pending.push(child);
+                        }
+                    });
+                    continue;
+                }
+            };
+            if predicate(text) {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 fn is_line(element: I<'_>) -> bool {
     matches!(
