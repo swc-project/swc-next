@@ -3491,7 +3491,9 @@ impl Compressor {
                 operator,
                 BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor | BinaryOperator::BitwiseAnd
             ) {
-                return fold_redundant_int32(ast, operator, left_expr, right_expr, left_val, right_val);
+                return fold_redundant_int32(
+                    ast, operator, left_expr, right_expr, left_val, right_val,
+                );
             }
             return None;
         }
@@ -6568,7 +6570,9 @@ impl Compressor {
         self.logical_assignment(ast, logical)
             .or_else(|| {
                 (self.options.booleans || self.options.conditionals)
-                    .then(|| self.compress_duplicate_logical(ast, node, logical, reference_position))
+                    .then(|| {
+                        self.compress_duplicate_logical(ast, node, logical, reference_position)
+                    })
                     .flatten()
             })
             .or_else(|| {
@@ -9526,7 +9530,10 @@ mod tests {
     fn bool_cmp_int32_duplicate_logical_and_string_template() {
         let no_mangle = no_mangle();
 
-        let output = minify_stable("function f(a,B){return(a instanceof B)===false}", &no_mangle);
+        let output = minify_stable(
+            "function f(a,B){return(a instanceof B)===false}",
+            &no_mangle,
+        );
         assert_eq!(output, "function f(a,B){return!(a instanceof B)}");
 
         let output = minify_stable("function f(a,B){return(a instanceof B)==true}", &no_mangle);
