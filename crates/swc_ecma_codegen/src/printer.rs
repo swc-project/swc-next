@@ -905,10 +905,9 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
-        let allow_backtick = allow_backtick && self.options.minify;
+    fn string_quote(&self, value: &Wtf8, allow_backtick: bool) -> u8 {
         let bytes = value.as_bytes();
-        let quote = if allow_backtick {
+        if allow_backtick && self.options.minify {
             let mut single_quotes = 0usize;
             let mut double_quotes = 0usize;
             let mut newlines = 0usize;
@@ -943,7 +942,15 @@ impl<'a> Printer<'a> {
             } else {
                 b'"'
             }
-        };
+        }
+    }
+
+    fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
+        let quote = self.string_quote(value, allow_backtick);
+        self.print_quoted_with(value, quote);
+    }
+
+    fn print_quoted_with(&mut self, value: &Wtf8, quote: u8) {
         quote_into(
             &mut self.js,
             value,
@@ -1050,12 +1057,22 @@ impl<'a> Printer<'a> {
                 }
                 self.print_indent();
                 self.stmt_start = self.js.len();
-                let wrap = prevent_directive
-                    && matches!(self.ast.expr_data(expression), ExprData::StringLiteral(_));
-                if wrap {
-                    self.print("(");
+                // A compact string may print as a template, which cannot start a directive.
+                let mut wrap = false;
+                if prevent_directive
+                    && let ExprData::StringLiteral(literal) = self.ast.expr_data(expression)
+                {
+                    let value = self.ast.get_wtf8(literal.value(self.ast));
+                    let quote = self.string_quote(value, true);
+                    wrap = quote != b'`';
+                    if wrap {
+                        self.print("(");
+                    }
+                    self.add_source_mapping(literal.span(self.ast).start);
+                    self.print_quoted_with(value, quote);
+                } else {
+                    self.print_expr(expression, Precedence::Lowest);
                 }
-                self.print_expr(expression, Precedence::Lowest);
                 self.print_comments_before(s.span(self.ast).end, false, true);
                 if wrap {
                     self.print(")");

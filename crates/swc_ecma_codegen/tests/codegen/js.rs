@@ -996,6 +996,12 @@ fn test_directive_string_value() {
 
     expect_generated_script(r#""\u0061""#, "\"\\u0061\";\n");
 
+    expect_generated_minify(r#"("a\"'");"#, r#"`a"'`;"#);
+
+    expect_generated_minify(r#"function f() { ("a\"'"); }"#, r#"function f(){`a"'`}"#);
+
+    expect_generated_minify(r#"("use strict");"#, r#"("use strict");"#);
+
     // The following statement verifies that the escaped directive stays non-strict.
     expect_generated_script(
         r#"'use\x20strict'; with (x) foo = bar;"#,
