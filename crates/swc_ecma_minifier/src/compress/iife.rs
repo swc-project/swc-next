@@ -748,11 +748,11 @@ impl Compressor {
         if params.rest(ast).is_some() {
             return None;
         }
-        // Keep `/* @__PURE__ */` calls intact when their result is unused or
-        // void so `drop_value` can eliminate the call and its body together.
-        if (unused || !matches!(body, InlinedBody::Value(_)))
-            && (super::effects::pure_arguments(ast, Expr::CallExpression(call)).is_some()
-                || self.candidates.pure_calls.contains(call.node_id()))
+        // Keep `/* @__PURE__ */` calls intact so `drop_value` can eliminate
+        // unused calls (matching `reduce::dropped_parts`) and live calls keep
+        // their tree-shaking annotation.
+        if super::effects::pure_arguments(ast, Expr::CallExpression(call)).is_some()
+            || self.candidates.pure_calls.contains(call.node_id())
         {
             return None;
         }
@@ -977,6 +977,8 @@ impl Compressor {
                 let cloned = ast.identifier_reference(span, name);
                 let orig_id = id.node_id();
                 let new_id = cloned.node_id();
+                self.candidates.collapse.invalidate_read(orig_id);
+                self.candidates.inline.record_cloned_read(orig_id, new_id);
                 if self.candidates.pure_reads.contains(orig_id) {
                     self.candidates.pure_reads.insert(new_id);
                 }
