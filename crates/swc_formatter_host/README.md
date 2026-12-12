@@ -26,11 +26,12 @@ targets. Reuse the plugin across files to compile and link the module once.
 Each request gets a fresh instance.
 Pass a local module's bytes to `WasmPlugin::new`, then pass the plugin, source
 and file path to `FormatSession::produce`. The same dispatcher can route nested
-documents to native producers and Wasm plugins.
+documents to native producers and both kinds of Wasm plugin.
 
 | Plugin | Result used by the Rust host |
 | --- | --- |
 | SWC v1 | A decoded SWCD document whose groups the host can lay out |
+| dprint schema 4 | Preformatted UTF-8 text wrapped with `Writer::literal_text` |
 
 Use trusted whole-document plugins. See the [ABI and limits](src/wasm.rs).
 

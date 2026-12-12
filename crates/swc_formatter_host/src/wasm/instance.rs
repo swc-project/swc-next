@@ -65,6 +65,11 @@ impl<'a, 'services> Guest<'a, 'services> {
         let ptr: u32 = self.call("get_shared_bytes_ptr", ())?;
         Ok(read(self.memory.data(&self.store), ptr, len)?)
     }
+
+    pub fn text(&mut self, getter: &str) -> Result<&str> {
+        let len = self.call(getter, ())?;
+        Ok(str::from_utf8(self.receive(len)?)?)
+    }
 }
 
 pub(super) fn read(memory: &[u8], ptr: u32, len: u32) -> wasmtime::Result<&[u8]> {

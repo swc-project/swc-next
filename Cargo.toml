@@ -73,7 +73,7 @@ wasmparser     = { version = "0.264.0", default-features = false, features = ["s
 
 # Formatter plugins
 scoped-tls-hkt = "0.1.5"
-wasmtime       = { version = "51.0.0", default-features = false, features = ["cranelift", "parallel-compilation", "runtime", "std"] }
+wasmtime       = { version = "51.0.0", default-features = false, features = ["cranelift", "gc-drc", "parallel-compilation", "runtime", "std"] }
 wat            = { version = "1.264.0", default-features = false }
 
 # Ast tool

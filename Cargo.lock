@@ -4333,6 +4333,7 @@ name = "swc_next_formatter_host"
 version = "0.10.1"
 dependencies = [
  "scoped-tls-hkt",
+ "serde_json",
  "swc_next_allocator",
  "swc_next_formatter_core",
  "wasmtime",

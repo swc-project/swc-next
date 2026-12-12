@@ -10,7 +10,7 @@
 //! Applications supply an [`EmbeddedDispatcher`]; the host controls nested calls
 //! through [`FormatContext`] without recognizing language syntax.
 //!
-//! The default `wasm` feature enables SWC Wasm producers on native
+//! The default `wasm` feature enables SWC and dprint Wasm producers on native
 //! targets. Disable default features for a host without Wasmtime.
 
 #![deny(clippy::all)]
