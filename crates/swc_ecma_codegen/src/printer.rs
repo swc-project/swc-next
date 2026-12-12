@@ -5,7 +5,7 @@ use memchr::{memchr, memchr3};
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::*;
 
-use crate::operator::{BinaryExprVisitor, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
+use crate::operator::{BinaryFrame, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
 use crate::util::{next_code_point, push_code_point_escape, push_u16_escape, quote_into};
 
 use crate::{
@@ -119,7 +119,7 @@ struct Printer<'a> {
     options: Options,
     js: Vec<u8>,
     comments: &'a [Comment],
-    expr_visitor_stack: Vec<BinaryExprVisitor>,
+    binary_stack: Vec<BinaryFrame>,
     builder: ChunkBuilder<'a>,
     next_comment: usize,
     next_comment_end: u32,
@@ -194,105 +194,6 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
     Printer::init(unsafe { tree.ast() }, options).generate()
 }
 
-impl BinaryExprVisitor {
-    fn prepare(&mut self, p: &mut Printer<'_>) {
-        let e = self.e;
-
-        let operator = e.operator(p.ast);
-        let precedence = operator.precedence();
-
-        self.operator = operator;
-        self.wrap = self.level > precedence
-            || (self.flags && operator == BinaryishOperator::Binary(BinaryOperator::In));
-
-        if self.wrap {
-            p.print("(");
-        }
-
-        let local_forbid_in = self.flags && !self.wrap;
-        p.forbid_in = local_forbid_in;
-
-        self.left_level = if operator.is_right_associative() {
-            precedence.next()
-        } else {
-            precedence
-        };
-        self.right_level = if operator.is_right_associative() {
-            precedence
-        } else {
-            precedence.next()
-        };
-        self.left_flags = local_forbid_in;
-        self.left_context = operator.following_context();
-        self.right_context = self.context.inside_group(self.wrap)
-            & (ExprContext::WRAP_TS_CAST | ExprContext::NO_INSTANTIATION);
-
-        match operator {
-            BinaryishOperator::Logical(LogicalOperator::NullishCoalescing) => {
-                // "??" cannot directly contain "||" or "&&" without
-                // parentheses.
-                let needs_nullish_wrap = |child| {
-                    matches!(
-                        p.ast.expr_data(child),
-                        ExprData::LogicalExpression(logical)
-                            if matches!(
-                                logical.operator(p.ast),
-                                LogicalOperator::And | LogicalOperator::Or
-                            )
-                    )
-                };
-                if needs_nullish_wrap(e.left(p.ast)) {
-                    self.left_level = Precedence::Prefix;
-                }
-                if needs_nullish_wrap(e.right(p.ast)) {
-                    self.right_level = Precedence::Prefix;
-                }
-            }
-            BinaryishOperator::Binary(BinaryOperator::Exponent) => {
-                // The left-hand side of "**" cannot be certain unary
-                // expressions without parentheses.
-                if matches!(
-                    p.ast.expr_data(e.left(p.ast)),
-                    ExprData::UnaryExpression(_)
-                        | ExprData::AwaitExpression(_)
-                        | ExprData::TsTypeAssertion(_)
-                ) {
-                    self.left_level = Precedence::Call;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn visit_right_and_finish(self, p: &mut Printer<'_>) {
-        p.print_space();
-        if self.operator.is_keyword() {
-            p.print_space_before_identifier();
-            p.print(self.operator.as_str());
-            p.print_space();
-        } else {
-            match self.operator {
-                BinaryishOperator::Binary(operator) => {
-                    let operator_code = OperatorCode::Binary(operator);
-                    p.print_operator(operator_code, operator.as_str());
-                }
-                BinaryishOperator::Logical(_) => p.print(self.operator.as_str()),
-            }
-        }
-        if !self.operator.is_keyword() {
-            p.print_space();
-        }
-
-        p.forbid_in = self.flags && !self.wrap;
-        p.print_expr_with_context(self.e.right(p.ast), self.right_level, self.right_context);
-
-        if self.wrap {
-            p.print(")");
-        }
-        p.forbid_in = self.flags;
-    }
-}
-
 impl<'a> Printer<'a> {
     fn init(ast: &'a Ast<'a>, options: Options) -> Self {
         let has_source_map = options.source_map_path.is_some();
@@ -318,7 +219,7 @@ impl<'a> Printer<'a> {
             options,
             js: Vec::with_capacity(ast.source().len()),
             comments,
-            expr_visitor_stack: Vec::new(),
+            binary_stack: Vec::new(),
             builder: make_chunk_builder(line_offset_tables, source_map_hint),
             next_comment: 0,
             next_comment_end,
@@ -395,7 +296,7 @@ impl<'a> Printer<'a> {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn print(&mut self, text: &str) {
         self.js.extend_from_slice(text.as_bytes());
     }
@@ -723,14 +624,14 @@ impl<'a> Printer<'a> {
     #[inline]
     fn print_space(&mut self) {
         if !self.options.minify {
-            self.print(" ");
+            self.js.push(b' ');
         }
     }
 
     #[inline]
     fn print_newline(&mut self) {
         if !self.options.minify {
-            self.print("\n");
+            self.js.push(b'\n');
         }
     }
 
@@ -2533,67 +2434,161 @@ impl<'a> Printer<'a> {
         self.print_operator(OperatorCode::TsNonNull, "!");
     }
 
-    fn print_binaryish(&mut self, e: Binaryish, level: Precedence, context: ExprContext) {
-        // Binary-expression printing is iterative instead of recursive to
-        // avoid overflowing the call stack for deeply nested ASTs.
-        let operator = e.operator(self.ast);
-        let mut visitor = BinaryExprVisitor {
-            e,
-            level,
-            flags: self.forbid_in,
-            context,
-            left_level: Precedence::Lowest,
-            left_flags: false,
-            left_context: ExprContext::empty(),
-            operator,
-            wrap: false,
-            right_level: Precedence::Lowest,
-            right_context: ExprContext::empty(),
-        };
-
-        // Use a single stack to reduce allocation overhead.
-        let stack_bottom = self.expr_visitor_stack.len();
-
+    fn print_binaryish(
+        &mut self,
+        mut e: Binaryish,
+        mut level: Precedence,
+        mut context: ExprContext,
+    ) {
+        // Follow the left spine iteratively. Only unfinished right operands
+        // need space on the stack.
+        let stack_bottom = self.binary_stack.len();
         loop {
-            visitor.prepare(self);
+            let (left, operator, right) = e.parts(self.ast);
+            let precedence = operator.precedence();
+            let forbid_in = self.forbid_in;
+            let wrap = level > precedence
+                || (forbid_in && operator == BinaryishOperator::Binary(BinaryOperator::In))
+                || (operator == BinaryishOperator::Binary(BinaryOperator::LessThan)
+                    && context.contains(ExprContext::WRAP_TS_COMPARISON)
+                    && self.ast.is_ts());
+            if wrap {
+                self.js.push(b'(');
+                self.forbid_in = false;
+            }
 
-            let left = visitor.e.left(self.ast);
-            let left_binaryish = match self.ast.expr_data(left) {
-                ExprData::BinaryExpression(e) => Some(Binaryish::Binary(e)),
-                ExprData::LogicalExpression(e) => Some(Binaryish::Logical(e)),
-                _ => None,
+            let left_data = self.ast.expr_data(left);
+            let (left_level, right_level) =
+                self.binary_operand_levels(operator, precedence, left_data, right);
+            let right_context = context.inside_group(wrap)
+                & (ExprContext::WRAP_TS_CAST
+                    | ExprContext::NO_INSTANTIATION
+                    | ExprContext::WRAP_TS_COMPARISON);
+            let frame = BinaryFrame {
+                right,
+                operator,
+                forbid_in,
+                wrap,
+                right_level,
+                right_context,
             };
-            let Some(left_binaryish) = left_binaryish else {
-                self.print_expr_with_context(left, visitor.left_level, visitor.left_context);
-                visitor.visit_right_and_finish(self);
-                break;
+            level = left_level;
+            context = operator.following_context();
+            e = match left_data {
+                ExprData::BinaryExpression(e) => Binaryish::Binary(e),
+                ExprData::LogicalExpression(e) => Binaryish::Logical(e),
+                _ => {
+                    self.print_expr_with_context(left, level, context);
+                    self.finish_binary(frame);
+                    break;
+                }
             };
-
             self.print_expr_leading_comments(left);
-
-            // Only allocate heap memory on the stack for nested binary-ish
-            // expressions.
-            self.expr_visitor_stack.push(visitor);
-            visitor = BinaryExprVisitor {
-                e: left_binaryish,
-                level: visitor.left_level,
-                flags: visitor.left_flags,
-                context: visitor.left_context,
-                left_level: Precedence::Lowest,
-                left_flags: false,
-                left_context: ExprContext::empty(),
-                operator: visitor.operator,
-                wrap: false,
-                right_level: Precedence::Lowest,
-                right_context: ExprContext::empty(),
-            };
+            self.binary_stack.push(frame);
         }
 
-        // Process all binary operations from the deepest-visited node back
-        // toward our original top-level binary operation.
-        while self.expr_visitor_stack.len() > stack_bottom {
-            let visitor = self.expr_visitor_stack.pop().unwrap();
-            visitor.visit_right_and_finish(self);
+        while self.binary_stack.len() > stack_bottom {
+            let frame = self.binary_stack.pop().unwrap();
+            self.finish_binary(frame);
+        }
+    }
+
+    fn binary_operand_levels(
+        &self,
+        operator: BinaryishOperator,
+        level: Precedence,
+        left: ExprData,
+        right: Expr,
+    ) -> (Precedence, Precedence) {
+        match operator {
+            BinaryishOperator::Logical(LogicalOperator::NullishCoalescing) => {
+                // `??` cannot directly contain `||` or `&&`.
+                let operand = |data: ExprData, normal| {
+                    if matches!(data, ExprData::LogicalExpression(e)
+                        if matches!(e.operator(self.ast), LogicalOperator::And | LogicalOperator::Or))
+                    {
+                        Precedence::Prefix
+                    } else {
+                        normal
+                    }
+                };
+                (
+                    operand(left, level),
+                    operand(self.ast.expr_data(right), level.next()),
+                )
+            }
+            BinaryishOperator::Binary(BinaryOperator::Exponent) => {
+                // Exponentiation associates to the right and disallows unary left operands.
+                let lhs = if matches!(
+                    left,
+                    ExprData::UnaryExpression(_)
+                        | ExprData::AwaitExpression(_)
+                        | ExprData::TsTypeAssertion(_)
+                ) {
+                    Precedence::Call
+                } else {
+                    level.next()
+                };
+                (lhs, level)
+            }
+            // Without a group, TypeScript can read `(a < b) > (c || d)` as a generic call.
+            BinaryishOperator::Binary(BinaryOperator::GreaterThan)
+                if matches!(left, ExprData::BinaryExpression(b) if b.operator(self.ast) == BinaryOperator::LessThan)
+                    && self.ast.is_ts()
+                    && !self.rejects_type_arguments(right) =>
+            {
+                (level.next(), level.next())
+            }
+            _ => (level, level.next()),
+        }
+    }
+
+    // A newline that moves from before `>` to after it may turn two
+    // comparisons into an instantiation followed by a new statement.
+    #[cold]
+    fn print_comments_before_gt(&mut self, right: Expr) {
+        let start = right.span(self.ast).start;
+        let before_gt = self.comments[self.next_comment..]
+            .iter()
+            .take_while(|comment| comment.span.end <= start)
+            .find(|comment| {
+                self.ast
+                    .source()
+                    .get(comment.span.end as usize..start as usize)
+                    .is_some_and(|text| text.trim_start().starts_with('>'))
+            });
+        if let Some(comment) = before_gt {
+            self.print_comments_before(comment.span.end, false, true);
+        } else {
+            self.print_space();
+        }
+    }
+
+    fn finish_binary(&mut self, frame: BinaryFrame) {
+        if frame.operator == BinaryishOperator::Binary(BinaryOperator::GreaterThan)
+            && self.next_comment_end != u32::MAX
+            && self.ast.is_ts()
+            && self.next_comment_end <= frame.right.span(self.ast).start
+        {
+            self.print_comments_before_gt(frame.right);
+        } else {
+            self.print_space();
+        }
+        match frame.operator {
+            BinaryishOperator::Binary(op @ (BinaryOperator::In | BinaryOperator::Instanceof)) => {
+                self.print_space_before_identifier();
+                self.print(op.as_str());
+            }
+            BinaryishOperator::Binary(op) => {
+                self.print_operator(OperatorCode::Binary(op), op.as_str())
+            }
+            BinaryishOperator::Logical(op) => self.print(op.as_str()),
+        }
+        self.print_space();
+        self.print_expr_with_context(frame.right, frame.right_level, frame.right_context);
+        if frame.wrap {
+            self.js.push(b')');
+            self.forbid_in = frame.forbid_in;
         }
     }
 
@@ -2824,6 +2819,46 @@ impl<'a> Printer<'a> {
         if wrap {
             self.print(")");
         }
+    }
+
+    // A sign rejects type arguments even after a newline. An ordinary
+    // value does so only on the same line. Be conservative with comments
+    // that have not been printed yet.
+    fn rejects_type_arguments(&self, expr: Expr) -> bool {
+        let data = self.ast.expr_data(expr);
+        if let ExprData::UnaryExpression(unary) = data {
+            return matches!(
+                unary.operator(self.ast),
+                UnaryOperator::Positive | UnaryOperator::Negate
+            );
+        }
+        if self.next_comment_end <= expr.span(self.ast).start {
+            return false;
+        }
+        match data {
+            ExprData::IdentifierReference(id) => !matches!(
+                self.ast.get_utf8(id.name(self.ast)),
+                "" | "as" | "satisfies" | "in" | "instanceof"
+            ),
+            ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_) => true,
+            // Strings may print as templates, and regexps start with `/`.
+            ExprData::RegExpLiteral(_) | ExprData::StringLiteral(_) => false,
+            _ => Self::simple_ts_operand(data),
+        }
+    }
+
+    fn simple_ts_operand(data: ExprData) -> bool {
+        matches!(
+            data,
+            ExprData::IdentifierReference(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::ThisExpression(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::RegExpLiteral(_)
+        )
     }
 
     fn print_arguments(&mut self, args: SubRange<Argument>, close_offset: u32) {

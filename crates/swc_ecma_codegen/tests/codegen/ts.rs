@@ -69,6 +69,36 @@ fn expect_round_trip(source: &str, lang: Lang, pretty: &str, compact: &str) {
 }
 
 #[test]
+fn test_comparison_grouping() {
+    for lang in [Lang::Ts, Lang::Tsx] {
+        let expect =
+            |source, compact| expect_round_trip(source, lang, &format!("{source}\n"), compact);
+
+        expect("(a < b) > (c || d);", "(a<b)>(c||d);");
+
+        expect("(a < b) > as;", "(a<b)>as;");
+
+        expect("(a < b) > `x`;", "(a<b)>`x`;");
+
+        expect("a < b > c;", "a<b>c;");
+
+        expect(r#"a < (b > "hi\n");"#, "a<(b>`hi\n`);");
+
+        expect("a < (b // note\n> value);", "a<(b// note\n>value);");
+
+        expect("(a < b) | c > (d || e);", "(a<b)|c>(d||e);");
+
+        expect("a < ((c, d) > (() => e));", "a<((c,d)>(()=>e));");
+
+        expect("a < [(c, d) > (x || y)];", "a<[(c,d)>(x||y)];");
+
+        expect("a < ((c ? d : e) > (() => g));", "a<((c?d:e)>(()=>g));");
+
+        expect("a < ((c = d) > (() => g));", "a<((c=d)>(()=>g));");
+    }
+}
+
+#[test]
 fn test_class_heritage() {
     for lang in [Lang::Js, Lang::Ts, Lang::Tsx] {
         expect_round_trip(
