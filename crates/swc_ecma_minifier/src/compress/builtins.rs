@@ -144,10 +144,11 @@ impl Compressor {
         let ExprData::IdentifierReference(ident) = ast.expr_data(callee) else {
             return None;
         };
-        if !self.candidates.constructors.contains(callee.node_id()) {
+        let name = ident.name(ast);
+        if name.len() < 5 || !self.candidates.constructors.contains(callee.node_id()) {
             return None;
         }
-        constructor_index(ast.get_utf8(ident.name(ast)).as_bytes())
+        constructor_index(ast.get_utf8(name).as_bytes())
     }
 
     #[inline]
@@ -156,9 +157,10 @@ impl Compressor {
         let ExprData::IdentifierReference(ident) = ast.expr_data(callee) else {
             return false;
         };
-        self.candidates.constructors.contains(callee.node_id())
-            && ident.name(ast).len() == 6
-            && ast.get_utf8(ident.name(ast)) == "Object"
+        let name = ident.name(ast);
+        name.len() == 6
+            && self.candidates.constructors.contains(callee.node_id())
+            && ast.get_utf8(name) == "Object"
     }
 
     /// Simplifies a `new` expression on an unshadowed global constructor from
@@ -261,7 +263,8 @@ impl Compressor {
         let inner = skip_parentheses(ast, callee);
         match ast.expr_data(inner) {
             ExprData::IdentifierReference(ident) => {
-                if !self.candidates.constructors.contains(inner.node_id())
+                if ident.name(ast).len() < 5
+                    || !self.candidates.constructors.contains(inner.node_id())
                     || call.type_arguments(ast).is_some()
                 {
                     return None;

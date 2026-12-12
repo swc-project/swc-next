@@ -323,6 +323,10 @@ struct Candidates {
     two_use_functions: IdSet<NodeId>,
     /// Reads in `globals` or `inlined`, which most reads are not.
     replaced: IdSet<NodeId>,
+    /// Whether `replaced` contains any `MemberExpression` nodes (from chain
+    /// `defines`), so `MemberExpression` traversal can skip `replaced` probes
+    /// in the common case.
+    has_replaced_members: bool,
     /// Bindings of `const` declarations that cannot become `let`.
     kept_consts: IdSet<NodeId>,
     /// The parameters that each function keeps, by function node.
@@ -850,6 +854,7 @@ impl Candidates {
             for (node, constant) in defines.chain_reads(ast, &chain_roots) {
                 candidates.globals.insert(node, constant);
                 candidates.replaced.insert(node);
+                candidates.has_replaced_members = true;
             }
         }
         // User constants that writes and `delete` operands keep. Writes to
@@ -2361,6 +2366,7 @@ fn binding_name(ast: &Ast<'_>, pattern: BindingPattern) -> Option<AstUtf8> {
 /// changed: expands `{ a }` when its value no longer matches its key, and
 /// emits `{ a }` for `{ a: a }` when `allow_shorthand` is true (excluding
 /// `{ __proto__: __proto__ }`, which sets the prototype).
+#[inline]
 fn update_shorthand(ast: &mut Ast<'_>, node: ObjectProperty, allow_shorthand: bool) {
     let matching_key = if !node.computed(ast)
         && !node.method(ast)
@@ -2368,10 +2374,11 @@ fn update_shorthand(ast: &mut Ast<'_>, node: ObjectProperty, allow_shorthand: bo
         && let (PropertyKeyData::IdentifierName(key), ExprData::IdentifierReference(value)) = (
             ast.property_key_data(node.key(ast)),
             ast.expr_data(node.value(ast)),
-        )
-        && ast.get_utf8(key.name(ast)) == ast.get_utf8(value.name(ast))
-    {
-        Some(key.name(ast))
+        ) {
+        let key_name = key.name(ast);
+        let value_name = value.name(ast);
+        (key_name.len() == value_name.len() && ast.get_utf8(key_name) == ast.get_utf8(value_name))
+            .then_some(key_name)
     } else {
         None
     };
@@ -2381,7 +2388,7 @@ fn update_shorthand(ast: &mut Ast<'_>, node: ObjectProperty, allow_shorthand: bo
         }
     } else if allow_shorthand
         && let Some(key_name) = matching_key
-        && ast.get_utf8(key_name) != "__proto__"
+        && (key_name.len() != 9 || ast.get_utf8(key_name) != "__proto__")
     {
         node.set_shorthand(ast, true);
     }
@@ -2390,7 +2397,10 @@ fn update_shorthand(ast: &mut Ast<'_>, node: ObjectProperty, allow_shorthand: bo
 /// Whether a shorthand property's key still spells `name`.
 fn key_is(ast: &Ast<'_>, key: PropertyKey, name: Option<AstUtf8>) -> bool {
     matches!(ast.property_key_data(key), PropertyKeyData::IdentifierName(key)
-        if name.is_some_and(|name| ast.get_utf8(name) == ast.get_utf8(key.name(ast))))
+    if name.is_some_and(|name| {
+        let key_name = key.name(ast);
+        name.len() == key_name.len() && ast.get_utf8(name) == ast.get_utf8(key_name)
+    }))
 }
 
 impl Compressor {
@@ -5329,7 +5339,8 @@ impl Compressor {
                     properties::member(ast, member);
                 }
                 let optional = member.optional(ast);
-                let replacement = if self.candidates.replaced.contains(node.node_id())
+                let replacement = if self.candidates.has_replaced_members
+                    && self.candidates.replaced.contains(node.node_id())
                     && let Some(replacement) = self.global(ast, node)
                 {
                     Some(replacement)
@@ -5366,10 +5377,14 @@ impl Compressor {
                     return Some(undefined(ast, node.span(ast)));
                 }
                 let mut callee = call.callee(ast);
-                if !self.candidates.trimmed_args.is_empty()
+                let mut arguments = call.arguments(ast);
+                if !arguments.is_empty()
+                    && !self.candidates.trimmed_args.is_empty()
+                    && !matches!(ast.expr_data(callee), ExprData::MemberExpression(_))
                     && let Some(&trimmed) = self.candidates.trimmed_args.get(&id)
                 {
                     parameters::trim_args(ast, call, trimmed);
+                    arguments = call.arguments(ast);
                 }
                 if let Some(replacement) =
                     self.traverse_expr(ast, callee, REFERENCE_POSITION | KEPT_MEMBER)
@@ -5377,7 +5392,6 @@ impl Compressor {
                     call.set_callee(ast, replacement);
                     callee = replacement;
                 }
-                let arguments = call.arguments(ast);
                 if !arguments.is_empty() {
                     self.walk_arguments(ast, arguments);
                 }
@@ -5392,33 +5406,54 @@ impl Compressor {
                 }
                 let replacement = match callee_data {
                     ExprData::MemberExpression(member) => {
-                        if self.options.pristine_globals && !call.optional(ast) {
-                            let math = if self.candidates.has_math_reads {
-                                self.compress_math_call(ast, node, call)
-                            } else {
-                                None
-                            };
-                            math.or_else(|| {
-                                if self.options.evaluate && !self.candidates.string_prototype_used {
-                                    self.compress_string_call(ast, node, call)
-                                } else {
-                                    None
-                                }
-                            })
-                            .or_else(|| {
-                                if self.options.evaluate
-                                    && !self.candidates.array_prototype_used
-                                    && matches!(
-                                        ast.expr_data(member.object(ast)),
-                                        ExprData::ArrayExpression(_)
-                                            | ExprData::ParenthesizedExpression(_)
-                                    )
+                        if self.options.pristine_globals
+                            && !call.optional(ast)
+                            && !member.optional(ast)
+                        {
+                            let mut receiver = member.object(ast);
+                            let mut receiver_data = ast.expr_data(receiver);
+                            while let ExprData::ParenthesizedExpression(parenthesized) =
+                                receiver_data
+                            {
+                                receiver = parenthesized.expression(ast);
+                                receiver_data = ast.expr_data(receiver);
+                            }
+                            match receiver_data {
+                                ExprData::IdentifierReference(ident)
+                                    if self.candidates.has_math_reads
+                                        && ident.name(ast).len() == 4
+                                        && self
+                                            .candidates
+                                            .math_reads
+                                            .contains(receiver.node_id()) =>
                                 {
-                                    self.compress_array_join(ast, node, call)
-                                } else {
-                                    None
+                                    self.compress_math_member_call(ast, node, call, member)
                                 }
-                            })
+                                ExprData::StringLiteral(literal)
+                                    if self.options.evaluate
+                                        && !self.candidates.string_prototype_used =>
+                                {
+                                    self.compress_string_literal_call(
+                                        ast, node, call, member, receiver, literal,
+                                    )
+                                }
+                                ExprData::TemplateLiteral(_)
+                                    if self.options.evaluate
+                                        && self.options.target >= 2015
+                                        && !self.candidates.string_prototype_used =>
+                                {
+                                    self.compress_template_concat_call(
+                                        ast, node, call, member, receiver,
+                                    )
+                                }
+                                ExprData::ArrayExpression(array)
+                                    if self.options.evaluate
+                                        && !self.candidates.array_prototype_used =>
+                                {
+                                    self.compress_array_join_member(ast, node, call, member, array)
+                                }
+                                _ => None,
+                            }
                         } else {
                             None
                         }
@@ -5426,6 +5461,7 @@ impl Compressor {
                     ExprData::IdentifierReference(ident) => {
                         if self.options.pristine_globals
                             && !call.optional(ast)
+                            && ident.name(ast).len() >= 5
                             && self
                                 .candidates
                                 .constructors
@@ -5992,7 +6028,10 @@ impl Compressor {
                     // Without `keep_fargs`, the unused parameters of an arrow function
                     // are removed, but not those of a method. Run before uncomputing so
                     // `{ ["__proto__"]() { return 1 } }` still becomes `["__proto__"]:()=>1`.
-                    if self.options.arrows && self.options.keep_fargs && self.options.target >= 2015
+                    if self.options.arrows
+                        && self.options.keep_fargs
+                        && self.options.target >= 2015
+                        && prop.method(ast)
                     {
                         method_to_arrow(ast, prop, self.options.target);
                     }
@@ -6896,7 +6935,9 @@ impl Compressor {
             }
             ExprData::IdentifierReference(_) => self.global(ast, node),
             ExprData::MemberExpression(member) => {
-                if let Some(replacement) = self.global(ast, node) {
+                if self.candidates.has_replaced_members
+                    && let Some(replacement) = self.global(ast, node)
+                {
                     Some(replacement)
                 } else if self.options.evaluate && !member.optional(ast) {
                     self.fold_member(ast, node, member, flags)

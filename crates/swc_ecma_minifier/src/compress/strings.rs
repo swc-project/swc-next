@@ -21,8 +21,9 @@ use swc_next_allocator::{
     wtf8::{Wtf8, Wtf8Buf},
 };
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, Ast, BinaryExpression, BinaryOperator, CallExpression, Expr, ExprData,
-    GetSpan, MemberExpression, PropertyKeyData, SubRange, TemplateLiteral,
+    Argument, ArgumentData, ArrayExpression, Ast, BinaryExpression, BinaryOperator, CallExpression,
+    Expr, ExprData, GetSpan, MemberExpression, PropertyKeyData, StringLiteral, SubRange,
+    TemplateLiteral,
 };
 
 use super::{
@@ -572,12 +573,30 @@ impl Compressor {
         if member.optional(ast) {
             return None;
         }
-        let method = calls::property_name(ast, member)?;
         let receiver = skip_parentheses(ast, member.object(ast));
+        match ast.expr_data(receiver) {
+            ExprData::StringLiteral(literal) => {
+                self.compress_string_literal_call(ast, node, call, member, receiver, literal)
+            }
+            ExprData::TemplateLiteral(_) if self.options.target >= 2015 => {
+                self.compress_template_concat_call(ast, node, call, member, receiver)
+            }
+            _ => None,
+        }
+    }
 
+    pub(super) fn compress_string_literal_call(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        member: MemberExpression,
+        receiver: Expr,
+        literal: StringLiteral,
+    ) -> Option<Expr> {
+        let method = calls::property_name(ast, member)?;
         if method == "concat" {
-            if let Some(folded) =
-                self.fold_constant_string_method(ast, node, call, receiver, method)
+            if let Some(folded) = self.fold_constant_string_method(ast, node, call, literal, method)
             {
                 return Some(folded);
             }
@@ -586,8 +605,21 @@ impl Compressor {
             }
             return None;
         }
+        self.fold_constant_string_method(ast, node, call, literal, method)
+    }
 
-        self.fold_constant_string_method(ast, node, call, receiver, method)
+    pub(super) fn compress_template_concat_call(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        member: MemberExpression,
+        receiver: Expr,
+    ) -> Option<Expr> {
+        if calls::property_name(ast, member) != Some("concat") {
+            return None;
+        }
+        self.concat_to_template(ast, node, call, receiver)
     }
 
     /// Folds `[...].join(sep)` on array literals when `Array.prototype` is
@@ -613,7 +645,7 @@ impl Compressor {
         else {
             return None;
         };
-        if member.optional(ast) || calls::property_name(ast, member) != Some("join") {
+        if member.optional(ast) {
             return None;
         }
         let ExprData::ArrayExpression(array) =
@@ -621,6 +653,20 @@ impl Compressor {
         else {
             return None;
         };
+        self.compress_array_join_member(ast, node, call, member, array)
+    }
+
+    pub(super) fn compress_array_join_member(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        member: MemberExpression,
+        array: ArrayExpression,
+    ) -> Option<Expr> {
+        if calls::property_name(ast, member) != Some("join") {
+            return None;
+        }
         let arguments = call.arguments(ast);
         let (sep, sep_cost, drop_default_arg) = match arguments.len() {
             0 => (Wtf8Buf::from_str(","), 0usize, false),
@@ -787,12 +833,9 @@ impl Compressor {
         ast: &mut Ast<'_>,
         node: Expr,
         call: CallExpression,
-        receiver: Expr,
+        literal: StringLiteral,
         method: &str,
     ) -> Option<Expr> {
-        let ExprData::StringLiteral(literal) = ast.expr_data(receiver) else {
-            return None;
-        };
         if !matches!(
             method,
             "charAt"

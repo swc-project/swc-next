@@ -17,7 +17,7 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
+    ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan, MemberExpression,
 };
 
 use super::{
@@ -107,14 +107,23 @@ impl Compressor {
         if member.optional(ast) {
             return None;
         }
-        let ExprData::IdentifierReference(receiver) =
-            ast.expr_data(skip_parentheses(ast, member.object(ast)))
-        else {
+        let receiver = skip_parentheses(ast, member.object(ast));
+        let ExprData::IdentifierReference(ident) = ast.expr_data(receiver) else {
             return None;
         };
-        if !self.candidates.math_reads.contains(receiver.node_id()) {
+        if ident.name(ast).len() != 4 || !self.candidates.math_reads.contains(receiver.node_id()) {
             return None;
         }
+        self.compress_math_member_call(ast, node, call, member)
+    }
+
+    pub(super) fn compress_math_member_call(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        member: MemberExpression,
+    ) -> Option<Expr> {
         let method = calls::property_name(ast, member)?;
         let arguments = call.arguments(ast);
 
