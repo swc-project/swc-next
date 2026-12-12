@@ -149,17 +149,20 @@ pub struct JsCompressConfig {
     pub arrows: Option<bool>,
     /// Remove empty statements and unnecessary blocks.
     pub blocks: Option<bool>,
-    /// Shorten boolean literals.
+    /// Shorten boolean literals, truthiness contexts, negations, and boolean
+    /// conditionals.
     pub booleans: Option<bool>,
     /// Move single-use local values and assignments into their next read.
     pub collapse_vars: Option<bool>,
     /// Shorten comparisons whose operand types permit it.
     pub comparisons: Option<bool>,
-    /// Shorten conditional statements and expressions.
+    /// Shorten conditional statements and expressions, including `?.`/`??`
+    /// (ES2020) and logical assignments (ES2021).
     pub conditionals: Option<bool>,
-    /// Change `const` declarations that nothing assigns to `let`.
+    /// Change never-reassigned `const` declarations to `let` at ES2015+.
     pub const_to_let: Option<bool>,
-    /// Remove code that a constant condition never runs.
+    /// Remove unreachable branches of constant conditions and statements after
+    /// jumps, keeping hoisted `var` names.
     pub dead_code: Option<bool>,
     /// Constants that replace reads of global names and property chains,
     /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
@@ -186,15 +189,18 @@ pub struct JsCompressConfig {
     /// Replace `var` declarations in functions with assignments when that
     /// is shorter. Defaults to false.
     pub hoist_vars: Option<bool>,
-    /// Shorten conditional returns and remove redundant trailing returns.
+    /// Shorten conditional returns, tail jumps (`return void 0`, trailing
+    /// `return;`/`continue;`/`break;`), and adjacent identical `switch` cases.
     pub if_return: Option<bool>,
-    /// Remove trailing parameters of immediately called function
-    /// expressions that are unused or receive no argument.
+    /// Drop unused or unpassed IIFE parameters (including unused middle
+    /// parameters) and unused pure call arguments.
     pub iife_params: Option<bool>,
-    /// Replace calls of functions that only return a value with the value.
+    /// Inline calls to single-return functions, void-body IIFEs, and trivial
+    /// wrapper functions.
     pub inline: Option<bool>,
-    /// Join adjacent declarations of the same kind, and move uninitialized
-    /// `var` declarations of a function to its first `var` declaration.
+    /// Join adjacent declarations of the same kind, move `var` into a
+    /// following `for` init, and hoist uninitialized `var` names to the first
+    /// `var` in a function.
     pub join_vars: Option<bool>,
     /// Keep the unused names of class expressions, and keep anonymous classes
     /// in the bindings that name them. Mangling still shortens these names
@@ -213,8 +219,9 @@ pub struct JsCompressConfig {
     pub loops: Option<bool>,
     /// Negate immediately invoked function expressions in statement position.
     pub negate_iife: Option<bool>,
-    /// Assume standard global constructors, and call those that behave the
-    /// same without `new`.
+    /// Assume standard global constructors, built-in namespaces, and built-in
+    /// prototypes are unmodified to simplify builtin calls and move values past
+    /// standard global reads.
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,
@@ -234,7 +241,9 @@ pub struct JsCompressConfig {
     /// Remove unused top-level declarations and inline top-level constants.
     /// Exported bindings are kept. Defaults to false.
     pub top_level: Option<bool>,
-    /// Remove unused variables whose initializers have no side effects.
+    /// Remove unused local declarations, unused function/class expression
+    /// names, unused `catch` bindings (ES2019), and write-only `var`s,
+    /// preserving initializer side effects.
     pub unused: Option<bool>,
 }
 
@@ -368,8 +377,9 @@ pub struct JsManglePropsConfig {
     pub regex: Option<String>,
     /// Property names that are never mangled.
     pub reserved: Option<Vec<String>>,
-    /// Mangle the names of properties of undeclared globals, `import.meta`,
-    /// imports, and `import()` results too. Defaults to false.
+    /// Mangle properties of undeclared globals, `import.meta`, imports,
+    /// `require()`/`import()` results, classes extending them, and top-level
+    /// `this` too. Defaults to false.
     pub undeclared: Option<bool>,
 }
 

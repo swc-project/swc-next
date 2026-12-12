@@ -49,19 +49,12 @@ pub struct MangleOptions {
 
 /// Settings for property name mangling.
 ///
-/// Renames statically accessed property names (dot access, object/class keys,
-/// destructuring, `"b" in a`, `Object`/`Reflect` helpers, legacy
-/// `Object.prototype` accessors, and `JSON.stringify` replacer arrays).
-///
-/// # Safety caveats
-///
-/// - Only safe when the program never computes a mangled property name
-///   (`a[name]`) or reads it from external data (e.g. parsed JSON).
-/// - Builtins, `with`-object lookups, and properties of undeclared globals or
-///   imports are kept by default; other names exchanged with external code
-///   must be listed in `reserved` or excluded with `regex`.
-/// - No name cache is shared across separate minification runs; minify shared
-///   chunks together or reserve shared property names.
+/// Renames statically accessed property names, object/class keys,
+/// destructuring keys, `"b" in a`, `Object`/`Reflect` helpers, legacy
+/// `Object.prototype` accessors, and `JSON.stringify` replacer arrays.
+/// Safe only when mangled names are never computed (`a[name]`) or exchanged
+/// with external code without reserving them or excluding them with `regex`;
+/// no name cache is shared across runs.
 #[derive(Clone, Debug, Default)]
 pub struct PropertyMangleOptions {
     /// Also mangle DOM and JavaScript builtin property names (`constructor`
@@ -118,18 +111,15 @@ pub struct CompressOptions {
     /// to `a != b`, `a === null || a === void 0` to `a == null`, and `typeof`
     /// constant operand order (`"b" == typeof a`). Enabled by default.
     pub comparisons: bool,
-    /// Rewrite never-reassigned `const` declarations to `let` (excluding
-    /// exports, global script bindings, and `eval`/`with` scopes). Enabled by
-    /// default.
-    pub const_to_let: bool,
     /// Rewrite `if` statements and conditional expressions to shorter forms
     /// (`if (a) b()` -> `a && b()`, `if (a) return b; else return c` ->
-    /// `return a ? b : c`). Enabled by default, including optional chaining and nullish
-    /// coalescing at ES2020 and logical assignments at ES2021.
+    /// `return a ? b : c`), including `?.`/`??` (ES2020) and logical
+    /// assignments (ES2021). Enabled by default.
     pub conditionals: bool,
-    /// Remove redundant `"use strict"` directives in already-strict code.
+    /// Rewrite never-reassigned `const` declarations to `let` at ES2015+
+    /// (excluding exports, global script bindings, and `eval`/`with` scopes).
     /// Enabled by default.
-    pub directives: bool,
+    pub const_to_let: bool,
     /// Remove unreachable branches of constant conditions and statements after
     /// jumps, keeping hoisted `var` names. Enabled by default.
     pub dead_code: bool,
@@ -137,14 +127,18 @@ pub struct CompressOptions {
     /// `process.env.NODE_ENV`). Takes precedence over `global_defs`. Empty by
     /// default.
     pub defines: BTreeMap<String, DefineValue>,
+    /// Remove redundant `"use strict"` directives in already-strict code.
+    /// Enabled by default.
+    pub directives: bool,
     /// Replace unshadowed `console.*` calls with `void 0` without evaluating
     /// arguments. Disabled by default.
     pub drop_console: bool,
     /// Remove `debugger` statements. Enabled by default.
     pub drop_debugger: bool,
-    /// Fold constant operator expressions (`1 + 2` -> `3`, `"a" + "b"` ->
-    /// `"ab"`), constant template literals when shorter, and reads of known
-    /// array and object literal properties. Enabled by default.
+    /// Fold constant operator, string, array-join, `RegExp`, `Math`, and
+    /// `Number` expressions, constant template literals, literal member reads,
+    /// and compound self-assignments (`x = x + y` -> `x += y`). Enabled by
+    /// default.
     pub evaluate: bool,
     /// Shorten unshadowed global constants `undefined`, `Infinity`, and `NaN`.
     /// Enabled by default.
@@ -158,16 +152,17 @@ pub struct CompressOptions {
     /// `var a = 1, c; b(), c = 2`). Often increases gzip size. Disabled by
     /// default.
     pub hoist_vars: bool,
-    /// Shorten returns and tail jumps (`if (a) return b; return c` ->
-    /// `return a ? b : c`, `return void 0` -> `return`, trailing `return;`,
-    /// `continue;`, and `break;`). Enabled by default.
+    /// Shorten returns, tail jumps, and adjacent identical `switch` cases
+    /// (`if (a) return b; return c` -> `return a ? b : c`, `return void 0` ->
+    /// `return`, trailing `return;`, `continue;`, and `break;`). Enabled by
+    /// default.
     pub if_return: bool,
-    /// Drop unused or unpassed trailing parameters of immediately invoked
-    /// function expressions. Enabled by default.
+    /// Drop unused or unpassed IIFE parameters (including unused middle
+    /// parameters) and unused pure call arguments. Enabled by default.
     pub iife_params: bool,
-    /// Inline calls to functions that only return a value
-    /// (`(function(a) { return a.b; })(c)` -> `c.b`). Respects
-    /// `/* #__NOINLINE__ */`. Enabled by default.
+    /// Inline calls to single-return functions, void-body IIFEs, and trivial
+    /// wrapper functions (`(function(a) { return a.b; })(c)` -> `c.b`).
+    /// Respects `/* #__NOINLINE__ */`. Enabled by default.
     pub inline: bool,
     /// Join adjacent `var`/`let`/`const` declarations of the same kind, move
     /// `var` into a following `for` init, and hoist uninitialized `var` names
@@ -192,12 +187,10 @@ pub struct CompressOptions {
     /// Negate IIFE expression statements (`(function(){})()` ->
     /// `!function(){}()`). Enabled by default.
     pub negate_iife: bool,
-    /// Assume standard global constructors are unmodified to simplify `new`
-    /// and builtin calls (`new Error(a)` -> `Error(a)`, `new Array(0)` ->
-    /// `[]`, `new Uint32Array(0)` -> `new Uint32Array`, `Object(a.b)(x)` ->
-    /// `(0, a.b)(x)`) and allow `collapse_vars` to move values past standard
-    /// global reads. Also assume pristine built-in prototypes when removing
-    /// writes to unused local functions. Enabled by default.
+    /// Assume standard global constructors, built-in namespaces (`Math`,
+    /// `Number`, `String`, `RegExp`), and built-in prototypes are unmodified
+    /// to simplify builtin calls and allow `collapse_vars` to move values past
+    /// standard global reads. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten ASCII string, canonical integer, and constant computed property
     /// keys (`a["b"]` -> `a.b`, `a["404"]` -> `a[404]`, `{ ["a"]: b }` ->
@@ -288,8 +281,8 @@ impl CompressOptions {
             conditionals: false,
             const_to_let: false,
             dead_code: false,
-            directives: false,
             defines: BTreeMap::new(),
+            directives: false,
             drop_console: false,
             drop_debugger: false,
             evaluate: false,

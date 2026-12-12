@@ -29,7 +29,7 @@ use super::{
     conditionals::not,
     is_undefined_string,
     types::{PrimitiveType, primitive_type},
-    value::{Value, skip_parentheses},
+    value::{Value, skip_parentheses, string_literal},
 };
 
 /// The values that a comparison with `null` or `undefined` matches.
@@ -208,9 +208,7 @@ impl Compressor {
             } else {
                 start_of(ast, typeof_operand)
             };
-            let value = ast.add_wtf8(Wtf8::from_str("u"));
-            let raw = ast.empty_utf8();
-            let u = Expr::StringLiteral(ast.string_literal(span, value, raw));
+            let u = string_literal(ast, span, Wtf8::from_str("u"));
             binary.set_left(ast, u);
         } else if left != string {
             move_before(ast, string, typeof_operand);
@@ -588,5 +586,128 @@ fn trailing_typeof_object(
             }
             _ => return None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{minify_no_mangle, minify_stable, no_mangle};
+    use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn typeof_object_null_checks() {
+        let output = minify_no_mangle("function f(x){return \"object\"==typeof x&&x!==null}");
+        assert_eq!(output, "function f(x){return\"object\"==typeof x&&!!x}");
+
+        let output = minify_no_mangle("function f(x){return typeof x===\"object\"&&x!==null}");
+        assert_eq!(output, "function f(x){return\"object\"==typeof x&&!!x}");
+
+        let output = minify_no_mangle("function f(x){if(typeof x===\"object\"&&x!==null)a()}");
+        assert_eq!(output, "function f(x){\"object\"==typeof x&&x&&a()}");
+
+        let output = minify_no_mangle("function f(x){return typeof x!==\"object\"||x===null}");
+        assert_eq!(output, "function f(x){return\"object\"!=typeof x||!x}");
+
+        let output = minify_no_mangle("function f(x){return typeof x===\"object\"&&x!=null}");
+        assert_eq!(output, "function f(x){return\"object\"==typeof x&&!!x}");
+
+        let output = minify_no_mangle("function f(x){return typeof x!==\"object\"||x==null}");
+        assert_eq!(output, "function f(x){return\"object\"!=typeof x||!x}");
+
+        let output = minify_no_mangle("function f(a,x){return a&&typeof x===\"object\"&&x!==null}");
+        assert_eq!(
+            output,
+            "function f(a,x){return a&&\"object\"==typeof x&&!!x}"
+        );
+
+        let output = minify_no_mangle("function f(x){return typeof x===\"object\"&&a()&&x!==null}");
+        assert_eq!(
+            output,
+            "function f(x){return\"object\"==typeof x&&a()&&x!==null}"
+        );
+
+        let output = minify_no_mangle("function f(){return typeof g===\"object\"&&g!==null}");
+        assert_eq!(output, "function f(){return\"object\"==typeof g&&g!==null}");
+
+        let output = minify_no_mangle("function f(o){return typeof o.x===\"object\"&&o.x!==null}");
+        assert_eq!(
+            output,
+            "function f(o){return\"object\"==typeof o.x&&o.x!==null}"
+        );
+
+        let output = minify_no_mangle("function f(x){return typeof x===\"object\"&&x!==void 0}");
+        assert_eq!(
+            output,
+            "function f(x){return\"object\"==typeof x&&x!==void 0}"
+        );
+    }
+
+    #[test]
+    fn typeof_nullish_checks() {
+        let no_mangle = no_mangle();
+
+        let input = "function f(x){return typeof x==='undefined'||x===null}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return x==null}");
+
+        let input = "function f(x){return x!==null&&typeof x!=='undefined'}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return x!=null}");
+
+        let input = "function f(a,x){return a||typeof x==='undefined'||x===null}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(a,x){return a||x==null}");
+
+        let input = "function f(){return typeof g==='undefined'||g===null}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(){return\"u\"<typeof g||g===null}");
+    }
+
+    #[test]
+    fn typeof_scoped_bindings() {
+        let no_mangle = no_mangle();
+        let typeofs_only = MinifierOptions {
+            compress: Some(CompressOptions {
+                typeofs: true,
+                ..CompressOptions::disabled()
+            }),
+            mangle: None,
+        };
+
+        let output = minify_stable(
+            "function f(){var x;return()=>typeof x==='undefined'}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){var x;return()=>x===void 0}");
+
+        let output = minify_stable(
+            "function f(){var x;class C{static{use(typeof x==='undefined')}}return C}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(){var x;class C{static{use(x===void 0)}}return C}"
+        );
+
+        let output = minify_stable(
+            "function f(a=1){var x;return[a,typeof x==='undefined']}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(a=1){var x;return[a,x===void 0]}");
+
+        let output = minify_stable(
+            "function g(){function h(a){return typeof a==='undefined'}function f(){var x;return h(x)}return f}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function g(){return function(){var x;return x===void 0}}"
+        );
+
+        let output = minify_stable(
+            "function f(){var x;return typeof x==='undefined'}",
+            &typeofs_only,
+        );
+        assert_eq!(output, "function f(){var x;return x===void 0}");
     }
 }
