@@ -408,14 +408,16 @@ impl Reduction {
             let Some(cost) = cost(value, context.options.booleans) else {
                 continue;
             };
-            let live: &[ReferenceId] =
-                if self.removed_count == 0 || !self.symbol_lost_use.contains(symbol) {
-                    semantic.uses(symbol)
-                } else {
-                    uses.clear();
-                    uses.extend(self.live_uses(semantic, symbol));
-                    &uses
-                };
+            let all_uses = semantic.uses(symbol);
+            let live: &[ReferenceId] = if self.removed_count == 0
+                || self.live_uses[symbol.index()] as usize == all_uses.len()
+            {
+                all_uses
+            } else {
+                uses.clear();
+                uses.extend(self.live_uses(semantic, symbol));
+                &uses
+            };
             if live.is_empty() {
                 continue;
             }

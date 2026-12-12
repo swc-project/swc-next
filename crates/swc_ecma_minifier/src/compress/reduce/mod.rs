@@ -35,7 +35,7 @@ use swc_next_ecma_ast::{
     Ast, AstWtf8, BinaryOperator, ExportSpecifier, Expr, IdentifierReference, JsxIdentifier,
     NodeId, NodeKindData, ScopeId, SymbolId, VariableKind, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
 use self::{
     declarations::Write,
@@ -179,8 +179,6 @@ pub(super) struct Reduction {
     removed_references: IdSet<ReferenceId>,
     /// Number of references in removed code.
     removed_count: usize,
-    /// Symbols that have lost at least one use to removed code.
-    symbol_lost_use: IdSet<SymbolId>,
     /// Symbols that lost a use since `update_moved` last ran, or `None`
     /// when any symbol may have lost one.
     lost_uses: Option<IdSet<SymbolId>>,
@@ -845,31 +843,36 @@ pub(super) fn in_nested_code(
     scope: ScopeId,
     declared: ScopeId,
 ) -> bool {
-    let nested =
-        scopes.enclosing_closure_or_class(scope) != scopes.enclosing_closure_or_class(declared);
+    let nested = if scopes.enclosing_function(scope) != scopes.enclosing_function(declared) {
+        true
+    } else if !scopes.in_class(scope) {
+        false
+    } else {
+        in_nested_class(semantic, scope, declared)
+    };
     #[cfg(debug_assertions)]
-    {
-        use swc_next_ecma_semantic::scope::ScopeKind;
-        let mut ancestor = Some(scope);
-        let mut expected = false;
-        while let Some(id) = ancestor {
-            if id == declared {
-                break;
-            }
-            let info = semantic.scope(id);
-            if matches!(
-                info.kind,
-                ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock
-            ) {
-                expected = true;
-                break;
-            }
-            ancestor = info.parent;
-        }
-        debug_assert_eq!(nested, expected);
-    }
-    let _ = semantic;
+    debug_assert_eq!(nested, in_nested_class(semantic, scope, declared));
     nested
+}
+
+#[cold]
+#[inline(never)]
+fn in_nested_class(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        if id == declared {
+            return false;
+        }
+        let info = semantic.scope(id);
+        if matches!(
+            info.kind,
+            ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock
+        ) {
+            return true;
+        }
+        ancestor = info.parent;
+    }
+    false
 }
 
 /// Approximate printed length of a constant, or `None` for a BigInt.

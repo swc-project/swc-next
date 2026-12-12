@@ -1436,10 +1436,6 @@ struct ScopeEntryInfo {
     /// Nearest enclosing `ScopeKind::Function` or `ScopeKind::StaticBlock`
     /// scope (including this scope itself), or `None` outside them.
     enclosing_function: Option<ScopeId>,
-    /// Nearest enclosing `ScopeKind::Function`, `ScopeKind::Class`, or
-    /// `ScopeKind::StaticBlock` scope (including this scope itself), or
-    /// `None` outside them.
-    enclosing_closure_or_class: Option<ScopeId>,
     /// Whether no enclosing non-program `Function` or `FunctionBody` scope
     /// wraps this scope.
     top_level: bool,
@@ -1448,6 +1444,9 @@ struct ScopeEntryInfo {
     in_generator: bool,
     /// Whether this scope is in strict mode.
     strict: bool,
+    /// Whether this scope is inside a `ScopeKind::Class` within its
+    /// `enclosing_function`.
+    in_class: bool,
 }
 
 impl ScopeInfo {
@@ -1525,16 +1524,17 @@ impl ScopeInfo {
                 ScopeKind::Function | ScopeKind::StaticBlock => Some(entry.id),
                 _ => parent.and_then(|parent| parent.enclosing_function),
             };
-            let enclosing_closure_or_class = match scope.kind {
-                ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock => Some(entry.id),
-                _ => parent.and_then(|parent| parent.enclosing_closure_or_class),
+            let in_class = match scope.kind {
+                ScopeKind::Class => true,
+                ScopeKind::Function | ScopeKind::StaticBlock => false,
+                _ => parent.is_some_and(|parent| parent.in_class),
             };
             let info = ScopeEntryInfo {
                 enclosing_function,
-                enclosing_closure_or_class,
                 top_level,
                 in_generator,
                 strict: scope.flags.strict,
+                in_class,
             };
             if index == entries.len() {
                 entries.push(info);
@@ -1567,8 +1567,8 @@ impl ScopeInfo {
     }
 
     #[inline]
-    pub(super) fn enclosing_closure_or_class(&self, scope: ScopeId) -> Option<ScopeId> {
-        self.entries[scope.index()].enclosing_closure_or_class
+    pub(super) fn in_class(&self, scope: ScopeId) -> bool {
+        self.entries[scope.index()].in_class
     }
 }
 

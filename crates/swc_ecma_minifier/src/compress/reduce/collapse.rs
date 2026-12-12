@@ -58,13 +58,13 @@ impl Reduction {
             return;
         }
         // Most symbols have more than `max_uses` uses and never lose a use.
-        let lost_use = self.removed_count != 0 && self.symbol_lost_use.contains(symbol);
-        if lost_use {
+        let (live, lost_use) = if self.removed_count == 0 {
+            (all_uses.len(), false)
+        } else {
             let live = self.live_uses[symbol.index()] as usize;
-            if live == 0 || live > max_uses {
-                return;
-            }
-        } else if all_uses.len() > max_uses {
+            (live, live != all_uses.len())
+        };
+        if live == 0 || live > max_uses {
             return;
         }
         if !context.in_function.contains(symbol)

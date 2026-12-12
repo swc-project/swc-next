@@ -119,23 +119,24 @@ impl Reduction {
             for (symbol, extent) in trackable {
                 let uses = semantic.uses(symbol);
                 let write_only = self.write_only.contains(symbol);
-                let has_outside =
-                    if self.removed_count == 0 || !self.symbol_lost_use.contains(symbol) {
-                        uses.iter().any(|&id| {
-                            let node = semantic.reference(id).node;
-                            !extent.contains(order.extent(node))
-                                && !(write_only && self.writes.contains_key(&node))
-                        })
-                    } else {
-                        uses.iter().any(|&id| {
-                            if self.is_removed(id) {
-                                return false;
-                            }
-                            let node = semantic.reference(id).node;
-                            !extent.contains(order.extent(node))
-                                && !(write_only && self.writes.contains_key(&node))
-                        })
-                    };
+                let has_outside = if self.removed_count == 0
+                    || self.live_uses[symbol.index()] as usize == uses.len()
+                {
+                    uses.iter().any(|&id| {
+                        let node = semantic.reference(id).node;
+                        !extent.contains(order.extent(node))
+                            && !(write_only && self.writes.contains_key(&node))
+                    })
+                } else {
+                    uses.iter().any(|&id| {
+                        if self.is_removed(id) {
+                            return false;
+                        }
+                        let node = semantic.reference(id).node;
+                        !extent.contains(order.extent(node))
+                            && !(write_only && self.writes.contains_key(&node))
+                    })
+                };
                 if has_outside {
                     self.unused_states[symbol.index()] = UnusedState::Lazy { extent, outside: 0 };
                 } else {
@@ -534,15 +535,11 @@ impl Reduction {
                 .collect();
         }
         match reference.resolution() {
-            NameResolution::Resolved(symbol) => {
-                self.live_uses[symbol.index()] -= 1;
-                self.symbol_lost_use.insert(symbol);
-            }
+            NameResolution::Resolved(symbol) => self.live_uses[symbol.index()] -= 1,
             // The reference is a use of each candidate.
             NameResolution::Uncertain { .. } => {
                 for symbol in semantic.reference_candidates(id) {
                     self.live_uses[symbol.index()] -= 1;
-                    self.symbol_lost_use.insert(symbol);
                 }
             }
             NameResolution::Unresolved => {}
