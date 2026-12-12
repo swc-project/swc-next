@@ -11794,7 +11794,7 @@ impl<'a, B> Ast<'a, B> {
         let repr = AstEnumDataRepr { kind, node_id };
         unsafe { (&raw const repr).cast::<NodeKindData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn stmt_data(&self, node: Stmt<B>) -> StmtData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::BlockStatement => StmtData::BlockStatement(BlockStatement(node.0)),
@@ -11846,7 +11846,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn decl_data(&self, node: Decl<B>) -> DeclData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_decl());
@@ -11856,7 +11856,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<DeclData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn expr_data(&self, node: Expr<B>) -> ExprData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_expr());
@@ -11866,7 +11866,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<ExprData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn binding_pattern_data(&self, node: BindingPattern<B>) -> BindingPatternData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::BindingIdentifier => {
@@ -11901,7 +11901,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn assignment_target_data(&self, node: AssignmentTarget<B>) -> AssignmentTargetData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => {
@@ -11931,7 +11931,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn simple_assignment_target_data(
         &self,
         node: SimpleAssignmentTarget<B>,
@@ -11948,7 +11948,7 @@ impl<'a, B> Ast<'a, B> {
                 .read()
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn property_key_data(&self, node: PropertyKey<B>) -> PropertyKeyData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierName => PropertyKeyData::IdentifierName(IdentifierName(node.0)),
@@ -11995,7 +11995,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn module_export_name_data(&self, node: ModuleExportName<B>) -> ModuleExportNameData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_module_export_name());
@@ -12005,7 +12005,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<ModuleExportNameData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn argument_data(&self, node: Argument<B>) -> ArgumentData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => ArgumentData::Expr(Expr(node.0)),
@@ -12052,7 +12052,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn object_property_kind_data(
         &self,
         node: ObjectPropertyKind<B>,
@@ -12065,7 +12065,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<ObjectPropertyKindData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn for_statement_init_data(&self, node: ForStatementInit<B>) -> ForStatementInitData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::VariableDeclaration => {
@@ -12114,7 +12114,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn for_statement_left_data(&self, node: ForStatementLeft<B>) -> ForStatementLeftData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::VariableDeclaration => {
@@ -12147,7 +12147,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn arrow_function_body_data(&self, node: ArrowFunctionBody<B>) -> ArrowFunctionBodyData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::FunctionBody => ArrowFunctionBodyData::FunctionBody(FunctionBody(node.0)),
@@ -12194,7 +12194,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn formal_parameter_item_data(
         &self,
         node: FormalParameterItem<B>,
@@ -12211,7 +12211,7 @@ impl<'a, B> Ast<'a, B> {
                 .read()
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn formal_parameter_pattern_data(
         &self,
         node: FormalParameterPattern<B>,
@@ -12228,7 +12228,7 @@ impl<'a, B> Ast<'a, B> {
                 .read()
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn class_element_data(&self, node: ClassElement<B>) -> ClassElementData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_class_element());
@@ -12238,7 +12238,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<ClassElementData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn import_declaration_specifier_data(
         &self,
         node: ImportDeclarationSpecifier<B>,
@@ -12255,7 +12255,7 @@ impl<'a, B> Ast<'a, B> {
                 .read()
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn export_default_declaration_kind_data(
         &self,
         node: ExportDefaultDeclarationKind<B>,
@@ -12334,7 +12334,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_type_data(&self, node: TsType<B>) -> TsTypeData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_type());
@@ -12344,7 +12344,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<TsTypeData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_type_name_data(&self, node: TsTypeName<B>) -> TsTypeNameData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_type_name());
@@ -12354,7 +12354,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<TsTypeNameData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_qualified_name_left_data(
         &self,
         node: TsQualifiedNameLeft<B>,
@@ -12371,7 +12371,7 @@ impl<'a, B> Ast<'a, B> {
                 .read()
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_import_type_qualifier_data(
         &self,
         node: TsImportTypeQualifier<B>,
@@ -12388,7 +12388,7 @@ impl<'a, B> Ast<'a, B> {
                 .read()
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_type_query_expr_name_data(
         &self,
         node: TsTypeQueryExprName<B>,
@@ -12405,7 +12405,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_literal_data(&self, node: TsLiteral<B>) -> TsLiteralData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_literal());
@@ -12415,7 +12415,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<TsLiteralData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_tuple_element_data(&self, node: TsTupleElement<B>) -> TsTupleElementData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::TsAnyKeyword => TsTupleElementData::TsType(TsType(node.0)),
@@ -12462,7 +12462,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_type_element_data(&self, node: TsTypeElement<B>) -> TsTypeElementData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_type_element());
@@ -12472,7 +12472,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<TsTypeElementData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_type_predicate_name_data(
         &self,
         node: TsTypePredicateName<B>,
@@ -12489,7 +12489,7 @@ impl<'a, B> Ast<'a, B> {
                 .read()
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_enum_member_name_data(&self, node: TsEnumMemberName<B>) -> TsEnumMemberNameData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_enum_member_name());
@@ -12499,7 +12499,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<TsEnumMemberNameData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_module_name_data(&self, node: TsModuleName<B>) -> TsModuleNameData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_module_name());
@@ -12509,7 +12509,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<TsModuleNameData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_module_body_data(&self, node: TsModuleBody<B>) -> TsModuleBodyData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_module_body());
@@ -12519,7 +12519,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<TsModuleBodyData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn ts_module_reference_data(&self, node: TsModuleReference<B>) -> TsModuleReferenceData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => TsModuleReferenceData::TsTypeName(TsTypeName(node.0)),
@@ -12530,7 +12530,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn jsx_element_name_data(&self, node: JsxElementName<B>) -> JsxElementNameData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_element_name());
@@ -12540,7 +12540,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<JsxElementNameData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn jsx_member_expression_object_data(
         &self,
         node: JsxMemberExpressionObject<B>,
@@ -12557,7 +12557,7 @@ impl<'a, B> Ast<'a, B> {
                 .read()
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn jsx_attribute_name_data(&self, node: JsxAttributeName<B>) -> JsxAttributeNameData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_attribute_name());
@@ -12567,7 +12567,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<JsxAttributeNameData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn jsx_attribute_item_data(&self, node: JsxAttributeItem<B>) -> JsxAttributeItemData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_attribute_item());
@@ -12577,7 +12577,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<JsxAttributeItemData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn jsx_attribute_value_data(&self, node: JsxAttributeValue<B>) -> JsxAttributeValueData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_attribute_value());
@@ -12587,7 +12587,7 @@ impl<'a, B> Ast<'a, B> {
         };
         unsafe { (&raw const repr).cast::<JsxAttributeValueData<B>>().read() }
     }
-    #[inline]
+    #[inline(always)]
     pub fn jsx_expression_data(&self, node: JsxExpression<B>) -> JsxExpressionData<B> {
         match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => JsxExpressionData::Expr(Expr(node.0)),
@@ -12636,7 +12636,7 @@ impl<'a, B> Ast<'a, B> {
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
-    #[inline]
+    #[inline(always)]
     pub fn jsx_child_data(&self, node: JsxChild<B>) -> JsxChildData<B> {
         let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_child());

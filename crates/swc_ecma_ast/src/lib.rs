@@ -174,12 +174,69 @@ impl<'a, B> Ast<'a, B> {
         &mut self,
         iter: I,
     ) -> SubRange<N> {
-        let start = self.next_extra_data_id();
-        for node in iter {
-            let data = ExtraDataUnit::from_raw_node_id(node.into_raw_node_id());
-            self.extra_data.push(data);
+        let mut iter = iter.into_iter();
+        let (lower, _) = iter.size_hint();
+        let start = self.extra_data.len();
+        if lower > self.extra_data.capacity() - start {
+            self.reserve_extra_data_cold(lower);
         }
-        SubRange::new(start, self.next_extra_data_id())
+
+        let mut len = start;
+        let cap = self.extra_data.capacity();
+        let ptr = self.extra_data.as_mut_ptr();
+        loop {
+            let Some(node) = iter.next() else {
+                // SAFETY: `len <= cap` and `start..len` were initialized above.
+                unsafe { self.extra_data.set_len(len) };
+                return if len == start {
+                    SubRange::empty()
+                } else {
+                    SubRange::new(
+                        ExtraDataId::from_usize_unchecked(start),
+                        ExtraDataId::from_usize_unchecked(len),
+                    )
+                };
+            };
+            if len == cap {
+                // SAFETY: `len == cap` and `start..len` were initialized above.
+                unsafe { self.extra_data.set_len(len) };
+                return self.finish_sub_range_cold(start, node, iter);
+            }
+            // SAFETY: `len < cap` guarantees `ptr.add(len)` is in bounds.
+            unsafe {
+                ptr.add(len)
+                    .write(ExtraDataUnit::from_raw_node_id(node.into_raw_node_id()));
+            }
+            len += 1;
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn finish_sub_range_cold<N: SubRangeNode<B>, I: Iterator<Item = N>>(
+        &mut self,
+        start: usize,
+        first: N,
+        iter: I,
+    ) -> SubRange<N> {
+        self.extra_data
+            .push(ExtraDataUnit::from_raw_node_id(first.into_raw_node_id()));
+        for node in iter {
+            self.extra_data
+                .push(ExtraDataUnit::from_raw_node_id(node.into_raw_node_id()));
+        }
+        SubRange::new(
+            ExtraDataId::from_usize_unchecked(start),
+            self.next_extra_data_id(),
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn reserve_extra_data_cold(&mut self, additional: usize) -> u32 {
+        self.extra_data.reserve(additional);
+        debug_assert!(self.extra_data.len() + additional <= u32::MAX as usize);
+        (self.extra_data.len() + additional) as u32
     }
 
     #[inline]
@@ -302,9 +359,11 @@ impl<'a, B> Ast<'a, B> {
     }
 
     /// Returns the concrete type stored at `node_id`.
-    #[inline]
+    #[inline(always)]
     pub fn node_kind(&self, node_id: NodeId<B>) -> NodeKind {
-        *self.nodes.kind(node_id.into_raw())
+        debug_assert!(node_id.index() < self.nodes.len());
+        // SAFETY: Ast's handle invariants guarantee `node_id` indexes an initialized node.
+        unsafe { *self.nodes.kind_unchecked(node_id.into_raw()) }
     }
 
     /// Returns the kind column of the node table, indexed by raw [`NodeId`].
@@ -317,9 +376,11 @@ impl<'a, B> Ast<'a, B> {
     }
 
     /// Returns the source span stored for `node_id`.
-    #[inline]
+    #[inline(always)]
     pub fn span(&self, node_id: NodeId<B>) -> Span {
-        *self.nodes.span(node_id.into_raw())
+        debug_assert!(node_id.index() < self.nodes.len());
+        // SAFETY: Ast's handle invariants guarantee `node_id` indexes an initialized node.
+        unsafe { *self.nodes.span_unchecked(node_id.into_raw()) }
     }
 }
 
@@ -336,14 +397,19 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
     /// used to access node-specific data after the replacement.
     #[inline]
     pub unsafe fn set_data(&mut self, old: NodeId, new: NodeId) {
-        let span = *self.nodes.span(new);
-        let kind = *self.nodes.kind(new);
-        let flags = *self.nodes.flags(new);
-        let data = *self.nodes.data(new);
-        *self.nodes.span_mut(old) = span;
-        *self.nodes.kind_mut(old) = kind;
-        *self.nodes.flags_mut(old) = flags;
-        *self.nodes.data_mut(old) = data;
+        debug_assert!(old.index() < self.nodes.len());
+        debug_assert!(new.index() < self.nodes.len());
+        // SAFETY: Caller guarantees `old` and `new` index initialized nodes in this AST.
+        unsafe {
+            let span = *self.nodes.span_unchecked(new);
+            let kind = *self.nodes.kind_unchecked(new);
+            let flags = *self.nodes.flags_unchecked(new);
+            let data = *self.nodes.data_unchecked(new);
+            *self.nodes.span_mut_unchecked(old) = span;
+            *self.nodes.kind_mut_unchecked(old) = kind;
+            *self.nodes.flags_mut_unchecked(old) = flags;
+            *self.nodes.data_mut_unchecked(old) = data;
+        }
     }
 
     /// Replace `old` with a newly built `new` node, discard the temporary node,
@@ -369,14 +435,19 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
         assert_ne!(old, new);
         assert_eq!(new.index() + 1, self.nodes.len());
 
-        let span = *self.nodes.span(new);
-        let kind = *self.nodes.kind(new);
-        let flags = *self.nodes.flags(new);
-        let data = *self.nodes.data(new);
-        *self.nodes.span_mut(old) = span;
-        *self.nodes.kind_mut(old) = kind;
-        *self.nodes.flags_mut(old) = flags;
-        *self.nodes.data_mut(old) = data;
+        debug_assert!(old.index() < self.nodes.len());
+        // SAFETY: `old` is an initialized node in this AST, and `new` was verified to be
+        // the last node in `self.nodes` above.
+        unsafe {
+            let span = *self.nodes.span_unchecked(new);
+            let kind = *self.nodes.kind_unchecked(new);
+            let flags = *self.nodes.flags_unchecked(new);
+            let data = *self.nodes.data_unchecked(new);
+            *self.nodes.span_mut_unchecked(old) = span;
+            *self.nodes.kind_mut_unchecked(old) = kind;
+            *self.nodes.flags_mut_unchecked(old) = flags;
+            *self.nodes.data_mut_unchecked(old) = data;
+        }
         self.nodes.truncate(new.index());
 
         unsafe { New::from_node_id_unchecked(old) }
@@ -504,14 +575,6 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
             ExtraDataId::from_usize_unchecked(old_len),
             ExtraDataId::from_raw(new_len),
         )
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn reserve_extra_data_cold(&mut self, additional: usize) -> u32 {
-        self.extra_data.reserve(additional);
-        debug_assert!(self.extra_data.len() + additional <= u32::MAX as usize);
-        (self.extra_data.len() + additional) as u32
     }
 }
 

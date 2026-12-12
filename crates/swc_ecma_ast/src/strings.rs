@@ -43,8 +43,7 @@ macro_rules! define_ast_string {
         impl<B> Hash for $name<B> {
             #[inline(always)]
             fn hash<H: Hasher>(&self, state: &mut H) {
-                self.start.hash(state);
-                self.end.hash(state);
+                (u64::from(self.start) | (u64::from(self.end) << 32)).hash(state);
             }
         }
 
@@ -168,33 +167,29 @@ impl<'a> StringPool<'a> {
     #[inline]
     fn get_bytes(&self, start: u32, end: u32) -> &'a [u8] {
         debug_assert!(end >= start);
-        if start == end {
-            return b"";
-        }
+        let len = (end - start) as usize;
         let source_len = self.source.len() as u32;
-        if start < source_len {
-            debug_assert!(end <= source_len);
-            // SAFETY: Ast's handle invariants guarantee an ordered, in-bounds
-            // range within this source.
-            unsafe {
-                self.source
-                    .as_bytes()
-                    .get_unchecked(start as usize..end as usize)
-            }
+        let ptr = if end <= source_len {
+            // SAFETY: Ast's handle invariants guarantee `start <= end <= source_len`.
+            // This branch also covers `EMPTY` (`0..0`, even when `source` is empty)
+            // and empty source slices (`source_len..source_len`).
+            unsafe { self.source.as_ptr().add(start as usize) }
         } else {
-            let start = (start - source_len) as usize;
-            let end = (end - source_len) as usize;
-            assert!(start <= end && end <= self.extra.len());
-            // SAFETY: The checked range contains initialized bytes. `extra` is
-            // private and only appended to, so existing bytes are never changed.
-            // ArenaVec's RawVec allocates and copies when growing, without
-            // freeing the old buffer; dropping it does not free the buffer either.
-            // Thus this allocation and its bytes remain valid for the allocator's
-            // lifetime, even after StringPool is dropped or grows. Use the raw
-            // buffer pointer so this reference is not derived from a temporary
+            debug_assert!(start >= source_len);
+            let extra_start = (start - source_len) as usize;
+            debug_assert!(extra_start + len <= self.extra.len());
+            // SAFETY: Ast's handle invariants guarantee an ordered, in-bounds range
+            // within `self.extra`. `extra` is private and only appended to, so existing
+            // bytes are never changed. ArenaVec's RawVec allocates and copies when
+            // growing, without freeing the old buffer; dropping it does not free the
+            // buffer either. Thus this allocation and its bytes remain valid for the
+            // allocator's lifetime, even after StringPool is dropped or grows. Use the
+            // raw buffer pointer so this reference is not derived from a temporary
             // slice borrow of the vector.
-            unsafe { std::slice::from_raw_parts(self.extra.as_ptr().add(start), end - start) }
-        }
+            unsafe { self.extra.as_ptr().add(extra_start) }
+        };
+        // SAFETY: `ptr` points to `len` valid, immutable bytes for lifetime `'a`.
+        unsafe { std::slice::from_raw_parts(ptr, len) }
     }
 
     pub(crate) fn initialize_extra(&mut self, bytes: &[u8]) {
@@ -241,9 +236,17 @@ impl<'a> StringPool<'a> {
         let extra = &self.extra;
         match self.dedup.entry(
             hash,
-            |&(extra_start, extra_end)| &extra[extra_start as usize..extra_end as usize] == text,
             |&(extra_start, extra_end)| {
-                FxBuildHasher.hash_one(&extra[extra_start as usize..extra_end as usize])
+                debug_assert!(extra_start <= extra_end && extra_end as usize <= extra.len());
+                // SAFETY: `dedup` only stores ranges previously appended to `self.extra`.
+                unsafe { extra.get_unchecked(extra_start as usize..extra_end as usize) == text }
+            },
+            |&(extra_start, extra_end)| {
+                debug_assert!(extra_start <= extra_end && extra_end as usize <= extra.len());
+                // SAFETY: `dedup` only stores ranges previously appended to `self.extra`.
+                let slice =
+                    unsafe { extra.get_unchecked(extra_start as usize..extra_end as usize) };
+                FxBuildHasher.hash_one(slice)
             },
         ) {
             Entry::Occupied(entry) => {
@@ -337,5 +340,15 @@ mod tests {
         }
         assert_eq!(ast.strings.extra_bytes().len(), extra_len_after_insert);
         assert_eq!(ast.add_utf8(""), AstUtf8::EMPTY);
+        assert_eq!(ast.get_utf8(AstUtf8::EMPTY), "");
+        assert_eq!(ast.get_wtf8(AstWtf8::EMPTY).as_bytes(), b"");
+        // SAFETY: `6..6` is an empty range at the end of `"source"`.
+        let tail_empty = unsafe { AstUtf8::from_source_range("source", 6, 6) };
+        assert_eq!(ast.get_utf8(tail_empty), "");
+
+        // SAFETY: Only `EMPTY` handles are read from this AST.
+        let empty_ast = unsafe { Ast::new("", &allocator) };
+        assert_eq!(empty_ast.get_utf8(AstUtf8::EMPTY), "");
+        assert_eq!(empty_ast.get_wtf8(AstWtf8::EMPTY).as_bytes(), b"");
     }
 }

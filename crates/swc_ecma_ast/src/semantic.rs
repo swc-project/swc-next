@@ -19,10 +19,12 @@ pub struct ScopeId(pub(crate) NonZeroU32);
 impl Idx for ScopeId {
     const MAX: usize = (u32::MAX - 1) as usize;
 
+    #[inline(always)]
     unsafe fn from_usize_unchecked(idx: usize) -> Self {
         unsafe { Self(NonZeroU32::new_unchecked(idx as u32 + 1)) }
     }
 
+    #[inline(always)]
     fn index(self) -> usize {
         self.0.get() as usize - 1
     }

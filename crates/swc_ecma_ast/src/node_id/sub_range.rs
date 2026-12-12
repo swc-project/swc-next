@@ -110,7 +110,7 @@ impl<T> SubRange<T> {
 
     #[inline]
     pub fn is_empty(self) -> bool {
-        self.len() == 0
+        self.start == self.end
     }
 
     /// Similar to `Vec::remove(0)`.
@@ -118,7 +118,7 @@ impl<T> SubRange<T> {
     pub fn remove_first(&mut self) -> NodeExtraDataId<T> {
         assert!(!self.is_empty());
         let start = self.start;
-        self.start += 1;
+        self.start = ExtraDataId::from_usize_unchecked(start.index() + 1);
         NodeExtraDataId {
             inner: start,
             _phantom: PhantomData,
@@ -128,7 +128,7 @@ impl<T> SubRange<T> {
     #[inline]
     pub fn get(self, index: usize) -> Option<NodeExtraDataId<T>> {
         if index < self.len() {
-            let id = self.start + index;
+            let id = ExtraDataId::from_usize_unchecked(self.start.index() + index);
             return Some(NodeExtraDataId {
                 inner: id,
                 _phantom: PhantomData,
@@ -156,7 +156,7 @@ impl<T> SubRange<T> {
         }
 
         Some(NodeExtraDataId {
-            inner: self.end - 1,
+            inner: ExtraDataId::from_usize_unchecked(self.end.index() - 1),
             _phantom: PhantomData,
         })
     }
@@ -180,7 +180,7 @@ impl<T> SubRange<T> {
             );
         }
 
-        let at = self.start + at;
+        let at = ExtraDataId::from_usize_unchecked(self.start.index() + at);
         let original_end = self.end;
         self.end = at;
         Self {
@@ -233,6 +233,7 @@ impl<T> Clone for SubRangeIterator<T> {
 impl<T> Iterator for SubRangeIterator<T> {
     type Item = NodeExtraDataId<T>;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         if self.cur == self.end {
             return None;
@@ -260,6 +261,7 @@ impl<T> Iterator for SubRangeIterator<T> {
 impl<T> ExactSizeIterator for SubRangeIterator<T> {}
 
 impl<T> DoubleEndedIterator for SubRangeIterator<T> {
+    #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.cur == self.end {
             return None;
@@ -306,7 +308,7 @@ impl<'a, B> Ast<'a, B> {
 mod tests {
     use swc_next_allocator::Allocator;
 
-    use crate::{AstCtx, AstNode, Span};
+    use crate::{AstCtx, AstNode, CloneIn, GetSpan, Span};
 
     #[test]
     fn node_lists() {
@@ -316,6 +318,11 @@ mod tests {
         let ast = unsafe { context.ast_mut() };
         let first = ast.stmt_empty_statement(Span::new(0, 0));
         let second = ast.stmt_empty_statement(Span::new(0, 0));
+
+        assert!(
+            ast.add_sub_range(std::iter::empty::<crate::Stmt>())
+                .is_empty()
+        );
 
         let nodes = ast.add_sub_range([first]);
         assert_eq!(
@@ -403,5 +410,39 @@ mod tests {
             opt_large.get_node(ast, 4).unwrap().map(AstNode::node_id),
             Some(third.node_id())
         );
+
+        let extra_stmts: Vec<_> = (0u32..20)
+            .map(|i| ast.stmt_empty_statement(Span::new(i, i + 1)))
+            .collect();
+        let mut cursor = extra_stmts.iter().copied();
+        let unhinted = ast.add_sub_range(std::iter::from_fn(|| cursor.next()));
+        assert_eq!(unhinted.len(), 20);
+        for (i, expected) in extra_stmts.iter().enumerate() {
+            assert_eq!(
+                unhinted.get_node(ast, i).unwrap().node_id(),
+                expected.node_id()
+            );
+        }
+
+        let cloned_empty = empty.clone_in(ast);
+        assert!(cloned_empty.is_empty());
+
+        let cloned_small = small.clone_in(ast);
+        assert_eq!(cloned_small.len(), small.len());
+        for i in 0..small.len() {
+            let orig = small.get_node(ast, i).unwrap();
+            let copy = cloned_small.get_node(ast, i).unwrap();
+            assert_ne!(copy.node_id(), orig.node_id());
+            assert_eq!(copy.span(ast), orig.span(ast));
+        }
+
+        let cloned_large = unhinted.clone_in(ast);
+        assert_eq!(cloned_large.len(), unhinted.len());
+        for i in 0..unhinted.len() {
+            let orig = unhinted.get_node(ast, i).unwrap();
+            let copy = cloned_large.get_node(ast, i).unwrap();
+            assert_ne!(copy.node_id(), orig.node_id());
+            assert_eq!(copy.span(ast), orig.span(ast));
+        }
     }
 }

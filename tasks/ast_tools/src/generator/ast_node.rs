@@ -297,7 +297,7 @@ fn generate_flat_data_accessor(ast: &AstEnum) -> TokenStream {
     let kind_check = format_ident!("is_{}", ast.name.to_case(Case::Snake));
 
     quote! {
-        #[inline]
+        #[inline(always)]
         pub fn #fn_name(&self, node: #wrapper_ident<B>) -> #data_ident<B> {
             let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
             debug_assert!(kind.#kind_check());
@@ -367,7 +367,7 @@ fn generate_nested_data_accessor(ast: &AstEnum, schema: &Schema) -> TokenStream 
     }
 
     quote! {
-        #[inline]
+        #[inline(always)]
         pub fn #fn_name(&self, node: #wrapper_ident<B>) -> #data_ident<B> {
             match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
                 #arms
