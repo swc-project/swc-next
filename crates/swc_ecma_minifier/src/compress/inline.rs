@@ -88,10 +88,6 @@ pub(super) struct MovedFunctions {
     /// more than one use left and is checked again only when it loses a use.
     pending: Vec<(SymbolId, bool)>,
     loops: Loops,
-    /// Tree positions of the references and bindings named `await`,
-    /// sorted, computed lazily only when an arrow function with parameters is
-    /// inspected.
-    awaits: Option<Vec<u32>>,
 }
 
 impl MovedFunctions {
@@ -194,7 +190,6 @@ impl MovedFunctions {
                 context,
                 declarations,
                 &self.loops,
-                &mut self.awaits,
                 live,
                 symbol,
                 use_id,
@@ -1219,13 +1214,11 @@ enum Found {
 /// The candidate for the function that `symbol` names, if `use_id` is its
 /// only use outside removed code, and every check that does not depend on
 /// other moves passes.
-#[expect(clippy::too_many_arguments)]
 fn candidate(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
     loops: &Loops,
-    awaits: &mut Option<Vec<u32>>,
     live: &dyn Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
     use_id: ReferenceId,
@@ -1305,7 +1298,7 @@ fn candidate(
             if formal.items(ast).is_empty() && formal.rest(ast).is_none() {
                 false
             } else {
-                let awaits = awaits.get_or_insert_with(|| await_names(ast, context));
+                let awaits = context.await_names;
                 if awaits.is_empty() {
                     false
                 } else {
@@ -1393,69 +1386,6 @@ fn exposes_identity(
         .scope_of(function.node_id())
         .is_some_and(|scope| semantic.scope(scope).flags.strict);
     named || function.generator(ast) || !strict && own_arguments.contains(function.node_id())
-}
-
-/// The tree positions of the references and bindings that are printed as
-/// `await`, sorted.
-fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
-    let (semantic, renames, order) = (context.semantic, context.renames, context.order);
-    let await_slot = renames
-        .names
-        .iter()
-        .position(|&name| name.len() == 5 && ast.get_utf8(name) == "await");
-    let mut starts: Vec<u32> = Vec::new();
-    for entry in semantic.iter_references() {
-        let reference = entry.reference;
-        let is_await = match await_slot {
-            None => {
-                reference.name.len() == 5
-                    && ast.get_utf8(reference.name).as_bytes() == b"await"
-                    && match reference.resolution() {
-                        NameResolution::Resolved(symbol) => renames.symbol_slot(symbol).is_none(),
-                        _ => true,
-                    }
-            }
-            Some(slot) => match reference.resolution() {
-                NameResolution::Resolved(symbol) => match renames.symbol_slot(symbol) {
-                    Some(node_slot) => node_slot == slot,
-                    None => {
-                        reference.name.len() == 5
-                            && ast.get_utf8(reference.name).as_bytes() == b"await"
-                    }
-                },
-                _ => {
-                    reference.name.len() == 5 && ast.get_utf8(reference.name).as_bytes() == b"await"
-                }
-            },
-        };
-        if is_await {
-            starts.push(order.extent(reference.node).start);
-        }
-    }
-    for entry in semantic.iter_symbols() {
-        let sym_slot = renames.symbol_slot(entry.id);
-        let is_await = match await_slot {
-            None => {
-                sym_slot.is_none()
-                    && entry.symbol.name.len() == 5
-                    && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
-            }
-            Some(slot) => match sym_slot {
-                Some(sym_slot) => sym_slot == slot,
-                None => {
-                    entry.symbol.name.len() == 5
-                        && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
-                }
-            },
-        };
-        if is_await {
-            for declaration in semantic.declarations(entry.id) {
-                starts.push(order.extent(declaration.node).start);
-            }
-        }
-    }
-    starts.sort_unstable();
-    starts
 }
 
 /// The function that `symbol` names, the declarator that holds it, and the

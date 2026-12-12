@@ -488,10 +488,28 @@ impl Candidates {
         // Parameter symbols that are candidates for `immutable_bindings` once
         // `own_arguments` is known.
         let mut immutable_params = Vec::new();
+        // The mangler reserves `await`. Only original, unrenamed names can
+        // turn into operators when an arrow moves into an async function.
+        let mut await_names = Vec::new();
         let mut symbol_count = 0usize;
         for entry in semantic.iter_symbols() {
             symbol_count = entry.id.index() + 1;
             let flags = entry.symbol.flags;
+            if options.reduce_funcs
+                && entry.symbol.name.len() == 5
+                && renames.symbol_slot(entry.id).is_none()
+                && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
+            {
+                for declaration in semantic.declarations(entry.id) {
+                    await_names.push(order.extent(declaration.node).start);
+                }
+                for &id in semantic.uses(entry.id) {
+                    let reference = semantic.reference(id);
+                    if reference.resolution() == NameResolution::Resolved(entry.id) {
+                        await_names.push(order.extent(reference.node).start);
+                    }
+                }
+            }
             if find_arguments
                 && entry.symbol.name.len() == 9
                 && ast.get_wtf8(entry.symbol.name).as_bytes() == b"arguments"
@@ -674,12 +692,21 @@ impl Candidates {
             let unresolved_name = match resolution {
                 NameResolution::Unresolved => {
                     let name = ast.get_utf8(reference.name);
+                    if options.reduce_funcs && name == "await" {
+                        await_names.push(order.extent(reference.node).start);
+                    }
                     if find_arguments && name == "arguments" {
                         add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
                     }
                     Some(name)
                 }
                 NameResolution::Uncertain { .. } => {
+                    if options.reduce_funcs
+                        && reference.name.len() == 5
+                        && ast.get_utf8(reference.name) == "await"
+                    {
+                        await_names.push(order.extent(reference.node).start);
+                    }
                     if find_arguments
                         && reference.name.len() == 9
                         && ast.get_utf8(reference.name) == "arguments"
@@ -920,7 +947,9 @@ impl Candidates {
                 _ => usize::MAX / 4,
             },
         };
+        await_names.sort_unstable();
         let context = reduce::Context {
+            await_names: &await_names,
             semantic: &semantic,
             options,
             in_function: &in_function,

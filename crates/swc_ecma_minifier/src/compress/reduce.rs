@@ -2296,6 +2296,8 @@ impl Declarations {
 }
 
 pub(super) struct Context<'s, 'a> {
+    /// Sorted positions of bindings and references printed as `await`.
+    pub(super) await_names: &'s [u32],
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) options: &'s CompressOptions,
     /// Symbols that only local code can see: those declared inside a
