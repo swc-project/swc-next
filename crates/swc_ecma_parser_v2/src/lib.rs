@@ -5,8 +5,10 @@
 #![allow(clippy::too_many_arguments)]
 
 pub mod config;
+pub mod lexer;
 pub mod number;
 pub mod token;
+mod unicode;
 
 pub use config::{CommentMode, NoTokenParserConfig, ParserConfig, TokenParserConfig};
 pub use swc_next_ecma_ast::{Diagnostic, Label, Lang, Severity};

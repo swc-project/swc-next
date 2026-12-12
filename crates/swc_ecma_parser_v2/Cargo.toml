@@ -10,4 +10,8 @@ repository.workspace  = true
 version               = "0.0.0"
 
 [dependencies]
-swc_next_ecma_ast = { workspace = true }
+memchr             = { workspace = true }
+swc_next_allocator = { workspace = true }
+swc_next_ecma_ast  = { workspace = true }
+swc_next_simd      = { workspace = true, features = ["memchr"] }
+unicode-id-start   = { workspace = true }
