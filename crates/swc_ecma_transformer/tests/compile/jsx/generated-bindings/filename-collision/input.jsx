@@ -1,1 +1,2 @@
-const _jsxFileName = 'source'; const render = () => <div />;
+const _jsxFileName = "source";
+const render = () => <div />;

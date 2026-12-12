@@ -1,1 +1,5 @@
-const node = <Foo><span /></Foo>;
+const node = (
+  <Foo>
+    <span />
+  </Foo>
+);

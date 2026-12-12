@@ -1,1 +1,3 @@
-/* @refresh reset */ function App() { useState(0); }
+/* @refresh reset */ function App() {
+  useState(0);
+}

@@ -1,1 +1,4 @@
-const useThing = () => {}; function App() { useThing(); }
+const useThing = () => {};
+function App() {
+  useThing();
+}

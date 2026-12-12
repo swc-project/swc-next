@@ -1,1 +1,2 @@
-/** @jsxRuntime automatic */ import React from 'react'; export const x = <div />;
+/** @jsxRuntime automatic */ import React from "react";
+export const x = <div />;

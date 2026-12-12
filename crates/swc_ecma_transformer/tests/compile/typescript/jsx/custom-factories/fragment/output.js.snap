@@ -2,4 +2,6 @@
 source: crates/swc_ecma_transformer/tests/compile.rs
 ---
 import { h, Frag } from "react";
-export const x = <div><></></div>;
+export const x = <div>
+    <></>
+  </div>;
