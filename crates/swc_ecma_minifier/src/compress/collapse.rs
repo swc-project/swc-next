@@ -151,6 +151,16 @@ impl SingleWrites {
         let entry = self.bindings.get(&symbol)?;
         (entry.writes == 1).then_some((entry.declarator, entry.read))
     }
+
+    /// Invalidates any tracked single-read binding whose sole read is `read`
+    /// when a rewrite duplicates that read.
+    pub(super) fn invalidate_read(&mut self, read: NodeId) {
+        if let Some((&symbol, &entry)) = self.bindings.iter().find(|&(_, e)| e.read == read) {
+            self.bindings.remove(&symbol);
+            self.declarators.remove(entry.declarator);
+            self.refs.retain(|_, &mut s| s != symbol);
+        }
+    }
 }
 
 /// The index of `Array` in [`stable_global_index`].
@@ -233,6 +243,24 @@ impl Collapse {
         self.reads = reads;
         self.pairs = pairs;
         self.single_writes = RefCell::new(single_writes);
+    }
+
+    /// Invalidates any single- or two-read collapse plan targeting `read` when
+    /// a rewrite duplicates `read`.
+    pub(super) fn invalidate_read(&mut self, read: NodeId) {
+        if let Some((&binding, _)) = self.reads.iter().find(|&(_, &r)| r == read) {
+            self.reads.remove(&binding);
+            self.bindings.remove(binding);
+        }
+        if let Some((&binding, _)) = self
+            .pairs
+            .iter()
+            .find(|&(_, &(r1, r2))| r1 == read || r2 == read)
+        {
+            self.pairs.remove(&binding);
+            self.bindings.remove(binding);
+        }
+        self.single_writes.get_mut().invalidate_read(read);
     }
 }
 

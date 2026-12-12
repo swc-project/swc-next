@@ -6762,6 +6762,53 @@ fn always_jumps(
                 }
             }
         }
+        StmtData::SwitchStatement(switch) => {
+            let Some(disc_val) = Value::of(ast, switch.discriminant(ast)) else {
+                return false;
+            };
+            if disc_val == Value::BigInt {
+                return false;
+            }
+            let cases: Vec<_> = switch
+                .cases(ast)
+                .iter()
+                .map(|id| ast.get_node_in_sub_range(id))
+                .collect();
+            let mut matched = None;
+            let mut default_idx = None;
+            for (idx, &case) in cases.iter().enumerate() {
+                match case.test(ast) {
+                    None => default_idx = Some(idx),
+                    Some(test) => {
+                        let Some(test_val) = Value::of(ast, test) else {
+                            return false;
+                        };
+                        let Some(eq) = super::values_strict_eq(disc_val, test_val) else {
+                            return false;
+                        };
+                        if eq {
+                            matched = Some(idx);
+                            break;
+                        }
+                    }
+                }
+            }
+            let Some(start) = matched.or(default_idx) else {
+                return false;
+            };
+            for &case in cases.iter().skip(start) {
+                for id in case.consequent(ast).iter() {
+                    let stmt = ast.get_node_in_sub_range(id);
+                    if super::tails::stmt_has_unlabeled_switch_break(ast, stmt) {
+                        return false;
+                    }
+                    if always_jumps(ast, branches, branches_set, stmt) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
         _ => false,
     }
 }
