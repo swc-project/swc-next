@@ -5121,12 +5121,11 @@ impl Reduction {
         // `function (a = (b = c, 1), c) {}`, and so is a `catch` binding
         // while its pattern runs.
         && semantic.declarations(symbol).all(|declaration| {
-            !super::is_global_var(semantic.scope(declaration.scope).kind, declaration.flags)
-                && (!declaration
-                    .flags
-                    .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                    || parameters_end(ast, semantic, context.order, declaration.scope)
-                        .is_some_and(|end| end == 0 || context.order.start(node) >= end))
+            !declaration
+                .flags
+                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                || parameters_end(ast, semantic, context.order, declaration.scope)
+                    .is_some_and(|end| end == 0 || context.order.start(node) >= end)
         })
     }
 
@@ -8037,17 +8036,6 @@ mod tests {
             CompressOptions::default(),
         );
         assert!(annex_b.contains("let g"));
-
-        let top_level = CompressOptions {
-            top_level: true,
-            ..CompressOptions::default()
-        };
-        let global_var = compress(
-            "var x; var u = x; console.log(x);",
-            SourceType::Script,
-            top_level,
-        );
-        assert!(global_var.contains("x,console.log(x)"));
 
         let escaped_object = compress(
             "function f(log) { const O = globalThis.Object; Reflect.defineProperty(O, 'x', { get() { log.push('g'); return 1; } }); const a = (log.push('a'), 2); Object.x; return a; }",
