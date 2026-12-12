@@ -2489,6 +2489,11 @@ impl<'a> SymbolTracker<'a> {
     }
 
     #[inline]
+    pub(crate) fn push_annex_b_function(&mut self, name: BindingIdentifier, scope: ScopeId) {
+        self.annex_b_functions.push(AnnexBFunction { name, scope });
+    }
+
+    #[inline]
     pub fn enter_arrow_function_expression(&mut self) -> ExportState {
         std::mem::take(&mut self.export_state)
     }
@@ -3056,6 +3061,78 @@ impl<'a> SymbolTracker<'a> {
         self.finish_binding_identifier(tree, name, declaration_id, scope, current_scope);
     }
 
+    #[cold]
+    #[inline(never)]
+    fn push_symbol_cold(&mut self, name: AstWtf8, flags: SymbolFlags, declaration: DeclarationId) {
+        self.symbols.push(Symbol {
+            name,
+            flags,
+            declaration,
+        });
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn push_declaration_cold(
+        &mut self,
+        node: NodeId,
+        symbol: SymbolId,
+        scope: ScopeId,
+        flags: SymbolFlags,
+    ) {
+        self.declarations.push(Declaration {
+            node,
+            symbol,
+            scope,
+            flags,
+        });
+    }
+
+    #[inline(always)]
+    fn push_symbol_fast(&mut self, name: AstWtf8, flags: SymbolFlags, declaration: DeclarationId) {
+        let len = self.symbols.len();
+        if len < self.symbols.capacity() {
+            // SAFETY: `len < capacity` guarantees an allocated slot at `len`, and
+            // `ArenaVec`'s `u32` capacity limit guarantees `len < u32::MAX` (`<= SymbolId::MAX`).
+            unsafe {
+                self.symbols.as_mut_ptr().add(len).write(Symbol {
+                    name,
+                    flags,
+                    declaration,
+                });
+                self.symbols.set_len(len + 1);
+            }
+        } else {
+            self.push_symbol_cold(name, flags, declaration);
+        }
+    }
+
+    #[inline(always)]
+    fn push_declaration_fast(
+        &mut self,
+        node: NodeId,
+        symbol: SymbolId,
+        scope: ScopeId,
+        flags: SymbolFlags,
+    ) {
+        let len = self.declarations.len();
+        if len < self.declarations.capacity() {
+            // SAFETY: `len < capacity` guarantees an allocated slot at `len`, and
+            // `ArenaVec`'s `u32` capacity limit guarantees `len < u32::MAX` (`<= DeclarationId::MAX`).
+            unsafe {
+                self.declarations.as_mut_ptr().add(len).write(Declaration {
+                    node,
+                    symbol,
+                    scope,
+                    flags,
+                });
+                self.declarations.set_len(len + 1);
+            }
+        } else {
+            self.push_declaration_cold(node, symbol, scope, flags);
+        }
+    }
+
     #[inline]
     pub(crate) fn declare_js_simple_binding(
         &mut self,
@@ -3072,20 +3149,15 @@ impl<'a> SymbolTracker<'a> {
         let name = identifier.name(tree);
         let name_text = tree.get_utf8(name).as_bytes();
         let declaration_id = self.declarations.next_idx();
-        let bindings = &mut self.scope_maps[target];
         let hash = FxBuildHasher.hash_one(name_text);
-        let id = match bindings
+        let id = match self.scope_maps[target]
             .raw_entry_mut()
             .from_hash(hash, |key| name_eq(key, name_text))
         {
             hashbrown::hash_map::RawEntryMut::Vacant(vacant) => {
                 let new_id = self.symbols.next_idx();
-                self.symbols.push(Symbol {
-                    name: name.into(),
-                    flags,
-                    declaration: declaration_id,
-                });
                 vacant.insert_hashed_nocheck(hash, name_text, new_id);
+                self.push_symbol_fast(name.into(), flags, declaration_id);
                 new_id
             }
             hashbrown::hash_map::RawEntryMut::Occupied(entry) => declare_occupied_binding(
@@ -3098,12 +3170,7 @@ impl<'a> SymbolTracker<'a> {
                 excludes,
             ),
         };
-        self.declarations.push(Declaration {
-            node,
-            symbol: id,
-            scope: target,
-            flags,
-        });
+        self.push_declaration_fast(node, id, target, flags);
         self.node_semantic[node] = NodeSemanticId::from_symbol(id);
         declaration_id
     }
@@ -3249,20 +3316,15 @@ impl<'a> SymbolTracker<'a> {
         declaration_flags.set(SymbolFlags::EXPORTED, self.export_state.is_exported());
         declaration_flags.set(SymbolFlags::IS_DEFAULT, self.export_state.is_default());
         let declaration_id = self.declarations.next_idx();
-        let bindings = &mut self.scope_maps[target];
         let hash = FxBuildHasher.hash_one(name_text);
-        let id = match bindings
+        let id = match self.scope_maps[target]
             .raw_entry_mut()
             .from_hash(hash, |key| name_eq(key, name_text))
         {
             hashbrown::hash_map::RawEntryMut::Vacant(vacant) => {
                 let new_id = self.symbols.next_idx();
-                self.symbols.push(Symbol {
-                    name,
-                    flags: declaration_flags,
-                    declaration: declaration_id,
-                });
                 vacant.insert_hashed_nocheck(hash, name_text, new_id);
+                self.push_symbol_fast(name, declaration_flags, declaration_id);
                 new_id
             }
             hashbrown::hash_map::RawEntryMut::Occupied(entry) => declare_occupied_binding(
@@ -4036,6 +4098,24 @@ impl<'a> SymbolTracker<'a> {
         );
     }
 
+    #[cold]
+    #[inline(never)]
+    fn push_reference_cold(
+        &mut self,
+        name: AstUtf8,
+        current_scope: ScopeId,
+        node: NodeId,
+        flags: ReferenceFlags,
+    ) {
+        self.references.push(Reference {
+            name,
+            scope: current_scope,
+            node,
+            symbol: None,
+            flags,
+        });
+    }
+
     #[inline(always)]
     pub(crate) fn add_js_reference(
         &mut self,
@@ -4047,13 +4127,23 @@ impl<'a> SymbolTracker<'a> {
     ) {
         debug_assert!(!self.in_ambient_context());
         debug_assert!(node.index() < tree.node_count());
-        self.references.push(Reference {
-            name,
-            scope: current_scope,
-            node,
-            symbol: None,
-            flags,
-        });
+        let len = self.references.len();
+        if len < self.references.capacity() {
+            // SAFETY: `len < capacity` guarantees an allocated slot at `len`, and
+            // `ArenaVec`'s `u32` capacity limit guarantees `len < u32::MAX` (`<= ReferenceId::MAX`).
+            unsafe {
+                self.references.as_mut_ptr().add(len).write(Reference {
+                    name,
+                    scope: current_scope,
+                    node,
+                    symbol: None,
+                    flags,
+                });
+                self.references.set_len(len + 1);
+            }
+        } else {
+            self.push_reference_cold(name, current_scope, node, flags);
+        }
     }
 
     #[inline(always)]
@@ -4669,16 +4759,28 @@ impl<'a> SymbolTracker<'a> {
             use_offset += range.len;
             range.len = 0;
         }
-        let mut use_ids = ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
-        use_ids.resize(use_offset as usize, ReferenceId::from_usize(0));
+        let mut use_ids: ArenaVec<'a, ReferenceId> =
+            ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
+        let use_ids_ptr = use_ids.as_mut_ptr();
+        let use_ranges_raw = use_ranges.as_raw_slice_mut();
+        let node_semantic_raw = self.node_semantic.as_raw_slice_mut();
         if reference_candidates.ranges.is_empty() {
             for (id, reference) in self.references.iter_enumerated() {
                 if let Some(symbol) = reference.symbol {
-                    let range = &mut use_ranges[symbol];
-                    use_ids[(range.start + range.len) as usize] = id;
+                    debug_assert!(symbol.index() < use_ranges_raw.len());
+                    // SAFETY: Every resolved `SymbolId` indexes `use_ranges`.
+                    let range = unsafe { use_ranges_raw.get_unchecked_mut(symbol.index()) };
+                    let index = (range.start + range.len) as usize;
+                    debug_assert!(index < use_offset as usize);
+                    // SAFETY: `use_offset` is the exact sum of every symbol's
+                    // reference count, and each symbol's range `[start, start + count)`
+                    // is disjoint and fits within `use_ids`'s capacity.
+                    unsafe { use_ids_ptr.add(index).write(id) };
                     range.len += 1;
                 }
-                let slot = &mut self.node_semantic[reference.node];
+                debug_assert!(reference.node.index() < node_semantic_raw.len());
+                // SAFETY: Every recorded reference node belongs to `tree` and is `< node_count`.
+                let slot = unsafe { node_semantic_raw.get_unchecked_mut(reference.node.index()) };
                 debug_assert!(slot.is_none() || slot.reference().is_some());
                 *slot = NodeSemanticId::from_reference(id);
             }
@@ -4689,15 +4791,28 @@ impl<'a> SymbolTracker<'a> {
                     .into_iter()
                     .chain(reference_candidates.additional(id).iter().copied());
                 for symbol in targets {
-                    let range = &mut use_ranges[symbol];
-                    use_ids[(range.start + range.len) as usize] = id;
+                    debug_assert!(symbol.index() < use_ranges_raw.len());
+                    // SAFETY: Every candidate `SymbolId` indexes `use_ranges`.
+                    let range = unsafe { use_ranges_raw.get_unchecked_mut(symbol.index()) };
+                    let index = (range.start + range.len) as usize;
+                    debug_assert!(index < use_offset as usize);
+                    // SAFETY: Same disjoint-range invariant across all candidate targets.
+                    unsafe { use_ids_ptr.add(index).write(id) };
                     range.len += 1;
                 }
-                let slot = &mut self.node_semantic[reference.node];
+                debug_assert!(reference.node.index() < node_semantic_raw.len());
+                // SAFETY: Every recorded reference node belongs to `tree` and is `< node_count`.
+                let slot = unsafe { node_semantic_raw.get_unchecked_mut(reference.node.index()) };
                 debug_assert!(slot.is_none() || slot.reference().is_some());
                 *slot = NodeSemanticId::from_reference(id);
             }
         }
+        debug_assert_eq!(
+            use_ranges.iter().map(|range| range.len).sum::<u32>(),
+            use_offset
+        );
+        // SAFETY: Every slot in `0..use_offset` was initialized exactly once above.
+        unsafe { use_ids.set_len(use_offset as usize) };
 
         let declarations = self.declarations;
         let redeclarations = self.redeclarations;
@@ -5002,8 +5117,12 @@ impl<'a> SymbolTracker<'a> {
             internal_names: &self.internal_names,
             scope_maps: &self.scope_maps,
         };
-        let scope_maps = &self.scope_maps;
-        let symbols = &self.symbols;
+        let scope_maps = self.scope_maps.as_raw_slice();
+        let symbols = self.symbols.as_raw_slice();
+        let use_ranges_raw = use_ranges.as_raw_slice_mut();
+        debug_assert_eq!(scope_maps.len(), scope_count);
+        debug_assert_eq!(jumps.len(), scope_count);
+        debug_assert_eq!(use_ranges_raw.len(), symbols.len());
 
         for reference in &mut self.references {
             debug_assert!(matches!(
@@ -5019,10 +5138,17 @@ impl<'a> SymbolTracker<'a> {
                 };
                 lookup_lexical_name::<true, false, false>(lexical, query).candidate()
             } else {
-                let jump = jumps[reference.scope.index()];
+                let scope_idx = reference.scope.index();
+                debug_assert!(scope_idx < jumps.len());
+                // SAFETY: Every recorded reference scope belongs to `scopes`, whose
+                // length equals `jumps.len()` and `scope_maps.len()`.
+                let jump = unsafe { *jumps.get_unchecked(scope_idx) };
                 if let Some(first) = jump.effective {
                     let hash = FxBuildHasher.hash_one(name);
-                    if let Some((_, &sym)) = scope_maps[first]
+                    debug_assert!(first.index() < scope_maps.len());
+                    // SAFETY: `jump.effective` is an in-bounds `ScopeId`.
+                    let first_map = unsafe { scope_maps.get_unchecked(first.index()) };
+                    if let Some((_, &sym)) = first_map
                         .raw_entry()
                         .from_hash(hash, |candidate| name_eq(candidate, name))
                     {
@@ -5030,14 +5156,19 @@ impl<'a> SymbolTracker<'a> {
                     } else if let Some(mut current) = jump.next {
                         let mut found = None;
                         loop {
-                            if let Some((_, &sym)) = scope_maps[current]
+                            let cur_idx = current.index();
+                            debug_assert!(cur_idx < scope_maps.len());
+                            // SAFETY: `current` is an in-bounds ancestor `ScopeId`.
+                            let cur_map = unsafe { scope_maps.get_unchecked(cur_idx) };
+                            if let Some((_, &sym)) = cur_map
                                 .raw_entry()
                                 .from_hash(hash, |candidate| name_eq(candidate, name))
                             {
                                 found = Some(sym);
                                 break;
                             }
-                            let Some(next) = jumps[current.index()].next else {
+                            // SAFETY: `cur_idx < jumps.len()`.
+                            let Some(next) = (unsafe { jumps.get_unchecked(cur_idx).next }) else {
                                 break;
                             };
                             current = next;
@@ -5053,13 +5184,19 @@ impl<'a> SymbolTracker<'a> {
 
             if reference.flags.space == ReferenceSpace::Any
                 && let Some(symbol) = resolved_symbol
-                && !symbols[symbol].flags.visible_in(ReferenceSpace::Value)
+                && !symbols[symbol.index()]
+                    .flags
+                    .visible_in(ReferenceSpace::Value)
             {
                 reference.flags = reference.flags.no_access();
             }
             if let Some(symbol) = resolved_symbol {
                 reference.symbol = Some(symbol);
-                use_ranges[symbol].len += 1;
+                debug_assert!(symbol.index() < use_ranges_raw.len());
+                // SAFETY: Every resolved `SymbolId` indexes `self.symbols` / `use_ranges`.
+                unsafe {
+                    use_ranges_raw.get_unchecked_mut(symbol.index()).len += 1;
+                }
             }
         }
     }
