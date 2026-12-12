@@ -3051,14 +3051,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     | VariableKind::AwaitUsing
             )
         {
-            self.report(
-                Span::new(declaration_start, end),
-                "Lexical declaration cannot appear in a single-statement context",
-                ReportOptions {
-                    help: Some(Cow::Borrowed("Wrap this declaration in a block statement")),
-                    ..ReportOptions::default()
-                },
-            );
+            self.report_lexical_declaration_in_single_statement(Span::new(declaration_start, end));
         }
         Some(self.ast.variable_declaration(
             Span::new(declaration_start, end),
@@ -3068,17 +3061,40 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[cold]
+    #[inline(never)]
+    fn report_lexical_declaration_in_single_statement(&mut self, span: Span) {
+        self.report(
+            span,
+            "Lexical declaration cannot appear in a single-statement context",
+            ReportOptions {
+                help: Some(Cow::Borrowed("Wrap this declaration in a block statement")),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
     fn parse_variable_declarators(
         &mut self,
         kind: VariableKind,
         context: DeclaratorCtx,
     ) -> Option<SubRange<VariableDeclarator>> {
+        let first = self.parse_variable_declarator(kind, context)?;
+        if self.current_token.tag() != TokenTag::Comma {
+            return Some(self.ast.add_sub_range([first]));
+        }
+        self.parse_variable_declarators_rest(kind, context, first)
+    }
+
+    #[inline(never)]
+    fn parse_variable_declarators_rest(
+        &mut self,
+        kind: VariableKind,
+        context: DeclaratorCtx,
+        first: VariableDeclarator,
+    ) -> Option<SubRange<VariableDeclarator>> {
         let checkpoint = self.scratch_a.begin();
         let result = (|| {
-            let first = self.parse_variable_declarator(kind, context)?;
-            if self.current_token.tag() != TokenTag::Comma {
-                return Some(self.ast.add_sub_range([first]));
-            }
             self.scratch_a.append(first);
             while self.eat(TokenTag::Comma)? {
                 if !can_start_binding_pattern(self.current_token.tag()) {
@@ -3123,37 +3139,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         context: DeclaratorCtx,
     ) -> Option<VariableDeclarator> {
         let start = self.current_token.start();
-        let id = self.parse_binding_pattern()?;
-        let is_using = matches!(kind, VariableKind::Using | VariableKind::AwaitUsing);
-        if is_using && self.is_destructuring_pattern(id) {
-            self.report(
-                id.span(&self.ast),
-                "Using declaration cannot have destructuring patterns.",
-                ReportOptions::default(),
-            );
-        }
-        let definite = self.lang.is_typescript()
-            && !self.current_token.has_line_terminator_before()
-            && self.eat(TokenTag::LogicalNot)?;
-        let definite_end = if definite {
-            let end = self.lexer.state.prev_token_end;
-            if context == DeclaratorCtx::ForLoop || self.is_destructuring_pattern(id) {
-                self.report(
-                    Span::new(end - 1, end),
-                    "A definite assignment assertion is not permitted in this context",
-                    ReportOptions::default(),
-                );
-            }
-            end
+        let (id, is_destructuring) = if self.current_token.tag().is_identifier_like() {
+            (
+                BindingPattern::BindingIdentifier(self.parse_binding_identifier()?),
+                false,
+            )
         } else {
-            0
+            (self.parse_destructuring_parameter_pattern()?.into(), true)
         };
-        let type_annotation =
-            if self.lang.is_typescript() && self.current_token.tag() == TokenTag::Colon {
-                Some(self.parse_type_annotation()?)
-            } else {
-                None
-            };
+        if is_destructuring && matches!(kind, VariableKind::Using | VariableKind::AwaitUsing) {
+            self.report_using_destructuring(id);
+        }
+        let (definite, definite_end, type_annotation) = if self.lang.is_typescript()
+            && matches!(
+                self.current_token.tag(),
+                TokenTag::Colon | TokenTag::LogicalNot
+            ) {
+            self.parse_variable_declarator_ts_suffix(context, is_destructuring)?
+        } else {
+            (false, 0, None)
+        };
         let init = if self.eat(TokenTag::Assign)? {
             Some(self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?)
         } else {
@@ -3168,41 +3173,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         } else {
             id.span(&self.ast).end
         };
-        if init.is_none() && context == DeclaratorCtx::Normal {
-            if self.is_destructuring_pattern(id) {
-                self.report(
-                    id.span(&self.ast),
-                    "Destructuring declaration must have an initializer",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "Add '= value' to provide the object or array to destructure from.",
-                        )),
-                        ..ReportOptions::default()
-                    },
-                );
-            } else if kind == VariableKind::Const {
-                self.report(
-                    id.span(&self.ast),
-                    "'const' declarations must be initialized",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "Add '= value' to initialize the constant, or use 'let' if you need to assign it later.",
-                        )),
-                        ..ReportOptions::default()
-                    },
-                );
-            } else if is_using {
-                self.report(
-                    id.span(&self.ast),
-                    Cow::Owned(format!("'{}' declarations must be initialized", kind.as_str())),
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "Disposable resources require an initial value that implements the dispose protocol.",
-                        )),
-                        ..ReportOptions::default()
-                    },
-                );
-            }
+        if init.is_none()
+            && context == DeclaratorCtx::Normal
+            && (is_destructuring
+                || matches!(
+                    kind,
+                    VariableKind::Const | VariableKind::Using | VariableKind::AwaitUsing
+                ))
+        {
+            self.report_missing_variable_initializer(id, kind, is_destructuring);
         }
         Some(self.ast.variable_declarator(
             Span::new(start, end),
@@ -3211,6 +3190,89 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             init,
             definite,
         ))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_using_destructuring(&mut self, id: BindingPattern) {
+        self.report(
+            id.span(&self.ast),
+            "Using declaration cannot have destructuring patterns.",
+            ReportOptions::default(),
+        );
+    }
+
+    #[inline(never)]
+    fn parse_variable_declarator_ts_suffix(
+        &mut self,
+        context: DeclaratorCtx,
+        is_destructuring: bool,
+    ) -> Option<(bool, u32, Option<TsTypeAnnotation>)> {
+        let definite =
+            !self.current_token.has_line_terminator_before() && self.eat(TokenTag::LogicalNot)?;
+        let definite_end = if definite {
+            let end = self.lexer.state.prev_token_end;
+            if context == DeclaratorCtx::ForLoop || is_destructuring {
+                self.report(
+                    Span::new(end - 1, end),
+                    "A definite assignment assertion is not permitted in this context",
+                    ReportOptions::default(),
+                );
+            }
+            end
+        } else {
+            0
+        };
+        let type_annotation = if self.current_token.tag() == TokenTag::Colon {
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
+        Some((definite, definite_end, type_annotation))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_missing_variable_initializer(
+        &mut self,
+        id: BindingPattern,
+        kind: VariableKind,
+        is_destructuring: bool,
+    ) {
+        if is_destructuring {
+            self.report(
+                id.span(&self.ast),
+                "Destructuring declaration must have an initializer",
+                ReportOptions {
+                    help: Some(Cow::Borrowed(
+                        "Add '= value' to provide the object or array to destructure from.",
+                    )),
+                    ..ReportOptions::default()
+                },
+            );
+        } else if kind == VariableKind::Const {
+            self.report(
+                id.span(&self.ast),
+                "'const' declarations must be initialized",
+                ReportOptions {
+                    help: Some(Cow::Borrowed(
+                        "Add '= value' to initialize the constant, or use 'let' if you need to assign it later.",
+                    )),
+                    ..ReportOptions::default()
+                },
+            );
+        } else {
+            self.report(
+                id.span(&self.ast),
+                Cow::Owned(format!("'{}' declarations must be initialized", kind.as_str())),
+                ReportOptions {
+                    help: Some(Cow::Borrowed(
+                        "Disposable resources require an initial value that implements the dispose protocol.",
+                    )),
+                    ..ReportOptions::default()
+                },
+            );
+        }
     }
 
     // Keep identifier validation and binding construction in the caller.
@@ -3296,16 +3358,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 parser.parse_binding_identifier().map(Some)
             } else {
                 if !opts.is_expression && !opts.is_default_export {
-                    parser.report(
-                        parser.current_token.span(),
-                        "Function declaration requires a name",
-                        ReportOptions {
-                            help: Some(Cow::Borrowed(
-                                "Add a name after 'function', e.g. 'function myFunc() {}'.",
-                            )),
-                            ..ReportOptions::default()
-                        },
-                    );
+                    parser.report_missing_function_name();
                 }
                 Some(None)
             };
@@ -3334,33 +3387,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     None
                 };
             let params_end = params.span(&parser.ast).end;
-            let return_type_end =
-                return_type.map_or(params_end, |return_type| return_type.span(&parser.ast).end);
             let ambient_declaration =
                 (opts.is_declare || parser.ts_context.ambient()) && !is_function_expression;
-            if ambient_declaration && parser.current_token.tag() == TokenTag::LeftBrace {
-                parser.report(
-                    parser.current_token.span(),
-                    "An implementation cannot be declared in ambient contexts",
-                    ReportOptions::default(),
-                );
-            }
-            let has_body = !parser.lang.is_typescript()
-                || is_function_expression
-                || parser.current_token.tag() == TokenTag::LeftBrace;
-            let body = if has_body {
-                Some(parser.parse_function_body()?)
+            let (body, end) = if parser.lang.is_typescript()
+                && !is_function_expression
+                && parser.current_token.tag() != TokenTag::LeftBrace
+            {
+                let return_type_end =
+                    return_type.map_or(params_end, |return_type| return_type.span(&parser.ast).end);
+                let end = parser.eat_semicolon_outlined(return_type_end)?;
+                (None, end)
             } else {
-                None
+                if ambient_declaration && parser.current_token.tag() == TokenTag::LeftBrace {
+                    parser.report_ambient_function_implementation();
+                }
+                let body = parser.parse_function_body()?;
+                let end = body.span(&parser.ast).end;
+                // Consume an invalid ambient body before dropping it, so its closing
+                // brace cannot be mistaken for the surrounding namespace/module's.
+                let body = if ambient_declaration {
+                    None
+                } else {
+                    Some(body)
+                };
+                (body, end)
             };
-            let end = if let Some(body) = body {
-                body.span(&parser.ast).end
-            } else {
-                parser.eat_semicolon(return_type_end)?
-            };
-            // Consume an invalid ambient body before dropping it, so its closing
-            // brace cannot be mistaken for the surrounding namespace/module's.
-            let body = if ambient_declaration { None } else { body };
             Some((
                 id,
                 this_param,
@@ -3377,21 +3428,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // operand in any expression position, for example:
         //   if (a) c(function* () {});
         // even though the surrounding statement context does not permit declarations.
-        if !is_function_expression && !self.statement_context.permits_declaration() {
-            if opts.is_async {
-                self.report(
-                    Span::new(start, end),
-                    "Async functions can only be declared at the top level or inside a block",
-                    ReportOptions::default(),
-                );
-            }
-            if generator {
-                self.report(
-                    Span::new(start, params_end),
-                    "Generators can only be declared at the top level or inside a block",
-                    ReportOptions::default(),
-                );
-            }
+        if !is_function_expression
+            && !self.statement_context.permits_declaration()
+            && (opts.is_async || generator)
+        {
+            self.report_invalid_function_declaration_context(
+                start,
+                end,
+                params_end,
+                opts.is_async,
+                generator,
+            );
         }
         let span = Span::new(start, end);
         if let Some(body) = body {
@@ -3414,7 +3461,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
             Some(ParsedFunction::Function(function))
         } else {
-            let function = self.ast.ts_function(
+            Some(self.finish_ts_function(
                 span,
                 id,
                 type_parameters,
@@ -3424,9 +3471,92 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 generator,
                 opts.is_async,
                 opts.is_declare,
-            );
-            Some(ParsedFunction::TsFunction(function))
+            ))
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_missing_function_name(&mut self) {
+        self.report(
+            self.current_token.span(),
+            "Function declaration requires a name",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Add a name after 'function', e.g. 'function myFunc() {}'.",
+                )),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_ambient_function_implementation(&mut self) {
+        self.report(
+            self.current_token.span(),
+            "An implementation cannot be declared in ambient contexts",
+            ReportOptions::default(),
+        );
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_invalid_function_declaration_context(
+        &mut self,
+        start: u32,
+        end: u32,
+        params_end: u32,
+        is_async: bool,
+        generator: bool,
+    ) {
+        if is_async {
+            self.report(
+                Span::new(start, end),
+                "Async functions can only be declared at the top level or inside a block",
+                ReportOptions::default(),
+            );
+        }
+        if generator {
+            self.report(
+                Span::new(start, params_end),
+                "Generators can only be declared at the top level or inside a block",
+                ReportOptions::default(),
+            );
+        }
+    }
+
+    #[inline(never)]
+    fn eat_semicolon_outlined(&mut self, end: u32) -> Option<u32> {
+        self.eat_semicolon(end)
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn finish_ts_function(
+        &mut self,
+        span: Span,
+        id: Option<BindingIdentifier>,
+        type_parameters: Option<TsTypeParameterDeclaration>,
+        this_param: Option<TsThisParameter>,
+        params: FormalParameters,
+        return_type: Option<TsTypeAnnotation>,
+        generator: bool,
+        is_async: bool,
+        is_declare: bool,
+    ) -> ParsedFunction {
+        let function = self.ast.ts_function(
+            span,
+            id,
+            type_parameters,
+            this_param,
+            params,
+            return_type,
+            generator,
+            is_async,
+            is_declare,
+        );
+        ParsedFunction::TsFunction(function)
     }
 
     fn parse_class(
@@ -3482,25 +3612,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if class_type == ClassType::ClassDeclaration
             && !self.statement_context.permits_declaration()
         {
-            self.report(
-                Span::new(start, self.current_token.end()),
-                "Class declarations are not allowed in single-statement contexts",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "Wrap the class declaration in a block: { class C {} }",
-                    )),
-                    ..ReportOptions::default()
-                },
-            );
+            self.report_class_in_single_statement(Span::new(start, self.current_token.end()));
         }
         let id = if self.can_start_class_name() {
             Some(self.parse_binding_identifier()?)
         } else if !opts.is_expression && !opts.is_default_export {
-            self.report(
-                self.current_token.span(),
-                "Class declaration requires a name",
-                ReportOptions::default(),
-            );
+            self.report_missing_class_name();
             None
         } else {
             None
@@ -3513,40 +3630,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             None
         };
         let (super_class, super_type_arguments) = if self.eat(TokenTag::Extends)? {
-            let mut super_class = self.parse_left_hand_side_expression::<false>()?;
-            let type_arguments = if self.lang.is_typescript() {
-                if let ExprData::TsInstantiationExpression(instantiation) =
-                    self.ast.expr_data(super_class)
-                {
-                    super_class = instantiation.expression(&self.ast);
-                    Some(instantiation.type_arguments(&self.ast))
-                } else if is_angle_open(self.current_token.tag()) {
-                    Some(self.parse_type_arguments()?)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            (Some(super_class), type_arguments)
+            self.parse_class_extends_clause()?
         } else {
             (None, None)
         };
-        if self.lang.is_typescript()
-            && super_class.is_some()
-            && self.current_token.tag() == TokenTag::Comma
-        {
-            let comma = self.current_token;
-            if self.advance_if_next(|next| {
-                matches!(next.tag(), TokenTag::Implements | TokenTag::LeftBrace)
-            })? {
-                self.report(
-                    comma.span(),
-                    "A class extends clause cannot have a trailing comma",
-                    ReportOptions::default(),
-                );
-            }
-        }
         let implements = if self.lang.is_typescript() {
             self.parse_implements_clause()?
         } else {
@@ -3569,6 +3656,65 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[cold]
+    #[inline(never)]
+    fn report_class_in_single_statement(&mut self, span: Span) {
+        self.report(
+            span,
+            "Class declarations are not allowed in single-statement contexts",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Wrap the class declaration in a block: { class C {} }",
+                )),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_missing_class_name(&mut self) {
+        self.report(
+            self.current_token.span(),
+            "Class declaration requires a name",
+            ReportOptions::default(),
+        );
+    }
+
+    #[inline(never)]
+    fn parse_class_extends_clause(
+        &mut self,
+    ) -> Option<(Option<Expr>, Option<TsTypeParameterInstantiation>)> {
+        let mut super_class = self.parse_left_hand_side_expression::<false>()?;
+        let type_arguments = if self.lang.is_typescript() {
+            if let ExprData::TsInstantiationExpression(instantiation) =
+                self.ast.expr_data(super_class)
+            {
+                super_class = instantiation.expression(&self.ast);
+                Some(instantiation.type_arguments(&self.ast))
+            } else if is_angle_open(self.current_token.tag()) {
+                Some(self.parse_type_arguments()?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if self.lang.is_typescript() && self.current_token.tag() == TokenTag::Comma {
+            let comma = self.current_token;
+            if self.advance_if_next(|next| {
+                matches!(next.tag(), TokenTag::Implements | TokenTag::LeftBrace)
+            })? {
+                self.report(
+                    comma.span(),
+                    "A class extends clause cannot have a trailing comma",
+                    ReportOptions::default(),
+                );
+            }
+        }
+        Some((Some(super_class), type_arguments))
+    }
+
     fn can_start_class_name(&mut self) -> bool {
         let tag = self.current_token.tag();
         if !tag.is_identifier_like() || tag == TokenTag::Extends {
@@ -3583,6 +3729,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         true
     }
 
+    #[inline(never)]
     fn parse_implements_clause(&mut self) -> Option<SubRange<TsClassImplements>> {
         match self.parse_heritage_clause(TokenTag::Implements, HeritageKind::Class)? {
             HeritageClause::Class(implements) => Some(implements),
@@ -3599,6 +3746,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(expression)
     }
 
+    #[inline(never)]
     fn parse_class_body(&mut self) -> Option<ClassBody> {
         let start = self.current_token.start();
         if !self.expect(
@@ -3640,6 +3788,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
+    #[inline(never)]
     fn parse_class_element(&mut self) -> Option<ClassElement> {
         let element_start = self.current_token.start();
         let decorators = if self.current_token.tag() == TokenTag::At {
@@ -3651,22 +3800,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut modifiers = ClassElementModifiers::default();
         let mut key = None;
         let mut has_modifiers = false;
-        loop {
+        while self.current_token.tag() != TokenTag::Identifier {
             let modifier_start = self.current_token.start();
             match self.consume_modifier(&mut modifiers) {
                 ClassModifierStep::Consumed => has_modifiers = true,
                 ClassModifierStep::StaticBlock => {
-                    let block = self.parse_static_block(modifier_start, decorators)?;
-                    if has_modifiers {
-                        self.report(
-                            Span::new(element_start, modifier_start),
-                            "Static blocks cannot have modifiers",
-                            ReportOptions::default(),
-                        );
-                        let end = block.span(&self.ast).end;
-                        block.set_span(&mut self.ast, Span::new(element_start, end));
-                    }
-                    return Some(block);
+                    return self.finish_static_block(
+                        element_start,
+                        modifier_start,
+                        decorators,
+                        has_modifiers,
+                    );
                 }
                 ClassModifierStep::Key(property_key) => {
                     key = Some(property_key);
@@ -3676,7 +3820,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
         }
 
-        if key.is_none() {
+        if key.is_none() && matches!(self.current_token.tag(), TokenTag::Get | TokenTag::Set) {
             self.try_accessor_prefix(&mut modifiers);
         }
 
@@ -3727,32 +3871,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if is_method_start {
             self.detect_constructor_kind(key, &mut modifiers, computed);
             if modifiers.flags.contains(ClassModifierFlags::ACCESSOR) {
-                return {
-                    let span = self.current_token.span();
-                    self.report(
-                        span,
-                        "Accessor properties cannot be methods",
-                        ReportOptions {
-                            help: Some(Cow::Borrowed(
-                                "Remove the parentheses to declare an auto-accessor field.",
-                            )),
-                            ..ReportOptions::default()
-                        },
-                    );
-                    None
-                };
+                self.report_accessor_method();
+                return None;
             }
             if definite {
-                self.report(
-                    key.span(&self.ast),
-                    "Method cannot have a definite assignment assertion",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "Remove the '!' or declare a property instead.",
-                        )),
-                        ..ReportOptions::default()
-                    },
-                );
+                self.report_method_definite_assertion(key);
             }
             return self.parse_method_definition(
                 element_start,
@@ -3763,30 +3886,73 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
         }
 
-        let (message, help) = match modifiers.kind {
-            _ if modifiers
-                .flags
-                .intersects(ClassModifierFlags::ASYNC | ClassModifierFlags::GENERATOR) =>
-            {
-                (
-                    "Expected '(' for method definition",
-                    "Method definitions require a parameter list. Use 'method() {}' syntax.",
-                )
-            }
-            MethodDefinitionKind::Get | MethodDefinitionKind::Set => (
+        if modifiers
+            .flags
+            .intersects(ClassModifierFlags::ASYNC | ClassModifierFlags::GENERATOR)
+            || matches!(
+                modifiers.kind,
+                MethodDefinitionKind::Get | MethodDefinitionKind::Set
+            )
+        {
+            self.report_expected_method_paren(modifiers);
+            return None;
+        }
+        self.parse_property_definition(
+            element_start,
+            decorators,
+            key,
+            modifiers,
+            optional,
+            definite,
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_accessor_method(&mut self) {
+        self.report(
+            self.current_token.span(),
+            "Accessor properties cannot be methods",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Remove the parentheses to declare an auto-accessor field.",
+                )),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_method_definite_assertion(&mut self, key: PropertyKey) {
+        self.report(
+            key.span(&self.ast),
+            "Method cannot have a definite assignment assertion",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Remove the '!' or declare a property instead.",
+                )),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_expected_method_paren(&mut self, modifiers: ClassElementModifiers) {
+        let (message, help) = if modifiers
+            .flags
+            .intersects(ClassModifierFlags::ASYNC | ClassModifierFlags::GENERATOR)
+        {
+            (
+                "Expected '(' for method definition",
+                "Method definitions require a parameter list. Use 'method() {}' syntax.",
+            )
+        } else {
+            (
                 "Expected '(' for getter/setter definition",
                 "Getters and setters require parentheses. Use 'get prop() {}' or 'set prop(value) {}' syntax.",
-            ),
-            _ => {
-                return self.parse_property_definition(
-                    element_start,
-                    decorators,
-                    key,
-                    modifiers,
-                    optional,
-                    definite,
-                );
-            }
+            )
         };
         self.report_expected(
             self.current_token.span(),
@@ -3796,9 +3962,30 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ..ReportOptions::default()
             },
         );
-        None
     }
 
+    #[inline(never)]
+    fn finish_static_block(
+        &mut self,
+        element_start: u32,
+        modifier_start: u32,
+        decorators: SubRange<Decorator>,
+        has_modifiers: bool,
+    ) -> Option<ClassElement> {
+        let block = self.parse_static_block(modifier_start, decorators)?;
+        if has_modifiers {
+            self.report(
+                Span::new(element_start, modifier_start),
+                "Static blocks cannot have modifiers",
+                ReportOptions::default(),
+            );
+            let end = block.span(&self.ast).end;
+            block.set_span(&mut self.ast, Span::new(element_start, end));
+        }
+        Some(block)
+    }
+
+    #[inline(never)]
     fn parse_index_signature_element(
         &mut self,
         start: u32,
@@ -3826,6 +4013,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(ClassElement::TsIndexSignature(signature))
     }
 
+    #[inline(never)]
     fn try_accessor_prefix(&mut self, modifiers: &mut ClassElementModifiers) {
         let token = self.current_token;
         if token.is_escaped() {
@@ -3854,6 +4042,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         modifiers.kind = kind;
     }
 
+    #[inline(never)]
     fn consume_modifier(&mut self, modifiers: &mut ClassElementModifiers) -> ClassModifierStep {
         let token = self.current_token;
         if token.is_escaped() {
@@ -3917,6 +4106,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //
     // ClassStaticBlockStatementList :
     //   StatementList[~Yield, +Await, ~Return]?
+    #[inline(never)]
     fn parse_static_block(
         &mut self,
         start: u32,
@@ -4002,6 +4192,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn validate_method_modifiers(&mut self, key: PropertyKey, modifiers: ClassElementModifiers) {
         let span = key.span(&self.ast);
         if modifiers.kind == MethodDefinitionKind::Constructor {
@@ -4039,6 +4230,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn parse_method_definition(
         &mut self,
         start: u32,
@@ -4047,7 +4239,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         modifiers: ClassElementModifiers,
         optional: bool,
     ) -> Option<ClassElement> {
-        self.validate_method_modifiers(key, modifiers);
+        if modifiers.kind == MethodDefinitionKind::Constructor
+            || modifiers.flags.contains(ClassModifierFlags::GENERATOR)
+        {
+            self.validate_method_modifiers(key, modifiers);
+        }
 
         let function_start = self.current_token.start();
         let result = self.with_scope(BoundaryContext::local(), |parser| {
@@ -4069,7 +4265,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 FormalParameterKind::UniqueFormalParameters,
                 modifiers.kind == MethodDefinitionKind::Constructor,
             )?;
-            parser.check_accessor_arity(modifiers.kind, params);
+            if matches!(
+                modifiers.kind,
+                MethodDefinitionKind::Get | MethodDefinitionKind::Set
+            ) {
+                parser.check_accessor_arity(modifiers.kind, params);
+            }
             let return_type =
                 if parser.lang.is_typescript() && parser.current_token.tag() == TokenTag::Colon {
                     Some(parser.parse_return_type_annotation()?)
@@ -4088,14 +4289,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     end,
                 ))
             } else if parser.lang.is_typescript() {
-                let end = parser.eat_semicolon(parser.lexer.state.prev_token_end)?;
+                let end = parser.eat_semicolon_outlined(parser.lexer.state.prev_token_end)?;
                 Some((this_param, params, type_parameters, return_type, None, end))
             } else {
-                parser.report_expected(
-                    parser.current_token.span(),
-                    "Expected '{' to start method body",
-                    ReportOptions::default(),
-                );
+                parser.report_expected_method_body();
                 None
             }
         });
@@ -4130,36 +4327,76 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
             Some(ClassElement::MethodDefinition(method))
         } else {
-            let function = self.ast.ts_function(
+            Some(self.finish_ts_method_definition(
                 function_span,
-                None,
+                method_span,
+                decorators,
+                key,
                 type_parameters,
                 this_param,
                 params,
                 return_type,
-                modifiers.flags.contains(ClassModifierFlags::GENERATOR),
-                modifiers.flags.contains(ClassModifierFlags::ASYNC),
-                false,
-            );
-            let method = self.ast.ts_method_definition(
-                method_span,
-                decorators,
-                key,
-                function,
-                modifiers.kind,
-                modifiers.flags.contains(ClassModifierFlags::COMPUTED),
-                modifiers.flags.contains(ClassModifierFlags::STATIC),
-                modifiers.flags.contains(ClassModifierFlags::OVERRIDE),
+                modifiers,
                 optional,
-                modifiers.flags.contains(ClassModifierFlags::ABSTRACT),
-                modifiers.accessibility,
-            );
-            Some(ClassElement::TsMethodDefinition(method))
+            ))
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_expected_method_body(&mut self) {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected '{' to start method body",
+            ReportOptions::default(),
+        );
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn finish_ts_method_definition(
+        &mut self,
+        function_span: Span,
+        method_span: Span,
+        decorators: SubRange<Decorator>,
+        key: PropertyKey,
+        type_parameters: Option<TsTypeParameterDeclaration>,
+        this_param: Option<TsThisParameter>,
+        params: FormalParameters,
+        return_type: Option<TsTypeAnnotation>,
+        modifiers: ClassElementModifiers,
+        optional: bool,
+    ) -> ClassElement {
+        let function = self.ast.ts_function(
+            function_span,
+            None,
+            type_parameters,
+            this_param,
+            params,
+            return_type,
+            modifiers.flags.contains(ClassModifierFlags::GENERATOR),
+            modifiers.flags.contains(ClassModifierFlags::ASYNC),
+            false,
+        );
+        let method = self.ast.ts_method_definition(
+            method_span,
+            decorators,
+            key,
+            function,
+            modifiers.kind,
+            modifiers.flags.contains(ClassModifierFlags::COMPUTED),
+            modifiers.flags.contains(ClassModifierFlags::STATIC),
+            modifiers.flags.contains(ClassModifierFlags::OVERRIDE),
+            optional,
+            modifiers.flags.contains(ClassModifierFlags::ABSTRACT),
+            modifiers.accessibility,
+        );
+        ClassElement::TsMethodDefinition(method)
     }
 
     // FieldDefinition[Yield, Await] :
     //   ClassElementName[?Yield, ?Await] Initializer[+In, ?Yield, ?Await]?
+    #[inline(never)]
     fn parse_property_definition(
         &mut self,
         start: u32,
@@ -4172,11 +4409,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if !modifiers.flags.contains(ClassModifierFlags::COMPUTED)
             && let Some(span) = self.prop_name_eq(key, "constructor")
         {
-            self.report(
-                span,
-                "Classes may not have a field named 'constructor'",
-                ReportOptions::default(),
-            );
+            self.report_constructor_field(span);
         }
 
         let type_annotation =
@@ -4205,16 +4438,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::RightBrace => {}
             _ => {
                 if !self.can_insert_implicit_semicolon(self.current_token) {
-                    self.report_expected(
-                        self.current_token.span(),
-                        "Expected ';' after class field",
-                        ReportOptions {
-                            help: Some(Cow::Borrowed(
-                                "Add a semicolon after the field declaration.",
-                            )),
-                            ..ReportOptions::default()
-                        },
-                    );
+                    self.report_expected_class_field_semicolon();
                     return None;
                 }
             }
@@ -4238,6 +4462,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 modifiers.accessibility,
             ),
         ))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_constructor_field(&mut self, span: Span) {
+        self.report(
+            span,
+            "Classes may not have a field named 'constructor'",
+            ReportOptions::default(),
+        );
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_expected_class_field_semicolon(&mut self) {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected ';' after class field",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Add a semicolon after the field declaration.",
+                )),
+                ..ReportOptions::default()
+            },
+        );
     }
 
     fn parse_decorators(&mut self) -> Option<(u32, SubRange<Decorator>)> {
@@ -4297,12 +4546,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline]
     fn check_accessor_arity(
         &mut self,
         kind: impl Into<PropertyOrMethodKind>,
         params: FormalParameters,
     ) {
-        let kind = kind.into();
+        self.check_accessor_arity_inner(kind.into(), params);
+    }
+
+    #[inline(never)]
+    fn check_accessor_arity_inner(&mut self, kind: PropertyOrMethodKind, params: FormalParameters) {
         let Some((expected, msg, help)) = kind.accessor_arity() else {
             return;
         };
@@ -4343,15 +4597,102 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ) {
             return None;
         }
-        if self.current_token.tag() == TokenTag::RightParen {
-            let end = self.current_token.end();
-            self.advance()?;
-            let parameters =
-                self.ast
-                    .formal_parameters(Span::new(start, end), SubRange::empty(), None, kind);
-            return Some((None, parameters));
-        }
-        let this_param = if self.lang.is_typescript() && self.current_token.tag() == TokenTag::This
+        // Fast path for empty and plain identifier parameter lists: `()`, `(a)`, `(a, b, c)`
+        // with no `this` parameter, decorators, modifiers, rest, destructuring, `?`, `:`, or `=`.
+        let mut first_item: Option<FormalParameterItem> = None;
+        let mut checkpoint: Option<usize> = None;
+        let items = loop {
+            let tag = self.current_token.tag();
+            if tag == TokenTag::RightParen {
+                break if let Some(cp) = checkpoint {
+                    let items = self.add_extra_from_scratch_a(cp);
+                    self.scratch_a.reset(cp);
+                    items
+                } else if let Some(first) = first_item {
+                    self.ast.add_sub_range([first])
+                } else {
+                    SubRange::empty()
+                };
+            }
+            if tag != TokenTag::Identifier {
+                return self.finish_formal_parameters_slow(
+                    start,
+                    kind,
+                    allow_parameter_properties,
+                    first_item,
+                    checkpoint,
+                    None,
+                );
+            }
+            let token = self.current_token;
+            if self.advance_without_escape_check().is_none() {
+                if let Some(cp) = checkpoint {
+                    self.scratch_a.reset(cp);
+                }
+                return None;
+            }
+            let name = self.identifier_name(token);
+            let binding = self.ast.binding_identifier(token.span(), name);
+            let after_tag = self.current_token.tag();
+            if after_tag == TokenTag::Comma {
+                if self.advance_without_escape_check().is_none() {
+                    if let Some(cp) = checkpoint {
+                        self.scratch_a.reset(cp);
+                    }
+                    return None;
+                }
+            } else if after_tag != TokenTag::RightParen {
+                return self.finish_formal_parameters_slow(
+                    start,
+                    kind,
+                    allow_parameter_properties,
+                    first_item,
+                    checkpoint,
+                    Some((token.span(), binding)),
+                );
+            }
+            let item = FormalParameterItem::FormalParameter(self.ast.formal_parameter(
+                token.span(),
+                SubRange::empty(),
+                FormalParameterPattern::BindingIdentifier(binding),
+                None,
+                None,
+                false,
+            ));
+            if checkpoint.is_some() {
+                self.scratch_a.append(item);
+            } else if let Some(first) = first_item {
+                let cp = self.scratch_a.begin();
+                self.scratch_a.append(first);
+                self.scratch_a.append(item);
+                checkpoint = Some(cp);
+            } else {
+                first_item = Some(item);
+            }
+        };
+        let end = self.current_token.end();
+        self.advance_without_escape_check()?;
+        let parameters = self
+            .ast
+            .formal_parameters(Span::new(start, end), items, None, kind);
+        Some((None, parameters))
+    }
+
+    #[inline(never)]
+    fn finish_formal_parameters_slow(
+        &mut self,
+        start: u32,
+        kind: FormalParameterKind,
+        allow_parameter_properties: bool,
+        first_item: Option<FormalParameterItem>,
+        checkpoint: Option<usize>,
+        pending: Option<(Span, BindingIdentifier)>,
+    ) -> Option<(Option<TsThisParameter>, FormalParameters)> {
+        let this_param = if first_item.is_none()
+            && checkpoint.is_none()
+            && pending.is_none()
+            && self.lang.is_typescript()
+            && self.current_token.tag() == TokenTag::This
         {
             if allow_parameter_properties || kind == FormalParameterKind::ArrowFormalParameters {
                 self.report(
@@ -4374,58 +4715,93 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         } else {
             None
         };
-        let checkpoint = self.scratch_a.begin();
+        let cp = match checkpoint {
+            Some(cp) => cp,
+            None => {
+                let cp = self.scratch_a.begin();
+                if let Some(first) = first_item {
+                    self.scratch_a.append(first);
+                }
+                cp
+            }
+        };
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
         let result = (|| {
-            let mut rest = None;
-            while self.current_token.tag() != TokenTag::RightParen
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                let parameter_start = self.current_token.start();
-                let decorators =
-                    if self.lang.is_typescript() && self.current_token.tag() == TokenTag::At {
-                        self.parse_decorators()?.1
-                    } else {
-                        SubRange::empty()
-                    };
-
-                if self.current_token.tag() == TokenTag::Spread {
-                    let parameter =
-                        self.parse_formal_parameter_rest(kind, decorators, parameter_start)?;
-                    rest = Some(parameter);
-                    let comma_end = self.current_token.end();
-                    if self.eat(TokenTag::Comma)?
-                        && (!self.ts_context.ambient()
-                            || self.current_token.tag() != TokenTag::RightParen)
-                    {
-                        self.recover_rest_parameter_end(Span::new(
-                            parameter.span(&self.ast).start,
-                            comma_end,
-                        ))?;
-                    }
-                    break;
-                }
-
-                let parameter = if self.lang.is_typescript() {
-                    self.parse_formal_parameter::<true>(
-                        kind,
-                        allow_parameter_properties,
-                        decorators,
-                        parameter_start,
-                    )
+            let mut continue_loop = true;
+            if let Some((param_span, param_binding)) = pending {
+                let ParameterSuffix {
+                    optional,
+                    type_annotation,
+                    initializer,
+                } = if self.lang.is_typescript() {
+                    self.parse_parameter_suffix::<true>(None)?
                 } else {
-                    self.parse_formal_parameter::<false>(
-                        kind,
-                        allow_parameter_properties,
-                        decorators,
-                        parameter_start,
-                    )
-                }?;
+                    self.parse_parameter_suffix::<false>(None)?
+                };
+                let end = self.lexer.state.prev_token_end;
+                let parameter = self.ast.formal_parameter(
+                    Span::new(param_span.start, end),
+                    SubRange::empty(),
+                    FormalParameterPattern::BindingIdentifier(param_binding),
+                    type_annotation,
+                    initializer,
+                    optional,
+                );
+                self.scratch_a
+                    .append(FormalParameterItem::FormalParameter(parameter));
+                continue_loop = self.eat(TokenTag::Comma)?;
+            }
+            let mut rest = None;
+            if continue_loop {
+                while self.current_token.tag() != TokenTag::RightParen
+                    && self.current_token.tag() != TokenTag::Eof
+                {
+                    let parameter_start = self.current_token.start();
+                    let decorators =
+                        if self.lang.is_typescript() && self.current_token.tag() == TokenTag::At {
+                            self.parse_decorators()?.1
+                        } else {
+                            SubRange::empty()
+                        };
 
-                self.scratch_a.append(parameter);
-                if !self.eat(TokenTag::Comma)? {
-                    break;
+                    if self.current_token.tag() == TokenTag::Spread {
+                        let parameter =
+                            self.parse_formal_parameter_rest(kind, decorators, parameter_start)?;
+                        rest = Some(parameter);
+                        let comma_end = self.current_token.end();
+                        if self.eat(TokenTag::Comma)?
+                            && (!self.ts_context.ambient()
+                                || self.current_token.tag() != TokenTag::RightParen)
+                        {
+                            self.recover_rest_parameter_end(Span::new(
+                                parameter.span(&self.ast).start,
+                                comma_end,
+                            ))?;
+                        }
+                        break;
+                    }
+
+                    let parameter = if self.lang.is_typescript() {
+                        self.parse_formal_parameter::<true>(
+                            kind,
+                            allow_parameter_properties,
+                            decorators,
+                            parameter_start,
+                        )
+                    } else {
+                        self.parse_formal_parameter::<false>(
+                            kind,
+                            allow_parameter_properties,
+                            decorators,
+                            parameter_start,
+                        )
+                    }?;
+
+                    self.scratch_a.append(parameter);
+                    if !self.eat(TokenTag::Comma)? {
+                        break;
+                    }
                 }
             }
             let end = self.current_token.end();
@@ -4436,14 +4812,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             ) {
                 return None;
             }
-            let items = self.add_extra_from_scratch_a(checkpoint);
+            let items = self.add_extra_from_scratch_a(cp);
             let parameters = self
                 .ast
                 .formal_parameters(Span::new(start, end), items, rest, kind);
             Some((this_param, parameters))
         })();
         self.ts_context = ts_context;
-        self.scratch_a.reset(checkpoint);
+        self.scratch_a.reset(cp);
         result
     }
 
@@ -4462,6 +4838,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         (self.current_token.tag() == TokenTag::RightParen).then_some(())
     }
 
+    #[inline(never)]
     fn parse_formal_parameter<const IS_TYPESCRIPT: bool>(
         &mut self,
         kind: FormalParameterKind,
@@ -4519,7 +4896,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    #[inline]
+    #[inline(never)]
     fn parse_parameter_suffix<const IS_TYPESCRIPT: bool>(
         &mut self,
         cover_initializer: Option<Expr>,
@@ -4542,17 +4919,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if self.ts_context.ambient()
             && let Some(initializer) = initializer
         {
-            self.report(
-                initializer.span(&self.ast),
-                "A parameter initializer is only allowed in a function or constructor implementation",
-                ReportOptions::default(),
-            );
+            self.report_ambient_parameter_initializer(initializer.span(&self.ast));
         }
         Some(ParameterSuffix {
             optional,
             type_annotation,
             initializer,
         })
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_ambient_parameter_initializer(&mut self, span: Span) {
+        self.report(
+            span,
+            "A parameter initializer is only allowed in a function or constructor implementation",
+            ReportOptions::default(),
+        );
     }
 
     // Keep ordinary bindings direct while sharing parenthesized recovery.
@@ -4580,6 +4963,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.with_type_binding_context(Self::parse_formal_parameter_parts)
     }
 
+    #[inline(never)]
     fn parse_parenthesized_parameter_parts(
         &mut self,
     ) -> Option<(FormalParameterPattern, Option<Expr>)> {
@@ -4618,6 +5002,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn parse_this_parameter(&mut self) -> Option<TsThisParameter> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::This);
         let start = self.current_token.start();
@@ -4636,6 +5021,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(never)]
     fn parse_formal_parameter_rest(
         &mut self,
         kind: FormalParameterKind,
@@ -4666,6 +5052,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[inline(never)]
     fn parse_parameter_property_modifiers(&mut self) -> Option<ParameterPropertyModifiers> {
         let mut modifiers = ParameterPropertyModifiers::default();
         while is_parameter_property_modifier_tag(self.current_token.tag()) {
@@ -5371,6 +5758,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     /// Consumes decorated class modifiers once the same-line class keyword is confirmed.
+    #[inline(never)]
     fn eat_declare_class_modifiers(&mut self, opts: &mut ParseClassOpts) -> Option<bool> {
         let declare = self.current_token;
         let mut peek = self.begin_peek();
@@ -6548,6 +6936,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_type_from_primary(primary)
     }
 
+    #[inline(never)]
     fn parse_type_annotation(&mut self) -> Option<TsTypeAnnotation> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Colon);
         let start = self.current_token.start();
@@ -6560,6 +6949,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(never)]
     fn parse_return_type_annotation(&mut self) -> Option<TsTypeAnnotation> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Colon);
         let start = self.current_token.start();
@@ -9384,6 +9774,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // CaseClause[Yield, Await, Return] :
     //   `case` Expression[+In, ?Yield, ?Await] `:` StatementList[?Yield, ?Await, ?Return]?
+    #[inline(never)]
     fn parse_switch_case(&mut self) -> Option<SwitchCase> {
         debug_assert!(matches!(
             self.current_token.tag(),
@@ -9401,15 +9792,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if !self.expect(TokenTag::Colon, "Expected ':' after case", None) {
             return None;
         }
-        let consequent = self.parse_case_consequent()?;
-        let case_end = if consequent.is_empty() {
-            colon_end
+        let (consequent, case_end) = if matches!(
+            self.current_token.tag(),
+            TokenTag::Case | TokenTag::Default | TokenTag::RightBrace | TokenTag::Eof
+        ) {
+            (SubRange::empty(), colon_end)
         } else {
-            consequent
-                .get_node(&self.ast, consequent.len() - 1)
-                .expect("non-empty case consequent contains its last statement")
-                .span(&self.ast)
-                .end
+            self.parse_case_consequent(colon_end)?
         };
         Some(
             self.ast
@@ -9417,13 +9806,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
-    fn parse_case_consequent(&mut self) -> Option<SubRange<Stmt>> {
+    #[inline(never)]
+    fn parse_case_consequent(&mut self, colon_end: u32) -> Option<(SubRange<Stmt>, u32)> {
         let statement_context = mem::replace(
             &mut self.statement_context,
             StatementContext::StatementListItem,
         );
         let checkpoint = self.scratch_b.begin();
         let result = (|| {
+            let mut last_statement = None;
             while !matches!(
                 self.current_token.tag(),
                 TokenTag::Case | TokenTag::Default | TokenTag::RightBrace | TokenTag::Eof
@@ -9437,22 +9828,30 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         VariableKind::Using | VariableKind::AwaitUsing
                     )
                 {
-                    self.report(
-                        statement.span(&self.ast),
-                        "Using declaration cannot appear in the bare case statement.",
-                        ReportOptions {
-                            help: Some(Cow::Borrowed("Wrap this declaration in a block statement")),
-                            ..ReportOptions::default()
-                        },
-                    );
+                    self.report_using_in_bare_case(statement.span(&self.ast));
                 }
+                last_statement = Some(statement);
                 self.scratch_b.append(statement);
             }
-            Some(self.add_extra_from_scratch_b(checkpoint))
+            let case_end = last_statement.map_or(colon_end, |stmt| stmt.span(&self.ast).end);
+            Some((self.add_extra_from_scratch_b(checkpoint), case_end))
         })();
         self.scratch_b.reset(checkpoint);
         self.statement_context = statement_context;
         result
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_using_in_bare_case(&mut self, span: Span) {
+        self.report(
+            span,
+            "Using declaration cannot appear in the bare case statement.",
+            ReportOptions {
+                help: Some(Cow::Borrowed("Wrap this declaration in a block statement")),
+                ..ReportOptions::default()
+            },
+        );
     }
 
     #[inline(never)]
@@ -11759,16 +12158,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn is_destructuring_pattern(&self, pattern: BindingPattern) -> bool {
-        match self.ast.binding_pattern_data(pattern) {
-            BindingPatternData::ArrayPattern(_) | BindingPatternData::ObjectPattern(_) => true,
-            BindingPatternData::AssignmentPattern(pattern) => {
-                self.is_destructuring_pattern(pattern.left(&self.ast))
-            }
-            _ => false,
-        }
-    }
-
     fn record_cover_trailing_comma(&mut self, spread: SpreadElement, comma: Span) {
         self.cover.record_trailing_comma(spread.node_id(), comma);
     }
@@ -12257,6 +12646,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //   `[` AssignmentExpression[+In, ?Yield, ?Await] `]`
     fn parse_class_element_key(&mut self) -> Option<PropertyKey> {
         let token = self.current_token;
+        if token.tag().is_identifier_like() {
+            return Some(PropertyKey::IdentifierName(self.parse_identifier_name()?));
+        }
+        self.parse_class_element_key_slow(token)
+    }
+
+    #[inline(never)]
+    fn parse_class_element_key_slow(&mut self, token: Token) -> Option<PropertyKey> {
         if token.tag() == TokenTag::LeftBracket {
             self.advance_without_escape_check()?;
             let grammar_context = enter_grammar_context![&mut self.context, +In];
@@ -12280,8 +12677,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             PropertyKey::Expr(Expr::StringLiteral(self.parse_string_literal()?))
         } else if token.tag().is_numeric_literal() {
             PropertyKey::Expr(self.parse_numeric_literal()?)
-        } else if token.tag().is_identifier_like() {
-            PropertyKey::IdentifierName(self.parse_identifier_name()?)
         } else {
             let found = self.describe_token(token);
             self.report(
