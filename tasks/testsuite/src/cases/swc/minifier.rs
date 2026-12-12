@@ -14,6 +14,7 @@ use crate::{
         Case, ExecMode, MinifierExecCase, MinifierSnapshotCase, fixtures,
         terser_options::{
             has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value,
+            with_mangle,
         },
     },
     util::read_optional,
@@ -75,10 +76,7 @@ impl SwcMinifierCase {
                     None
                 };
                 let options = minifier_options(config);
-                let exec_options = MinifierOptions {
-                    mangle,
-                    ..options.clone()
-                };
+                let exec_options = with_mangle(options.clone(), mangle);
                 let exec_mode = if skip_exec {
                     None
                 } else if case_dir.join("expected.repeat-stdout").try_exists()? {
