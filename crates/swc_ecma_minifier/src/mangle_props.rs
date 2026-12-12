@@ -21,16 +21,19 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::{Idx, wtf8::Wtf8};
 use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
-    AstUtf8, AstWtf8, BinaryOperator, BindingPattern, BindingPatternData, CallExpression, Expr,
-    ExprData, ForStatementLeftData, FormalParameter, FormalParameterItemData,
-    FormalParameterPatternData, NodeId, NodeKindData, ObjectPattern, ObjectPropertyKindData,
-    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData,
-    SourceType, SymbolId,
+    AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
+    CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeftData, FormalParameter,
+    FormalParameterItemData, FormalParameterPatternData, Function, NodeId, NodeKindData,
+    ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, Super, SymbolId,
+    ThisExpression, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
 use crate::{
     PropertyMangleOptions,
+    compress::skip_parentheses,
+    dynamic::DynamicScopes,
     id_set::IdSet,
     mangle::{self, takes_name},
 };
@@ -280,6 +283,7 @@ impl PropertyRenames {
     pub(crate) fn build(
         ast: &mut Ast<'_>,
         semantic: &Semantic<'_>,
+        dynamic: &DynamicScopes,
         options: &PropertyMangleOptions,
         keep_names: (bool, bool),
     ) -> Self {
@@ -313,8 +317,8 @@ impl PropertyRenames {
             add_aliases(ast, semantic, &mut external);
         }
         let mut renames = Self::default();
-        let functions = function_aliases(ast, semantic, &undeclared);
-        let constants = constant_arrays(ast, semantic);
+        let functions = function_aliases(ast, semantic, dynamic, &undeclared);
+        let constants = constant_arrays(ast, semantic, dynamic);
         let mut occurrences = renames.scan(
             ast,
             options,
@@ -917,6 +921,7 @@ fn classify(
 fn function_aliases(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
     undeclared: &IdSet<NodeId>,
 ) -> FunctionAliases {
     let mut aliases = FunctionAliases::default();
@@ -924,6 +929,15 @@ fn function_aliases(
         let Some(symbol) = semantic.symbol_of(binding) else {
             return;
         };
+        if dynamic.contains(semantic, symbol) {
+            return;
+        }
+        let flags = semantic.symbol(symbol).flags;
+        if semantic.scope(semantic.scope_of_symbol(symbol)).kind == ScopeKind::Global
+            && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+        {
+            return;
+        }
         let uses = semantic.uses(symbol);
         if semantic.declarations(symbol).len() == 1
             && uses
@@ -1229,8 +1243,9 @@ fn for_each_spread_source(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
 struct ConstantArrays {
     /// The array that each read of such a variable reads.
     reads: FxHashMap<NodeId, Expr>,
-    /// Each array, with the reads of its variable.
-    arrays: Vec<(Expr, Vec<NodeId>)>,
+    /// Each array, the reads of its variable, and whether external or dynamic
+    /// code can also observe the binding.
+    arrays: Vec<(Expr, Vec<NodeId>, bool)>,
 }
 
 impl ConstantArrays {
@@ -1255,62 +1270,68 @@ impl ConstantArrays {
         let mut kept: Vec<_> = self
             .arrays
             .iter()
-            .map(|(_, reads)| (1..reads.len()).contains(&read_names(reads)))
+            .map(|(_, reads, external)| {
+                let count = read_names(reads);
+                count > 0 && (*external || count < reads.len())
+            })
             .collect();
         let indices: FxHashMap<_, _> = self
             .arrays
             .iter()
             .enumerate()
-            .map(|(index, (array, _))| (array.node_id(), index))
+            .map(|(index, (array, _, _))| (array.node_id(), index))
             .collect();
-        let elements = |array: Expr| match ast.expr_data(array) {
-            ExprData::ArrayExpression(array) => Some(array.elements(ast)),
-            _ => None,
-        };
-        let mut pending: Vec<_> = (0..kept.len()).filter(|&index| kept[index]).collect();
-        while let Some(index) = pending.pop() {
-            for id in elements(self.arrays[index].0)
-                .into_iter()
-                .flat_map(|ids| ids.iter())
-            {
+        fn visit_spread_arrays(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
+            let ExprData::ArrayExpression(array) = ast.expr_data(expr) else {
+                return;
+            };
+            for id in array.elements(ast).iter() {
                 if let Some(element) = ast.get_node_in_sub_range(id)
                     && let ArgumentData::SpreadElement(spread) = ast.argument_data(element)
                 {
                     for_each_spread_source(ast, spread.argument(ast), &mut |source| {
-                        if let Some(array) = self.reads.get(&source.node_id())
-                            && let Some(&spread) = indices.get(&array.node_id())
-                            && !kept[spread]
-                        {
-                            kept[spread] = true;
-                            pending.push(spread);
-                        }
+                        f(source);
+                        visit_spread_arrays(ast, source, f);
                     });
                 }
             }
         }
-        for (index, (array, reads)) in self.arrays.iter().enumerate() {
-            let renamed = read_names(reads) == reads.len();
+        let mut pending: Vec<_> = (0..kept.len()).filter(|&index| kept[index]).collect();
+        while let Some(index) = pending.pop() {
+            visit_spread_arrays(ast, self.arrays[index].0, &mut |source| {
+                if let Some(array) = self.reads.get(&source.node_id())
+                    && let Some(&spread) = indices.get(&array.node_id())
+                    && !kept[spread]
+                {
+                    kept[spread] = true;
+                    pending.push(spread);
+                }
+            });
+        }
+        let empty = FxHashMap::default();
+        for (index, (array, reads, external)) in self.arrays.iter().enumerate() {
+            let renamed = !external && read_names(reads) == reads.len();
             if !kept[index] && !renamed {
                 continue;
             }
-            for id in elements(*array).into_iter().flat_map(|ids| ids.iter()) {
-                if let Some(element) = ast.get_node_in_sub_range(id)
-                    && let ArgumentData::Expr(element) = ast.argument_data(element)
-                {
-                    if kept[index] {
-                        occurrences.strings(ast, element, true, 0);
-                    } else {
-                        occurrences.constant_names.push(element);
-                    }
+            for_each_name(ast, *array, &empty, &mut |element, _| {
+                if kept[index] {
+                    occurrences.strings(ast, element, true, 0);
+                } else {
+                    occurrences.constant_names.push(element);
                 }
-            }
+            });
         }
     }
 }
 
 /// The variables that only an array literal is assigned to, as `keys` in
 /// `const keys = ["a"]`.
-fn constant_arrays(ast: &Ast<'_>, semantic: &Semantic<'_>) -> ConstantArrays {
+fn constant_arrays(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
+) -> ConstantArrays {
     let mut constants = ConstantArrays::default();
     for index in 0..ast.node_count() {
         let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
@@ -1330,11 +1351,15 @@ fn constant_arrays(ast: &Ast<'_>, semantic: &Semantic<'_>) -> ConstantArrays {
                 .all(|&id| !semantic.reference(id).flags.is_write())
                 && !uses.is_empty()
             {
+                let flags = semantic.symbol(symbol).flags;
+                let external = flags.contains(SymbolFlags::EXPORTED)
+                    || semantic.scope(semantic.scope_of_symbol(symbol)).kind == ScopeKind::Global
+                    || dynamic.contains(semantic, symbol);
                 let reads: Vec<_> = uses.iter().map(|&id| semantic.reference(id).node).collect();
                 for &read in &reads {
                     constants.reads.insert(read, init);
                 }
-                constants.arrays.push((init, reads));
+                constants.arrays.push((init, reads, external));
             }
         }
     }
@@ -1380,11 +1405,13 @@ fn static_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
 /// `with (obj) var longProperty = 1`.
 fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut Occurrences<'a>) {
     let mut in_with = Vec::new();
-    let mut spans = Vec::new();
+    let mut with_bodies = Vec::new();
     // Scopes are created before their descendants, in id order.
     for entry in semantic.iter_scopes() {
-        if entry.scope.kind == ScopeKind::With {
-            spans.push(ast.span(entry.scope.node));
+        if entry.scope.kind == ScopeKind::With
+            && let NodeKindData::WithStatement(with) = ast.kind_data(entry.scope.node)
+        {
+            with_bodies.push(with.body(ast));
         }
         let inside = entry.scope.kind == ScopeKind::With
             || entry
@@ -1409,16 +1436,28 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
     }
     // A `var` declaration binds its name in the enclosing function, but its
     // initializer assigns the name that the `with` looks up.
-    for entry in semantic.iter_symbols() {
-        if semantic.declarations(entry.id).any(|declaration| {
-            let span = ast.span(declaration.node);
-            spans
-                .iter()
-                .any(|with| with.start <= span.start && span.end <= with.end)
-        }) && let Some(name) = ast.get_wtf8(entry.symbol.name).as_str()
-        {
-            occurrences.kept.insert(Cow::Borrowed(name));
+    struct WithBindings<'a, 'b> {
+        ast: &'b Ast<'a>,
+        kept: &'b mut FxHashSet<Cow<'a, str>>,
+    }
+    impl<'a> Visit<'a> for WithBindings<'a, '_> {
+        const VISIT_TS_TYPES: bool = false;
+
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
         }
+
+        fn visit_binding_identifier(&mut self, binding: BindingIdentifier) {
+            self.kept
+                .insert(Cow::Borrowed(self.ast.get_utf8(binding.name(self.ast))));
+        }
+    }
+    let mut collector = WithBindings {
+        ast,
+        kept: &mut occurrences.kept,
+    };
+    for body in with_bodies {
+        body.visit_with(&mut collector);
     }
 }
 
@@ -1563,15 +1602,6 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
 /// `a` of `Base` in `class extends Base`. The `extends` expression and the
 /// computed keys of a class read the `this` around the class.
 fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
-    /// A function or class body that binds `this`, or a computed key of a
-    /// class member, which reads the `this` around its class.
-    #[derive(Clone, Copy)]
-    enum Context {
-        Function,
-        /// A class body, with the base class, if any.
-        Class(Option<Expr>),
-        Key,
-    }
     /// What `this` reads in a context.
     #[derive(Clone, Copy)]
     enum Receiver {
@@ -1580,87 +1610,101 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
         Class(usize),
         Other,
     }
-    let mut receivers = Vec::new();
-    let mut contexts = Vec::new();
-    let mut methods = IdSet::default();
-    for index in 0..ast.node_count() {
-        let node = NodeId::from_usize(index);
-        match ast.kind_data(node) {
-            NodeKindData::ThisExpression(_) | NodeKindData::Super(_) => {
-                receivers.push((ast.span(node).start, node));
+    struct Collector<'a, 'b> {
+        ast: &'b Ast<'a>,
+        stack: Vec<Receiver>,
+        classes: Vec<(Expr, Vec<NodeId>)>,
+        top_level: Vec<NodeId>,
+    }
+    impl Collector<'_, '_> {
+        fn record(&mut self, node: NodeId) {
+            match self.stack.last().copied().unwrap_or(Receiver::TopLevel) {
+                Receiver::Class(class) => self.classes[class].1.push(node),
+                Receiver::Other => {}
+                Receiver::TopLevel => self.top_level.push(node),
             }
-            NodeKindData::Function(_) => contexts.push((ast.span(node), node, Context::Function)),
-            NodeKindData::Class(class) => {
-                let body = ast.span(class.body(ast).node_id());
-                contexts.push((body, node, Context::Class(class.super_class(ast))));
-            }
-            NodeKindData::MethodDefinition(method) => {
-                methods.insert(method.value(ast).node_id());
-                if method.computed(ast) {
-                    let key = method.key(ast).node_id();
-                    contexts.push((ast.span(key), key, Context::Key));
-                }
-            }
-            NodeKindData::PropertyDefinition(property) if property.computed(ast) => {
-                let key = property.key(ast).node_id();
-                contexts.push((ast.span(key), key, Context::Key));
-            }
-            _ => {}
         }
     }
-    let mut classes = Vec::new();
-    let mut top_level = Vec::new();
-    if receivers.is_empty() {
-        return (classes, top_level);
-    }
-    receivers.sort_unstable_by_key(|&(start, _)| start);
-    contexts.sort_unstable_by_key(|&(span, _, _)| (span.start, std::cmp::Reverse(span.end)));
-    // The enclosing contexts, with their end, what `this` reads in them, and
-    // whether they are a class body.
-    let mut stack: Vec<(u32, Receiver, bool)> = Vec::new();
-    let receiver_of = |stack: &[(u32, Receiver, bool)]| {
-        stack
-            .last()
-            .map_or(Receiver::TopLevel, |&(_, receiver, _)| receiver)
-    };
-    let mut next = contexts.iter().peekable();
-    for (start, node) in receivers {
-        while let Some(&(span, context, kind)) = next.next_if(|(span, _, _)| span.start <= start) {
-            while stack.last().is_some_and(|&(end, _, _)| end <= span.start) {
-                stack.pop();
+    impl<'a> Visit<'a> for Collector<'a, '_> {
+        const VISIT_TS_TYPES: bool = false;
+
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+
+        fn visit_this_expression(&mut self, node: ThisExpression) {
+            self.record(node.node_id());
+        }
+
+        fn visit_super(&mut self, node: Super) {
+            self.record(node.node_id());
+        }
+
+        fn visit_function(&mut self, node: Function) {
+            self.stack.push(Receiver::Other);
+            node.visit_children_with(self);
+            self.stack.pop();
+        }
+
+        fn visit_class(&mut self, node: Class) {
+            let ast = self.ast;
+            for id in node.decorators(ast).iter() {
+                ast.get_node_in_sub_range(id).visit_with(self);
             }
-            let receiver = match kind {
-                // A class without `extends` has no external properties.
-                Context::Class(None) => Receiver::Other,
-                Context::Class(Some(super_class)) => {
-                    classes.push((super_class, Vec::new()));
-                    Receiver::Class(classes.len() - 1)
-                }
-                // A method binds `this` to its class or its instances.
-                Context::Function if methods.contains(context) => match receiver_of(&stack) {
-                    Receiver::Class(class) => Receiver::Class(class),
-                    _ => Receiver::Other,
-                },
-                Context::Function => Receiver::Other,
-                // A computed key reads the `this` around its class.
-                Context::Key => {
-                    let class = stack.iter().rposition(|&(_, _, class)| class);
-                    receiver_of(&stack[..class.unwrap_or(stack.len())])
+            let receiver = match node.super_class(ast) {
+                None => Receiver::Other,
+                Some(super_class) => {
+                    super_class.visit_with(self);
+                    self.classes.push((super_class, Vec::new()));
+                    Receiver::Class(self.classes.len() - 1)
                 }
             };
-            stack.push((span.end, receiver, matches!(kind, Context::Class(_))));
-        }
-        while stack.last().is_some_and(|&(end, _, _)| end <= start) {
-            stack.pop();
-        }
-        match receiver_of(&stack) {
-            Receiver::Class(class) => classes[class].1.push(node),
-            Receiver::Other => {}
-            Receiver::TopLevel => top_level.push(node),
+            for id in node.body(ast).body(ast).iter() {
+                match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                    ClassElementData::MethodDefinition(method) => {
+                        for decorator in method.decorators(ast).iter() {
+                            ast.get_node_in_sub_range(decorator).visit_with(self);
+                        }
+                        if method.computed(ast) {
+                            method.key(ast).visit_with(self);
+                        }
+                        self.stack.push(receiver);
+                        method.value(ast).visit_children_with(self);
+                        self.stack.pop();
+                    }
+                    ClassElementData::PropertyDefinition(property) => {
+                        for decorator in property.decorators(ast).iter() {
+                            ast.get_node_in_sub_range(decorator).visit_with(self);
+                        }
+                        if property.computed(ast) {
+                            property.key(ast).visit_with(self);
+                        }
+                        if let Some(value) = property.value(ast) {
+                            self.stack.push(receiver);
+                            value.visit_with(self);
+                            self.stack.pop();
+                        }
+                    }
+                    ClassElementData::StaticBlock(block) => {
+                        self.stack.push(receiver);
+                        block.visit_children_with(self);
+                        self.stack.pop();
+                    }
+                    ClassElementData::TsMethodDefinition(_)
+                    | ClassElementData::TsIndexSignature(_) => {}
+                }
+            }
         }
     }
-    classes.retain(|(_, nodes)| !nodes.is_empty());
-    (classes, top_level)
+    let mut collector = Collector {
+        ast,
+        stack: Vec::new(),
+        classes: Vec::new(),
+        top_level: Vec::new(),
+    };
+    ast.root_program().visit_with(&mut collector);
+    collector.classes.retain(|(_, nodes)| !nodes.is_empty());
+    (collector.classes, collector.top_level)
 }
 
 /// The first parameter of the callback of `import("a").then(callback)`, which
@@ -1673,10 +1717,7 @@ fn import_callback_parameter(
     let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
         return None;
     };
-    let mut import = member.object(ast);
-    while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(import) {
-        import = parenthesized.expression(ast);
-    }
+    let import = skip_parentheses(ast, member.object(ast));
     if static_name(ast, member.property(ast)) != Some("then")
         || !matches!(ast.expr_data(import), ExprData::ImportExpression(_))
     {
@@ -1974,7 +2015,62 @@ fn unescape_group_name(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use swc_next_allocator::Allocator;
+    use swc_next_ecma_ast::{Ast, DUMMY_SP, NodeId, NodeKindData, SetSpan, SourceType};
+    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
+
     use super::{builtins, is_numeric};
+    use crate::{MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions};
+
+    fn mangle_props(source: &str, source_type: SourceType, clear_spans: bool) -> String {
+        let allocator = Allocator::new();
+        let parsed = Parser::init(
+            &allocator,
+            source,
+            Options {
+                source_type,
+                ..Options::default()
+            },
+            NoTokenParserConfig,
+        )
+        .parse();
+        let mut ast = parsed.ast;
+        if clear_spans {
+            // SAFETY: Node handles come from this AST.
+            let tree: &mut Ast<'_> = unsafe { ast.ast_mut() };
+            for index in 0..tree.node_count() {
+                let node = NodeId::from_usize(index);
+                match tree.kind_data(node) {
+                    NodeKindData::Class(class) => class.set_span(tree, DUMMY_SP),
+                    NodeKindData::ClassBody(body) => body.set_span(tree, DUMMY_SP),
+                    NodeKindData::Function(function) => function.set_span(tree, DUMMY_SP),
+                    NodeKindData::ThisExpression(expr) => expr.set_span(tree, DUMMY_SP),
+                    NodeKindData::WithStatement(with) => with.set_span(tree, DUMMY_SP),
+                    NodeKindData::BindingIdentifier(binding) => binding.set_span(tree, DUMMY_SP),
+                    _ => {}
+                }
+            }
+        }
+        Minifier::minify(
+            &mut ast,
+            MinifierOptions {
+                compress: None,
+                mangle: Some(MangleOptions {
+                    props: Some(PropertyMangleOptions::default()),
+                    ..MangleOptions::default()
+                }),
+            },
+        );
+        generate(
+            &ast,
+            GeneratorOptions {
+                minify: true,
+                ..GeneratorOptions::default()
+            },
+        )
+        .code
+    }
 
     #[test]
     fn names() {
@@ -1989,5 +2085,55 @@ mod tests {
         assert!(builtins().contains("prototype"));
 
         assert!(builtins().contains("enumerable"));
+    }
+
+    #[test]
+    fn constant_arrays_and_aliases() {
+        let spread = mangle_props(
+            "const keys = [...(cond ? ['myProp'] : ['other'])]; const obj = { myProp: 1, other: 2 }; console.log(JSON.stringify(obj, keys));",
+            SourceType::Module,
+            false,
+        );
+        assert!(!spread.contains("myProp") && !spread.contains("other"));
+
+        let shared_spread = mangle_props(
+            "const keys = [...['myProp']]; console.log(keys); const obj = { myProp: 1 }; console.log(JSON.stringify(obj, keys));",
+            SourceType::Module,
+            false,
+        );
+        assert!(shared_spread.contains("myProp:1"));
+
+        let exported = mangle_props(
+            "export const keys = ['myProp']; const obj = { myProp: 1 }; console.log(JSON.stringify(obj, keys));",
+            SourceType::Module,
+            false,
+        );
+        assert!(
+            exported.contains("export const keys=[\"myProp\"]") && exported.contains("myProp:1")
+        );
+
+        let dynamic_alias = mangle_props(
+            "function f(obj) { var get = Reflect.get; eval('get = (o, k) => k'); return get(obj, 'myProp'); } const x = { myProp: 1 }; console.log(f(x), x.myProp);",
+            SourceType::Script,
+            false,
+        );
+        assert!(dynamic_alias.contains("\"myProp\""));
+    }
+
+    #[test]
+    fn spanless_receivers_and_with() {
+        let derived = mangle_props(
+            "class C extends ExternalBase { m() { return this.extProp; } } console.log(new C().extProp);",
+            SourceType::Module,
+            true,
+        );
+        assert!(derived.contains("this.extProp") && derived.contains(".extProp"));
+
+        let with_var = mangle_props(
+            "function f(obj) { with (obj) { var withProp = 1; } return { withProp: 2 }; }",
+            SourceType::Script,
+            true,
+        );
+        assert!(with_var.contains("withProp:2"));
     }
 }

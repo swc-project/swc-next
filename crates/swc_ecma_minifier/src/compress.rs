@@ -421,7 +421,7 @@ impl Candidates {
             if let Some(props) = &mangle.props {
                 let keep_names = (mangle.keep_fn_names, mangle.keep_class_names);
                 candidates.property_renames =
-                    PropertyRenames::build(ast, &semantic, props, keep_names);
+                    PropertyRenames::build(ast, &semantic, &dynamic, props, keep_names);
             }
             renames
         } else {
