@@ -647,6 +647,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return FluentChainEligibility::Unqualified;
         }
+        self.fluent_chain_shape(data)
+    }
+
+    pub(super) fn fluent_chain_shape(&self, data: ExprData) -> FluentChainEligibility {
         let (mut current, required_calls, mut calls, mut member) = match data {
             ExprData::CallExpression(call) => {
                 let callee = call.callee(self.ast);

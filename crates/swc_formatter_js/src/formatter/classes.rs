@@ -558,15 +558,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = class.body(ast);
         let span = class.span(ast);
         let header = Span::new(core_start, body.span(ast).start + 1);
-        // A directive above the declaration need not freeze the class body.
+        // A directive on the header need not freeze the class body.
         // Keep the source frame for internal directives and covered members.
         if self.lint_lines.intersects(header) {
-            let head_only = self.lint_next_line_at(core_start).is_some_and(|line| {
-                !self.has_line_directive_in(header)
-                    && self
-                        .class_body_first_member(body)
-                        .is_none_or(|member| member.span(ast).start >= line.end)
-            });
+            let head_only = self
+                .lint_class_header_line_end(core_start, body.span(ast).start)
+                .is_some_and(|end| {
+                    !self.has_line_directive_in(header)
+                        && self
+                            .class_body_first_member(body)
+                            .is_none_or(|member| member.span(ast).start >= end.get())
+                });
             if !head_only {
                 return Ok(PreparedClassHead::Verbatim);
             }
@@ -1240,9 +1242,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.text("{");
             if !comments.is_empty() {
                 writer.indent(|writer| {
-                    writer.hard_line();
+                    let layout = if let Some(opening) =
+                        self.lint_opening_constraint(content.start, content.end)
+                    {
+                        opening.write(writer, FlatSeparator::Space, Writer::hard_line);
+                        CommentRunLayout::Source
+                    } else {
+                        writer.hard_line();
+                        CommentRunLayout::Lines
+                    };
                     self.comments.claim(comments)?;
-                    self.format_comment_run(comments, CommentRunLayout::Lines, writer)
+                    self.format_comment_run(comments, layout, writer)
                 })?;
                 writer.hard_line();
             }
@@ -1307,6 +1317,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer.text("{");
         let opening = if opening_source_end.is_some() {
             LineConstraint::SameLine
+        } else if source_bound
+            && let Some(opening) = self.lint_opening_constraint(content.start, first_span.start)
+        {
+            opening
         } else {
             self.opening_line_constraint(content)
         };

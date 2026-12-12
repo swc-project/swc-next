@@ -644,15 +644,24 @@ impl Formatter<'_, '_> {
         closing_end: u32,
         body_start: u32,
     ) -> Option<NonZeroU32> {
-        if line.kind == LintLineKind::NextLine {
-            return NonZeroU32::new(line.span.end);
-        }
         // A block marker between `)` and the body is not a line suffix
         // when the opening brace follows it on the same line.
         if line.kind == LintLineKind::SameLine
             && closing_end < line.span.end
             && self.has_line_directive_in(Span::new(closing_end, body_start.min(line.span.end)))
         {
+            return NonZeroU32::new(line.span.end);
+        }
+        self.braced_header_line_end(line, body_start)
+    }
+
+    pub(super) fn lint_class_header_line_end(&self, start: u32, brace: u32) -> Option<NonZeroU32> {
+        let line = self.lint_lines.entry_at(start)?;
+        self.braced_header_line_end(line, brace)
+    }
+
+    fn braced_header_line_end(&self, line: &LintLine, body_start: u32) -> Option<NonZeroU32> {
+        if line.kind == LintLineKind::NextLine {
             return NonZeroU32::new(line.span.end);
         }
         let marker = line.marker.filter(|marker| body_start < marker.start)?;

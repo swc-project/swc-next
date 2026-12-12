@@ -19,7 +19,7 @@ use crate::formatter::source::is_source_horizontal_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::{
     FormatError,
-    document::{BodyOpening, Writer},
+    document::{BodyOpening, GroupRequest, GroupScope, Writer},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -318,10 +318,18 @@ enum BinaryContinuationLayout {
     ControlCondition,
 }
 
-struct BinaryRightContext {
+/// A covered prefix ends at the retained newline. The next operand opens
+/// a width-sensitive group shared by the rest of the chain.
+enum BinaryContinuation {
+    Covered(u32),
+    Measuring(GroupScope),
+}
+
+struct BinaryRightContext<'a> {
     parent: Option<BinaryOperatorKind>,
     layout: BinaryContinuationLayout,
     tail_owner: TailOwner,
+    continuation: Option<&'a mut BinaryContinuation>,
 }
 
 enum OperandSeparator {
@@ -954,14 +962,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             tail => tail,
         };
-        // A retained newline does not break the parent. Expand the chain's
-        // own group when more operators follow the covered line.
-        let expand = !chain.ancestors.is_empty()
-            && self.has_lint_line_directives()
-            && self
-                .lint_next_line_at(chain.first.left_content_end.saturating_sub(1))
-                .is_some_and(|line| binary.right.span(self.ast).start >= line.end);
-        writer.group(expand, |writer| {
+        writer.group(false, |writer| {
             let tail = self.format_binary_head(chain.first, head, &mut owner, writer)?;
             if inline || arrow_body {
                 self.format_binary_continuation(chain, context, tail, logical_tail, writer)
@@ -1007,6 +1008,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     entry.binary.operator,
                     boundary,
                     context.tail_owner,
+                    None,
                     writer,
                 );
             }
@@ -1023,6 +1025,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                         parent: Some(next.binary.operator),
                                         layout: BinaryContinuationLayout::Expression,
                                         tail_owner: TailOwner::ParentOperation,
+                                        continuation: None,
                                     },
                                     tail,
                                     None,
@@ -1059,6 +1062,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     entry.binary.operator,
                     boundary,
                     context.tail_owner,
+                    None,
                     writer,
                 )
             })?;
@@ -1282,33 +1286,49 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             _ => BinaryContinuationLayout::Expression,
         };
         let mut entry = chain.first;
-        for next in chain.ancestors.into_iter().rev() {
-            tail = self
-                .format_binary_right(
+        let mut continuation = if chain.ancestors.is_empty() {
+            None
+        } else {
+            self.lint_header_line_end(entry.left_content_end)
+                .map(|end| BinaryContinuation::Covered(end.get()))
+        };
+        let mut ancestors = chain.ancestors.into_iter().rev();
+        let result = loop {
+            let Some(next) = ancestors.next() else {
+                break self.format_binary_right(
                     entry,
                     BinaryRightContext {
-                        parent: Some(next.binary.operator),
+                        parent,
                         layout,
-                        tail_owner: TailOwner::ParentOperation,
+                        tail_owner: context.tail_owner,
+                        continuation: None,
                     },
                     tail,
-                    None,
+                    logical_tail,
                     writer,
-                )?
-                .pending;
+                );
+            };
+            match self.format_binary_right(
+                entry,
+                BinaryRightContext {
+                    parent: Some(next.binary.operator),
+                    layout,
+                    tail_owner: TailOwner::ParentOperation,
+                    continuation: continuation.as_mut(),
+                },
+                tail,
+                None,
+                writer,
+            ) {
+                Ok(output) => tail = output.pending,
+                Err(error) => break Err(error),
+            }
             entry = next;
+        };
+        if let Some(BinaryContinuation::Measuring(group)) = continuation {
+            writer.end_group(group);
         }
-        self.format_binary_right(
-            entry,
-            BinaryRightContext {
-                parent,
-                layout,
-                tail_owner: context.tail_owner,
-            },
-            tail,
-            logical_tail,
-            writer,
-        )
+        result
     }
 
     pub(super) fn inline_logical_operand(
@@ -1352,25 +1372,26 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_binary_right(
         &mut self,
         entry: ChainParent,
-        context: BinaryRightContext,
+        context: BinaryRightContext<'_>,
         tail: Option<ExpressionTail<'ast>>,
         prepared: Option<PreparedLogicalTail>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        let BinaryRightContext {
-            parent,
-            layout,
-            tail_owner,
-        } = context;
         let (steps, prepared) = match prepared {
             Some(PreparedLogicalTail { steps, operand }) => {
                 (BinaryRightSteps::Prepared(steps.into_iter()), Some(operand))
             }
             None => (BinaryRightSteps::Source, None),
         };
-        let operand =
-            self.format_binary_right_prefix(entry, parent, layout, tail, steps, writer)?;
-        self.format_binary_final_right(operand, layout, tail_owner, prepared, writer)
+        let operand = self.format_binary_right_prefix(
+            entry,
+            context.parent,
+            context.layout,
+            tail,
+            steps,
+            writer,
+        )?;
+        self.format_binary_final_right(operand, context, prepared, writer)
     }
 
     fn format_binary_right_prefix(
@@ -1495,8 +1516,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn format_binary_final_right(
         &mut self,
         operand: BinaryRightOperand<'ast>,
-        layout: BinaryContinuationLayout,
-        tail_owner: TailOwner,
+        context: BinaryRightContext<'_>,
         prepared: Option<PreparedLogicalOperand>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
@@ -1520,7 +1540,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|child| child.same_kind(binary.operator))
         };
         let group_right = !matches!(
-            (layout, binary.operator),
+            (context.layout, binary.operator),
             (
                 BinaryContinuationLayout::ControlCondition,
                 BinaryOperatorKind::Logical(_)
@@ -1542,7 +1562,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 &mut owner,
                 binary.operator,
                 boundary,
-                tail_owner,
+                context.tail_owner,
+                context.continuation,
                 writer,
             )
         };
@@ -1566,6 +1587,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         operator: BinaryOperatorKind,
         mut boundary: OperandBoundary<'ast>,
         tail_owner: TailOwner,
+        continuation: Option<&mut BinaryContinuation>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let mode = boundary.mode();
@@ -1588,9 +1610,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             // The JSX pair owns the break and indent before its leading comments.
             *layout = OperandLayout::Inline;
         }
-        let mut write_argument = |writer: &mut Writer<'ast>| {
+        let write_argument = |writer: &mut Writer<'ast>| {
             let opening = boundary.opening();
             Self::format_binary_operand_separator(&boundary, writer);
+            // Start before a nested operand can consume the remeasurement.
+            if let Some(continuation) = continuation
+                && let BinaryContinuation::Covered(end) = *continuation
+                && matches!(boundary, OperandBoundary::Constrained { .. })
+                && owner.expression.span(self.ast).start >= end
+            {
+                *continuation =
+                    BinaryContinuation::Measuring(writer.begin_group(GroupRequest::Auto, None));
+            }
             let mut write = |formatter: &mut Self, writer: &mut Writer<'ast>| {
                 formatter.format_binary_operand_comments(&boundary, writer)?;
                 let context = ExpressionContext::at(ExpressionPosition::BinaryOperand {

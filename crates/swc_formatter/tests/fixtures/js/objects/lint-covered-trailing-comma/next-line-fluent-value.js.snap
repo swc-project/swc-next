@@ -11,7 +11,9 @@ const config = {
 ---------- Output ----------
 const config = {
   // eslint-disable-next-line comma-dangle
-  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry),
+  plugin: registry
+    .getIdentifiedPlugins()
+    .findCustomIntegration(currentDeployment, pluginRegistry),
 };
 
 ---------- Options ----------
@@ -19,7 +21,9 @@ const config = {
 ---------- Output ----------
 const config = {
   // eslint-disable-next-line comma-dangle
-  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry),
+  plugin: registry
+    .getIdentifiedPlugins()
+    .findCustomIntegration(currentDeployment, pluginRegistry),
 }
 
 ---------- Options ----------
@@ -27,7 +31,9 @@ const config = {
 ---------- Output ----------
 const config = {
   // eslint-disable-next-line comma-dangle
-  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry)
+  plugin: registry
+    .getIdentifiedPlugins()
+    .findCustomIntegration(currentDeployment, pluginRegistry)
 };
 
 ---------- Options ----------
@@ -35,5 +41,7 @@ const config = {
 ---------- Output ----------
 const config = {
   // eslint-disable-next-line comma-dangle
-  plugin: registry.getIdentifiedPlugins().findCustomIntegration(currentDeployment, pluginRegistry)
+  plugin: registry
+    .getIdentifiedPlugins()
+    .findCustomIntegration(currentDeployment, pluginRegistry)
 }

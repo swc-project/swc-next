@@ -785,7 +785,6 @@ impl CopiedRawOwner {
 pub(super) struct CoveredItemEnd {
     line: Span,
     endpoints: Span,
-    from_next_line: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1918,11 +1917,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .expression_line_context
             .covered_item()
             .is_some_and(|covered| {
-                covered.from_next_line
-                    && covered.line.start <= span.start
+                covered.line.start <= span.start
                     && covered.endpoints.start <= span.end
                     && span.end <= covered.endpoints.end
+                    && self.lint_next_line_covers(covered.endpoints.end - 1)
             })
+            // Keep the complete chain eligible for grouping. Flattening only
+            // its last call would attach it to a different group on reparse.
+            && !matches!(
+                self.fluent_chain_shape(self.ast.expr_data(expression)),
+                FluentChainEligibility::Fluent
+            )
         {
             return ExpressionLayout::Flat;
         }
@@ -2314,14 +2319,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .source(Span::new(line.start, end))
             .trim_end_matches(|c| c == ')' || super::source::is_source_horizontal_whitespace(c));
         let endpoints = Span::new(line.start + prefix.len() as u32, end);
-        let from_next_line = self.lint_next_line_covers(end - 1);
         let previous = std::mem::replace(
             &mut self.expression_line_context,
-            ExpressionLineContext::CoveredItem(CoveredItemEnd {
-                line,
-                endpoints,
-                from_next_line,
-            }),
+            ExpressionLineContext::CoveredItem(CoveredItemEnd { line, endpoints }),
         );
         let result = write(self);
         self.expression_line_context = previous;
