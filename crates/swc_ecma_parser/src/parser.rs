@@ -11813,66 +11813,51 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBracket);
         let start = self.current_token.start();
         self.advance_without_escape_check()?;
+        if self.current_token.tag() == TokenTag::RightBracket {
+            let end = self.current_token.end();
+            self.advance_without_escape_check()?;
+            return Some(ArrayCover {
+                elements: SubRange::empty(),
+                start,
+                end,
+            });
+        }
         let checkpoint = self.cover.scratch.begin();
         let grammar_context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
         let result = (|| {
-            let mut end = start + 1;
-            while self.current_token.tag() != TokenTag::RightBracket
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                if self.eat(TokenTag::Comma)? {
-                    self.cover
-                        .scratch
-                        .items
-                        .push(NodeId::from_raw_unchecked(u32::MAX));
-                    continue;
-                }
-                let argument = if self.eat(TokenTag::Spread)? {
-                    let spread_start = self.lexer.state.prev_token_end - 3;
-                    let expression = self.parse_assignment_expression_in_cover()?;
-                    let span = Span::new(spread_start, expression.span(&self.ast).end);
-                    Argument::SpreadElement(self.ast.spread_element(span, expression))
-                } else {
-                    Argument::Expr(self.parse_assignment_expression_in_cover()?)
-                };
-                end = argument.span(&self.ast).end;
-                self.cover.scratch.append(argument);
-                let comma = self.current_token.span();
-                if self.eat(TokenTag::Comma)? {
-                    if self.current_token.tag() == TokenTag::RightBracket
-                        && let Some(spread) = argument.as_spread_element(&self.ast)
-                    {
-                        self.record_cover_trailing_comma(spread, comma);
+            loop {
+                match self.current_token.tag() {
+                    TokenTag::RightBracket => break,
+                    TokenTag::Eof => return self.report_unterminated_array(start, checkpoint),
+                    TokenTag::Comma => {
+                        self.parse_array_elision()?;
+                        continue;
                     }
-                } else if self.current_token.tag() != TokenTag::RightBracket {
-                    self.report_expected(
-                        self.current_token.span(),
-                        "Expected ',' or ']' in array",
-                        ReportOptions {
-                            help: Some(Cow::Borrowed(
-                                "Add a comma between elements or close the array with ']'.",
-                            )),
-                            ..ReportOptions::default()
-                        },
-                    );
-                    return None;
+                    TokenTag::Spread => {
+                        if self.parse_cover_spread_element(TokenTag::RightBracket)? {
+                            break;
+                        }
+                        continue;
+                    }
+                    _ => {
+                        let expr = self.parse_assignment_expression_in_cover()?;
+                        self.cover.scratch.append(Argument::Expr(expr));
+                    }
+                }
+                match self.current_token.tag() {
+                    TokenTag::Comma => {
+                        self.advance_without_escape_check()?;
+                    }
+                    TokenTag::RightBracket => break,
+                    _ => {
+                        self.report_expected_array_separator();
+                        return None;
+                    }
                 }
             }
-            if self.current_token.tag() != TokenTag::RightBracket {
-                self.report(
-                    Span::new(start, end),
-                    "Unterminated array",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed("Add a closing ']' to complete the array.")),
-                        labels: vec![self.label(Span::new(start, start + 1), "Opened here")],
-                        ..ReportOptions::default()
-                    },
-                );
-                return None;
-            }
-            end = self.current_token.end();
+            let end = self.current_token.end();
             self.advance_without_escape_check()?;
             // SAFETY: Every scratch entry since `checkpoint` is an `Argument` node ID or the
             // `u32::MAX` sentinel representing `None`.
@@ -11890,6 +11875,92 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.context = grammar_context;
         self.cover.scratch.reset(checkpoint);
         result
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_array_elision(&mut self) -> Option<()> {
+        debug_assert_eq!(self.current_token.tag(), TokenTag::Comma);
+        self.advance_without_escape_check()?;
+        self.cover
+            .scratch
+            .items
+            .push(NodeId::from_raw_unchecked(u32::MAX));
+        Some(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_expected_array_separator(&mut self) {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected ',' or ']' in array",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Add a comma between elements or close the array with ']'.",
+                )),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_unterminated_array(&mut self, start: u32, checkpoint: usize) -> Option<ArrayCover> {
+        let end = self.cover.scratch.items[checkpoint..]
+            .iter()
+            .rev()
+            .find(|id| id.raw() != u32::MAX)
+            .map_or(start + 1, |&id| self.ast.span(id).end);
+        self.report(
+            Span::new(start, end),
+            "Unterminated array",
+            ReportOptions {
+                help: Some(Cow::Borrowed("Add a closing ']' to complete the array.")),
+                labels: vec![self.label(Span::new(start, start + 1), "Opened here")],
+                ..ReportOptions::default()
+            },
+        );
+        None
+    }
+
+    #[inline(never)]
+    fn parse_cover_spread_element(&mut self, closing: TokenTag) -> Option<bool> {
+        debug_assert_eq!(self.current_token.tag(), TokenTag::Spread);
+        let spread_start = self.current_token.start();
+        self.advance_without_escape_check()?;
+        let expression = self.parse_assignment_expression_in_cover()?;
+        let span = Span::new(spread_start, expression.span(&self.ast).end);
+        let spread = self.ast.spread_element(span, expression);
+        if closing == TokenTag::RightBracket {
+            self.cover.scratch.append(Argument::SpreadElement(spread));
+        } else {
+            self.cover
+                .scratch
+                .append(ObjectPropertyKind::SpreadElement(spread));
+        }
+        let done = match self.current_token.tag() {
+            TokenTag::Comma => {
+                let comma = self.current_token.span();
+                self.advance_without_escape_check()?;
+                if self.current_token.tag() == closing {
+                    self.record_cover_trailing_comma(spread, comma);
+                    true
+                } else {
+                    false
+                }
+            }
+            tag if tag == closing => true,
+            _ => {
+                if closing == TokenTag::RightBracket {
+                    self.report_expected_array_separator();
+                } else {
+                    self.report_expected_object_separator();
+                }
+                return None;
+            }
+        };
+        Some(done)
     }
 
     // ObjectLiteral[Yield, Await] :
@@ -11916,67 +11987,80 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
         let start = self.current_token.start();
         self.advance_without_escape_check()?;
+        if self.current_token.tag() == TokenTag::RightBrace {
+            let end = self.current_token.end();
+            self.advance_without_escape_check()?;
+            return Some(ObjectCover {
+                properties: SubRange::empty(),
+                start,
+                end,
+            });
+        }
         let checkpoint = self.cover.scratch.begin();
         let grammar_context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
         let result = (|| {
-            let mut end = start + 1;
-            while self.current_token.tag() != TokenTag::RightBrace
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                let property = if self.eat(TokenTag::Spread)? {
-                    let spread_start = self.lexer.state.prev_token_end - 3;
-                    let expression = self.parse_expr(
-                        Precedence::Assignment,
-                        ParseExpressionOpts {
-                            allow_type_binding_identifiers: true,
-                        },
-                    )?;
-                    let spread = self.ast.spread_element(
-                        Span::new(spread_start, expression.span(&self.ast).end),
-                        expression,
-                    );
-                    ObjectPropertyKind::SpreadElement(spread)
-                } else {
-                    self.parse_cover_property()?
-                };
-                end = property.span(&self.ast).end;
-                self.cover.scratch.append(property);
-                let comma = self.current_token.span();
-                if self.eat(TokenTag::Comma)? {
-                    if self.current_token.tag() == TokenTag::RightBrace
-                        && let Some(spread) = property.as_spread_element(&self.ast)
-                    {
-                        self.record_cover_trailing_comma(spread, comma);
+            loop {
+                let property = match self.current_token.tag() {
+                    TokenTag::RightBrace => break,
+                    TokenTag::Eof => return self.report_unterminated_object(start, checkpoint),
+                    TokenTag::Identifier => 'prop: {
+                        let key_token = self.current_token;
+                        let key_span = key_token.span();
+                        self.advance_without_escape_check()?;
+                        let name = self.identifier_name(key_token);
+                        let key =
+                            PropertyKey::IdentifierName(self.ast.identifier_name(key_span, name));
+                        let (value, span, shorthand) = match self.current_token.tag() {
+                            TokenTag::Colon => {
+                                self.advance_without_escape_check()?;
+                                let value =
+                                    self.parse_expression_in_cover(Precedence::Assignment)?;
+                                let span = Span::new(key_span.start, value.span(&self.ast).end);
+                                (value, span, false)
+                            }
+                            TokenTag::Comma | TokenTag::RightBrace => {
+                                let reference =
+                                    self.ast.expr_identifier_reference(key_span, name);
+                                (reference, key_span, true)
+                            }
+                            _ => {
+                                break 'prop self
+                                    .parse_cover_identifier_property_slow(key_token, key)?;
+                            }
+                        };
+                        ObjectPropertyKind::ObjectProperty(self.ast.object_property(
+                            span,
+                            key,
+                            value,
+                            PropertyKind::Init,
+                            false,
+                            shorthand,
+                            false,
+                        ))
                     }
-                } else if self.current_token.tag() != TokenTag::RightBrace {
-                    self.report_expected(
-                        self.current_token.span(),
-                        "Expected ',' or '}' in object",
-                        ReportOptions {
-                            help: Some(Cow::Borrowed(
-                                "Add a comma between properties or close the object with '}'.",
-                            )),
-                            ..ReportOptions::default()
-                        },
-                    );
-                    return None;
+                    TokenTag::Spread => {
+                        if self.parse_cover_spread_element(TokenTag::RightBrace)? {
+                            break;
+                        }
+                        continue;
+                    }
+                    _ => self.parse_cover_property_slow()?,
+                };
+                self.cover.scratch.append(property);
+                match self.current_token.tag() {
+                    TokenTag::Comma => {
+                        self.advance_without_escape_check()?;
+                    }
+                    TokenTag::RightBrace => break,
+                    _ => {
+                        self.report_expected_object_separator();
+                        return None;
+                    }
                 }
             }
-            if self.current_token.tag() != TokenTag::RightBrace {
-                self.report(
-                    Span::new(start, end),
-                    "Unterminated object",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed("Add a closing '}' to complete the object.")),
-                        labels: vec![self.label(Span::new(start, start + 1), "Opened here")],
-                        ..ReportOptions::default()
-                    },
-                );
-                return None;
-            }
-            end = self.current_token.end();
+            let end = self.current_token.end();
             self.advance_without_escape_check()?;
             let properties = self.add_extra_from_scratch_cover(checkpoint);
             Some(ObjectCover {
@@ -11991,6 +12075,60 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
+    #[cold]
+    #[inline(never)]
+    fn report_expected_object_separator(&mut self) {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected ',' or '}' in object",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Add a comma between properties or close the object with '}'.",
+                )),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_unterminated_object(&mut self, start: u32, checkpoint: usize) -> Option<ObjectCover> {
+        let end = self.cover.scratch.items[checkpoint..]
+            .last()
+            .map_or(start + 1, |&id| self.ast.span(id).end);
+        self.report(
+            Span::new(start, end),
+            "Unterminated object",
+            ReportOptions {
+                help: Some(Cow::Borrowed("Add a closing '}' to complete the object.")),
+                labels: vec![self.label(Span::new(start, start + 1), "Opened here")],
+                ..ReportOptions::default()
+            },
+        );
+        None
+    }
+
+    #[inline(never)]
+    fn parse_cover_identifier_property_slow(
+        &mut self,
+        key_token: Token,
+        key: PropertyKey,
+    ) -> Option<ObjectPropertyKind> {
+        if self.current_token.tag() == TokenTag::LeftParen
+            || (self.lang.is_typescript() && is_angle_open(self.current_token.tag()))
+        {
+            return self.parse_object_method_property(
+                key_token.start(),
+                key,
+                false,
+                PropertyKind::Init,
+                false,
+                false,
+            );
+        }
+        self.parse_cover_shorthand_property(key, key_token)
+    }
+
     // PropertyDefinition[Yield, Await] :
     //   IdentifierReference[?Yield, ?Await]
     //   CoverInitializedName[?Yield, ?Await]
@@ -11999,7 +12137,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //
     // CoverInitializedName[Yield, Await] :
     //   IdentifierReference[?Yield, ?Await] Initializer[+In, ?Yield, ?Await]
-    fn parse_cover_property(&mut self) -> Option<ObjectPropertyKind> {
+    #[inline(never)]
+    fn parse_cover_property_slow(&mut self) -> Option<ObjectPropertyKind> {
         let start = self.current_token.start();
         let mut async_function = false;
         let mut generator = false;
@@ -12007,51 +12146,44 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut key = None;
         let key_token = self.current_token;
 
-        // Ordinary `name: value` keys fall through to the single colon-value site
-        // below. `parse_expr` force-inlines the Pratt loop, so a second call site
-        // would duplicate it and hurt instruction-cache locality.
-        if key_token.tag() == TokenTag::Identifier {
-            let name = self.parse_identifier_name()?;
-            key = Some(PropertyKey::IdentifierName(name));
-        } else if key_token.tag() == TokenTag::Async {
-            let token = self.current_token;
-            self.advance_without_escape_check()?;
-            if !self.current_token.has_line_terminator_before()
-                && Self::is_property_key_start(self.current_token.tag())
-            {
-                self.report_if_escaped_keyword(token);
-                async_function = true;
-            } else {
-                let name = self.identifier_name(token);
-                key = Some(self.ast.property_key_identifier_name(token.span(), name));
-            }
-        }
-
-        if key.is_none() && self.eat(TokenTag::Star)? {
-            generator = true;
-        }
-
-        if key.is_none()
-            && !async_function
-            && !generator
-            && matches!(self.current_token.tag(), TokenTag::Get | TokenTag::Set)
-        {
-            let token = self.current_token;
-            self.advance_without_escape_check()?;
-            if Self::is_property_key_start(self.current_token.tag()) {
-                self.report_if_escaped_keyword(token);
-                kind = if token.tag() == TokenTag::Get {
-                    PropertyKind::Get
+        match key_token.tag() {
+            TokenTag::Async => {
+                self.advance_without_escape_check()?;
+                if !self.current_token.has_line_terminator_before()
+                    && Self::is_property_key_start(self.current_token.tag())
+                {
+                    self.report_if_escaped_keyword(key_token);
+                    async_function = true;
+                    if self.eat(TokenTag::Star)? {
+                        generator = true;
+                    }
                 } else {
-                    PropertyKind::Set
-                };
-            } else {
-                let name = self.identifier_name(token);
-                key = Some(self.ast.property_key_identifier_name(token.span(), name));
+                    let name = self.identifier_name(key_token);
+                    key = Some(self.ast.property_key_identifier_name(key_token.span(), name));
+                }
             }
+            TokenTag::Star => {
+                self.advance_without_escape_check()?;
+                generator = true;
+            }
+            TokenTag::Get | TokenTag::Set => {
+                self.advance_without_escape_check()?;
+                if Self::is_property_key_start(self.current_token.tag()) {
+                    self.report_if_escaped_keyword(key_token);
+                    kind = if key_token.tag() == TokenTag::Get {
+                        PropertyKind::Get
+                    } else {
+                        PropertyKind::Set
+                    };
+                } else {
+                    let name = self.identifier_name(key_token);
+                    key = Some(self.ast.property_key_identifier_name(key_token.span(), name));
+                }
+            }
+            _ => {}
         }
 
-        let computed = self.current_token.tag() == TokenTag::LeftBracket && key.is_none();
+        let computed = key.is_none() && self.current_token.tag() == TokenTag::LeftBracket;
         let key = match key {
             Some(key) => key,
             None => self.parse_property_key(true)?,
@@ -12071,27 +12203,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         if async_function || generator || kind != PropertyKind::Init {
-            self.report_expected(
-                self.current_token.span(),
-                "Expected '(' for method definition",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "Method definitions require a parameter list. Use 'method() {}' syntax.",
-                    )),
-                    ..ReportOptions::default()
-                },
-            );
-            return None;
+            return self.report_expected_method_lparen();
         }
 
         if self.current_token.tag() == TokenTag::Colon {
             self.advance_without_escape_check()?;
-            let value = self.parse_expr(
-                Precedence::Assignment,
-                ParseExpressionOpts {
-                    allow_type_binding_identifiers: true,
-                },
-            )?;
+            let value = self.parse_assignment_expression_in_cover()?;
             return Some(ObjectPropertyKind::ObjectProperty(
                 self.ast.object_property(
                     Span::new(start, value.span(&self.ast).end),
@@ -12105,6 +12222,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             ));
         }
 
+        self.parse_cover_shorthand_property(key, key_token)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_expected_method_lparen(&mut self) -> Option<ObjectPropertyKind> {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected '(' for method definition",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Method definitions require a parameter list. Use 'method() {}' syntax.",
+                )),
+                ..ReportOptions::default()
+            },
+        );
+        None
+    }
+
+    #[inline(never)]
+    fn parse_cover_shorthand_property(
+        &mut self,
+        key: PropertyKey,
+        key_token: Token,
+    ) -> Option<ObjectPropertyKind> {
         let reference = self.property_key_to_reference(key, key_token)?;
         let initialized_name = self.eat(TokenTag::Assign)?;
         let value = if initialized_name {
@@ -12123,7 +12265,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             reference
         };
         let property = self.ast.object_property(
-            Span::new(start, value.span(&self.ast).end),
+            Span::new(key_token.start(), value.span(&self.ast).end),
             key,
             value,
             PropertyKind::Init,
@@ -12161,6 +12303,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(never)]
     fn parse_object_method_property(
         &mut self,
         start: u32,
