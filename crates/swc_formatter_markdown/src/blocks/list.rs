@@ -242,15 +242,14 @@ impl<'a> Formatter<'a, '_, '_> {
                     kind: BlockKind::IndentedCode(_),
                     ..
                 }) => (1, false),
-                Some(Block {
-                    kind: BlockKind::Html,
-                    lines,
-                    ..
-                }) if lines
-                    .first()
-                    .is_some_and(|line| line.indent(self.document.source) != 0) =>
+                Some(Block { kind, lines, .. })
+                    if prints_verbatim(kind)
+                        && !matches!(kind, BlockKind::Extension(BlockExtension::Liquid { .. }))
+                        && lines
+                            .first()
+                            .is_some_and(|line| line.indent(self.document.source) != 0) =>
                 {
-                    // On the marker line, the HTML's indentation would count as item padding.
+                    // On the marker line, verbatim indentation would count as item padding.
                     (1, true)
                 }
                 Some(Block {
@@ -487,7 +486,7 @@ fn formats_children(kind: &BlockKind) -> bool {
     )
 }
 
-fn prints_verbatim(kind: &BlockKind) -> bool {
+pub(super) fn prints_verbatim(kind: &BlockKind) -> bool {
     matches!(
         kind,
         BlockKind::Html

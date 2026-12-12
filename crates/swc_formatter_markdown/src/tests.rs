@@ -198,6 +198,27 @@ fn list_items() {
     let source = "- First\n  <!-- prettier-ignore -->\n\n  Second   paragraph\n";
     assert_eq!(format(source, layout, syntax), source);
 
+    let source = "-\n    {% include\n  sidebar.html %}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- {% include\n  sidebar.html %}\n"
+    );
+
+    let source = "-\n   {{ site.title\n    | escape }}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- {{ site.title\n    | escape }}\n"
+    );
+
+    let source = "10)  Read this\n\n     \t{% include note.html %}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "10. Read this\n\n    {% include note.html %}\n"
+    );
+
+    let source = "-\n   > [!NOTE]\n  > Read this.\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
     let source = "-\n  [ ] Install.\n-\n  [x] Configure.\n";
     assert_eq!(
         format(source, layout, syntax),

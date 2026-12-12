@@ -366,6 +366,14 @@ impl<'a> Formatter<'a, '_, '_> {
                 self.definition(block, definition, alignment, writer)
             }
             BlockKind::Table(table) => self.table(block, table, writer),
+            BlockKind::Extension(BlockExtension::Liquid { opening, .. })
+                if matches!(container, Container::Item(_)) =>
+            {
+                // The item supplies the opening column. Keep all whitespace
+                // inside the tag relative to the item's content margin.
+                let span = Span::new(opening.start, block.span.end);
+                write_source_lines(writer, &block.logical_text(self.document.source, span));
+            }
             BlockKind::Extension(BlockExtension::Footnote { label, blocks }) => {
                 self.footnote(*label, blocks, writer)?;
             }
@@ -508,11 +516,11 @@ impl<'a> Formatter<'a, '_, '_> {
             write_borrowed_lines(writer, self.text(block.span));
         } else {
             let content = block.logical_text(self.document.source, block.span);
-            if matches!(block.kind, BlockKind::Html)
+            if list::prints_verbatim(&block.kind)
                 && let Some(&line) = block.lines.first()
                 && content.trim_start_matches(' ').starts_with('\t')
             {
-                // A tab can move the opening tag to code indentation at its new column.
+                // A tab can move the opening line to code indentation at its new column.
                 let source = self.document.source;
                 let indent = line.indent(source);
                 let output = SourceLine {
