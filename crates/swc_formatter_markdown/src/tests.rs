@@ -1067,6 +1067,18 @@ fn inline_markers() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let source = "*Tip*💡 use it\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "_Tip_💡 use it\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "💡__Tip__\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*Tip*。Feedback\n";
+    assert_eq!(format(source, layout, syntax), "_Tip_。Feedback\n");
+
     let source = "__https://a.b__\n";
     assert_eq!(format(source, layout, syntax), source);
 

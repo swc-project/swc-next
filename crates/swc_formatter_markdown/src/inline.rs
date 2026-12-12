@@ -1271,10 +1271,6 @@ fn is_markdown_punctuation(ch: char) -> bool {
     ch.is_ascii_punctuation() || (!ch.is_alphanumeric() && !ch.is_whitespace() && ch >= '\u{2000}')
 }
 
-fn is_word_char(ch: char) -> bool {
-    !(ch.is_whitespace() || is_markdown_punctuation(ch))
-}
-
 fn write_separator(writer: &mut Writer<'_>, separation: Separation) {
     match separation {
         Separation::None => {}
