@@ -2625,7 +2625,24 @@ impl Compressor {
         ast: &mut Ast<'_>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
-        if self.trailing.is_empty() {
+        if self.trailing.is_empty()
+            || !list.iter().any(|id| {
+                let statement = ast.get_node_in_sub_range(id);
+                if ast.node_kind(statement.node_id()) != NodeKind::VariableDeclaration {
+                    return false;
+                }
+                let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
+                    return false;
+                };
+                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                    return false;
+                };
+                declaration.declarators(ast).iter().any(|declarator_id| {
+                    self.trailing
+                        .contains(&ast.get_node_in_sub_range(declarator_id).node_id())
+                })
+            })
+        {
             return None;
         }
         let statements: Vec<Stmt> = list
@@ -3246,7 +3263,7 @@ impl Compressor {
         list: SubRange<Stmt>,
         scope_list: bool,
     ) -> Option<SubRange<Stmt>> {
-        if list.is_empty() {
+        if is_inert_statement_list(ast, list) {
             return None;
         }
         let hoist_functions = scope_list && self.options.hoist_funs;
@@ -3306,6 +3323,9 @@ impl Compressor {
         list: SubRange<Stmt>,
         hoist_functions: bool,
     ) -> Option<SubRange<Stmt>> {
+        if is_inert_statement_list(ast, list) {
+            return None;
+        }
         let split = self.split_trailing(ast, list);
         let list = split.unwrap_or(list);
         let async_generator = self.async_generator();
@@ -6863,28 +6883,46 @@ impl Compressor {
         node: BinaryExpression,
         operator: BinaryOperator,
     ) -> bool {
+        let is_possible_typeof = |expr: Expr| {
+            matches!(
+                ast.node_kind(expr.node_id()),
+                NodeKind::UnaryExpression | NodeKind::ParenthesizedExpression
+            )
+        };
         match operator {
             BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual => {
-                if self.options.typeofs && self.compress_typeof_undefined(ast, node) {
+                let left_possible_typeof = is_possible_typeof(node.left(ast));
+                if self.options.typeofs
+                    && (left_possible_typeof || is_possible_typeof(node.right(ast)))
+                    && self.compress_typeof_undefined(ast, node)
+                {
                     return true;
                 }
                 if self.options.comparisons {
                     let loosened = self.loosen_equality(ast, node);
-                    let ordered = comparisons::order_operands(ast, node);
+                    let ordered = left_possible_typeof && comparisons::order_operands(ast, node);
                     return loosened || ordered;
                 }
                 false
             }
             BinaryOperator::Equal | BinaryOperator::NotEqual => {
-                if self.options.typeofs && self.compress_typeof_undefined(ast, node) {
+                let left_possible_typeof = is_possible_typeof(node.left(ast));
+                if self.options.typeofs
+                    && (left_possible_typeof || is_possible_typeof(node.right(ast)))
+                    && self.compress_typeof_undefined(ast, node)
+                {
                     return true;
                 }
-                if self.options.comparisons {
+                if self.options.comparisons && left_possible_typeof {
                     return comparisons::order_operands(ast, node);
                 }
                 false
             }
-            BinaryOperator::LessThan | BinaryOperator::GreaterThan if self.options.typeofs => {
+            BinaryOperator::LessThan | BinaryOperator::GreaterThan
+                if self.options.typeofs
+                    && (is_possible_typeof(node.left(ast))
+                        || is_possible_typeof(node.right(ast))) =>
+            {
                 self.compress_typeof_undefined(ast, node)
             }
             _ => false,
@@ -7197,12 +7235,18 @@ impl Compressor {
         {
             return Some(removed);
         }
-        if self.options.booleans || self.options.conditionals {
-            flatten_logical_right(ast, logical);
-        }
         let operator = logical.operator(ast);
-        let right_inner = skip_parentheses(ast, logical.right(ast));
-        match ast.expr_data(right_inner) {
+        let mut right = skip_parentheses(ast, logical.right(ast));
+        let mut right_data = ast.expr_data(right);
+        if let ExprData::LogicalExpression(right_logical) = right_data
+            && (self.options.booleans || self.options.conditionals)
+            && right_logical.operator(ast) == operator
+        {
+            flatten_logical_right(ast, logical);
+            right = skip_parentheses(ast, logical.right(ast));
+            right_data = ast.expr_data(right);
+        }
+        match right_data {
             ExprData::AssignmentExpression(_)
                 if self.options.conditionals && self.options.target >= 2021 =>
             {
@@ -7213,13 +7257,9 @@ impl Compressor {
             ExprData::IdentifierReference(_)
                 if self.options.booleans || self.options.conditionals =>
             {
-                if let Some(expr) = self.compress_duplicate_logical(
-                    ast,
-                    node,
-                    logical,
-                    right_inner,
-                    reference_position,
-                ) {
+                if let Some(expr) =
+                    self.compress_duplicate_logical(ast, node, logical, right, reference_position)
+                {
                     return Some(expr);
                 }
             }
@@ -7712,6 +7752,24 @@ fn unary_adds_parens_over_binary(
                 | BinaryOperator::Exponent
         ),
         BinaryOperator::Multiply if !is_left => inner_op == BinaryOperator::Exponent,
+        _ => false,
+    }
+}
+
+/// Whether a statement list cannot be changed by `collapse_list`,
+/// `split_trailing`, or `StatementList::compress`.
+#[inline]
+fn is_inert_statement_list(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
+    match list.len() {
+        0 => true,
+        1 => !matches!(
+            ast.node_kind(ast.get_node_in_sub_range(list.first().unwrap()).node_id()),
+            NodeKind::BlockStatement
+                | NodeKind::EmptyStatement
+                | NodeKind::VariableDeclaration
+                | NodeKind::IfStatement
+                | NodeKind::ForStatement
+        ),
         _ => false,
     }
 }
