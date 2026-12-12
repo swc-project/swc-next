@@ -985,10 +985,12 @@ impl Candidates {
         };
         let context = reduce::Context {
             semantic: &semantic,
+            scopes: &scope_info,
             options,
             in_function: &in_function,
             globals: &candidates.globals,
             globals_set: &candidates.replaced,
+            has_replaced_members: candidates.has_replaced_members,
             name_length: &name_length,
             renames: &renames,
             removed_code: &removed_code,
@@ -1009,6 +1011,10 @@ impl Candidates {
             let drop_fn_expr_names = options.unused && !options.keep_fn_names;
             let has_dynamic = !dynamic.is_empty();
             for entry in semantic.iter_symbols() {
+                let uses = semantic.uses(entry.id);
+                if uses.is_empty() {
+                    continue;
+                }
                 if options.collapse_vars {
                     reduction.collect_collapse_read(
                         ast,
@@ -1016,13 +1022,10 @@ impl Candidates {
                         &declarations,
                         entry.id,
                         entry.symbol,
+                        uses,
                     );
                 }
                 if !collect_pure {
-                    continue;
-                }
-                let uses = semantic.uses(entry.id);
-                if uses.is_empty() {
                     continue;
                 }
                 let flags = entry.symbol.flags;
@@ -1602,6 +1605,10 @@ struct ScopeEntryInfo {
     /// Nearest enclosing `ScopeKind::Function` or `ScopeKind::StaticBlock`
     /// scope (including this scope itself), or `None` outside them.
     enclosing_function: Option<ScopeId>,
+    /// Nearest enclosing `ScopeKind::Function`, `ScopeKind::Class`, or
+    /// `ScopeKind::StaticBlock` scope (including this scope itself), or
+    /// `None` outside them.
+    enclosing_closure_or_class: Option<ScopeId>,
     /// Whether no enclosing non-program `Function` or `FunctionBody` scope
     /// wraps this scope.
     top_level: bool,
@@ -1687,8 +1694,13 @@ impl ScopeInfo {
                 ScopeKind::Function | ScopeKind::StaticBlock => Some(entry.id),
                 _ => parent.and_then(|parent| parent.enclosing_function),
             };
+            let enclosing_closure_or_class = match scope.kind {
+                ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock => Some(entry.id),
+                _ => parent.and_then(|parent| parent.enclosing_closure_or_class),
+            };
             let info = ScopeEntryInfo {
                 enclosing_function,
+                enclosing_closure_or_class,
                 top_level,
                 in_generator,
                 strict: scope.flags.strict,
@@ -1721,6 +1733,11 @@ impl ScopeInfo {
     #[inline]
     pub(super) fn enclosing_function(&self, scope: ScopeId) -> Option<ScopeId> {
         self.entries[scope.index()].enclosing_function
+    }
+
+    #[inline]
+    pub(super) fn enclosing_closure_or_class(&self, scope: ScopeId) -> Option<ScopeId> {
+        self.entries[scope.index()].enclosing_closure_or_class
     }
 }
 

@@ -40,10 +40,12 @@ use swc_next_ecma_ast::{
     WhileStatement, WithStatement,
 };
 use swc_next_ecma_semantic::{
-    Declaration, NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
+    Declaration, NameResolution, Reference, ReferenceId, Semantic, Symbol, SymbolFlags,
+    scope::ScopeKind,
 };
 
 use super::{
+    ScopeInfo,
     effects::{
         class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
         pure_arguments,
@@ -325,8 +327,9 @@ pub(super) struct Reduction {
     /// Names of the removed function declarations.
     pub(super) functions: IdSet<NodeId>,
     /// Lazily computed eligibility of local function declarations for
-    /// `call_constant` / `call_may_become_constant`, by symbol.
-    inlinable_functions: RefCell<FxHashMap<SymbolId, InlinableFn>>,
+    /// `call_constant` / `call_may_become_constant`, indexed by
+    /// `Declarations::function_index`.
+    inlinable_functions: RefCell<InlinableFunctions>,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,
@@ -380,6 +383,8 @@ pub(super) struct Reduction {
     removed_symbols: IdSet<SymbolId>,
     /// The names in `Declarations::block_functions`.
     block_functions: FxHashSet<Vec<u8>>,
+    /// Bitmask of byte lengths in `block_functions` (`1 << len.min(63)`).
+    block_function_lengths: u64,
     inlined_symbols: IdSet<SymbolId>,
     /// Lazy unused-declaration state per symbol, indexed by `SymbolId`.
     /// Empty before `remove_unused` first runs.
@@ -395,6 +400,8 @@ pub(super) struct Reduction {
     removed_references: IdSet<ReferenceId>,
     /// Number of references in removed code.
     removed_count: usize,
+    /// Symbols that have lost at least one use to removed code.
+    symbol_lost_use: IdSet<SymbolId>,
     /// Symbols that lost a use since `update_moved` last ran, or `None`
     /// when any symbol may have lost one.
     lost_uses: Option<IdSet<SymbolId>>,
@@ -450,14 +457,20 @@ pub(super) struct Reduction {
     decided_with: usize,
 }
 
-/// Lazily cached eligibility of a function declaration for `call_constant`.
-#[derive(Clone, Copy)]
-enum InlinableFn {
-    No,
-    /// Passed cheap shape checks; `uses_function_context` and read-only checks
-    /// are deferred until a call actually has all-constant arguments.
-    Maybe(Function, FormalParameters, Expr),
-    Yes(FormalParameters, Expr),
+const INLINABLE_FN_UNKNOWN: u8 = 0;
+const INLINABLE_FN_NO: u8 = 1;
+const INLINABLE_FN_MAYBE: u8 = 2;
+const INLINABLE_FN_YES: u8 = 3;
+
+/// Lazily cached eligibility of function declarations for `call_constant` /
+/// `call_may_become_constant`, indexed by `Declarations::function_index`.
+#[derive(Default)]
+struct InlinableFunctions {
+    /// One byte per function in `Declarations::function_list`, allocated lazily.
+    states: Vec<u8>,
+    /// `(params, returned_value)` for functions in `INLINABLE_FN_MAYBE` or
+    /// `INLINABLE_FN_YES` state.
+    details: FxHashMap<u32, (FormalParameters, Expr)>,
 }
 
 /// Result of single-pass constant evaluation.
@@ -578,6 +591,18 @@ const DECL_TAG_DECLARATOR: u32 = 1 << 29;
 const DECL_TAG_FUNC_DECLARATOR: u32 = 2 << 29;
 const DECL_TAG_FUNCTION: u32 = 3 << 29;
 const DECL_TAG_CLASS: u32 = 4 << 29;
+const DECL_TAG_INLINABLE_FUNCTION: u32 = 5 << 29;
+
+#[derive(Clone, Copy)]
+enum CalleeFunctionKind {
+    /// Single function declaration with a single-return body and no rest
+    /// parameter; index into `Declarations::function_list`.
+    Inlinable(usize),
+    /// Single function declaration that cannot be inlined by `call_constant`.
+    NotInlinable,
+    /// Not a single function declaration (e.g. variable, parameter, or redeclared).
+    Other,
+}
 
 /// The declarations of the AST that removal and inlining inspect, found in
 /// one walk of the tree. Nodes that a transform detached from the tree stay
@@ -646,6 +671,8 @@ pub(super) struct Declarations {
     /// a function also binds its name in the enclosing function unless a
     /// `let` or `const` of the name in an enclosing block prevents it.
     block_functions: FxHashSet<Vec<u8>>,
+    /// Bitmask of byte lengths in `block_functions` (`1 << len.min(63)`).
+    block_function_lengths: u64,
     /// Calls whose callee is a function expression.
     pub(super) iife_calls: Vec<parameters::Iife>,
     /// The list that holds the parameters of `function_list` and of
@@ -729,6 +756,7 @@ const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
 const SCAN_LOOPS: u16 = 1 << 11;
 const SCAN_RETURN_GUARDS: u16 = 1 << 12;
 const SCAN_TYPEOFS: u16 = 1 << 13;
+const SCAN_DROP_CONSOLE: u16 = 1 << 14;
 
 /// Walks the tree for `Declarations::scan`.
 struct Scan<'a, 'b> {
@@ -1305,7 +1333,9 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         let saved_fn = self.enclosing_fn;
         self.top_level_state = TopLevelState::None;
         let ast = self.ast;
-        self.async_generator = function.r#async(ast) && function.generator(ast);
+        let is_async = function.r#async(ast);
+        let is_generator = function.generator(ast);
+        self.async_generator = is_async && is_generator;
         self.enclosing_fn = Some(function.node_id());
         let params = function.params(ast);
         // The walk reads the parameters next, so they are read here first.
@@ -1323,11 +1353,19 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.enclosing_fn = saved_fn;
         self.record_parameters_end(function.node_id(), params, false);
         if let Some((binding, params)) = declared {
+            let body = function.body(ast);
+            let single_return = !is_async
+                && !is_generator
+                && params.rest().is_none()
+                && body.body(ast).len() == 1
+                && body.directives(ast).is_empty()
+                && iife::returned_value(ast, body).is_some();
             self.declarations.record_function(
                 self.semantic.symbol_of(binding),
                 binding,
                 function,
                 params,
+                single_return,
             );
         }
         self.order.finish(function.node_id(), start);
@@ -1483,20 +1521,58 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                 end: self.order.end(),
             };
             let mut is_function_init = false;
+            let mut init_hint = InitConstantHint::Never;
             if let Some(init) = init {
                 let unwrapped = unwrap_parens(ast, init);
                 match ast.expr_data(unwrapped) {
-                    ExprData::CallExpression(call) if collect_inline => {
-                        let callee = unwrap_parens(ast, call.callee(ast));
-                        if matches!(
-                            ast.node_kind(callee.node_id()),
-                            NodeKind::Function | NodeKind::ArrowFunctionExpression
-                        ) {
-                            self.declarations.iife_inits.push(call);
+                    ExprData::CallExpression(call) => {
+                        if collect_inline {
+                            let callee = unwrap_parens(ast, call.callee(ast));
+                            let callee_kind = ast.node_kind(callee.node_id());
+                            if matches!(
+                                callee_kind,
+                                NodeKind::Function | NodeKind::ArrowFunctionExpression
+                            ) {
+                                self.declarations.iife_inits.push(call);
+                                if self.flag(SCAN_DROP_CONSOLE) || !call.optional(ast) {
+                                    init_hint = InitConstantHint::Maybe;
+                                }
+                            } else if self.flag(SCAN_DROP_CONSOLE)
+                                || (!call.optional(ast)
+                                    && callee_kind == NodeKind::IdentifierReference)
+                            {
+                                init_hint = InitConstantHint::Maybe;
+                            }
+                        } else if self.flag(SCAN_DROP_CONSOLE) {
+                            init_hint = InitConstantHint::Maybe;
                         }
                     }
                     ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
                         is_function_init = true;
+                    }
+                    ExprData::StringLiteral(_)
+                    | ExprData::NumericLiteral(_)
+                    | ExprData::BigIntLiteral(_)
+                    | ExprData::BooleanLiteral(_)
+                    | ExprData::NullLiteral(_) => {
+                        init_hint = InitConstantHint::Literal;
+                    }
+                    ExprData::IdentifierReference(_) => {
+                        init_hint = InitConstantHint::Ident;
+                    }
+                    ExprData::MemberExpression(_) => {
+                        init_hint = InitConstantHint::Member;
+                    }
+                    ExprData::UnaryExpression(_)
+                    | ExprData::BinaryExpression(_)
+                    | ExprData::LogicalExpression(_)
+                    | ExprData::ConditionalExpression(_)
+                    | ExprData::SequenceExpression(_)
+                    | ExprData::TemplateLiteral(_) => {
+                        init_hint = InitConstantHint::Maybe;
+                    }
+                    ExprData::ChainExpression(_) if self.flag(SCAN_DROP_CONSOLE) => {
+                        init_hint = InitConstantHint::Maybe;
                     }
                     _ => {}
                 }
@@ -1507,6 +1583,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                     holder: declaration,
                     init,
                     kind,
+                    init_hint,
                     extent,
                 };
                 self.declarations.record_declarator(
@@ -1825,6 +1902,25 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     }
 }
 
+/// Pre-classified constant-inlining eligibility of a `VariableDeclarator`'s
+/// initializer, computed during `Declarations::scan` while the initializer is
+/// already hot in cache.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InitConstantHint {
+    /// Cannot become constant in `may_become_constant_init` and is not a `Value::of`.
+    Never,
+    /// `MemberExpression`: can only become constant if `context.has_replaced_members`;
+    /// never a `Value::of`.
+    Member,
+    /// `IdentifierReference`: always passes `may_become_constant_init`, never a `Value::of`.
+    Ident,
+    /// Primitive literal: always passes `may_become_constant_init` and `Value::of`.
+    Literal,
+    /// Expression that may become constant (`Unary`, `Binary`, `Logical`,
+    /// `Conditional`, `Sequence`, `TemplateLiteral`, or eligible `Call`/`Chain`).
+    Maybe,
+}
+
 /// The declarator of a binding, with the parts that the analysis reads,
 /// read once when the program tree is scanned. Declarators that are not in
 /// the tree are not recorded.
@@ -1836,6 +1932,8 @@ pub(super) struct Declarator {
     pub(super) init: Option<Expr>,
     /// The kind of the declaration.
     pub(super) kind: VariableKind,
+    /// Pre-classified constant-inlining eligibility of `init`.
+    pub(super) init_hint: InitConstantHint,
     pub(super) extent: Extent,
 }
 
@@ -1974,6 +2072,9 @@ impl Declarations {
         if options.typeofs {
             flags |= SCAN_TYPEOFS;
         }
+        if options.drop_console {
+            flags |= SCAN_DROP_CONSOLE;
+        }
         let mut scan = Scan {
             ast,
             semantic,
@@ -2025,6 +2126,7 @@ impl Declarations {
         };
         if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block() {
             let name = ast.get_wtf8(info.name).as_bytes().to_vec();
+            self.block_function_lengths |= 1u64 << name.len().min(63);
             self.block_functions.insert(name);
         }
     }
@@ -2060,7 +2162,7 @@ impl Declarations {
                 let (binding, decl) = self.declarator_list[idx];
                 record(&mut self.overflow_declarators, binding, decl);
             }
-            DECL_TAG_FUNCTION => {
+            DECL_TAG_FUNCTION | DECL_TAG_INLINABLE_FUNCTION => {
                 let (binding, function, _) = &mut self.function_list[idx];
                 if let Some(function) = function.take() {
                     record(&mut self.overflow_functions, *binding, function);
@@ -2116,6 +2218,7 @@ impl Declarations {
         binding: NodeId,
         function: Function,
         params: parameters::ParamList,
+        single_return: bool,
     ) {
         let Some(symbol) = symbol else {
             record(&mut self.overflow_functions, binding, function);
@@ -2130,7 +2233,12 @@ impl Declarations {
             let idx = self.function_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
             self.function_list.push((binding, Some(function), params));
-            self.symbol_decls[symbol_idx] = DECL_TAG_FUNCTION | idx;
+            let tag = if single_return {
+                DECL_TAG_INLINABLE_FUNCTION
+            } else {
+                DECL_TAG_FUNCTION
+            };
+            self.symbol_decls[symbol_idx] = tag | idx;
         } else {
             if slot != DECL_OVERFLOW {
                 self.spill_symbol(symbol_idx);
@@ -2171,6 +2279,31 @@ impl Declarations {
     }
 
     #[inline]
+    fn has_single_declarator(&self, symbol: SymbolId) -> bool {
+        self.symbol_decls.get(symbol.index()).is_some_and(|&slot| {
+            let tag = slot & DECL_TAG_MASK;
+            tag == DECL_TAG_DECLARATOR || tag == DECL_TAG_FUNC_DECLARATOR
+        })
+    }
+
+    #[inline]
+    fn single_declarator_statement(&self, symbol: SymbolId) -> Option<(NodeId, Declarator)> {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        let tag = raw & DECL_TAG_MASK;
+        if tag == DECL_TAG_DECLARATOR || tag == DECL_TAG_FUNC_DECLARATOR {
+            let (recorded, decl) = self.declarator_list[(raw & DECL_INDEX_MASK) as usize];
+            if !self.loop_heads.contains(decl.holder.node_id()) {
+                return Some((recorded, decl));
+            }
+        }
+        None
+    }
+
+    #[inline]
     fn declarator(&self, symbol: SymbolId, binding: NodeId) -> Option<Declarator> {
         let raw = self
             .symbol_decls
@@ -2195,7 +2328,8 @@ impl Declarations {
             .get(symbol.index())
             .copied()
             .unwrap_or(DECL_EMPTY);
-        if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
+        let tag = raw & DECL_TAG_MASK;
+        if tag == DECL_TAG_FUNCTION || tag == DECL_TAG_INLINABLE_FUNCTION {
             let (recorded, function, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
             return (recorded == binding).then_some(function).flatten();
         }
@@ -2214,7 +2348,25 @@ impl Declarations {
             .get(symbol.index())
             .copied()
             .unwrap_or(DECL_EMPTY);
-        (raw & DECL_TAG_MASK == DECL_TAG_FUNCTION).then_some((raw & DECL_INDEX_MASK) as usize)
+        let tag = raw & DECL_TAG_MASK;
+        (tag == DECL_TAG_FUNCTION || tag == DECL_TAG_INLINABLE_FUNCTION)
+            .then_some((raw & DECL_INDEX_MASK) as usize)
+    }
+
+    #[inline]
+    fn callee_function_kind(&self, symbol: SymbolId) -> CalleeFunctionKind {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        match raw & DECL_TAG_MASK {
+            DECL_TAG_INLINABLE_FUNCTION => {
+                CalleeFunctionKind::Inlinable((raw & DECL_INDEX_MASK) as usize)
+            }
+            DECL_TAG_FUNCTION => CalleeFunctionKind::NotInlinable,
+            _ => CalleeFunctionKind::Other,
+        }
     }
 
     fn iter_functions(&self) -> impl Iterator<Item = (NodeId, Function)> + '_ {
@@ -2237,7 +2389,8 @@ impl Declarations {
             .get(symbol.index())
             .copied()
             .unwrap_or(DECL_EMPTY);
-        if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
+        let tag = raw & DECL_TAG_MASK;
+        if tag == DECL_TAG_FUNCTION || tag == DECL_TAG_INLINABLE_FUNCTION {
             return self.function_list[(raw & DECL_INDEX_MASK) as usize].0 == binding;
         }
         raw == DECL_OVERFLOW && self.overflow_functions.contains_key(&binding)
@@ -2487,8 +2640,10 @@ impl Declarations {
 
     /// Whether a `let` or `const` named `name` can keep a function in a
     /// nested block from binding its name in the enclosing function.
+    #[inline]
     pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
-        !self.block_functions.is_empty()
+        let bit = 1u64 << (name.len() as usize).min(63);
+        self.block_function_lengths & bit != 0
             && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
@@ -2503,6 +2658,7 @@ impl Declarations {
 
 pub(super) struct Context<'s, 'a> {
     pub(super) semantic: &'s Semantic<'a>,
+    pub(super) scopes: &'s ScopeInfo,
     pub(super) options: &'s CompressOptions,
     /// Symbols that only local code can see: those declared inside a
     /// function, and with `top_level`, top-level symbols that are not
@@ -2512,6 +2668,9 @@ pub(super) struct Context<'s, 'a> {
     pub(super) globals: &'s FxHashMap<NodeId, Constant>,
     /// Keys of `globals`, tested before hashing during constant evaluation.
     pub(super) globals_set: &'s IdSet<NodeId>,
+    /// Whether `globals_set` contains any `MemberExpression` nodes (from chain
+    /// `defines`).
+    pub(super) has_replaced_members: bool,
     /// The printed length of each binding's name.
     pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
     /// The names that mangling gives.
@@ -2536,8 +2695,10 @@ impl Reduction {
     /// Whether a `let` or `const` named `name` can keep a function in a
     /// nested block from binding its name in the enclosing function; see
     /// `Declarations::blocks_function`.
+    #[inline]
     pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
-        !self.block_functions.is_empty()
+        let bit = 1u64 << (name.len() as usize).min(63);
+        self.block_function_lengths & bit != 0
             && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
@@ -2582,6 +2743,7 @@ impl Reduction {
             return reduction;
         }
         reduction.block_functions = declarations.block_functions.clone();
+        reduction.block_function_lengths = declarations.block_function_lengths;
         if options.reduce_funcs {
             reduction.moved = MovedFunctions::collect(ast, context, declarations);
             reduction.update_moved(ast, context, declarations);
@@ -2615,6 +2777,7 @@ impl Reduction {
                                 context,
                                 declarations,
                                 entry.id,
+                                entry.symbol.name,
                                 declaration,
                                 declarator,
                             );
@@ -3862,6 +4025,7 @@ impl Reduction {
     /// outside removed code that is a read after the declarator, outside
     /// functions and classes. The traversal moves the initializer only into
     /// a read in the following code of the same statement list.
+    #[inline]
     pub(super) fn collect_collapse_read(
         &mut self,
         ast: &Ast<'_>,
@@ -3869,103 +4033,156 @@ impl Reduction {
         declarations: &Declarations,
         symbol: SymbolId,
         info: Symbol,
+        all_uses: &[ReferenceId],
     ) {
-        let semantic = context.semantic;
         // Only the conditionals rewrite removes a repeated read.
         let max_uses = if context.options.conditionals { 2 } else { 1 };
-        // Most symbols have no use or more than one.
-        let uses = semantic.uses(symbol).len();
-        if uses == 0
-            || uses > max_uses && self.removed_count == 0
-            || !info.flags.intersects(
-                SymbolFlags::FUNCTION_SCOPED_VAR
-                    | SymbolFlags::BLOCK_SCOPED_VAR
-                    | SymbolFlags::CONST_VAR,
-            )
-            || !context.in_function.contains(symbol)
-            || self.removed_symbols.contains(symbol)
-            || self.inlined_symbols.contains(symbol)
+        if !info.flags.intersects(
+            SymbolFlags::FUNCTION_SCOPED_VAR
+                | SymbolFlags::BLOCK_SCOPED_VAR
+                | SymbolFlags::CONST_VAR,
+        ) || info
+            .flags
+            .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
         {
             return;
         }
-        let mut uses = self.live_uses(semantic, symbol);
-        let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
-            return;
-        };
-        drop(uses);
-        if second.is_some() && max_uses < 2 {
+        // Most symbols have more than `max_uses` uses and never lose a use.
+        let lost_use = self.removed_count != 0 && self.symbol_lost_use.contains(symbol);
+        if lost_use {
+            let live = self.live_uses[symbol.index()] as usize;
+            if live == 0 || live > max_uses {
+                return;
+            }
+        } else if all_uses.len() > max_uses {
             return;
         }
+        if !context.in_function.contains(symbol)
+            || self.removed_symbols.contains(symbol)
+            || self.inlined_symbols.contains(symbol)
+            || !declarations.has_single_declarator(symbol)
+        {
+            return;
+        }
+        self.collect_collapse_read_slow(
+            ast,
+            context,
+            declarations,
+            symbol,
+            info.name,
+            (!lost_use).then_some(all_uses),
+        );
+    }
+
+    #[inline(never)]
+    fn collect_collapse_read_slow(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+        name: AstWtf8,
+        direct_uses: Option<&[ReferenceId]>,
+    ) {
+        let semantic = context.semantic;
+        let Some((recorded_binding, declarator)) = declarations.single_declarator_statement(symbol)
+        else {
+            return;
+        };
+        let Some(init) = declarator.init else {
+            return;
+        };
         // `arguments` can also name the arguments object, and a value
         // in place of `__proto__` in `{ __proto__ }` sets the prototype.
-        if matches!(
-            ast.get_wtf8(info.name).as_bytes(),
-            b"arguments" | b"__proto__"
-        ) {
+        if is_reserved_inline_name(ast, name) {
             return;
         }
         let mut iter = semantic.declarations(symbol);
         let (Some(declaration), None) = (iter.next(), iter.next()) else {
             return;
         };
-        let Some(declarator) = declarations.statement(symbol, declaration.node) else {
+        if declaration.node != recorded_binding {
             return;
-        };
-        let Some(init) = declarator.init else {
-            return;
-        };
-        for read in std::iter::once(read).chain(second) {
-            let reference = semantic.reference(read);
-            if in_nested_code(semantic, reference.scope, declaration.scope) {
-                self.nested_collapse_reads.insert(reference.node);
+        }
+        let (read, second) = match direct_uses {
+            Some(all_uses) => {
+                debug_assert!(!all_uses.is_empty() && all_uses.len() <= 2);
+                (all_uses[0], all_uses.get(1).copied())
             }
+            None => {
+                let mut uses = self.live_uses(semantic, symbol);
+                let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
+                    unreachable!("live_uses count matched 1..=max_uses");
+                };
+                (read, second)
+            }
+        };
+        let first_ref = semantic.reference(read);
+        let second_ref = second.map(|id| semantic.reference(id));
+        let mut has_nested = false;
+        if in_nested_code(semantic, context.scopes, first_ref.scope, declaration.scope) {
+            self.nested_collapse_reads.insert(first_ref.node);
+            has_nested = true;
+        }
+        if let Some(second_ref) = second_ref
+            && in_nested_code(
+                semantic,
+                context.scopes,
+                second_ref.scope,
+                declaration.scope,
+            )
+        {
+            self.nested_collapse_reads.insert(second_ref.node);
+            has_nested = true;
         }
         // A function that moves to its use leaves its declarator, and a
         // binding that keeps a function from moving stays.
-        if self.moved.declarators.contains(declaration.node)
+        // A read in a function or a class is not a target. Such a
+        // declarator stays and stops the earlier values that can call
+        // the function, which would see the binding initialized.
+        if has_nested
+            || self.moved.declarators.contains(declaration.node)
             || self.moved.blockers.contains(declaration.node)
         {
             return;
         }
         let kind = match declarator.kind {
             VariableKind::Var => true,
-            VariableKind::Let | VariableKind::Const => {
-                !declarations.blocks_function(ast, info.name)
-            }
+            VariableKind::Let | VariableKind::Const => !declarations.blocks_function(ast, name),
             _ => false,
         };
-        // A read in a function or a class is not a target. Such a
-        // declarator stays and stops the earlier values that can call
-        // the function, which would see the binding initialized.
-        let nested = |read: ReferenceId| {
-            in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
-        };
-        if nested(read) || second.is_some_and(nested) {
+        if !kind {
             return;
         }
-        let movable = |read: ReferenceId| {
-            let reference = semantic.reference(read);
+        // Constants are left to `reduce_vars`, and a local `typeof`
+        // comparison may still name a binding with a primitive value.
+        let is_primitive = match declarator.init_hint {
+            InitConstantHint::Literal => {
+                debug_assert!(Value::of(ast, init).is_some());
+                true
+            }
+            InitConstantHint::Never | InitConstantHint::Member | InitConstantHint::Ident => {
+                debug_assert!(Value::of(ast, init).is_none());
+                false
+            }
+            InitConstantHint::Maybe => Value::of(ast, init).is_some(),
+        };
+        if is_primitive {
+            return;
+        }
+        let movable = |reference: Reference| {
             (reference.resolution() == NameResolution::Resolved(symbol)
                 && reference.flags.is_read_only()
                 && context.order.start(reference.node) >= declarator.extent.end)
                 .then_some(reference.node)
         };
-        // Constants are left to `reduce_vars`, and a local `typeof`
-        // comparison may still name a binding with a primitive value.
-        if !kind || Value::of(ast, init).is_some() {
-            return;
-        }
-        let Some(read) = movable(read) else {
+        let Some(read) = movable(first_ref) else {
             return;
         };
         // A function stays out of a call annotated with
         // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
         if (declarations.noinline.contains(read)
-            || second.is_some_and(|second| {
-                declarations
-                    .noinline
-                    .contains(semantic.reference(second).node)
-            }))
+            || second_ref.is_some_and(|second_ref| declarations.noinline.contains(second_ref.node)))
             && matches!(
                 ast.expr_data(folded(ast, context, init)),
                 ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
@@ -3973,13 +4190,13 @@ impl Reduction {
         {
             return;
         }
-        match second {
+        match second_ref {
             None => {
                 self.collapse_reads.insert(declaration.node, read);
                 collect_callable(ast, init, &mut self.collapse_functions);
             }
-            Some(second) => {
-                let Some(second) = movable(second) else {
+            Some(second_ref) => {
+                let Some(second) = movable(second_ref) else {
                     return;
                 };
                 let order = context.order;
@@ -4037,10 +4254,7 @@ impl Reduction {
                 .flags
                 .intersects(SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::BLOCK_SCOPED_VAR)
                 || info.flags.contains(SymbolFlags::CONST_VAR)
-                || matches!(
-                    ast.get_wtf8(info.name).as_bytes(),
-                    b"arguments" | b"__proto__"
-                )
+                || is_reserved_inline_name(ast, info.name)
             {
                 continue;
             }
@@ -4068,7 +4282,7 @@ impl Reduction {
             for id in self.live_uses(semantic, symbol) {
                 let reference = semantic.reference(id);
                 if reference.resolution() != NameResolution::Resolved(symbol)
-                    || in_nested_code(semantic, reference.scope, declaration.scope)
+                    || in_nested_code(semantic, context.scopes, reference.scope, declaration.scope)
                 {
                     ok = false;
                     break;
@@ -4182,22 +4396,23 @@ impl Reduction {
             for (symbol, extent) in trackable {
                 let uses = semantic.uses(symbol);
                 let write_only = self.write_only.contains(symbol);
-                let has_outside = if self.removed_count == 0 {
-                    uses.iter().any(|&id| {
-                        let node = semantic.reference(id).node;
-                        !extent.contains(order.extent(node))
-                            && !(write_only && self.writes.contains_key(&node))
-                    })
-                } else {
-                    uses.iter().any(|&id| {
-                        if self.is_removed(id) {
-                            return false;
-                        }
-                        let node = semantic.reference(id).node;
-                        !extent.contains(order.extent(node))
-                            && !(write_only && self.writes.contains_key(&node))
-                    })
-                };
+                let has_outside =
+                    if self.removed_count == 0 || !self.symbol_lost_use.contains(symbol) {
+                        uses.iter().any(|&id| {
+                            let node = semantic.reference(id).node;
+                            !extent.contains(order.extent(node))
+                                && !(write_only && self.writes.contains_key(&node))
+                        })
+                    } else {
+                        uses.iter().any(|&id| {
+                            if self.is_removed(id) {
+                                return false;
+                            }
+                            let node = semantic.reference(id).node;
+                            !extent.contains(order.extent(node))
+                                && !(write_only && self.writes.contains_key(&node))
+                        })
+                    };
                 if has_outside {
                     self.unused_states[symbol.index()] = UnusedState::Lazy { extent, outside: 0 };
                 } else {
@@ -4352,7 +4567,7 @@ impl Reduction {
             for &id in semantic.uses(symbol) {
                 let reference = semantic.reference(id);
                 if context.order.start(reference.node) < initialized
-                    || in_nested_code(semantic, reference.scope, declaration.scope)
+                    || in_nested_code(semantic, context.scopes, reference.scope, declaration.scope)
                 {
                     continue;
                 }
@@ -4445,7 +4660,12 @@ impl Reduction {
                     || self.inlined_set.contains(node)
                     || self.pure_local_read(ast, context, node)
                         && semantic.reference_of(node).is_some_and(|read| {
-                            !in_nested_code(semantic, semantic.reference(read).scope, scope)
+                            !in_nested_code(
+                                semantic,
+                                context.scopes,
+                                semantic.reference(read).scope,
+                                scope,
+                            )
                         })
             };
             let mut finder = References {
@@ -4586,11 +4806,15 @@ impl Reduction {
                 .collect();
         }
         match reference.resolution() {
-            NameResolution::Resolved(symbol) => self.live_uses[symbol.index()] -= 1,
+            NameResolution::Resolved(symbol) => {
+                self.live_uses[symbol.index()] -= 1;
+                self.symbol_lost_use.insert(symbol);
+            }
             // The reference is a use of each candidate.
             NameResolution::Uncertain { .. } => {
                 for symbol in semantic.reference_candidates(id) {
                     self.live_uses[symbol.index()] -= 1;
+                    self.symbol_lost_use.insert(symbol);
                 }
             }
             NameResolution::Unresolved => {}
@@ -4759,6 +4983,7 @@ impl Reduction {
                 context,
                 declarations,
                 entry.id,
+                entry.symbol.name,
                 declaration,
                 declarator,
             );
@@ -4766,25 +4991,42 @@ impl Reduction {
         self.finish_inline_candidates(context);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn try_push_inline_candidate(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
+        name: AstWtf8,
         declaration: Declaration,
         declarator: Declarator,
     ) {
         let Some(init) = declarator.init else {
             return;
         };
+        let init_always_const = match declarator.init_hint {
+            InitConstantHint::Never => {
+                debug_assert!(!self.may_become_constant_init(ast, context, declarations, init));
+                return;
+            }
+            InitConstantHint::Member if !context.has_replaced_members => {
+                debug_assert!(!self.may_become_constant_init(ast, context, declarations, init));
+                return;
+            }
+            InitConstantHint::Ident | InitConstantHint::Literal => {
+                debug_assert!(self.may_become_constant_init(ast, context, declarations, init));
+                true
+            }
+            InitConstantHint::Member | InitConstantHint::Maybe => false,
+        };
         let semantic = context.semantic;
-        let name = semantic.symbol(symbol).name;
+        if semantic.uses(symbol).is_empty() {
+            return;
+        }
         // `arguments` can also name the arguments object, and a value
         // in place of `__proto__` in `{ __proto__ }` sets the prototype.
-        if semantic.uses(symbol).is_empty()
-            || matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__")
-        {
+        if is_reserved_inline_name(ast, name) {
             return;
         }
         // A `var` declaration can join the top level when a branch is
@@ -4803,7 +5045,10 @@ impl Reduction {
             }
             _ => (false, None),
         };
-        if dominates && self.may_become_constant_init(ast, context, declarations, init) {
+        if dominates
+            && (init_always_const
+                || self.may_become_constant_init(ast, context, declarations, init))
+        {
             self.inline_candidate_symbols.insert(symbol);
             self.inline_candidates.push(InlineCandidate {
                 holder: var_holder,
@@ -4957,13 +5202,14 @@ impl Reduction {
             let Some(cost) = cost(value, context.options.booleans) else {
                 continue;
             };
-            let live: &[ReferenceId] = if self.removed_count == 0 {
-                semantic.uses(symbol)
-            } else {
-                uses.clear();
-                uses.extend(self.live_uses(semantic, symbol));
-                &uses
-            };
+            let live: &[ReferenceId] =
+                if self.removed_count == 0 || !self.symbol_lost_use.contains(symbol) {
+                    semantic.uses(symbol)
+                } else {
+                    uses.clear();
+                    uses.extend(self.live_uses(semantic, symbol));
+                    &uses
+                };
             if live.is_empty() {
                 continue;
             }
@@ -5463,43 +5709,78 @@ impl Reduction {
         }
     }
 
-    /// Lazily checks the cheap shape preconditions for `symbol` being an
-    /// inlinable local function declaration, without walking its body or uses.
-    fn may_be_inlinable_function(
+    /// Lazily checks the cheap shape preconditions for `symbol` (at `func_idx`
+    /// in `Declarations::function_list`) being an inlinable local function
+    /// declaration, without walking its body or uses.
+    fn may_be_inlinable_function_at(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
+        func_idx: usize,
     ) -> bool {
-        if let Some(&cached) = self.inlinable_functions.borrow().get(&symbol) {
-            return !matches!(cached, InlinableFn::No);
+        {
+            let cache = self.inlinable_functions.borrow();
+            if let Some(&state) = cache.states.get(func_idx)
+                && state != INLINABLE_FN_UNKNOWN
+            {
+                return state >= INLINABLE_FN_MAYBE;
+            }
         }
-        let state = match check_inlinable_function_shape(ast, context, declarations, symbol) {
-            Some((function, params, value)) => InlinableFn::Maybe(function, params, value),
-            None => InlinableFn::No,
-        };
-        self.inlinable_functions.borrow_mut().insert(symbol, state);
-        !matches!(state, InlinableFn::No)
+        let shape = check_inlinable_function_shape_at(ast, context, declarations, symbol, func_idx);
+        let mut cache = self.inlinable_functions.borrow_mut();
+        if cache.states.is_empty() {
+            cache
+                .states
+                .resize(declarations.function_list.len(), INLINABLE_FN_UNKNOWN);
+        }
+        match shape {
+            Some((params, value)) => {
+                cache.states[func_idx] = INLINABLE_FN_MAYBE;
+                cache.details.insert(func_idx as u32, (params, value));
+                true
+            }
+            None => {
+                cache.states[func_idx] = INLINABLE_FN_NO;
+                false
+            }
+        }
     }
 
-    /// Lazily resolves whether `symbol` is an eligible read-only local function
+    /// Lazily resolves whether `symbol` (at `func_idx` in
+    /// `Declarations::function_list`) is an eligible read-only local function
     /// declaration of a function scope that only returns a value without rest
     /// parameters.
-    fn inlinable_function(
+    fn inlinable_function_at(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
+        func_idx: usize,
     ) -> Option<(FormalParameters, Expr)> {
-        let state = match self.inlinable_functions.borrow().get(&symbol).copied() {
-            Some(InlinableFn::Yes(params, value)) => return Some((params, value)),
-            Some(InlinableFn::No) => return None,
-            Some(InlinableFn::Maybe(function, params, value)) => Some((function, params, value)),
-            None => check_inlinable_function_shape(ast, context, declarations, symbol),
+        let state = {
+            let cache = self.inlinable_functions.borrow();
+            let state = cache
+                .states
+                .get(func_idx)
+                .copied()
+                .unwrap_or(INLINABLE_FN_UNKNOWN);
+            match state {
+                INLINABLE_FN_YES => return cache.details.get(&(func_idx as u32)).copied(),
+                INLINABLE_FN_NO => return None,
+                INLINABLE_FN_MAYBE => cache.details.get(&(func_idx as u32)).copied(),
+                _ => None,
+            }
         };
-        let result = state.and_then(|(function, params, value)| {
+        let shape = state.or_else(|| {
+            check_inlinable_function_shape_at(ast, context, declarations, symbol, func_idx)
+        });
+        let result = shape.and_then(|(params, value)| {
+            let (_, Some(function), _) = declarations.function_list[func_idx] else {
+                return None;
+            };
             if context.not_read_only.contains(symbol) || iife::uses_function_context(ast, function)
             {
                 None
@@ -5507,11 +5788,21 @@ impl Reduction {
                 Some((params, value))
             }
         });
-        let cached = match result {
-            Some((params, value)) => InlinableFn::Yes(params, value),
-            None => InlinableFn::No,
-        };
-        self.inlinable_functions.borrow_mut().insert(symbol, cached);
+        let mut cache = self.inlinable_functions.borrow_mut();
+        if cache.states.is_empty() {
+            cache
+                .states
+                .resize(declarations.function_list.len(), INLINABLE_FN_UNKNOWN);
+        }
+        match result {
+            Some((params, value)) => {
+                cache.states[func_idx] = INLINABLE_FN_YES;
+                cache.details.insert(func_idx as u32, (params, value));
+            }
+            None => {
+                cache.states[func_idx] = INLINABLE_FN_NO;
+            }
+        }
         result
     }
 
@@ -5567,19 +5858,25 @@ impl Reduction {
             let NameResolution::Resolved(symbol) = semantic.reference(use_id).resolution() else {
                 return None;
             };
-            if let Some(inlinable) = self.inlinable_function(ast, context, declarations, symbol) {
-                inlinable
-            } else if self.moved.has_candidate_functions()
-                && !semantic
-                    .symbol(symbol)
-                    .flags
-                    .contains(SymbolFlags::FUNCTION)
-                && self.moved.may_move(symbol)
-                && let Some(func) = self.moved.candidate_function(use_id)
-            {
-                iife::inlinable(ast, func)?
-            } else {
-                return None;
+            match declarations.callee_function_kind(symbol) {
+                CalleeFunctionKind::Inlinable(func_idx) => {
+                    self.inlinable_function_at(ast, context, declarations, symbol, func_idx)?
+                }
+                CalleeFunctionKind::NotInlinable => return None,
+                CalleeFunctionKind::Other => {
+                    if self.moved.has_candidate_functions()
+                        && self.moved.may_move(symbol)
+                        && !semantic
+                            .symbol(symbol)
+                            .flags
+                            .contains(SymbolFlags::FUNCTION)
+                        && let Some(func) = self.moved.candidate_function(use_id)
+                    {
+                        iife::inlinable(ast, func)?
+                    } else {
+                        return None;
+                    }
+                }
             }
         } else {
             iife::inlinable(ast, callee)?
@@ -5628,40 +5925,52 @@ impl Reduction {
         if call.optional(ast) {
             return false;
         }
-        let callee = skip_parentheses(ast, call.callee(ast));
-        let is_ident = match ast.expr_data(callee) {
-            ExprData::IdentifierReference(_) => true,
-            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => false,
+        let callee = unwrap_parens(ast, call.callee(ast));
+        match ast.expr_data(callee) {
+            ExprData::IdentifierReference(_) => {
+                let semantic = context.semantic;
+                let Some(use_id) = semantic.reference_of(callee.node_id()) else {
+                    return false;
+                };
+                let NameResolution::Resolved(symbol) = semantic.reference(use_id).resolution()
+                else {
+                    return false;
+                };
+                let callee_ok = match declarations.callee_function_kind(symbol) {
+                    CalleeFunctionKind::Inlinable(func_idx) => self.may_be_inlinable_function_at(
+                        ast,
+                        context,
+                        declarations,
+                        symbol,
+                        func_idx,
+                    ),
+                    CalleeFunctionKind::NotInlinable => false,
+                    CalleeFunctionKind::Other => {
+                        self.moved.has_may_move()
+                            && self.moved.may_move(symbol)
+                            && !semantic
+                                .symbol(symbol)
+                                .flags
+                                .contains(SymbolFlags::FUNCTION)
+                    }
+                };
+                if !callee_ok {
+                    return false;
+                }
+            }
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+                if iife::inlinable(ast, callee).is_none() {
+                    return false;
+                }
+            }
             _ => return false,
-        };
-        if !call.arguments(ast).iter().all(|id| {
+        }
+        call.arguments(ast).iter().all(|id| {
             let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
                 return false;
             };
             self.may_become_constant_init(ast, context, declarations, arg)
-        }) {
-            return false;
-        }
-        if is_ident {
-            let semantic = context.semantic;
-            let Some(use_id) = semantic.reference_of(callee.node_id()) else {
-                return false;
-            };
-            let NameResolution::Resolved(symbol) = semantic.reference(use_id).resolution() else {
-                return false;
-            };
-            if self.may_be_inlinable_function(ast, context, declarations, symbol) {
-                return true;
-            }
-            self.moved.has_may_move()
-                && !semantic
-                    .symbol(symbol)
-                    .flags
-                    .contains(SymbolFlags::FUNCTION)
-                && self.moved.may_move(symbol)
-        } else {
-            iife::inlinable(ast, callee).is_some()
-        }
+        })
     }
 
     /// Whether `expr` can ever evaluate to a constant in `Reduction::constant`,
@@ -5687,7 +5996,9 @@ impl Reduction {
             | ExprData::BooleanLiteral(_)
             | ExprData::NullLiteral(_)
             | ExprData::IdentifierReference(_) => true,
-            ExprData::MemberExpression(_) => context.globals_set.contains(expr.node_id()),
+            ExprData::MemberExpression(_) => {
+                context.has_replaced_members && context.globals_set.contains(expr.node_id())
+            }
             ExprData::UnaryExpression(unary) => {
                 if unary.operator(ast) == UnaryOperator::Delete {
                     false
@@ -5844,7 +6155,8 @@ impl Reduction {
                 }
             }
             ExprData::MemberExpression(_) => {
-                if context.globals_set.contains(expr.node_id())
+                if context.has_replaced_members
+                    && context.globals_set.contains(expr.node_id())
                     && let Some(constant) = context.globals.get(&expr.node_id())
                 {
                     Eval::Constant(constant.value(ast))
@@ -6115,7 +6427,7 @@ impl Reduction {
                 None
             }
             ExprData::MemberExpression(_) => {
-                if context.globals_set.contains(expr.node_id()) {
+                if context.has_replaced_members && context.globals_set.contains(expr.node_id()) {
                     context.globals.get(&expr.node_id()).map(|c| c.value(ast))
                 } else {
                     None
@@ -6239,14 +6551,15 @@ impl Reduction {
     }
 }
 
-/// Checks the cheap O(1) shape preconditions for `symbol` being an inlinable
-/// local function declaration.
-fn check_inlinable_function_shape(
+/// Checks the cheap O(1) shape preconditions for `symbol` (at `func_idx` in
+/// `Declarations::function_list`) being an inlinable local function declaration.
+fn check_inlinable_function_shape_at(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
     symbol: SymbolId,
-) -> Option<(Function, FormalParameters, Expr)> {
+    func_idx: usize,
+) -> Option<(FormalParameters, Expr)> {
     let semantic = context.semantic;
     let flags = semantic.symbol(symbol).flags;
     if !flags.contains(SymbolFlags::FUNCTION)
@@ -6263,7 +6576,12 @@ fn check_inlinable_function_shape(
     if semantic.scope(declaration.scope).kind != ScopeKind::Function {
         return None;
     }
-    let function = declarations.function(symbol, declaration.node)?;
+    let (recorded, Some(function), _) = declarations.function_list[func_idx] else {
+        return None;
+    };
+    if recorded != declaration.node {
+        return None;
+    }
     let body = function.body(ast);
     if body.body(ast).len() != 1
         || !body.directives(ast).is_empty()
@@ -6293,7 +6611,7 @@ fn check_inlinable_function_shape(
     {
         return None;
     }
-    Some((function, params, value))
+    Some((params, value))
 }
 
 /// Whether the class created at `node` is outside strict code.
@@ -6538,7 +6856,9 @@ fn may_become_constant(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> 
             may_become_constant(ast, context, parenthesized.expression(ast))
         }
         ExprData::IdentifierReference(_) => true,
-        ExprData::MemberExpression(_) => context.globals_set.contains(expr.node_id()),
+        ExprData::MemberExpression(_) => {
+            context.has_replaced_members && context.globals_set.contains(expr.node_id())
+        }
         ExprData::UnaryExpression(unary) => {
             unary.operator(ast) != UnaryOperator::Delete
                 && may_become_constant(ast, context, unary.argument(ast))
@@ -6586,7 +6906,9 @@ fn may_become_constant_body(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr
         | ExprData::BooleanLiteral(_)
         | ExprData::NullLiteral(_)
         | ExprData::IdentifierReference(_) => true,
-        ExprData::MemberExpression(_) => context.globals_set.contains(expr.node_id()),
+        ExprData::MemberExpression(_) => {
+            context.has_replaced_members && context.globals_set.contains(expr.node_id())
+        }
         ExprData::UnaryExpression(unary) => {
             if unary.operator(ast) == UnaryOperator::Delete {
                 false
@@ -6854,24 +7176,45 @@ fn removable_kind(
     }
 }
 
+/// Whether `name` is `arguments` or `__proto__`.
+#[inline]
+fn is_reserved_inline_name(ast: &Ast<'_>, name: AstWtf8) -> bool {
+    name.len() == 9 && matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__")
+}
+
 /// Whether `scope` is in a function, a class, or a class static block that
 /// is nested in `declared`.
-fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
-    let mut ancestor = Some(scope);
-    while let Some(id) = ancestor {
-        if id == declared {
-            return false;
+#[inline]
+fn in_nested_code(
+    semantic: &Semantic<'_>,
+    scopes: &ScopeInfo,
+    scope: ScopeId,
+    declared: ScopeId,
+) -> bool {
+    let nested =
+        scopes.enclosing_closure_or_class(scope) != scopes.enclosing_closure_or_class(declared);
+    #[cfg(debug_assertions)]
+    {
+        let mut ancestor = Some(scope);
+        let mut expected = false;
+        while let Some(id) = ancestor {
+            if id == declared {
+                break;
+            }
+            let info = semantic.scope(id);
+            if matches!(
+                info.kind,
+                ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock
+            ) {
+                expected = true;
+                break;
+            }
+            ancestor = info.parent;
         }
-        let scope = semantic.scope(id);
-        if matches!(
-            scope.kind,
-            ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock
-        ) {
-            return true;
-        }
-        ancestor = scope.parent;
+        debug_assert_eq!(nested, expected);
     }
-    false
+    let _ = semantic;
+    nested
 }
 
 /// Collects the references in skipped code, and records its statements,
