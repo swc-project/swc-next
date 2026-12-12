@@ -31,10 +31,10 @@ use swc_next_ecma_ast::{
     FormalParameter, FormalParameterItemData, FormalParameterPatternData, FormalParameters,
     Function, FunctionBody, FunctionType, IdentifierReference, ImportDeclarationSpecifierData,
     JsxIdentifier, LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKind,
-    NodeKindData, ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData, ScopeId,
-    SequenceExpression, SimpleAssignmentTarget, SimpleAssignmentTargetData, StaticBlock, Stmt,
-    StmtData, SubRange, SymbolId, TsMethodDefinition, UnaryOperator, VariableDeclaration,
-    VariableDeclarator, VariableKind, Visit, VisitWith,
+    NodeKindData, ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData,
+    PropertyKind, ScopeId, SequenceExpression, SimpleAssignmentTarget, SimpleAssignmentTargetData,
+    StaticBlock, Stmt, StmtData, SubRange, SymbolId, TsMethodDefinition, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
@@ -726,10 +726,9 @@ const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
 const SCAN_LOOPS: u16 = 1 << 11;
 const SCAN_RETURN_GUARDS: u16 = 1 << 12;
 const SCAN_TYPEOFS: u16 = 1 << 13;
+const SCAN_CALLEES: u16 = 1 << 14;
 
-const NAMESPACE_GLOBAL_MASK: u32 = (1 << super::collapse::MATH_INDEX)
-    | (1 << super::collapse::NUMBER_INDEX)
-    | (1 << super::collapse::STRING_INDEX);
+const NAMESPACE_GLOBAL_MASK: u32 = (1 << super::collapse::STABLE_NAMESPACES) - 1;
 const PROTO_GLOBAL_MASK: u32 =
     (1 << super::collapse::STRING_INDEX) | (1 << super::collapse::ARRAY_INDEX);
 
@@ -948,58 +947,24 @@ impl Scan<'_, '_> {
                     !is_member_object && (patched & NAMESPACE_GLOBAL_MASK) != NAMESPACE_GLOBAL_MASK;
                 let check_proto = (patched & PROTO_GLOBAL_MASK) != PROTO_GLOBAL_MASK;
                 if check_namespace || check_proto {
-                    match prop_kind {
+                    let bytes = match prop_kind {
                         NodeKindData::IdentifierName(ident) => {
-                            let name = ident.name(ast);
-                            match name.len() {
-                                4 if check_namespace && ast.get_utf8(name) == "Math" => {
-                                    self.declarations.patched_globals |=
-                                        1 << super::collapse::MATH_INDEX;
-                                }
-                                6 if check_namespace => match ast.get_utf8(name) {
-                                    "Number" => {
-                                        self.declarations.patched_globals |=
-                                            1 << super::collapse::NUMBER_INDEX;
-                                    }
-                                    "String" => {
-                                        self.declarations.patched_globals |=
-                                            1 << super::collapse::STRING_INDEX;
-                                    }
-                                    _ => {}
-                                },
-                                9 if check_proto && ast.get_utf8(name) == "prototype" => {
-                                    self.record_prototype_patch(object);
-                                }
-                                _ => {}
-                            }
+                            Some(ast.get_utf8(ident.name(ast)).as_bytes())
                         }
                         NodeKindData::StringLiteral(literal) => {
-                            let val = literal.value(ast);
-                            match val.len() {
-                                4 if check_namespace && ast.get_wtf8(val).as_bytes() == b"Math" => {
-                                    self.declarations.patched_globals |=
-                                        1 << super::collapse::MATH_INDEX;
-                                }
-                                6 if check_namespace => match ast.get_wtf8(val).as_bytes() {
-                                    b"Number" => {
-                                        self.declarations.patched_globals |=
-                                            1 << super::collapse::NUMBER_INDEX;
-                                    }
-                                    b"String" => {
-                                        self.declarations.patched_globals |=
-                                            1 << super::collapse::STRING_INDEX;
-                                    }
-                                    _ => {}
-                                },
-                                9 if check_proto
-                                    && ast.get_wtf8(val).as_bytes() == b"prototype" =>
-                                {
-                                    self.record_prototype_patch(object);
-                                }
-                                _ => {}
-                            }
+                            Some(ast.get_wtf8(literal.value(ast)).as_bytes())
                         }
-                        _ => {}
+                        _ => None,
+                    };
+                    if let Some(bytes) = bytes {
+                        if check_namespace
+                            && let Some(index) = super::collapse::stable_global_index(bytes)
+                            && index < super::collapse::STABLE_NAMESPACES
+                        {
+                            self.declarations.patched_globals |= 1 << index;
+                        } else if check_proto && bytes == b"prototype" {
+                            self.record_prototype_patch(object);
+                        }
                     }
                 }
             }
@@ -1182,7 +1147,7 @@ impl Scan<'_, '_> {
                 if self.flag(SCAN_TRACK_GLOBALS) {
                     self.declarations.safe_global_reads.insert(callee_id);
                 }
-                if self.flag(SCAN_REDUCE_FUNCS) {
+                if self.flag(SCAN_CALLEES) {
                     if !call.optional(ast) {
                         self.declarations.callees.insert(callee_id);
                     }
@@ -1206,7 +1171,7 @@ impl Scan<'_, '_> {
                 }
             }
             NodeKind::SequenceExpression => {
-                if self.flag(SCAN_REDUCE_FUNCS) && !call.optional(ast) {
+                if self.flag(SCAN_CALLEES) && !call.optional(ast) {
                     let mut tail = callee;
                     while let ExprData::SequenceExpression(seq) = ast.expr_data(tail) {
                         let Some(last) = seq.expressions(ast).iter().next_back() else {
@@ -2063,7 +2028,7 @@ impl Scan<'_, '_> {
                 if self.flag(SCAN_TRACK_GLOBALS) {
                     self.declarations.safe_global_reads.insert(callee_id);
                 }
-                if self.flag(SCAN_REDUCE_FUNCS) {
+                if self.flag(SCAN_CALLEES) {
                     if !call.optional(ast) {
                         self.declarations.callees.insert(callee_id);
                     }
@@ -2651,7 +2616,7 @@ impl Declarations {
         options: &CompressOptions,
         track_globals: bool,
     ) -> (Self, TreeOrder) {
-        let want_noinline = options.reduce_funcs || options.collapse_vars;
+        let want_noinline = options.reduce_funcs || options.collapse_vars || options.inline;
         let want_pure = options.side_effects;
         let mut has_noinline = false;
         let mut has_pure = false;
@@ -2680,8 +2645,9 @@ impl Declarations {
         if track_globals {
             declarations.safe_global_reads = IdSet::with_capacity(node_count);
         }
+        let track_callees = options.reduce_funcs || options.inline || options.side_effects;
         if node_count >= 512 {
-            if options.reduce_funcs {
+            if track_callees {
                 declarations.callees = IdSet::with_capacity(node_count);
             }
             declarations.top_level = IdSet::with_capacity(node_count);
@@ -2704,6 +2670,9 @@ impl Declarations {
         }
         if options.reduce_funcs {
             flags |= SCAN_REDUCE_FUNCS | SCAN_LOOPS;
+        }
+        if track_callees {
+            flags |= SCAN_CALLEES;
         }
         if options.inline {
             flags |= SCAN_INLINE;
@@ -3390,7 +3359,7 @@ impl Reduction {
                 };
                 let mut reads = Vec::new();
                 let pure = |node| reduction.pure_local_read(ast, context, node);
-                dropped_parts(ast, call, &mut finder, &pure, &mut reads);
+                dropped_parts(ast, call, context.options, &mut finder, &pure, &mut reads);
                 for read in reads {
                     reduction.dropped_reads.insert(read);
                 }
@@ -3548,7 +3517,7 @@ impl Reduction {
                 && (reduction.removed_count != removed || new_removed)
                 && reduction.decide_moves(ast, context, &mut move_state);
             if !moved_applied {
-                if new_removed {
+                if new_removed || reduction.removed_count != removed {
                     // Recompute final parameter/argument trimming with updated
                     // live uses if `reduce()` removed more code.
                     let mut trimmed_args = FxHashMap::default();
@@ -3574,6 +3543,9 @@ impl Reduction {
                         );
                     }
                     reduction.trimmed_args = trimmed_args;
+                    if !dropped_args.is_empty() {
+                        reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+                    }
                 }
                 break;
             }
@@ -3630,7 +3602,7 @@ impl Reduction {
             // A decided branch can always jump.
             if options.dead_code {
                 let mut ready = std::mem::take(&mut self.ready);
-                self.remove_unreachable(ast, context, &declarations.statement_lists, &mut ready);
+                self.remove_unreachable(ast, context, declarations, &mut ready);
                 self.ready = ready;
             }
             if options.unused {
@@ -3800,7 +3772,10 @@ impl Reduction {
                 continue;
             };
             if declaration.node != name
-                || semantic.scope(declaration.scope).kind != ScopeKind::Function
+                || !matches!(
+                    semantic.scope(declaration.scope).kind,
+                    ScopeKind::Function | ScopeKind::FunctionBody
+                )
             {
                 continue;
             }
@@ -4221,7 +4196,14 @@ impl Reduction {
                                     if let ArgumentData::Expr(arg) =
                                         ast.argument_data(arguments.get_node(ast, i).unwrap())
                                     {
-                                        dropped_parts(ast, arg, &mut finder, &pure, &mut reads);
+                                        dropped_parts(
+                                            ast,
+                                            arg,
+                                            context.options,
+                                            &mut finder,
+                                            &pure,
+                                            &mut reads,
+                                        );
                                     }
                                 }
                             }
@@ -4237,6 +4219,7 @@ impl Reduction {
                                                 dropped_parts(
                                                     ast,
                                                     arg,
+                                                    context.options,
                                                     &mut finder,
                                                     &pure,
                                                     &mut reads,
@@ -4256,7 +4239,14 @@ impl Reduction {
                                     if let ArgumentData::Expr(arg) =
                                         ast.argument_data(ast.get_node_in_sub_range(id))
                                     {
-                                        dropped_parts(ast, arg, &mut finder, &pure, &mut reads);
+                                        dropped_parts(
+                                            ast,
+                                            arg,
+                                            context.options,
+                                            &mut finder,
+                                            &pure,
+                                            &mut reads,
+                                        );
                                     }
                                 }
                             }
@@ -5184,7 +5174,7 @@ impl Reduction {
                 let pure = |node| {
                     self.pure_local_read(ast, context, node) && !context.globals_set.contains(node)
                 };
-                dropped_parts(ast, value, &mut finder, &pure, &mut reads);
+                dropped_parts(ast, value, context.options, &mut finder, &pure, &mut reads);
                 for read in reads {
                     self.dropped_reads.insert(read);
                 }
@@ -5239,7 +5229,7 @@ impl Reduction {
                     // initializer, without the reads of local bindings.
                     let mut reads = Vec::new();
                     let pure = |node| self.pure_local_read(ast, context, node);
-                    dropped_parts(ast, init, &mut finder, &pure, &mut reads);
+                    dropped_parts(ast, init, context.options, &mut finder, &pure, &mut reads);
                     for read in reads {
                         self.dropped_reads.insert(read);
                     }
@@ -6086,9 +6076,10 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
-        lists: &[StatementListInfo],
+        declarations: &Declarations,
         ready: &mut Vec<SymbolId>,
     ) {
+        let lists = &declarations.statement_lists;
         // The AST and the semantic model stay fixed during reduction. Only a
         // newly decided `if` branch can change which statements always jump.
         if self.unreachable_branches.replace(self.decided_if_count) == Some(self.decided_if_count) {
@@ -6150,7 +6141,7 @@ impl Reduction {
             }
             let count = candidates.len();
             candidates.retain(|&(statement, _)| {
-                !declares_used_outside(ast, context, statement, &removed)
+                !declares_used_outside(ast, context, declarations, statement, &removed)
             });
             if candidates.len() == count {
                 break;
@@ -6985,7 +6976,10 @@ fn check_inlinable_function_shape(
     let (Some(declaration), None) = (decls.next(), decls.next()) else {
         return None;
     };
-    if semantic.scope(declaration.scope).kind != ScopeKind::Function {
+    if !matches!(
+        semantic.scope(declaration.scope).kind,
+        ScopeKind::Function | ScopeKind::FunctionBody
+    ) {
         return None;
     }
     let function = declarations.function(symbol, declaration.node)?;
@@ -7130,6 +7124,7 @@ impl<'a> Visit<'a> for HeritageReads<'a, '_> {
 fn dropped_parts<'a>(
     ast: &Ast<'a>,
     expr: Expr,
+    options: &CompressOptions,
     finder: &mut References<'a, '_>,
     pure: &dyn Fn(NodeId) -> bool,
     reads: &mut Vec<NodeId>,
@@ -7148,15 +7143,29 @@ fn dropped_parts<'a>(
         {
             class.body(ast).visit_with(finder);
             if let Some(heritage) = class.super_class(ast) {
-                dropped_parts(ast, heritage, finder, pure, reads);
+                dropped_parts(ast, heritage, options, finder, pure, reads);
             }
         }
         ExprData::ParenthesizedExpression(parenthesized) => {
-            dropped_parts(ast, parenthesized.expression(ast), finder, pure, reads);
+            dropped_parts(
+                ast,
+                parenthesized.expression(ast),
+                options,
+                finder,
+                pure,
+                reads,
+            );
         }
         ExprData::SequenceExpression(sequence) => {
             for id in sequence.expressions(ast).iter() {
-                dropped_parts(ast, ast.get_node_in_sub_range(id), finder, pure, reads);
+                dropped_parts(
+                    ast,
+                    ast.get_node_in_sub_range(id),
+                    options,
+                    finder,
+                    pure,
+                    reads,
+                );
             }
         }
         ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
@@ -7174,7 +7183,7 @@ fn dropped_parts<'a>(
                 else {
                     unreachable!();
                 };
-                dropped_parts(ast, argument, finder, pure, reads);
+                dropped_parts(ast, argument, options, finder, pure, reads);
             }
         }
         ExprData::ArrayExpression(array) => {
@@ -7189,7 +7198,7 @@ fn dropped_parts<'a>(
             {
                 for element in elements {
                     if let ArgumentData::Expr(element) = ast.argument_data(element) {
-                        dropped_parts(ast, element, finder, pure, reads);
+                        dropped_parts(ast, element, options, finder, pure, reads);
                     }
                 }
             }
@@ -7207,10 +7216,24 @@ fn dropped_parts<'a>(
                 {
                     return;
                 }
-                values.push(property.value(ast));
+                let value = property.value(ast);
+                // `side_effects::collect_effects` keeps the whole object literal
+                // when `keep_class_names` preserves a named anonymous class
+                // property with side effects or heritage.
+                if options.keep_class_names
+                    && !property.method(ast)
+                    && property.kind(ast) == PropertyKind::Init
+                    && crate::mangle::takes_name(ast, value, false, true)
+                    && let ExprData::Class(class) = ast.expr_data(skip_parentheses(ast, value))
+                    && (class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
+                        || keeps_heritage(ast, finder.semantic, class))
+                {
+                    return;
+                }
+                values.push(value);
             }
             for value in values {
-                dropped_parts(ast, value, finder, pure, reads);
+                dropped_parts(ast, value, options, finder, pure, reads);
             }
         }
         _ => {}
@@ -7542,7 +7565,7 @@ fn removable_kind(
         // the function's own scope.
         if !matches!(
             scope.kind,
-            ScopeKind::Function | ScopeKind::Global | ScopeKind::Module
+            ScopeKind::Function | ScopeKind::FunctionBody | ScopeKind::Global | ScopeKind::Module
         ) {
             return None;
         }
@@ -7763,12 +7786,14 @@ fn always_jumps(
 fn declares_used_outside(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
+    declarations: &Declarations,
     statement: Stmt,
     removed: &IdSet<NodeId>,
 ) -> bool {
     struct Bindings<'a, 'b> {
         ast: &'b Ast<'a>,
         semantic: &'b Semantic<'a>,
+        declarations: &'b Declarations,
         dynamic: &'b DynamicScopes,
         in_function: &'b IdSet<SymbolId>,
         removed: &'b IdSet<NodeId>,
@@ -7803,7 +7828,11 @@ fn declares_used_outside(
             let Some(symbol) = self.semantic.symbol_of(binding.node_id()) else {
                 return;
             };
-            self.found = self.dynamic.contains(self.semantic, symbol)
+            let info = self.semantic.symbol(symbol);
+            let blocks_annex_b = !info.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                && self.declarations.blocks_function(self.ast, info.name);
+            self.found = blocks_annex_b
+                || self.dynamic.contains(self.semantic, symbol)
                 || !self.in_function.contains(symbol)
                 || self
                     .semantic
@@ -7815,6 +7844,7 @@ fn declares_used_outside(
     let mut finder = Bindings {
         ast,
         semantic: context.semantic,
+        declarations,
         dynamic: context.dynamic,
         in_function: context.in_function,
         removed,
@@ -7933,4 +7963,99 @@ pub(super) fn cost(value: Value<'_>, booleans: bool) -> Option<usize> {
         Value::String(value) => value.len() + 2,
         Value::BigInt => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+    use swc_next_ecma_ast::{Lang, SourceType};
+    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, Parser};
+
+    use crate::{CompressOptions, Minifier, MinifierOptions};
+
+    fn compress_script(source: &str, options: &CompressOptions) -> String {
+        let run = |input: &str| {
+            let allocator = Allocator::new();
+            let parsed = Parser::init(
+                &allocator,
+                input,
+                Options {
+                    source_type: SourceType::Script,
+                    lang: Lang::Js,
+                    preserve_parens: false,
+                    comments: CommentMode::Annotations,
+                    ..Options::default()
+                },
+                NoTokenParserConfig,
+            )
+            .parse();
+            let mut ast = parsed.ast;
+            Minifier::minify(
+                &mut ast,
+                MinifierOptions {
+                    compress: Some(options.clone()),
+                    mangle: None,
+                },
+            );
+            generate(
+                &ast,
+                GeneratorOptions {
+                    minify: true,
+                    comments: false,
+                    ..GeneratorOptions::default()
+                },
+            )
+            .code
+        };
+        let output = run(source);
+        assert_eq!(run(&output), output);
+        output
+    }
+
+    #[test]
+    fn dropped_parts_soundness() {
+        let keep_classes = CompressOptions {
+            keep_class_names: true,
+            ..CompressOptions::default()
+        };
+
+        let input = "function outer(log, get) { var x = get(); var u = { a: x, b: x, MyClass: class { static { log(this.name); } } }; }";
+        let kept_obj = compress_script(input, &keep_classes);
+        assert!(kept_obj.contains("var x=get()") && kept_obj.contains("a:x,b:x"));
+    }
+
+    #[test]
+    fn unreachable_annex_b_and_globals() {
+        let defaults = CompressOptions::default();
+
+        let input = "function f() { L: { { function g() { return 1; } } break L; let g; } return typeof g; }";
+        let annex_b = compress_script(input, &defaults);
+        assert!(annex_b.contains("let g"));
+
+        let input = "function f(log) { const O = globalThis.Object; Reflect.defineProperty(O, 'x', { get() { log.push('g'); return 1; } }); const a = (log.push('a'), 2); Object.x; return a; }";
+        let escaped_object = compress_script(input, &defaults);
+        assert!(escaped_object.contains("a=(log.push(\"a\"),2)"));
+    }
+
+    #[test]
+    fn option_gating_and_function_body_scope() {
+        let defaults = CompressOptions::default();
+        let no_reduce_funcs = CompressOptions {
+            reduce_funcs: false,
+            ..CompressOptions::default()
+        };
+
+        let input = "function o() { function id(a) { return a; } return [id(1), id(2)]; }";
+        let wrapper = compress_script(input, &no_reduce_funcs);
+        assert_eq!(wrapper, "function o(){return[1,2]}");
+
+        let input = "function o(x) { function f(a) { return a; } return [f(x, 123), f(x, 456)]; }";
+        let trimmed = compress_script(input, &no_reduce_funcs);
+        assert!(!trimmed.contains("123") && !trimmed.contains("456"));
+
+        let input = "function outer(x = 1) { function unused() {} return x; }";
+        let default_param_unused = compress_script(input, &defaults);
+        assert_eq!(default_param_unused, "function outer(x=1){return x}");
+    }
 }
