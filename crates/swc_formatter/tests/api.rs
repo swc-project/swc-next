@@ -798,6 +798,9 @@ fn javascript_template_dispatch() {
         "markdown`\n  \\`code\\` and \\${literal}\n\n  - one\n`;\n"
     );
 
+    let source = "const doc = md`\n  # Title\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
     let source = "const doc = md`---\ntitle: Example\n---\n\n# Heading\n`;\n";
     assert_eq!(format_checked(source, parser, options), source);
 

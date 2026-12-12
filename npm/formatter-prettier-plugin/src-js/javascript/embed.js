@@ -212,9 +212,9 @@ function markdown({ quasis }) {
     return [
       "`",
       indentation
-        ? indent([softline, content])
+        ? indent([hardline, content])
         : [literalline, dedentToRoot(content)],
-      softline,
+      hardline,
       "`",
     ];
   };

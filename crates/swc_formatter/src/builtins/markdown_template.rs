@@ -56,14 +56,14 @@ pub(super) fn format<'a>(
     writer.text("`");
     if indented {
         writer.indent(|w| {
-            w.soft_line();
+            w.hard_line();
             w.write_doc(&doc);
         });
     } else {
         writer.literal_line();
         writer.dedent_to_root(|w| w.write_doc(&doc));
     }
-    writer.soft_line();
+    writer.hard_line();
     writer.text("`");
     Ok(DispatchOutcome::Formatted(TemplateDocument {
         doc: writer.finish(),

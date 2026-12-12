@@ -316,6 +316,7 @@ test("both Markdown hosts preserve the values passed to the tag", async () => {
     "md`[manual](C:\\\\users\\\\notes.md)`",
     "md`Unicode escape: \\u1234`",
     "md`\n    console.log(42)\n\nA paragraph.\n`",
+    "md`\n  # Title\n`",
     "md`---\ntitle: Guide\n---\n\n# Title\n`",
     "md`+++\ntitle = 'Guide'\n+++\n`",
     "md`\n\tread();\n    write();\n`",
