@@ -101,20 +101,13 @@ impl Reduction {
                     context,
                     declarations,
                     node,
-                    &undecided_pending,
-                    &undecided_never,
+                    &mut undecided_pending,
+                    &mut undecided_never,
                 ) {
                     BranchDecision::Pending => {
-                        if ast.node_kind(node) == NodeKind::LogicalExpression {
-                            undecided_pending.insert(node);
-                        }
                         pending.push((node, branch_start));
                     }
-                    BranchDecision::Never => {
-                        if ast.node_kind(node) == NodeKind::LogicalExpression {
-                            undecided_never.insert(node);
-                        }
-                    }
+                    BranchDecision::Never => {}
                     BranchDecision::Decided { first, dead } => {
                         decided.push((node, branch_start, first, dead));
                     }
@@ -141,20 +134,13 @@ impl Reduction {
                     context,
                     declarations,
                     node,
-                    &undecided_pending,
-                    &undecided_never,
+                    &mut undecided_pending,
+                    &mut undecided_never,
                 ) {
                     BranchDecision::Pending => {
-                        if ast.node_kind(node) == NodeKind::LogicalExpression {
-                            undecided_pending.insert(node);
-                        }
                         pending.push((node, branch_start));
                     }
-                    BranchDecision::Never => {
-                        if ast.node_kind(node) == NodeKind::LogicalExpression {
-                            undecided_never.insert(node);
-                        }
-                    }
+                    BranchDecision::Never => {}
                     BranchDecision::Decided { first, dead } => {
                         decided.push((node, branch_start, first, dead));
                     }
@@ -169,21 +155,11 @@ impl Reduction {
                     context,
                     declarations,
                     node,
-                    &undecided_pending,
-                    &undecided_never,
+                    &mut undecided_pending,
+                    &mut undecided_never,
                 ) {
-                    BranchDecision::Pending => {
-                        if ast.node_kind(node) == NodeKind::LogicalExpression {
-                            undecided_pending.insert(node);
-                        }
-                        true
-                    }
-                    BranchDecision::Never => {
-                        if ast.node_kind(node) == NodeKind::LogicalExpression {
-                            undecided_never.insert(node);
-                        }
-                        false
-                    }
+                    BranchDecision::Pending => true,
+                    BranchDecision::Never => false,
                     BranchDecision::Decided { first, dead } => {
                         decided.push((node, branch_start, first, dead));
                         false
@@ -212,7 +188,7 @@ impl Reduction {
                     self.branches.insert(node, first);
                     self.branches_set.insert(node);
                     for skipped in dead.into_iter().flatten() {
-                        self.remove_dead(ast, context, skipped, &mut ready);
+                        self.remove_dead(ast, context, declarations, skipped, &mut ready);
                     }
                     continue;
                 }
@@ -227,7 +203,7 @@ impl Reduction {
                 self.decided_if_starts.push(branch_start);
             }
             for skipped in dead.into_iter().flatten() {
-                self.remove_dead(ast, context, skipped, &mut ready);
+                self.remove_dead(ast, context, declarations, skipped, &mut ready);
             }
             if let Some(statement) = statement
                 && declarations.top_level_ifs.contains(node)
@@ -251,26 +227,34 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         node: NodeId,
-        undecided_pending: &IdSet<NodeId>,
-        undecided_never: &IdSet<NodeId>,
+        undecided_pending: &mut IdSet<NodeId>,
+        undecided_never: &mut IdSet<NodeId>,
     ) -> BranchDecision {
         // A test that can never become constant is not inspected again.
-        let test = |expr: Expr| {
-            if FRESH {
-                match self.eval::<false, false, false>(ast, context, declarations, expr) {
-                    Eval::Constant(value) => value.to_boolean().ok_or(BranchDecision::Never),
-                    Eval::Pending => Err(BranchDecision::Pending),
-                    Eval::Never => Err(BranchDecision::Never),
+        let test =
+            |expr: Expr, undecided_pending: &IdSet<NodeId>, undecided_never: &IdSet<NodeId>| {
+                if FRESH {
+                    match self.eval_branch(
+                        ast,
+                        context,
+                        declarations,
+                        expr,
+                        undecided_pending,
+                        undecided_never,
+                    ) {
+                        Eval::Constant(value) => value.to_boolean().ok_or(BranchDecision::Never),
+                        Eval::Pending => Err(BranchDecision::Pending),
+                        Eval::Never => Err(BranchDecision::Never),
+                    }
+                } else {
+                    self.constant(ast, context, declarations, expr)
+                        .and_then(Value::to_boolean)
+                        .ok_or(BranchDecision::Pending)
                 }
-            } else {
-                self.constant(ast, context, declarations, expr)
-                    .and_then(Value::to_boolean)
-                    .ok_or(BranchDecision::Pending)
-            }
-        };
+            };
         let (first, dead) = match ast.kind_data(node) {
             NodeKindData::IfStatement(statement) => {
-                let test = match test(statement.test(ast)) {
+                let test = match test(statement.test(ast), undecided_pending, undecided_never) {
                     Ok(test) => test,
                     Err(decision) => return decision,
                 };
@@ -282,11 +266,13 @@ impl Reduction {
                 let dead = dead.map(Skipped::Stmt);
                 (test, [dead, None])
             }
-            NodeKindData::WhileStatement(statement) => match test(statement.test(ast)) {
-                Err(decision) => return decision,
-                Ok(true) => return BranchDecision::Never,
-                Ok(false) => (false, [Some(Skipped::Stmt(statement.body(ast))), None]),
-            },
+            NodeKindData::WhileStatement(statement) => {
+                match test(statement.test(ast), undecided_pending, undecided_never) {
+                    Err(decision) => return decision,
+                    Ok(true) => return BranchDecision::Never,
+                    Ok(false) => (false, [Some(Skipped::Stmt(statement.body(ast))), None]),
+                }
+            }
             NodeKindData::ForStatement(statement) => {
                 // A lexical initializer is scoped to the loop.
                 let lexical = statement.init(ast).is_some_and(|init| {
@@ -297,7 +283,7 @@ impl Reduction {
                 let Some(test_expr) = statement.test(ast).filter(|_| !lexical) else {
                     return BranchDecision::Never;
                 };
-                match test(test_expr) {
+                match test(test_expr, undecided_pending, undecided_never) {
                     Err(decision) => return decision,
                     Ok(true) => return BranchDecision::Never,
                     Ok(false) => (
@@ -310,7 +296,7 @@ impl Reduction {
                 }
             }
             NodeKindData::ConditionalExpression(conditional) => {
-                let test = match test(conditional.test(ast)) {
+                let test = match test(conditional.test(ast), undecided_pending, undecided_never) {
                     Ok(test) => test,
                     Err(decision) => return decision,
                 };
@@ -325,29 +311,44 @@ impl Reduction {
                 // The value of an undecided logical expression is not
                 // constant, so the chain `a || b || c` is not inspected again
                 // for each operator.
-                let left = skip_parentheses(ast, logical.left(ast));
-                if undecided_never.contains(left.node_id()) {
-                    return BranchDecision::Never;
-                }
-                if undecided_pending.contains(left.node_id()) {
-                    return BranchDecision::Pending;
-                }
                 let keep_left = if FRESH {
-                    match self.eval::<false, false, false>(ast, context, declarations, left) {
+                    match self.eval_branch(
+                        ast,
+                        context,
+                        declarations,
+                        logical.left(ast),
+                        undecided_pending,
+                        undecided_never,
+                    ) {
                         Eval::Constant(value) => {
                             let Some(keep) = keeps_left(logical.operator(ast), value) else {
+                                undecided_never.insert(node);
                                 return BranchDecision::Never;
                             };
                             keep
                         }
-                        Eval::Pending => return BranchDecision::Pending,
-                        Eval::Never => return BranchDecision::Never,
+                        Eval::Pending => {
+                            undecided_pending.insert(node);
+                            return BranchDecision::Pending;
+                        }
+                        Eval::Never => {
+                            undecided_never.insert(node);
+                            return BranchDecision::Never;
+                        }
                     }
                 } else {
+                    let left = skip_parentheses(ast, logical.left(ast));
+                    if ast.node_kind(left.node_id()) == NodeKind::LogicalExpression
+                        && undecided_pending.contains(left.node_id())
+                    {
+                        undecided_pending.insert(node);
+                        return BranchDecision::Pending;
+                    }
                     let Some(keep) = self
                         .constant(ast, context, declarations, left)
                         .and_then(|left| keeps_left(logical.operator(ast), left))
                     else {
+                        undecided_pending.insert(node);
                         return BranchDecision::Pending;
                     };
                     keep
@@ -473,7 +474,7 @@ impl Reduction {
         }
         for (statement, _) in candidates {
             self.unreachable.insert(statement.node_id());
-            self.remove_dead(ast, context, Skipped::Stmt(statement), ready);
+            self.remove_dead(ast, context, declarations, Skipped::Stmt(statement), ready);
         }
     }
 
@@ -484,6 +485,7 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
+        declarations: &Declarations,
         skipped: Skipped,
         ready: &mut Vec<SymbolId>,
     ) {
@@ -499,7 +501,7 @@ impl Reduction {
         }
         let references = walker.references;
         for id in references {
-            self.remove_reference(context, id, ready);
+            self.remove_reference(context, declarations, id, ready);
         }
     }
 }

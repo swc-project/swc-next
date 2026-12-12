@@ -947,6 +947,7 @@ impl Candidates {
             in_function: &in_function,
             globals: &candidates.globals,
             globals_set: &candidates.replaced,
+            has_replaced_members: candidates.has_replaced_members,
             name_length: &name_length,
             renames: &renames,
             removed_code: &removed_code,

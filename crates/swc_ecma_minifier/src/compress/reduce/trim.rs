@@ -121,11 +121,11 @@ impl TrimState {
             declarations
                 .function_list
                 .iter()
-                .map(|&(_, _, params)| TrimFunction {
-                    params,
-                    needed: params.len() as u32,
+                .map(|entry| TrimFunction {
+                    params: entry.params,
+                    needed: entry.params.len() as u32,
                     // A rest parameter that is not a name takes every argument.
-                    eligible: if params.rest() == Some(None) {
+                    eligible: if entry.params.rest() == Some(None) {
                         TrimEligible::No
                     } else {
                         TrimEligible::Unknown
@@ -190,7 +190,8 @@ impl TrimState {
         index: usize,
     ) -> TrimEligible {
         let semantic = context.semantic;
-        let (name, Some(function), _) = declarations.function_list[index] else {
+        let entry = declarations.function_list[index];
+        let (name, Some(function)) = (entry.binding, entry.function) else {
             return TrimEligible::No;
         };
         let Some(symbol) = semantic.symbol_of(name) else {
@@ -265,14 +266,18 @@ impl Reduction {
                 .and_then(|id| semantic.reference(id).symbol)
                 .and_then(|symbol| declarations.function_index(symbol))
                 .map(|index| declarations.function_list[index])
-                .filter(|(_, declared, _)| {
-                    declared.is_some_and(|declared| declared.node_id() == function.node_id())
+                .filter(|entry| {
+                    entry
+                        .function
+                        .is_some_and(|declared| declared.node_id() == function.node_id())
                 });
             let iife = match declared {
-                Some((_, _, params)) => Some(parameters::Iife::moved(
+                Some(entry) => Some(parameters::Iife::moved(
                     call,
                     function.node_id(),
-                    params.copy(&declarations.param_symbols, &mut moved.symbols),
+                    entry
+                        .params
+                        .copy(&declarations.param_symbols, &mut moved.symbols),
                     callee_call.arguments,
                 )),
                 None => parameters::Iife::read(ast, semantic, call, function, &mut moved.symbols),
@@ -400,6 +405,7 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
+        declarations: &Declarations,
         dropped_args: &[Expr],
     ) {
         let mut ready = std::mem::take(&mut self.ready);
@@ -412,7 +418,7 @@ impl Reduction {
             arg.visit_with(&mut finder);
         }
         for id in finder.found {
-            self.remove_reference(context, id, &mut ready);
+            self.remove_reference(context, declarations, id, &mut ready);
         }
         self.ready = ready;
     }

@@ -30,7 +30,7 @@ use swc_next_ecma_semantic::{
 use super::{
     Constant, Context, Declarations, Reduction, References, cost,
     eval::Eval,
-    unused::{Container, UnusedState, dropped_parts},
+    unused::{Container, UNUSED_NONE, dropped_parts},
 };
 use crate::{
     compress::{
@@ -392,18 +392,19 @@ impl Reduction {
                 // Accept this wrapper: inline all its direct calls and remove its declaration.
                 self.removed_symbols.insert(candidate.symbol);
                 if let Some(slot) = self.unused_states.get_mut(candidate.symbol.index()) {
-                    *slot = UnusedState::None;
+                    *slot = UNUSED_NONE;
                 }
                 let mut ready = std::mem::take(&mut self.ready);
                 self.remove_references(
                     ast,
                     context,
+                    declarations,
                     Container::Function(candidate.function),
                     &mut ready,
                 );
                 for (use_id, call, call_body) in calls {
                     self.wrapper_calls.insert(call.node_id(), call_body);
-                    self.remove_reference(context, use_id, &mut ready);
+                    self.remove_reference(context, declarations, use_id, &mut ready);
                     let arguments = call.arguments(ast);
                     let mut finder = References {
                         ast,
@@ -482,7 +483,7 @@ impl Reduction {
                         self.dropped_reads.insert(read);
                     }
                     for id in finder.found {
-                        self.remove_reference(context, id, &mut ready);
+                        self.remove_reference(context, declarations, id, &mut ready);
                     }
                 }
                 self.ready = ready;

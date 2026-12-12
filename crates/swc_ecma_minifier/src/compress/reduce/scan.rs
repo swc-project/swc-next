@@ -16,7 +16,9 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 use super::declarations::{
-    CalleeCall, DECL_EMPTY, Declarations, Declarator, StatementListInfo, Write, collect_callable,
+    CalleeCall, DECL_EMPTY, DECL_FLAG_CALL_OR_CHAIN_INIT, DECL_FLAG_JOINABLE, DECL_FLAG_LOOP_HEAD,
+    DECL_FLAG_MAY_CONST_INIT, DECL_FLAG_MEMBER_INIT, Declarations, Declarator, StatementListInfo,
+    Write, collect_callable,
 };
 use crate::{
     CompressOptions,
@@ -83,6 +85,10 @@ struct Scan<'a, 'b> {
     /// entering the enclosing expression statement or sequence so each sits on
     /// top when its assignment exits.
     unused_assignments: Vec<NodeId>,
+    /// Whether `options.defines.is_empty()` (no member chains can be constant).
+    no_member_defines: bool,
+    /// Whether `!options.drop_console` (no call or chain is dropped to `undefined`).
+    no_drop_console: bool,
     declarations: Declarations,
 }
 
@@ -116,6 +122,62 @@ impl Scan<'_, '_> {
     #[inline]
     fn flag(&self, bit: u16) -> bool {
         self.flags & bit != 0
+    }
+
+    /// Fast O(1) check for whether `expr` can never evaluate to a constant in
+    /// `Reduction::eval` under the current options, allowing obviously
+    /// non-constant branches to be skipped during `Declarations::scan` without
+    /// recursive AST walks.
+    #[inline]
+    fn branch_expr_never_constant(&self, expr: Expr) -> bool {
+        let ast = self.ast;
+        let inner = unwrap_parens(ast, expr);
+        let no_member_defines = self.no_member_defines;
+        match ast.expr_data(inner) {
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::IdentifierReference(_)
+            | ExprData::LogicalExpression(_)
+            | ExprData::ConditionalExpression(_)
+            | ExprData::SequenceExpression(_)
+            | ExprData::TemplateLiteral(_) => false,
+            ExprData::MemberExpression(_) => no_member_defines,
+            ExprData::UnaryExpression(unary) => {
+                unary.operator(ast) == UnaryOperator::Delete
+                    || (no_member_defines
+                        && ast.node_kind(unary.argument(ast).node_id())
+                            == NodeKind::MemberExpression)
+            }
+            ExprData::BinaryExpression(binary) => {
+                matches!(
+                    binary.operator(ast),
+                    BinaryOperator::In | BinaryOperator::Instanceof
+                ) || (no_member_defines
+                    && (ast.node_kind(binary.left(ast).node_id()) == NodeKind::MemberExpression
+                        || ast.node_kind(binary.right(ast).node_id())
+                            == NodeKind::MemberExpression))
+            }
+            ExprData::CallExpression(call) => {
+                if !self.no_drop_console {
+                    return false;
+                }
+                if !self.flag(SCAN_INLINE) || call.optional(ast) {
+                    return true;
+                }
+                let callee = unwrap_parens(ast, call.callee(ast));
+                !matches!(
+                    ast.node_kind(callee.node_id()),
+                    NodeKind::IdentifierReference
+                        | NodeKind::Function
+                        | NodeKind::ArrowFunctionExpression
+                )
+            }
+            ExprData::ChainExpression(_) => self.no_drop_console,
+            _ => true,
+        }
     }
 
     /// Records the value of `parameters_end` for `function`, after the walk
@@ -647,19 +709,20 @@ impl Scan<'_, '_> {
                 JUMP_NONE
             }
             NodeKindData::VariableDeclaration(decl) => {
-                self.walk_variable_declaration(decl);
+                self.walk_variable_declaration(decl, false);
                 JUMP_NONE
             }
             NodeKindData::BlockStatement(block) => self.walk_block_statement(block),
             NodeKindData::IfStatement(statement) => {
                 let node = statement.node_id();
-                let scan_branches = self.flag(SCAN_BRANCHES);
-                let start = if scan_branches { self.order.tick() } else { 0 };
+                let test = statement.test(ast);
+                let track_branch =
+                    self.flag(SCAN_BRANCHES) && !self.branch_expr_never_constant(test);
+                let start = if track_branch { self.order.tick() } else { 0 };
                 let saved = self.top_level_state;
                 if saved == TopLevelState::TopLevel {
                     self.declarations.top_level_ifs.insert(node);
                 }
-                let test = statement.test(ast);
                 self.walk_expr_id(test.node_id());
                 self.top_level_state = if saved == TopLevelState::None {
                     TopLevelState::None
@@ -674,7 +737,7 @@ impl Scan<'_, '_> {
                     JUMP_NONE
                 };
                 self.top_level_state = saved;
-                if scan_branches {
+                if track_branch {
                     self.declarations.branches.push((node, start));
                 }
                 if !self.flag(SCAN_STATEMENT_LISTS) {
@@ -727,16 +790,18 @@ impl Scan<'_, '_> {
                 };
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
+                let mut lexical_init = false;
                 if let Some(init) = statement.init(ast) {
                     let init_id = init.node_id();
                     if let NodeKindData::VariableDeclaration(decl) = ast.kind_data(init_id) {
-                        self.walk_variable_declaration(decl);
-                        self.declarations.loop_heads.insert(init_id);
+                        lexical_init = decl.kind(ast) != VariableKind::Var;
+                        self.walk_variable_declaration(decl, true);
                     } else {
                         self.walk_expr_id(init_id);
                     }
                 }
-                if let Some(test) = statement.test(ast) {
+                let test = statement.test(ast);
+                if let Some(test) = test {
                     self.walk_expr_id(test.node_id());
                 }
                 if let Some(update) = statement.update(ast) {
@@ -748,7 +813,11 @@ impl Scan<'_, '_> {
                 if scan_loops {
                     self.declarations.loops[loop_idx].end = extent.end;
                 }
-                if self.flag(SCAN_BRANCHES) {
+                if self.flag(SCAN_BRANCHES)
+                    && !lexical_init
+                    && let Some(test) = test
+                    && !self.branch_expr_never_constant(test)
+                {
                     self.declarations.branches.push((node, start));
                 }
                 JUMP_NONE
@@ -769,8 +838,7 @@ impl Scan<'_, '_> {
                 let left_id = statement.left(ast).node_id();
                 match ast.kind_data(left_id) {
                     NodeKindData::VariableDeclaration(decl) => {
-                        self.walk_variable_declaration(decl);
-                        self.declarations.loop_heads.insert(left_id);
+                        self.walk_variable_declaration(decl, true);
                     }
                     NodeKindData::IdentifierReference(_) => {
                         self.order.leaf(left_id);
@@ -810,8 +878,7 @@ impl Scan<'_, '_> {
                 let left_id = statement.left(ast).node_id();
                 match ast.kind_data(left_id) {
                     NodeKindData::VariableDeclaration(decl) => {
-                        self.walk_variable_declaration(decl);
-                        self.declarations.loop_heads.insert(left_id);
+                        self.walk_variable_declaration(decl, true);
                     }
                     NodeKindData::IdentifierReference(_) => {
                         self.order.leaf(left_id);
@@ -836,9 +903,11 @@ impl Scan<'_, '_> {
                 JUMP_NONE
             }
             NodeKindData::WhileStatement(statement) => {
+                let test = statement.test(ast);
                 let scan_loops = self.flag(SCAN_LOOPS);
-                let scan_branches = self.flag(SCAN_BRANCHES);
-                let need_extent = scan_loops || scan_branches;
+                let track_branch =
+                    self.flag(SCAN_BRANCHES) && !self.branch_expr_never_constant(test);
+                let need_extent = scan_loops || track_branch;
                 let start = if need_extent { self.order.tick() } else { 0 };
                 let loop_idx = if scan_loops {
                     let idx = self.declarations.loops.len();
@@ -849,14 +918,14 @@ impl Scan<'_, '_> {
                 };
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
-                self.walk_expr_id(statement.test(ast).node_id());
+                self.walk_expr_id(test.node_id());
                 let _ = self.walk_stmt(statement.body(ast));
                 self.top_level_state = saved;
                 if need_extent {
                     if scan_loops {
                         self.declarations.loops[loop_idx].end = self.order.end();
                     }
-                    if scan_branches {
+                    if track_branch {
                         self.declarations
                             .branches
                             .push((statement.node_id(), start));
@@ -1031,7 +1100,7 @@ impl Scan<'_, '_> {
     fn walk_decl(&mut self, decl: Decl) {
         let ast = self.ast;
         match ast.kind_data(decl.node_id()) {
-            NodeKindData::VariableDeclaration(decl) => self.walk_variable_declaration(decl),
+            NodeKindData::VariableDeclaration(decl) => self.walk_variable_declaration(decl, false),
             NodeKindData::Function(function) => self.walk_function(function),
             NodeKindData::Class(class) => self.walk_class(class),
             NodeKindData::TsTypeAliasDeclaration(_)
@@ -1199,20 +1268,24 @@ impl Scan<'_, '_> {
             self.order.leaf(binding.node_id());
         }
         let params_extent = self.walk_formal_parameters(params);
-        self.walk_function_body(function.body(ast));
+        let body = function.body(ast);
+        let single_stmt = body.body(ast).len() == 1;
+        self.walk_function_body(body);
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
         self.record_parameters_end(function.node_id(), params_extent, false);
+        let extent = self.order.finish(function.node_id(), start);
         if let Some((binding, params)) = declared {
             self.declarations.record_function(
                 self.semantic.symbol_of(binding),
                 binding,
                 function,
                 params,
+                extent,
+                single_stmt,
             );
         }
-        self.order.finish(function.node_id(), start);
     }
 
     fn walk_arrow_function_expression(&mut self, arrow: ArrowFunctionExpression) {
@@ -1265,19 +1338,23 @@ impl Scan<'_, '_> {
         if let Some(super_class) = class.super_class(ast) {
             self.walk_expr_id(super_class.node_id());
         }
-        self.walk_class_body(class.body(ast));
+        let body_extent = self.walk_class_body(class.body(ast));
         self.top_level_state = saved;
         if class.class_type(ast) == ClassType::ClassDeclaration
             && let Some(binding) = id
         {
             let binding_id = binding.node_id();
-            self.declarations
-                .record_class(self.semantic.symbol_of(binding_id), binding_id, class);
+            self.declarations.record_class(
+                self.semantic.symbol_of(binding_id),
+                binding_id,
+                class,
+                body_extent,
+            );
         }
         self.order.finish(class.node_id(), start);
     }
 
-    fn walk_class_body(&mut self, body: ClassBody) {
+    fn walk_class_body(&mut self, body: ClassBody) -> Extent {
         let ast = self.ast;
         let start = self.order.tick();
         for id in body.body(ast).iter() {
@@ -1328,7 +1405,7 @@ impl Scan<'_, '_> {
                 ClassElementData::TsIndexSignature(_) => {}
             }
         }
-        self.order.finish(body.node_id(), start);
+        self.order.finish(body.node_id(), start)
     }
 
     #[cold]
@@ -1339,16 +1416,19 @@ impl Scan<'_, '_> {
     }
 
     #[inline(never)]
-    fn walk_variable_declaration(&mut self, declaration: VariableDeclaration) {
+    fn walk_variable_declaration(&mut self, declaration: VariableDeclaration, in_loop_head: bool) {
         let ast = self.ast;
         let kind = declaration.kind(ast);
+        let mut base_flags = if in_loop_head { DECL_FLAG_LOOP_HEAD } else { 0 };
         if kind == VariableKind::Var {
             match self.top_level_state {
                 TopLevelState::TopLevel => {
                     self.declarations.top_level.insert(declaration.node_id());
+                    base_flags |= DECL_FLAG_JOINABLE;
                 }
                 TopLevelState::Joinable => {
                     self.declarations.joinable.insert(declaration.node_id());
+                    base_flags |= DECL_FLAG_JOINABLE;
                 }
                 TopLevelState::None => {}
             }
@@ -1375,20 +1455,49 @@ impl Scan<'_, '_> {
                 end: self.order.end(),
             };
             let mut is_function_init = false;
+            let mut decl_flags = base_flags;
             if let Some(init) = init {
                 let unwrapped = unwrap_parens(ast, init);
                 match ast.expr_data(unwrapped) {
-                    ExprData::CallExpression(call) if collect_inline => {
+                    ExprData::CallExpression(call) => {
                         let callee = unwrap_parens(ast, call.callee(ast));
-                        if matches!(
-                            ast.node_kind(callee.node_id()),
-                            NodeKind::Function | NodeKind::ArrowFunctionExpression
-                        ) {
-                            self.declarations.iife_inits.push(call);
+                        match ast.node_kind(callee.node_id()) {
+                            NodeKind::Function | NodeKind::ArrowFunctionExpression => {
+                                if collect_inline {
+                                    self.declarations.iife_inits.push(call);
+                                }
+                                decl_flags |= DECL_FLAG_MAY_CONST_INIT;
+                            }
+                            NodeKind::IdentifierReference => {
+                                decl_flags |= DECL_FLAG_MAY_CONST_INIT;
+                            }
+                            _ => {
+                                decl_flags |= DECL_FLAG_CALL_OR_CHAIN_INIT;
+                            }
                         }
                     }
                     ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
                         is_function_init = true;
+                    }
+                    ExprData::StringLiteral(_)
+                    | ExprData::NumericLiteral(_)
+                    | ExprData::BigIntLiteral(_)
+                    | ExprData::BooleanLiteral(_)
+                    | ExprData::NullLiteral(_)
+                    | ExprData::IdentifierReference(_)
+                    | ExprData::UnaryExpression(_)
+                    | ExprData::BinaryExpression(_)
+                    | ExprData::LogicalExpression(_)
+                    | ExprData::ConditionalExpression(_)
+                    | ExprData::SequenceExpression(_)
+                    | ExprData::TemplateLiteral(_) => {
+                        decl_flags |= DECL_FLAG_MAY_CONST_INIT;
+                    }
+                    ExprData::MemberExpression(_) => {
+                        decl_flags |= DECL_FLAG_MEMBER_INIT;
+                    }
+                    ExprData::ChainExpression(_) => {
+                        decl_flags |= DECL_FLAG_CALL_OR_CHAIN_INIT;
                     }
                     _ => {}
                 }
@@ -1399,6 +1508,7 @@ impl Scan<'_, '_> {
                     holder: declaration,
                     init,
                     kind,
+                    flags: decl_flags,
                     extent,
                 };
                 self.declarations.record_declarator(
@@ -1497,13 +1607,14 @@ impl Scan<'_, '_> {
     #[inline]
     fn walk_logical_expression(&mut self, expr: LogicalExpression) {
         let ast = self.ast;
-        if self.flag(SCAN_BRANCHES) {
+        let left = expr.left(ast);
+        if self.flag(SCAN_BRANCHES) && !self.branch_expr_never_constant(left) {
             let start = self.order.tick();
-            self.walk_expr_id(expr.left(ast).node_id());
+            self.walk_expr_id(left.node_id());
             self.walk_expr_id(expr.right(ast).node_id());
             self.declarations.branches.push((expr.node_id(), start));
         } else {
-            self.walk_expr_id(expr.left(ast).node_id());
+            self.walk_expr_id(left.node_id());
             self.walk_expr_id(expr.right(ast).node_id());
         }
     }
@@ -1586,14 +1697,15 @@ impl Scan<'_, '_> {
                     return;
                 }
                 NodeKindData::LogicalExpression(logical) => {
-                    if self.flag(SCAN_BRANCHES) {
+                    let left = logical.left(ast);
+                    if self.flag(SCAN_BRANCHES) && !self.branch_expr_never_constant(left) {
                         let start = self.order.tick();
-                        self.walk_expr_id(logical.left(ast).node_id());
+                        self.walk_expr_id(left.node_id());
                         self.walk_expr_id(logical.right(ast).node_id());
                         self.declarations.branches.push((logical.node_id(), start));
                         return;
                     }
-                    self.walk_expr_id(logical.left(ast).node_id());
+                    self.walk_expr_id(left.node_id());
                     node_id = logical.right(ast).node_id();
                 }
                 NodeKindData::AssignmentExpression(assignment) => {
@@ -1985,7 +2097,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     }
 
     fn visit_variable_declaration(&mut self, declaration: VariableDeclaration) {
-        self.walk_variable_declaration(declaration);
+        self.walk_variable_declaration(declaration, false);
     }
 
     fn visit_logical_expression(&mut self, expr: LogicalExpression) {
@@ -2095,6 +2207,8 @@ impl Declarations {
             async_generator: false,
             enclosing_fn: None,
             unused_assignments: Vec::new(),
+            no_member_defines: options.defines.is_empty(),
+            no_drop_console: !options.drop_console,
             declarations,
         };
         scan.walk_program(ast.root_program());

@@ -17,13 +17,15 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableDeclarator,
-    VariableKind,
+    Ast, AstWtf8, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
+    VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags};
 
 use super::{
-    Constant, Context, Declarations, Declarator, Reduction, cost, eval::Eval, unused::Container,
+    Constant, Context, Declarations, Declarator, Reduction, cost,
+    eval::{ConstInit, Eval, PruneInit},
+    unused::Container,
 };
 use crate::{
     compress::{
@@ -57,6 +59,14 @@ pub(super) struct DormantWrittenInline {
     pub(super) symbols: IdSet<SymbolId>,
     pub(super) promoted: Vec<SymbolId>,
     pub(super) dropped: Vec<InlineCandidate>,
+}
+
+/// Inline candidates parked off the hot path until `apply_undefined` inlines
+/// an unpassed IIFE or moved-function parameter as `undefined`.
+#[derive(Default)]
+pub(super) struct DeferredParamInline {
+    pub(super) candidates: Vec<InlineCandidate>,
+    pub(super) symbols: IdSet<SymbolId>,
 }
 
 impl Reduction {
@@ -93,39 +103,39 @@ impl Reduction {
                 context,
                 declarations,
                 entry.id,
+                entry.symbol.name,
                 declaration,
                 declarator,
             );
         }
-        self.finish_inline_candidates(context);
+        self.finish_inline_candidates(ast, context, declarations);
     }
 
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn try_push_inline_candidate(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
+        name: AstWtf8,
         declaration: Declaration,
         declarator: Declarator,
     ) {
+        if !declarator.may_be_const_init(
+            context.has_replaced_members,
+            !context.removed_code.is_empty(),
+        ) {
+            return;
+        }
         let Some(init) = declarator.init else {
             return;
         };
         let semantic = context.semantic;
-        let name = semantic.symbol(symbol).name;
-        // `arguments` can also name the arguments object, and a value
-        // in place of `__proto__` in `{ __proto__ }` sets the prototype.
-        if semantic.uses(symbol).is_empty()
-            || matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__")
-        {
-            return;
-        }
         // A `var` declaration can join the top level when a branch is
         // decided.
-        let holder = declarator.holder.node_id();
         let (dominates, var_holder) = match declarator.kind {
-            VariableKind::Var => (declarations.joinable(holder), Some(holder)),
+            VariableKind::Var => (declarator.is_joinable(), Some(declarator.holder.node_id())),
             // A `case` can jump past the declaration.
             VariableKind::Let | VariableKind::Const => {
                 let scope = semantic.scope(declaration.scope);
@@ -137,24 +147,44 @@ impl Reduction {
             }
             _ => (false, None),
         };
-        if dominates && self.may_become_constant_init(ast, context, declarations, init) {
-            let candidate = InlineCandidate {
-                holder: var_holder,
-                declarator: declarator.node,
-                extent: declarator.extent,
-                symbol,
-                binding: declaration.node,
-                scope: declaration.scope,
-                init,
-            };
-            if context.not_read_only.contains(symbol) {
-                let dormant = self.dormant_written.get_or_insert_default();
-                dormant.symbols.insert(symbol);
-                dormant.candidates.push(candidate);
-            } else {
-                self.inline_candidate_symbols.insert(symbol);
-                self.inline_candidates.push(candidate);
-            }
+        if !dominates || semantic.uses(symbol).is_empty() {
+            return;
+        }
+        let init_kind = self.classify_const_init(ast, context, declarations, init);
+        if init_kind == ConstInit::Never {
+            return;
+        }
+        if init_kind == ConstInit::NeedsParam
+            && (!context.options.iife_params
+                || (declarations.iife_calls.is_empty() && !self.moved.has_may_move()))
+        {
+            return;
+        }
+        // `arguments` can also name the arguments object, and a value
+        // in place of `__proto__` in `{ __proto__ }` sets the prototype.
+        if matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__") {
+            return;
+        }
+        let candidate = InlineCandidate {
+            holder: var_holder,
+            declarator: declarator.node,
+            extent: declarator.extent,
+            symbol,
+            binding: declaration.node,
+            scope: declaration.scope,
+            init,
+        };
+        if context.not_read_only.contains(symbol) {
+            let dormant = self.dormant_written.get_or_insert_default();
+            dormant.symbols.insert(symbol);
+            dormant.candidates.push(candidate);
+        } else if init_kind == ConstInit::NeedsParam {
+            let deferred = self.deferred_param.get_or_insert_default();
+            deferred.symbols.insert(symbol);
+            deferred.candidates.push(candidate);
+        } else {
+            self.inline_candidate_symbols.insert(symbol);
+            self.inline_candidates.push(candidate);
         }
     }
 
@@ -237,7 +267,19 @@ impl Reduction {
         dormant.candidates.truncate(write);
         if moved_any {
             if !dormant.dropped.is_empty() {
-                self.inline_candidates.append(&mut dormant.dropped);
+                for candidate in dormant.dropped.drain(..) {
+                    self.inline_candidate_symbols.insert(candidate.symbol);
+                    if dead_code {
+                        let symbol = candidate.symbol;
+                        for &use_id in semantic.uses(symbol) {
+                            let reference = semantic.reference(use_id);
+                            if reference.resolution() == NameResolution::Resolved(symbol) {
+                                self.inline_candidate_reads.insert(reference.node);
+                            }
+                        }
+                    }
+                    self.inline_candidates.push(candidate);
+                }
             }
             self.inline_candidates
                 .sort_unstable_by_key(|candidate| candidate.extent.start);
@@ -250,10 +292,87 @@ impl Reduction {
         }
     }
 
-    pub(super) fn finish_inline_candidates(&mut self, context: &Context<'_, '_>) {
+    /// Restores parameter-dependent inline candidates after `apply_undefined`
+    /// inlines at least one unpassed parameter as `undefined`.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn restore_param_candidates(&mut self, context: &Context<'_, '_>) {
+        let Some(deferred) = self.deferred_param.take() else {
+            return;
+        };
+        if deferred.candidates.is_empty() {
+            return;
+        }
+        let semantic = context.semantic;
+        let dead_code = context.options.dead_code;
+        for candidate in deferred.candidates {
+            let symbol = candidate.symbol;
+            if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
+                continue;
+            }
+            self.inline_candidate_symbols.insert(symbol);
+            if dead_code {
+                for &use_id in semantic.uses(symbol) {
+                    let reference = semantic.reference(use_id);
+                    if reference.resolution() == NameResolution::Resolved(symbol) {
+                        self.inline_candidate_reads.insert(reference.node);
+                    }
+                }
+            }
+            self.inline_candidates.push(candidate);
+        }
+        self.inline_candidates
+            .sort_unstable_by_key(|candidate| candidate.extent.start);
+        self.has_inline_candidates = !self.inline_candidates.is_empty();
+        self.compared_reads_computed = false;
+        self.compared_reads.clear();
+    }
+
+    pub(super) fn finish_inline_candidates(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        if self.inline_candidates.is_empty() {
+            self.has_inline_candidates = false;
+            return;
+        }
         // An initializer can read a binding inlined before it.
         self.inline_candidates
             .sort_unstable_by_key(|candidate| candidate.extent.start);
+        let has_param_inlines = context.options.iife_params
+            && (!declarations.iife_calls.is_empty() || self.moved.has_may_move());
+        let mut candidates = std::mem::take(&mut self.inline_candidates);
+        let mut write = 0;
+        for read in 0..candidates.len() {
+            let candidate = candidates[read];
+            match self.classify_prune_init(ast, context, candidate.init) {
+                PruneInit::Keep => {
+                    candidates[write] = candidate;
+                    write += 1;
+                }
+                PruneInit::NeedsDormant => {
+                    self.inline_candidate_symbols.remove(candidate.symbol);
+                    if let Some(dormant) = self.dormant_written.as_deref_mut() {
+                        dormant.dropped.push(candidate);
+                    }
+                }
+                PruneInit::NeedsParam => {
+                    self.inline_candidate_symbols.remove(candidate.symbol);
+                    if has_param_inlines {
+                        let deferred = self.deferred_param.get_or_insert_default();
+                        deferred.symbols.insert(candidate.symbol);
+                        deferred.candidates.push(candidate);
+                    }
+                }
+                PruneInit::Drop => {
+                    self.inline_candidate_symbols.remove(candidate.symbol);
+                }
+            }
+        }
+        candidates.truncate(write);
+        self.inline_candidates = candidates;
         self.has_inline_candidates = !self.inline_candidates.is_empty();
         if context.options.dead_code && self.has_inline_candidates {
             let semantic = context.semantic;
@@ -348,6 +467,8 @@ impl Reduction {
         let mut uses = Vec::new();
         let mut candidates = std::mem::take(&mut self.inline_candidates);
         let has_dormant = self.dormant_written.is_some();
+        let has_param_inlines = context.options.iife_params
+            && (!declarations.iife_calls.is_empty() || self.moved.has_may_move());
         let mut write = 0;
         for read in 0..candidates.len() {
             let candidate = candidates[read];
@@ -369,7 +490,7 @@ impl Reduction {
                 continue;
             }
             // Cheap checks first: most initializers are not constant.
-            let value = match self.eval::<true, true, false>(ast, context, declarations, init) {
+            let value = match self.eval::<true, false, false>(ast, context, declarations, init) {
                 Eval::Constant(value) => value,
                 Eval::Pending => {
                     candidates[write] = candidate;
@@ -377,8 +498,14 @@ impl Reduction {
                     continue;
                 }
                 Eval::Never => {
+                    self.inline_candidate_symbols.remove(symbol);
                     if has_dormant && let Some(dormant) = self.dormant_written.as_deref_mut() {
                         dormant.dropped.push(candidate);
+                    }
+                    if has_param_inlines {
+                        let deferred = self.deferred_param.get_or_insert_default();
+                        deferred.symbols.insert(symbol);
+                        deferred.candidates.push(candidate);
                     }
                     continue;
                 }
@@ -468,7 +595,13 @@ impl Reduction {
             }
             // The reads and writes in the removed declarator are removed.
             let mut ready = std::mem::take(&mut self.ready);
-            self.remove_references(ast, context, Container::Declarator(declarator), &mut ready);
+            self.remove_references(
+                ast,
+                context,
+                declarations,
+                Container::Declarator(declarator),
+                &mut ready,
+            );
             self.ready = ready;
         }
         candidates.truncate(write);

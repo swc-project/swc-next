@@ -32,6 +32,26 @@ pub(super) const DECL_TAG_FUNC_DECLARATOR: u32 = 2 << 29;
 pub(super) const DECL_TAG_FUNCTION: u32 = 3 << 29;
 pub(super) const DECL_TAG_CLASS: u32 = 4 << 29;
 
+/// Bit flags packed into `Declarator::flags` (using existing struct padding).
+pub(super) const DECL_FLAG_LOOP_HEAD: u8 = 1 << 0;
+pub(super) const DECL_FLAG_JOINABLE: u8 = 1 << 1;
+pub(super) const DECL_FLAG_MAY_CONST_INIT: u8 = 1 << 2;
+pub(super) const DECL_FLAG_MEMBER_INIT: u8 = 1 << 3;
+pub(super) const DECL_FLAG_CALL_OR_CHAIN_INIT: u8 = 1 << 4;
+
+/// A recorded single-symbol function declaration with its parameters and extent.
+#[derive(Clone, Copy)]
+pub(super) struct FunctionDecl {
+    pub(super) binding: NodeId,
+    pub(super) function: Option<Function>,
+    pub(super) params: parameters::ParamList,
+    pub(super) extent: Extent,
+    /// Whether `function.body.body.len() == 1`, computed during scan to reject
+    /// multi-statement functions in `call_constant` / `call_may_become_constant`
+    /// without touching the AST or cache.
+    pub(super) single_stmt: bool,
+}
+
 /// The declarations of the AST that removal and inlining inspect, found in
 /// one walk of the tree. Nodes that a transform detached from the tree stay
 /// in the arena, but they are not found.
@@ -54,18 +74,17 @@ pub(in crate::compress) struct Declarations {
     pub(super) symbol_decls: Vec<u32>,
     /// Single-symbol declarators, referenced by `symbol_decls`.
     pub(super) declarator_list: Vec<(NodeId, Declarator)>,
-    /// Single-symbol function declarations with their parameters, referenced
-    /// by `symbol_decls`. Entries spilled into `overflow_functions` become
-    /// `None`.
-    pub(super) function_list: Vec<(NodeId, Option<Function>, parameters::ParamList)>,
-    /// Single-symbol class declarations, referenced by `symbol_decls`.
-    pub(super) class_list: Vec<(NodeId, Class)>,
+    /// Single-symbol function declarations with their parameters and extent,
+    /// referenced by `symbol_decls`. Entries spilled into `overflow_functions`
+    /// become `None`.
+    pub(super) function_list: Vec<FunctionDecl>,
+    /// Single-symbol class declarations with their body extent, referenced by
+    /// `symbol_decls`.
+    pub(super) class_list: Vec<(NodeId, Class, Extent)>,
     /// Fallback for redeclared symbols or bindings without a symbol.
     pub(super) overflow_declarators: FxHashMap<NodeId, Option<Declarator>>,
     pub(super) overflow_functions: FxHashMap<NodeId, Option<Function>>,
     pub(super) overflow_classes: FxHashMap<NodeId, Option<Class>>,
-    /// Declarations in loop heads, which are not statements.
-    pub(super) loop_heads: IdSet<NodeId>,
     /// `var` declarations directly in a function body or a program, or in
     /// a block or a kept branch of an `if` that runs whenever such a
     /// statement would, which run before any statement that follows them.
@@ -175,7 +194,37 @@ pub(in crate::compress) struct Declarator {
     pub(in crate::compress) init: Option<Expr>,
     /// The kind of the declaration.
     pub(in crate::compress) kind: VariableKind,
+    /// `DECL_FLAG_*` bits recorded during the AST scan.
+    pub(super) flags: u8,
     pub(in crate::compress) extent: Extent,
+}
+
+impl Declarator {
+    #[inline]
+    pub(super) fn is_loop_head(self) -> bool {
+        self.flags & DECL_FLAG_LOOP_HEAD != 0
+    }
+
+    #[inline]
+    pub(super) fn is_joinable(self) -> bool {
+        self.flags & DECL_FLAG_JOINABLE != 0
+    }
+
+    #[inline]
+    pub(super) fn may_be_const_init(
+        self,
+        has_replaced_members: bool,
+        has_dropped_calls: bool,
+    ) -> bool {
+        let mut mask = DECL_FLAG_MAY_CONST_INIT;
+        if has_replaced_members {
+            mask |= DECL_FLAG_MEMBER_INIT;
+        }
+        if has_dropped_calls {
+            mask |= DECL_FLAG_CALL_OR_CHAIN_INIT;
+        }
+        self.flags & mask != 0
+    }
 }
 
 /// Collects function expressions and arrow functions that `expr` can evaluate
@@ -298,13 +347,13 @@ impl Declarations {
                 record(&mut self.overflow_declarators, binding, decl);
             }
             DECL_TAG_FUNCTION => {
-                let (binding, function, _) = &mut self.function_list[idx];
-                if let Some(function) = function.take() {
-                    record(&mut self.overflow_functions, *binding, function);
+                let entry = &mut self.function_list[idx];
+                if let Some(function) = entry.function.take() {
+                    record(&mut self.overflow_functions, entry.binding, function);
                 }
             }
             DECL_TAG_CLASS => {
-                let (binding, class) = self.class_list[idx];
+                let (binding, class, _) = self.class_list[idx];
                 record(&mut self.overflow_classes, binding, class);
             }
             _ => unreachable!(),
@@ -353,6 +402,8 @@ impl Declarations {
         binding: NodeId,
         function: Function,
         params: parameters::ParamList,
+        extent: Extent,
+        single_stmt: bool,
     ) {
         let Some(symbol) = symbol else {
             record(&mut self.overflow_functions, binding, function);
@@ -366,7 +417,13 @@ impl Declarations {
         if slot == DECL_EMPTY {
             let idx = self.function_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
-            self.function_list.push((binding, Some(function), params));
+            self.function_list.push(FunctionDecl {
+                binding,
+                function: Some(function),
+                params,
+                extent,
+                single_stmt,
+            });
             self.symbol_decls[symbol_idx] = DECL_TAG_FUNCTION | idx;
         } else {
             if slot != DECL_OVERFLOW {
@@ -377,7 +434,13 @@ impl Declarations {
     }
 
     #[inline]
-    pub(super) fn record_class(&mut self, symbol: Option<SymbolId>, binding: NodeId, class: Class) {
+    pub(super) fn record_class(
+        &mut self,
+        symbol: Option<SymbolId>,
+        binding: NodeId,
+        class: Class,
+        body_extent: Extent,
+    ) {
         let Some(symbol) = symbol else {
             record(&mut self.overflow_classes, binding, class);
             return;
@@ -390,7 +453,7 @@ impl Declarations {
         if slot == DECL_EMPTY {
             let idx = self.class_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
-            self.class_list.push((binding, class));
+            self.class_list.push((binding, class, body_extent));
             self.symbol_decls[symbol_idx] = DECL_TAG_CLASS | idx;
         } else {
             if slot != DECL_OVERFLOW {
@@ -437,8 +500,10 @@ impl Declarations {
             .copied()
             .unwrap_or(DECL_EMPTY);
         if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
-            let (recorded, function, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
-            return (recorded == binding).then_some(function).flatten();
+            let entry = self.function_list[(raw & DECL_INDEX_MASK) as usize];
+            return (entry.binding == binding)
+                .then_some(entry.function)
+                .flatten();
         }
         if raw == DECL_OVERFLOW {
             return self.overflow_functions.get(&binding).copied().flatten();
@@ -461,7 +526,7 @@ impl Declarations {
     pub(super) fn iter_functions(&self) -> impl Iterator<Item = (NodeId, Function)> + '_ {
         self.function_list
             .iter()
-            .filter_map(|&(binding, function, _)| function.map(|function| (binding, function)))
+            .filter_map(|entry| entry.function.map(|function| (entry.binding, function)))
             .chain(
                 self.overflow_functions
                     .iter()
@@ -479,7 +544,7 @@ impl Declarations {
             .copied()
             .unwrap_or(DECL_EMPTY);
         if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
-            return self.function_list[(raw & DECL_INDEX_MASK) as usize].0 == binding;
+            return self.function_list[(raw & DECL_INDEX_MASK) as usize].binding == binding;
         }
         raw == DECL_OVERFLOW && self.overflow_functions.contains_key(&binding)
     }
@@ -492,7 +557,7 @@ impl Declarations {
             .copied()
             .unwrap_or(DECL_EMPTY);
         if raw & DECL_TAG_MASK == DECL_TAG_CLASS {
-            let (recorded, class) = self.class_list[(raw & DECL_INDEX_MASK) as usize];
+            let (recorded, class, _) = self.class_list[(raw & DECL_INDEX_MASK) as usize];
             return (recorded == binding).then_some(class);
         }
         if raw == DECL_OVERFLOW {
@@ -713,6 +778,6 @@ impl Declarations {
         binding: NodeId,
     ) -> Option<Declarator> {
         let declarator = self.declarator(symbol, binding)?;
-        (!self.loop_heads.contains(declarator.holder.node_id())).then_some(declarator)
+        (!declarator.is_loop_head()).then_some(declarator)
     }
 }

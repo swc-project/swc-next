@@ -38,11 +38,11 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
 use self::{
-    declarations::Write,
+    declarations::{DECL_EMPTY, DECL_OVERFLOW, Write},
     eval::InlinableFn,
-    inline::{DormantWrittenInline, InlineCandidate},
+    inline::{DeferredParamInline, DormantWrittenInline, InlineCandidate},
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
-    unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
+    unused::{RemovableKind, dropped_parts, removable_kind},
     wrappers::WrapperCandidate,
 };
 pub(super) use self::{
@@ -105,8 +105,9 @@ pub(super) struct Reduction {
     /// Names of the removed function declarations.
     pub(super) functions: IdSet<NodeId>,
     /// Lazily computed eligibility of local function declarations for
-    /// `call_constant` / `call_may_become_constant`, by symbol.
-    inlinable_functions: RefCell<FxHashMap<SymbolId, InlinableFn>>,
+    /// `call_constant` / `call_may_become_constant`, indexed by
+    /// `Declarations::function_index`.
+    inlinable_functions: RefCell<Vec<InlinableFn>>,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,
@@ -155,6 +156,11 @@ pub(super) struct Reduction {
     initialized_function_reads: IdSet<NodeId>,
     /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
+    /// Reference ids of plain or property writes that can go away with their
+    /// declarations.
+    write_refs: IdSet<ReferenceId>,
+    /// Whether `writes` has been lazily populated from `Declarations::writes`.
+    writes_built: bool,
     /// Assignments by target reference, including the receiver of a dead property write.
     writes: FxHashMap<NodeId, Write>,
     removed_symbols: IdSet<SymbolId>,
@@ -163,7 +169,7 @@ pub(super) struct Reduction {
     inlined_symbols: IdSet<SymbolId>,
     /// Lazy unused-declaration state per symbol, indexed by `SymbolId`.
     /// Empty before `remove_unused` first runs.
-    unused_states: Vec<UnusedState>,
+    unused_states: Vec<u32>,
     /// Removable declarations that can be removed or extracted, with the
     /// maximum extent whose references their removal drops. Drained on the
     /// first `remove_unused` call to initialize `unused_states`.
@@ -196,6 +202,9 @@ pub(super) struct Reduction {
     /// Inline candidates with a non-read-only use, parked lazily out of
     /// `inline_candidates` until all their non-read-only uses are removed.
     dormant_written: Option<Box<DormantWrittenInline>>,
+    /// Inline candidates parked out of `inline_candidates` until
+    /// `apply_undefined` inlines an unpassed IIFE/moved parameter.
+    deferred_param: Option<Box<DeferredParamInline>>,
     /// Reads that an equality comparison with a constant holds, as `a` in
     /// `a === "b"`, with the operator and the constant. Inlining a constant
     /// that folds the comparison there costs nothing; see `inline`.
@@ -244,6 +253,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) globals: &'s FxHashMap<NodeId, Constant>,
     /// Keys of `globals`, tested before hashing during constant evaluation.
     pub(super) globals_set: &'s IdSet<NodeId>,
+    /// Whether `globals_set` contains any `MemberExpression` nodes.
+    pub(super) has_replaced_members: bool,
     /// The printed length of each binding's name.
     pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
     /// The names that mangling gives.
@@ -319,34 +330,64 @@ impl Reduction {
             reduction.update_moved(ast, context, declarations);
         }
         if options.unused {
+            let symbol_count = context.semantic.iter_symbols().len();
             let check_write_only = !options.keep_fn_names
                 && !options.keep_class_names
                 && !declarations.writes.is_empty();
-            let mut var_statements = IdSet::default();
-            for entry in context.semantic.iter_symbols() {
-                let Some(kind) = removable_kind(ast, context, declarations, entry.id, entry.symbol)
+            reduction.removable = IdSet::with_capacity(symbol_count);
+            reduction.trackable.reserve(
+                declarations.declarator_list.len()
+                    + declarations.function_list.len()
+                    + declarations.class_list.len(),
+            );
+            let mut var_statements = if check_write_only {
+                IdSet::with_capacity(symbol_count)
+            } else {
+                IdSet::default()
+            };
+            for (idx, &raw) in declarations.symbol_decls.iter().enumerate() {
+                if raw == DECL_EMPTY || raw == DECL_OVERFLOW {
+                    continue;
+                }
+                let symbol = SymbolId::from_usize(idx);
+                if !context.in_function.contains(symbol) {
+                    continue;
+                }
+                let info = context.semantic.symbol(symbol);
+                let Some(kind) = removable_kind(ast, context, declarations, symbol, info, raw)
                 else {
                     continue;
                 };
-                reduction.removable.insert(entry.id);
+                reduction.removable.insert(symbol);
                 match kind {
                     RemovableKind::Trackable { extent } => {
-                        reduction.trackable.push((entry.id, extent));
+                        reduction.trackable.push((symbol, extent));
                     }
                     RemovableKind::TrackableVar {
                         declaration,
                         declarator,
+                        is_function_init,
                     } => {
-                        reduction.trackable.push((entry.id, declarator.extent));
+                        // `declarator.extent.start` is the declarator tick and
+                        // `+ 1` is its binding identifier tick; references can
+                        // only start at `+ 2`.
+                        reduction.trackable.push((
+                            symbol,
+                            Extent {
+                                start: declarator.extent.start + 2,
+                                end: declarator.extent.end,
+                            },
+                        ));
                         if check_write_only && declarator.kind == VariableKind::Var {
-                            var_statements.insert(entry.id);
+                            var_statements.insert(symbol);
                         }
-                        if options.reduce_vars {
+                        if options.reduce_vars && !is_function_init {
                             reduction.try_push_inline_candidate(
                                 ast,
                                 context,
                                 declarations,
-                                entry.id,
+                                symbol,
+                                info.name,
                                 declaration,
                                 declarator,
                             );
@@ -362,7 +403,7 @@ impl Reduction {
                 reduction.collect_property_writes(ast, context, declarations);
             }
             if options.reduce_vars {
-                reduction.finish_inline_candidates(context);
+                reduction.finish_inline_candidates(ast, context, declarations);
             }
         } else if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, declarations);
@@ -384,7 +425,7 @@ impl Reduction {
                 _ => {}
             }
             for id in finder.found {
-                reduction.remove_reference(context, id, &mut ready);
+                reduction.remove_reference(context, declarations, id, &mut ready);
             }
         }
         // The traversal keeps only the arguments of unused annotated calls.
@@ -402,7 +443,7 @@ impl Reduction {
                     reduction.dropped_reads.insert(read);
                 }
                 for id in finder.found {
-                    reduction.remove_reference(context, id, &mut ready);
+                    reduction.remove_reference(context, declarations, id, &mut ready);
                 }
             }
         }
@@ -467,7 +508,7 @@ impl Reduction {
                 );
             }
             if !dropped_args.is_empty() {
-                reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+                reduction.remove_dropped_arg_references(ast, context, declarations, &dropped_args);
             }
             if !inlined_wrappers && reduction.removed_count == before {
                 break (options.side_effects.then_some(call_trimmed), iife_result);
@@ -542,12 +583,15 @@ impl Reduction {
             }
             reduction.trimmed_args = trimmed_args;
             if !dropped_args.is_empty() {
-                reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+                reduction.remove_dropped_arg_references(ast, context, declarations, &dropped_args);
             }
             let new_inlined = reduction.inlined.len() > inlined;
             let new_removed = reduction.removed_count > removed_before;
             if !new_removed && (!options.dead_code || !new_inlined) {
                 break;
+            }
+            if new_inlined && reduction.deferred_param.is_some() {
+                reduction.restore_param_candidates(context);
             }
             let removed = reduction.removed_count;
             reduction.reduce(ast, context, declarations);
@@ -582,7 +626,12 @@ impl Reduction {
                     }
                     reduction.trimmed_args = trimmed_args;
                     if !dropped_args.is_empty() {
-                        reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+                        reduction.remove_dropped_arg_references(
+                            ast,
+                            context,
+                            declarations,
+                            &dropped_args,
+                        );
                     }
                 }
                 break;
@@ -947,5 +996,18 @@ mod tests {
         let input = "function outer(x = 1) { function unused() {} return x; }";
         let default_param_unused = compress_script(input, &defaults);
         assert_eq!(default_param_unused, "function outer(x=1){return x}");
+
+        let input =
+            "(function(p) { var x = p; var y = x === void 0; if (y) ok(); else dead(); })();";
+        let iife_param_chain = compress_script(input, &defaults);
+        assert_eq!(iife_param_chain, "ok();");
+
+        let input = "(function(p) { var flag = false, x = p; if (flag) x = 1; var y = x === void 0; if (y) ok(); else dead(); })();";
+        let dormant_param_chain = compress_script(input, &defaults);
+        assert_eq!(dormant_param_chain, "ok();");
+
+        let input = "function outer() { function inner(p) { var x = p; if (x) dead(); else ok(); } inner(); }";
+        let moved_param_branch = compress_script(input, &defaults);
+        assert_eq!(moved_param_branch, "function outer(){ok()}");
     }
 }

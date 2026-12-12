@@ -29,8 +29,13 @@ use swc_next_ecma_semantic::{
 };
 
 use super::{
-    Context, Declarations, Declarator, Reduction, References, declarations::Write,
-    eval::may_become_constant, in_nested_code,
+    Context, Declarations, Declarator, Reduction, References,
+    declarations::{
+        DECL_INDEX_MASK, DECL_TAG_CLASS, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
+        DECL_TAG_FUNCTION, DECL_TAG_MASK, Write,
+    },
+    eval::may_become_constant,
+    in_nested_code,
 };
 use crate::{
     CompressOptions,
@@ -61,29 +66,26 @@ pub(super) enum Container {
     Effects(VariableDeclarator),
 }
 
-/// Per-symbol state for lazy unused-declaration analysis.
-#[derive(Clone, Copy, Default)]
-pub(super) enum UnusedState {
-    /// Not a trackable removable declaration, or already removed.
-    #[default]
-    None,
-    /// Has at least one live use outside `extent` (and not a dropped write).
-    /// `outside == 0` means the exact outside use count has not been computed
-    /// yet; otherwise `outside` is the exact remaining count.
-    Lazy { extent: Extent, outside: u32 },
-    /// Has zero live uses outside its declaration extent (and not dropped
-    /// writes), waiting for its container to be evaluated.
-    Pending,
-    /// Materialized as `Container::Effects(declarator)` (whose extent is
-    /// empty), still waiting for `outside` live uses to be removed.
-    EffectsPending {
-        declarator: VariableDeclarator,
-        outside: u32,
-    },
-    /// Materialized as `Container::Effects(declarator)` with zero remaining
-    /// live uses, queued to be removed.
-    EffectsReady(VariableDeclarator),
-}
+/// Compact `u32` state encoding for `Reduction::unused_states`, indexed by
+/// `SymbolId`.
+///
+/// - `UNUSED_NONE`: not a trackable removable declaration, or already removed.
+/// - `UNUSED_LAZY_UNCOUNTED`: at least one live use outside its declaration
+///   extent; exact count not computed yet.
+/// - `UNUSED_PENDING`: zero live uses outside its declaration extent, waiting
+///   for its container to be evaluated.
+/// - `UNUSED_EFFECTS_READY`: materialized as `Container::Effects`, zero live
+///   uses remaining.
+/// - `UNUSED_LAZY_BASE..UNUSED_EFFECTS_BIT`: lazy with exact `outside = state - 3`
+///   remaining live uses outside its declaration extent.
+/// - `>= UNUSED_EFFECTS_BIT`: materialized as `Container::Effects` with
+///   `outside = state & !UNUSED_EFFECTS_BIT` remaining live uses.
+pub(super) const UNUSED_NONE: u32 = 0;
+const UNUSED_LAZY_UNCOUNTED: u32 = 1;
+const UNUSED_PENDING: u32 = 2;
+const UNUSED_EFFECTS_READY: u32 = 3;
+const UNUSED_LAZY_BASE: u32 = 4;
+const UNUSED_EFFECTS_BIT: u32 = 1 << 31;
 
 /// Classification of a symbol that `unused` can remove.
 pub(super) enum RemovableKind {
@@ -94,10 +96,25 @@ pub(super) enum RemovableKind {
     TrackableVar {
         declaration: Declaration,
         declarator: Declarator,
+        is_function_init: bool,
     },
     /// A loop-head variable declarator: counted in `Reduction::removable`,
     /// but never removed or extracted by `remove_unused`.
     LoopHead,
+}
+
+#[inline]
+fn trackable_extent(declarations: &Declarations, symbol: SymbolId) -> Extent {
+    let raw = declarations.symbol_decls[symbol.index()];
+    let idx = (raw & DECL_INDEX_MASK) as usize;
+    match raw & DECL_TAG_MASK {
+        DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR => {
+            declarations.declarator_list[idx].1.extent
+        }
+        DECL_TAG_FUNCTION => declarations.function_list[idx].extent,
+        DECL_TAG_CLASS => declarations.class_list[idx].2,
+        _ => Extent::default(),
+    }
 }
 
 impl Reduction {
@@ -115,31 +132,77 @@ impl Reduction {
         let trackable = std::mem::take(&mut self.trackable);
         if !trackable.is_empty() {
             let len = trackable.last().map_or(0, |(symbol, _)| symbol.index() + 1);
-            self.unused_states = vec![UnusedState::None; len];
-            for (symbol, extent) in trackable {
-                let uses = semantic.uses(symbol);
-                let write_only = self.write_only.contains(symbol);
-                let has_outside = if self.removed_count == 0 {
-                    uses.iter().any(|&id| {
-                        let node = semantic.reference(id).node;
-                        !extent.contains(order.extent(node))
-                            && !(write_only && self.writes.contains_key(&node))
-                    })
-                } else {
-                    uses.iter().any(|&id| {
-                        if self.is_removed(id) {
-                            return false;
+            self.unused_states = vec![UNUSED_NONE; len];
+            if self.removed_count == 0 {
+                for (symbol, ref_extent) in trackable {
+                    let uses = semantic.uses(symbol);
+                    if uses.is_empty() {
+                        self.unused_states[symbol.index()] = UNUSED_PENDING;
+                        self.pending.push(symbol);
+                        continue;
+                    }
+                    let max_inside = ref_extent.end.saturating_sub(ref_extent.start) as usize;
+                    let has_outside = if self.write_only.contains(symbol) {
+                        if max_inside == 0 {
+                            uses.iter().rev().any(|&id| !self.write_refs.contains(id))
+                        } else {
+                            uses.iter().rev().any(|&id| {
+                                !self.write_refs.contains(id)
+                                    && !ref_extent
+                                        .contains_start(order.start(semantic.reference(id).node))
+                            })
                         }
-                        let node = semantic.reference(id).node;
-                        !extent.contains(order.extent(node))
-                            && !(write_only && self.writes.contains_key(&node))
-                    })
-                };
-                if has_outside {
-                    self.unused_states[symbol.index()] = UnusedState::Lazy { extent, outside: 0 };
-                } else {
-                    self.unused_states[symbol.index()] = UnusedState::Pending;
-                    self.pending.push(symbol);
+                    } else if uses.len() > max_inside {
+                        true
+                    } else {
+                        uses.iter().any(|&id| {
+                            !ref_extent.contains_start(order.start(semantic.reference(id).node))
+                        })
+                    };
+                    if has_outside {
+                        self.unused_states[symbol.index()] = UNUSED_LAZY_UNCOUNTED;
+                    } else {
+                        self.unused_states[symbol.index()] = UNUSED_PENDING;
+                        self.pending.push(symbol);
+                    }
+                }
+            } else {
+                for (symbol, ref_extent) in trackable {
+                    let uses = semantic.uses(symbol);
+                    if uses.is_empty() {
+                        self.unused_states[symbol.index()] = UNUSED_PENDING;
+                        self.pending.push(symbol);
+                        continue;
+                    }
+                    let empty_ref_extent = ref_extent.start >= ref_extent.end;
+                    let has_outside = if self.write_only.contains(symbol) {
+                        if empty_ref_extent {
+                            uses.iter()
+                                .rev()
+                                .any(|&id| !self.is_removed(id) && !self.write_refs.contains(id))
+                        } else {
+                            uses.iter().rev().any(|&id| {
+                                !self.is_removed(id)
+                                    && !self.write_refs.contains(id)
+                                    && !ref_extent
+                                        .contains_start(order.start(semantic.reference(id).node))
+                            })
+                        }
+                    } else if empty_ref_extent {
+                        uses.iter().any(|&id| !self.is_removed(id))
+                    } else {
+                        uses.iter().any(|&id| {
+                            !self.is_removed(id)
+                                && !ref_extent
+                                    .contains_start(order.start(semantic.reference(id).node))
+                        })
+                    };
+                    if has_outside {
+                        self.unused_states[symbol.index()] = UNUSED_LAZY_UNCOUNTED;
+                    } else {
+                        self.unused_states[symbol.index()] = UNUSED_PENDING;
+                        self.pending.push(symbol);
+                    }
                 }
             }
         }
@@ -148,17 +211,17 @@ impl Reduction {
         worklist.append(&mut self.ready);
         let mut next_pending = Vec::new();
         while let Some(symbol) = worklist.pop() {
-            let container = match self.unused_states[symbol.index()] {
-                UnusedState::None
-                | UnusedState::Lazy { .. }
-                | UnusedState::EffectsPending { .. } => {
-                    continue;
+            let state = self.unused_states[symbol.index()];
+            let container = match state {
+                UNUSED_EFFECTS_READY => {
+                    let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
+                    declarations
+                        .declarator(symbol, declaration.node)
+                        .map(|declarator| declarator.node)
+                        .filter(|declarator| !self.dead.contains(declarator.node_id()))
+                        .map(Container::Effects)
                 }
-                UnusedState::EffectsReady(declarator) => {
-                    (!self.dead.contains(declarator.node_id()))
-                        .then_some(Container::Effects(declarator))
-                }
-                UnusedState::Pending => {
+                UNUSED_PENDING => {
                     let Some((container, _)) = self
                         .container(ast, context, declarations, symbol)
                         .or_else(|| self.effects_container(ast, context, declarations, symbol))
@@ -166,20 +229,14 @@ impl Reduction {
                         next_pending.push(symbol);
                         continue;
                     };
-                    if let Container::Effects(declarator) = container {
+                    if let Container::Effects(_) = container {
                         let write_only = self.write_only.contains(symbol);
                         let live = self
                             .live_uses(semantic, symbol)
-                            .filter(|&id| {
-                                !(write_only
-                                    && self.writes.contains_key(&semantic.reference(id).node))
-                            })
+                            .filter(|&id| !(write_only && self.write_refs.contains(id)))
                             .count();
                         if live > 0 {
-                            self.unused_states[symbol.index()] = UnusedState::EffectsPending {
-                                declarator,
-                                outside: live as u32,
-                            };
+                            self.unused_states[symbol.index()] = UNUSED_EFFECTS_BIT | (live as u32);
                             continue;
                         }
                     }
@@ -194,16 +251,17 @@ impl Reduction {
                         container => Some(container),
                     }
                 }
+                _ => continue,
             };
-            self.unused_states[symbol.index()] = UnusedState::None;
+            self.unused_states[symbol.index()] = UNUSED_NONE;
             if !self.removed_symbols.insert(symbol) {
                 continue;
             }
             if let Some(container) = container {
-                self.remove_references(ast, context, container, &mut worklist);
+                self.remove_references(ast, context, declarations, container, &mut worklist);
             }
             if self.write_only.contains(symbol) {
-                self.drop_writes(ast, context, symbol, &mut worklist);
+                self.drop_writes(ast, context, declarations, symbol, &mut worklist);
             }
         }
         self.pending = next_pending;
@@ -230,20 +288,36 @@ impl Reduction {
             let Some(id) = semantic.reference_of(node) else {
                 continue;
             };
-            let mut matched_unused = false;
-            for symbol in semantic.reference_candidates(id) {
-                if !var_statements.contains(symbol) {
-                    continue;
+            let reference = semantic.reference(id);
+            match reference.resolution() {
+                NameResolution::Resolved(symbol) => {
+                    if var_statements.contains(symbol) {
+                        if write.unused {
+                            self.write_only.insert(symbol);
+                            self.write_refs.insert(id);
+                        } else {
+                            used_writes.insert(symbol);
+                        }
+                    }
                 }
-                if write.unused {
-                    self.write_only.insert(symbol);
-                    matched_unused = true;
-                } else {
-                    used_writes.insert(symbol);
+                NameResolution::Uncertain { .. } => {
+                    let mut matched_unused = false;
+                    for symbol in semantic.reference_candidates(id) {
+                        if !var_statements.contains(symbol) {
+                            continue;
+                        }
+                        if write.unused {
+                            self.write_only.insert(symbol);
+                            matched_unused = true;
+                        } else {
+                            used_writes.insert(symbol);
+                        }
+                    }
+                    if matched_unused {
+                        self.write_refs.insert(id);
+                    }
                 }
-            }
-            if matched_unused {
-                self.writes.insert(node, write);
+                NameResolution::Unresolved => {}
             }
         }
         for symbol in used_writes.iter() {
@@ -298,6 +372,7 @@ impl Reduction {
                 }
                 if let Some(&assignment) = by_receiver.get(&reference.node) {
                     self.write_only.insert(symbol);
+                    self.write_refs.insert(id);
                     self.writes.insert(
                         reference.node,
                         Write {
@@ -364,10 +439,22 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
+        declarations: &Declarations,
         symbol: SymbolId,
         worklist: &mut Vec<SymbolId>,
     ) {
         let semantic = context.semantic;
+        if !self.writes_built {
+            self.writes_built = true;
+            for &(node, write) in &declarations.writes {
+                if write.unused
+                    && let Some(id) = semantic.reference_of(node)
+                    && self.write_refs.contains(id)
+                {
+                    self.writes.insert(node, write);
+                }
+            }
+        }
         for &id in semantic.uses(symbol) {
             let node = semantic.reference(id).node;
             let Some(&write) = self.writes.get(&node) else {
@@ -406,14 +493,14 @@ impl Reduction {
                     self.dropped_reads.insert(read);
                 }
                 for id in finder.found {
-                    self.remove_reference(context, id, worklist);
+                    self.remove_reference(context, declarations, id, worklist);
                 }
                 continue;
             }
             value.visit_with(&mut finder);
             for id in finder.found {
                 self.dropped_reads.insert(semantic.reference(id).node);
-                self.remove_reference(context, id, worklist);
+                self.remove_reference(context, declarations, id, worklist);
             }
         }
     }
@@ -427,6 +514,7 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
+        declarations: &Declarations,
         container: Container,
         worklist: &mut Vec<SymbolId>,
     ) {
@@ -464,7 +552,7 @@ impl Reduction {
             }
         }
         for id in finder.found {
-            self.remove_reference(context, id, worklist);
+            self.remove_reference(context, declarations, id, worklist);
         }
     }
 
@@ -512,6 +600,7 @@ impl Reduction {
     pub(super) fn remove_reference(
         &mut self,
         context: &Context<'_, '_>,
+        declarations: &Declarations,
         id: ReferenceId,
         worklist: &mut Vec<SymbolId>,
     ) {
@@ -566,60 +655,50 @@ impl Reduction {
         let Some(&state) = self.unused_states.get(target.index()) else {
             return;
         };
-        match state {
-            UnusedState::None | UnusedState::Pending | UnusedState::EffectsReady(_) => {}
-            UnusedState::Lazy { extent, outside } => {
-                let node = reference.node;
-                let write_only = self.write_only.contains(target);
-                if extent.contains(context.order.extent(node))
-                    || write_only && self.writes.contains_key(&node)
-                {
-                    return;
-                }
-                // The count is taken when a use is first removed, after this one.
-                let remaining = if outside == 0 {
-                    semantic
-                        .uses(target)
-                        .iter()
-                        .filter(|&&use_id| {
-                            !self.removed_references.contains(use_id) && {
-                                let node = semantic.reference(use_id).node;
-                                !extent.contains(context.order.extent(node))
-                                    && !(write_only && self.writes.contains_key(&node))
-                            }
-                        })
-                        .count() as u32
-                } else {
-                    outside - 1
-                };
-                if remaining == 0 {
-                    self.unused_states[target.index()] = UnusedState::Pending;
-                    worklist.push(target);
-                } else {
-                    self.unused_states[target.index()] = UnusedState::Lazy {
-                        extent,
-                        outside: remaining,
-                    };
-                }
+        if state == UNUSED_NONE || state == UNUSED_PENDING || state == UNUSED_EFFECTS_READY {
+            return;
+        }
+        if state & UNUSED_EFFECTS_BIT != 0 {
+            if self.write_only.contains(target) && self.write_refs.contains(id) {
+                return;
             }
-            UnusedState::EffectsPending {
-                declarator,
-                outside,
-            } => {
-                if self.write_only.contains(target) && self.writes.contains_key(&reference.node) {
-                    return;
-                }
-                let remaining = outside - 1;
-                if remaining == 0 {
-                    self.unused_states[target.index()] = UnusedState::EffectsReady(declarator);
-                    worklist.push(target);
-                } else {
-                    self.unused_states[target.index()] = UnusedState::EffectsPending {
-                        declarator,
-                        outside: remaining,
-                    };
-                }
+            let remaining = (state & !UNUSED_EFFECTS_BIT) - 1;
+            if remaining == 0 {
+                self.unused_states[target.index()] = UNUSED_EFFECTS_READY;
+                worklist.push(target);
+            } else {
+                self.unused_states[target.index()] = UNUSED_EFFECTS_BIT | remaining;
             }
+            return;
+        }
+        let write_only = self.write_only.contains(target);
+        if write_only && self.write_refs.contains(id) {
+            return;
+        }
+        let extent = trackable_extent(declarations, target);
+        if extent.contains_start(context.order.start(reference.node)) {
+            return;
+        }
+        // The count is taken when a use is first removed, after this one.
+        let remaining = if state == UNUSED_LAZY_UNCOUNTED {
+            semantic
+                .uses(target)
+                .iter()
+                .filter(|&&use_id| {
+                    !self.removed_references.contains(use_id)
+                        && !(write_only && self.write_refs.contains(use_id))
+                        && !extent
+                            .contains_start(context.order.start(semantic.reference(use_id).node))
+                })
+                .count() as u32
+        } else {
+            state - UNUSED_LAZY_BASE
+        };
+        if remaining == 0 {
+            self.unused_states[target.index()] = UNUSED_PENDING;
+            worklist.push(target);
+        } else {
+            self.unused_states[target.index()] = UNUSED_LAZY_BASE + (remaining - 1);
         }
     }
 
@@ -913,16 +992,17 @@ pub(super) fn dropped_parts<'a>(
 
 /// Classifies `symbol` if it is a local function declaration, class
 /// declaration, or variable declared once with a single name.
+///
+/// The caller has already verified `raw != DECL_EMPTY && raw != DECL_OVERFLOW`
+/// and `context.in_function.contains(symbol)`.
 pub(super) fn removable_kind(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
     symbol: SymbolId,
     info: Symbol,
+    raw: u32,
 ) -> Option<RemovableKind> {
-    if !context.in_function.contains(symbol) {
-        return None;
-    }
     let flags = info.flags;
     if flags.intersects(
         SymbolFlags::PARAMETER
@@ -939,11 +1019,16 @@ pub(super) fn removable_kind(
         return None;
     }
     let semantic = context.semantic;
-    let mut iter = semantic.declarations(symbol);
-    let (Some(declaration), None) = (iter.next(), iter.next()) else {
+    if semantic.declaration_ids(symbol).len() != 1 {
         return None;
-    };
+    }
+    let declaration = semantic.declaration(info.declaration);
+    let tag = raw & DECL_TAG_MASK;
+    let idx = (raw & DECL_INDEX_MASK) as usize;
     if flags.contains(SymbolFlags::FUNCTION) {
+        if tag != DECL_TAG_FUNCTION {
+            return None;
+        }
         let scope = semantic.scope(declaration.scope);
         // A function in a block can also bind a name in the function scope.
         // The name of a function that is the body of an `if` is declared in
@@ -954,18 +1039,41 @@ pub(super) fn removable_kind(
         ) {
             return None;
         }
-        let function = declarations.function(symbol, declaration.node)?;
-        return (scope.node != function.node_id()).then(|| RemovableKind::Trackable {
-            extent: context.order.extent(function.node_id()),
-        });
+        let entry = declarations.function_list[idx];
+        let function = entry.function?;
+        return (entry.binding == declaration.node && scope.node != function.node_id()).then(
+            || RemovableKind::Trackable {
+                // `extent.start` is the function tick and `extent.start + 1` is
+                // its binding identifier tick; references can only start at `+ 2`.
+                extent: Extent {
+                    start: entry.extent.start + 2,
+                    end: entry.extent.end,
+                },
+            },
+        );
     }
     if flags.contains(SymbolFlags::CLASS) {
-        let class = declarations.class(symbol, declaration.node)?;
-        return (!declarations.blocks_function(ast, info.name)).then(|| RemovableKind::Trackable {
-            extent: context.order.extent(class.body(ast).node_id()),
-        });
+        if tag != DECL_TAG_CLASS {
+            return None;
+        }
+        let (recorded, _, body_extent) = declarations.class_list[idx];
+        return (recorded == declaration.node && !declarations.blocks_function(ast, info.name))
+            .then(|| RemovableKind::Trackable {
+                // `body_extent.start` is the `ClassBody` tick; references can
+                // only start at `+ 1`.
+                extent: Extent {
+                    start: body_extent.start + 1,
+                    end: body_extent.end,
+                },
+            });
     }
-    let declarator = declarations.declarator(symbol, declaration.node)?;
+    if tag != DECL_TAG_DECLARATOR && tag != DECL_TAG_FUNC_DECLARATOR {
+        return None;
+    }
+    let (recorded, declarator) = declarations.declarator_list[idx];
+    if recorded != declaration.node {
+        return None;
+    }
     let removable = match declarator.kind {
         VariableKind::Var => true,
         VariableKind::Let | VariableKind::Const => !declarations.blocks_function(ast, info.name),
@@ -974,15 +1082,13 @@ pub(super) fn removable_kind(
     if !removable {
         return None;
     }
-    if declarations
-        .loop_heads
-        .contains(declarator.holder.node_id())
-    {
+    if declarator.is_loop_head() {
         Some(RemovableKind::LoopHead)
     } else {
         Some(RemovableKind::TrackableVar {
             declaration,
             declarator,
+            is_function_init: tag == DECL_TAG_FUNC_DECLARATOR,
         })
     }
 }
