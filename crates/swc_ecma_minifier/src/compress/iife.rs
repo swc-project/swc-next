@@ -212,6 +212,7 @@ impl Inline {
                 NodeKindData::Function(function) => {
                     if function.generator(ast)
                         || function.r#async(ast)
+                        || reduction.moved.recursive.contains(node)
                         || function.function_type(ast) == FunctionType::FunctionDeclaration
                             && !reduction.moved.declarations.contains(node)
                     {

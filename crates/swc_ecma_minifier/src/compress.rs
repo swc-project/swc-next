@@ -2899,7 +2899,9 @@ impl Compressor {
                 function.set_function_type(ast, FunctionType::FunctionExpression);
                 // The name of a function expression is visible only inside
                 // it and through `name`.
-                if !self.options.keep_fn_names {
+                if !self.options.keep_fn_names
+                    && !self.candidates.moved.recursive.contains(function.node_id())
+                {
                     function.set_id(ast, None);
                 }
             }

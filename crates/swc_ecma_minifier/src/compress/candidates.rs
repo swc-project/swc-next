@@ -1069,7 +1069,22 @@ impl Candidates {
         }
         if options.conditionals && options.reduce_funcs {
             for symbol in reduction.moved.pending_symbols() {
-                let mut uses = reduction.live_uses(&semantic, symbol);
+                let info = semantic.symbol(symbol);
+                let own_extent = if info.flags.contains(SymbolFlags::FUNCTION)
+                    && !info.flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                {
+                    let decl = semantic.declaration(info.declaration);
+                    declarations
+                        .function(symbol, decl.node)
+                        .map(|function| order.extent(function.node_id()))
+                } else {
+                    None
+                };
+                let mut uses = reduction.live_uses(&semantic, symbol).filter(|&id| {
+                    own_extent.is_none_or(|extent| {
+                        !extent.contains(order.extent(semantic.reference(id).node))
+                    })
+                });
                 if let (Some(a), Some(b), None) = (uses.next(), uses.next(), uses.next()) {
                     candidates
                         .two_use_functions

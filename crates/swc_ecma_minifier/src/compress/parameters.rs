@@ -266,16 +266,23 @@ impl Iife {
         function: NodeId,
         list: ParamList,
         arguments: u32,
+        recursive: bool,
     ) -> Self {
         Self {
             call,
             function,
             list,
-            name: NO_PARAM,
+            name: if recursive { OPAQUE_PARAM } else { NO_PARAM },
             arguments,
             arrow: false,
             spread: None,
         }
+    }
+
+    /// Marks this moved call as invoking a recursive function expression whose
+    /// own name can be called with different argument lists.
+    pub(super) fn mark_recursive(&mut self) {
+        self.name = OPAQUE_PARAM;
     }
 
     /// Whether an argument is a spread element, which can pass any number of
