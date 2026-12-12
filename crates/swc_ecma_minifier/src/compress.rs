@@ -1174,8 +1174,7 @@ impl Compressor {
                     if self
                         .candidates
                         .moved
-                        .declarations
-                        .contains(function.node_id())
+                        .is_moved_declaration(function.node_id())
                         || function.id(ast).is_some_and(|binding| {
                             self.candidates
                                 .removed_functions
@@ -2339,7 +2338,7 @@ impl Compressor {
         match data {
             ExprData::IdentifierReference(ident) => {
                 let id = node.node_id();
-                if self.candidates.moved.use_nodes.contains(id) {
+                if self.candidates.moved.has_moved_use(id) {
                     return self.walk_moved_function_use(ast, node, ident, id, ctx);
                 }
                 if self.candidates.replaced.contains(id)
@@ -2892,7 +2891,7 @@ impl Compressor {
     ) -> Option<Expr> {
         // The moved function is visited here, where it now is; its
         // declaration is removed without a visit.
-        if let Some(function) = self.candidates.moved.uses.get(&id).copied() {
+        if let Some(function) = self.candidates.moved.moved_use(id) {
             if let ExprData::Function(function) = ast.expr_data(function)
                 && function.function_type(ast) == FunctionType::FunctionDeclaration
             {

@@ -160,7 +160,9 @@ impl Inline {
     ) -> Self {
         let mut inline = Self::default();
         inline.blocked.extend(&reduction.nested_collapse_reads);
-        inline.blocked.extend(&reduction.moved.nested_uses);
+        if let Some(nested) = reduction.moved.nested_uses() {
+            inline.blocked.extend(nested);
+        }
         // Functions that are called where they are written and only return
         // a value, which are inlined before the calls around them.
         let mut transparent = IdSet::default();
@@ -179,7 +181,7 @@ impl Inline {
         let mut candidates = Vec::with_capacity(
             declarations.iife_calls.len()
                 + declarations.inline_candidates.len()
-                + reduction.moved.uses.len()
+                + reduction.moved.uses_len()
                 + reduction.collapse_functions.len(),
         );
         for iife in &declarations.iife_calls {
@@ -192,9 +194,9 @@ impl Inline {
         }
         candidates.extend_from_slice(&declarations.inline_candidates);
         candidates.extend_from_slice(&reduction.collapse_functions);
-        for &expr in reduction.moved.uses.values() {
+        reduction.moved.for_each_moved_expr(|expr| {
             collect_callable(ast, expr, &mut candidates);
-        }
+        });
         if candidates.is_empty() {
             return inline;
         }
@@ -213,7 +215,7 @@ impl Inline {
                     if function.generator(ast)
                         || function.r#async(ast)
                         || function.function_type(ast) == FunctionType::FunctionDeclaration
-                            && !reduction.moved.declarations.contains(node)
+                            && !reduction.moved.is_moved_declaration(node)
                     {
                         continue;
                     }

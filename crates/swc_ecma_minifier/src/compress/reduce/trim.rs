@@ -244,16 +244,16 @@ impl Reduction {
         declarations: &Declarations,
     ) -> MovedCalls {
         let mut moved = MovedCalls::default();
-        if self.moved.uses.is_empty() {
+        let Some((use_nodes, uses)) = self.moved.moved_uses() else {
             return moved;
-        }
+        };
         let semantic = context.semantic;
         for callee_call in declarations
             .callee_calls
             .iter()
-            .filter(|call| self.moved.use_nodes.contains(call.callee))
+            .filter(|call| use_nodes.contains(call.callee))
         {
-            let Some(&function) = self.moved.uses.get(&callee_call.callee) else {
+            let Some(&function) = uses.get(&callee_call.callee) else {
                 continue;
             };
             let NodeKindData::CallExpression(call) = ast.kind_data(callee_call.call) else {

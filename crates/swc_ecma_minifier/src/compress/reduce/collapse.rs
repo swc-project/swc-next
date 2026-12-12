@@ -92,9 +92,7 @@ impl Reduction {
         }
         // A function that moves to its use leaves its declarator, and a
         // binding that keeps a function from moving stays.
-        if self.moved.declarators.contains(declaration.node)
-            || self.moved.blockers.contains(declaration.node)
-        {
+        if self.moved.blocks_collapse(declaration.node) {
             return;
         }
         let kind = match declarator.kind {
@@ -221,10 +219,7 @@ impl Reduction {
             let Some(declarator) = declarations.statement(symbol, declaration.node) else {
                 continue;
             };
-            if declarator.init.is_some()
-                || self.moved.declarators.contains(declaration.node)
-                || self.moved.blockers.contains(declaration.node)
-            {
+            if declarator.init.is_some() || self.moved.blocks_collapse(declaration.node) {
                 continue;
             }
             match declarator.kind {

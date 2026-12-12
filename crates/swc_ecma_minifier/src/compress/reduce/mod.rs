@@ -46,7 +46,9 @@ use self::{
     wrappers::WrapperCandidate,
 };
 pub(super) use self::{
-    declarations::{Declarations, Declarator, StatementListInfo, collect_callable},
+    declarations::{
+        Declarations, Declarator, FunctionLikeDecl, StatementListInfo, collect_callable,
+    },
     eval::keeps_left,
     inline::reads_follow,
     unused::keeps_heritage,
@@ -316,7 +318,9 @@ impl Reduction {
         reduction.block_functions = declarations.block_functions.clone();
         if options.reduce_funcs {
             reduction.moved = MovedFunctions::collect(ast, context, declarations);
-            reduction.update_moved(ast, context, declarations);
+            if reduction.moved.has_pending() {
+                reduction.lost_uses = Some(IdSet::default());
+            }
         }
         if options.unused {
             let check_write_only = !options.keep_fn_names
@@ -677,6 +681,7 @@ impl Reduction {
     /// Decides which candidate functions move. A repeated decision applies
     /// only when every function that moved still moves, because
     /// reductions depend on those moves. Returns whether it applies.
+    #[inline]
     fn decide_moves<'s, 'a>(
         &mut self,
         ast: &Ast<'a>,
@@ -686,11 +691,21 @@ impl Reduction {
         if state.is_none() && !self.moved.has_candidates() {
             return true;
         }
+        self.decide_moves_slow(ast, context, state)
+    }
+
+    #[inline(never)]
+    fn decide_moves_slow<'s, 'a>(
+        &mut self,
+        ast: &Ast<'a>,
+        context: &Context<'s, 'a>,
+        state: &mut Option<Box<MoveDecisionState<'s>>>,
+    ) -> bool {
         let mut moved = std::mem::take(&mut self.moved);
         let applied = moved.decide(
             ast,
             context,
-            &|symbol| {
+            |symbol| {
                 self.removed_symbols.contains(symbol)
                     || self.inlined_symbols.contains(symbol)
                     // A function expression loses an unused name.
@@ -703,7 +718,7 @@ impl Reduction {
                             .contains(SymbolFlags::FUNCTION_EXPRESSION)
                         && context.semantic.uses(symbol).is_empty()
             },
-            &|id| {
+            |id| {
                 self.is_removed(id)
                     || self
                         .inlined_set
@@ -717,26 +732,57 @@ impl Reduction {
 
     /// Adds the functions that removed code leaves with one use as
     /// candidates to move.
+    #[inline]
     fn update_moved(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) {
+        if !self.moved.has_pending() {
+            return;
+        }
+        self.update_moved_slow(ast, context, declarations);
+    }
+
+    #[inline(never)]
+    fn update_moved_slow(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
         let mut moved = std::mem::take(&mut self.moved);
+        let semantic = context.semantic;
         moved.update(
             ast,
             context,
             declarations,
-            &|symbol| {
-                let mut uses = self.live_uses(context.semantic, symbol);
-                match (uses.next(), uses.next()) {
-                    (None, _) => LiveUses::None,
-                    (Some(id), None) => LiveUses::One(id),
-                    _ => LiveUses::Many,
+            |symbol| {
+                if !self.live_uses.is_empty() {
+                    match self.live_uses[symbol.index()] {
+                        0 => LiveUses::None,
+                        1 => {
+                            let id = semantic
+                                .uses(symbol)
+                                .iter()
+                                .copied()
+                                .find(|&id| !self.is_removed(id))
+                                .expect("live_uses count is 1");
+                            LiveUses::One(id)
+                        }
+                        _ => LiveUses::Many,
+                    }
+                } else {
+                    let uses = semantic.uses(symbol);
+                    match uses.len() {
+                        0 => LiveUses::None,
+                        1 => LiveUses::One(uses[0]),
+                        _ => LiveUses::Many,
+                    }
                 }
             },
-            &|symbol| {
+            |symbol| {
                 self.lost_uses
                     .as_ref()
                     .is_none_or(|lost| lost.contains(symbol))

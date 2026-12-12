@@ -44,7 +44,7 @@ impl Compressor {
         };
         let binding = binding.node_id();
         self.candidates.constant_bindings.contains(binding)
-            || self.candidates.moved.declarators.contains(binding)
+            || self.candidates.moved.is_moved_declarator(binding)
             || self.candidates.unused.contains(binding)
                 && declarator.init(ast).is_none_or(|expr| {
                     // The analysis treats the reads that are replaced with

@@ -16,6 +16,7 @@
 //! }
 //! ```
 
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableDeclarator,
     VariableKind,
@@ -27,7 +28,6 @@ use super::{
 };
 use crate::{
     compress::{
-        inline::MovedFunctions,
         order::Extent,
         value::{Value, skip_parentheses},
     },
@@ -405,7 +405,15 @@ impl Reduction {
             let limit = live.len() * name + name + cost + 2;
             if live.len().saturating_mul(cost) > limit {
                 if !context.options.evaluate
-                    || !reads_follow(ast, context, &self.moved, live, symbol, scope, extent)
+                    || !reads_follow(
+                        ast,
+                        context,
+                        self.moved.targets_lookup(),
+                        live,
+                        symbol,
+                        scope,
+                        extent,
+                    )
                 {
                     candidates[write] = candidate;
                     write += 1;
@@ -444,7 +452,15 @@ impl Reduction {
                     write += 1;
                     continue;
                 }
-            } else if !reads_follow(ast, context, &self.moved, live, symbol, scope, extent) {
+            } else if !reads_follow(
+                ast,
+                context,
+                self.moved.targets_lookup(),
+                live,
+                symbol,
+                scope,
+                extent,
+            ) {
                 candidates[write] = candidate;
                 write += 1;
                 continue;
@@ -486,7 +502,7 @@ impl Reduction {
 pub(in crate::compress) fn reads_follow(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    moved: &MovedFunctions,
+    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
     uses: &[ReferenceId],
     symbol: SymbolId,
     declaration_scope: ScopeId,
@@ -505,15 +521,16 @@ pub(in crate::compress) fn reads_follow(
         let mut current = reference.scope;
         // Following more uses than there are functions means that the
         // functions contain each other's uses, so none of them runs.
-        let mut moves = moved.targets.len();
+        let mut moves = targets.map_or(0, |(_, map)| map.len());
         while current != declaration_scope {
             let scope = semantic.scope(current);
             // A function whose use is outside the declaration scope still
             // runs after it is created. It can move there only when the read
             // is replaced; see `inline::scopes_left`.
             if moves != 0
-                && moved.functions.contains(scope.node)
-                && let Some(&target) = moved.targets.get(&scope.node)
+                && let Some((functions, map)) = targets
+                && functions.contains(scope.node)
+                && let Some(&target) = map.get(&scope.node)
                 && scope_extent.contains(order.extent(semantic.reference(target).node))
             {
                 moves -= 1;
