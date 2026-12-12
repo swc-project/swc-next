@@ -24,8 +24,12 @@ impl Default for MinifierOptions {
 ///
 /// Shortens local bindings and class private names (such as `#value` to `#a`),
 /// while keeping bindings visible to `eval` or `with`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct MangleOptions {
+    /// Order generated names by input character frequency. Set to `false` to
+    /// generate names in a fixed order (`a`, `b`, `c`, ...) across inputs.
+    /// Enabled by default.
+    pub char_freq: bool,
     /// Preserve class names (including bindings/keys naming anonymous classes).
     /// Pair with [`CompressOptions::keep_class_names`] to also keep them during
     /// compression. Disabled by default.
@@ -45,6 +49,19 @@ pub struct MangleOptions {
     /// Enable only when no external code accesses top-level bindings.
     /// Disabled by default.
     pub top_level: bool,
+}
+
+impl Default for MangleOptions {
+    fn default() -> Self {
+        Self {
+            char_freq: true,
+            keep_class_names: false,
+            keep_fn_names: false,
+            props: None,
+            reserved: Vec::new(),
+            top_level: false,
+        }
+    }
 }
 
 /// Settings for property name mangling.

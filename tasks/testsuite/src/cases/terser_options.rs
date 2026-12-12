@@ -39,6 +39,7 @@ pub(super) fn parse_mangle_value(value: Value) -> Option<MangleOptions> {
             props: None,
             reserved: obj.reserved,
             top_level: obj.toplevel,
+            ..MangleOptions::default()
         }),
     }
 }
