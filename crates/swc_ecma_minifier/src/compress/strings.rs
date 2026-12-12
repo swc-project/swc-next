@@ -603,7 +603,14 @@ fn eval_string_method(
                 let pos = pos as usize;
                 let mut out = Vec::with_capacity(haystack.len());
                 out.extend_from_slice(&haystack[..pos]);
-                push_substitution(&mut out, &haystack, pos, needle.len(), &repl_units, max_units)?;
+                push_substitution(
+                    &mut out,
+                    &haystack,
+                    pos,
+                    needle.len(),
+                    &repl_units,
+                    max_units,
+                )?;
                 let tail = &haystack[pos + needle.len()..];
                 if out.len().saturating_add(tail.len()) > max_units {
                     return None;
@@ -636,7 +643,14 @@ fn eval_string_method(
                     return None;
                 }
                 out.extend_from_slice(chunk);
-                push_substitution(&mut out, &haystack, pos, needle.len(), &repl_units, max_units)?;
+                push_substitution(
+                    &mut out,
+                    &haystack,
+                    pos,
+                    needle.len(),
+                    &repl_units,
+                    max_units,
+                )?;
                 cursor = pos + needle.len();
             }
             let tail = &haystack[cursor..];
@@ -2134,10 +2148,7 @@ mod tests {
             "function f(){return\"b\"}"
         );
 
-        assert_eq!(
-            minify("function f(){return'ab'.at(5)}"),
-            "function f(){}"
-        );
+        assert_eq!(minify("function f(){return'ab'.at(5)}"), "function f(){}");
 
         assert_eq!(
             minify("function f(){return'a.b.c'.replace('.','$$')}"),
