@@ -4171,10 +4171,19 @@ impl Compressor {
                                 && !may_have_side_effects(ast, t0)))
                             && ident.name(ast).len() <= 10 =>
                     {
-                        self.candidates
-                            .collapse
-                            .invalidate_read(disc_inner.node_id());
-                        ast.expr_identifier_reference(disc_inner.span(ast), ident.name(ast))
+                        let orig_id = disc_inner.node_id();
+                        self.candidates.collapse.invalidate_read(orig_id);
+                        let dup =
+                            ast.expr_identifier_reference(disc_inner.span(ast), ident.name(ast));
+                        let dup_id = dup.node_id();
+                        self.candidates.inline.record_cloned_read(orig_id, dup_id);
+                        if self.candidates.local_references.contains(orig_id) {
+                            self.candidates.local_references.insert(dup_id);
+                        }
+                        if self.candidates.collapse.is_stable(orig_id) {
+                            self.candidates.collapse.mark_stable(dup_id);
+                        }
+                        dup
                     }
                     _ => return None,
                 };
@@ -9871,6 +9880,18 @@ mod tests {
             &no_mangle,
         );
         assert_eq!(output, "function f(){var x=g();x!==1&&x!==2||hit()}");
+
+        let output = minify_stable(
+            "(function(x){switch(x){case 1:case 2:hit()}})(2)",
+            &no_mangle,
+        );
+        assert_eq!(output, "hit();");
+
+        let output = minify_stable(
+            "(function(x){switch(x){case 1:case 2:hit()}})(g())",
+            &no_mangle,
+        );
+        assert_eq!(output, "(x=>{x!==1&&x!==2||hit()})(g());");
 
         let input = "function f(){switch(1){case 0:a();break;case 1:b();break;default:c()}}";
         let output = minify_stable(input, &no_mangle);

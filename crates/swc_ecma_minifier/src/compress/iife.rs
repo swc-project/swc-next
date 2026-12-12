@@ -71,6 +71,62 @@ struct Read {
 }
 
 impl Inline {
+    /// Registers `cloned` as an additional read of the same parameter when a
+    /// rewrite duplicates `original`.
+    pub(super) fn record_cloned_read(&mut self, original: NodeId, cloned: NodeId) {
+        if let Some((&binding, &Some(orig))) = self
+            .reads
+            .iter()
+            .find(|&(_, read)| read.is_some_and(|r| r.node == original))
+        {
+            self.reads.remove(&binding);
+            self.pairs.insert(
+                binding,
+                (
+                    orig,
+                    Read {
+                        node: cloned,
+                        nested: orig.nested,
+                    },
+                ),
+            );
+            return;
+        }
+        if let Some((&binding, &(r1, r2))) = self
+            .pairs
+            .iter()
+            .find(|&(_, &(r1, r2))| r1.node == original || r2.node == original)
+        {
+            let nested = if r1.node == original {
+                r1.nested
+            } else {
+                r2.nested
+            };
+            self.pairs.remove(&binding);
+            self.many.insert(
+                binding,
+                vec![
+                    r1,
+                    r2,
+                    Read {
+                        node: cloned,
+                        nested,
+                    },
+                ],
+            );
+            return;
+        }
+        for reads in self.many.values_mut() {
+            if let Some(&orig) = reads.iter().find(|r| r.node == original) {
+                reads.push(Read {
+                    node: cloned,
+                    nested: orig.nested,
+                });
+                return;
+            }
+        }
+    }
+
     /// Finds the parameters of function expressions and arrow functions,
     /// and of the function declarations that `reduce_funcs` can move.
     pub(super) fn build(
