@@ -10,8 +10,6 @@ use swc_next_allocator::Idx;
 
 use crate::brand::Brand;
 
-use super::sealed::AstNode as SealedAstNode;
-
 /// Branded index identifying a node within an AST.
 ///
 /// Defaults to [`Brand<'static>`] for the unchecked API. Safe scopes
@@ -203,18 +201,4 @@ impl SubAssign<usize> for NodeId<Brand<'static>> {
     fn sub_assign(&mut self, rhs: usize) {
         *self = *self - rhs;
     }
-}
-
-/// A generated AST handle. Implementations are restricted to this crate.
-pub trait AstNode<B = Brand<'static>>: SealedAstNode {
-    fn node_id(self) -> NodeId<B>;
-
-    /// Creates a typed wrapper after the caller has verified the node kind.
-    ///
-    /// # Safety
-    ///
-    /// `node_id` must refer to the concrete node type represented by `Self`.
-    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self
-    where
-        Self: Sized;
 }

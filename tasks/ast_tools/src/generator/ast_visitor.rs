@@ -15,7 +15,6 @@ use crate::{
 };
 
 use super::ast_node::concrete_node_kinds;
-use super::ast_payload::payload_member;
 
 fn is_ts_type_root(name: &str) -> bool {
     matches!(
@@ -118,12 +117,11 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                         should_visit_type(field.type_id, schema)
                             && matches!(ast.layout.fields[field_index], FieldLocation::Extra { .. })
                     });
-                let member = payload_member(ast);
                 if has_visited_extra {
                     visit_mut_children.extend(quote! {
                         let _extra_start = unsafe {
                             swc_next_allocator::Idx::index(
-                                visitor.ast().nodes.data_unchecked(self.0.into_raw()).#member.extra_data_start
+                                visitor.ast().extra_data_start(self.0)
                             )
                         };
                     });
@@ -150,7 +148,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                         let data = if unit_count == 2 {
                             quote!(ast.read_extra_data(offset))
                         } else {
-                            quote!(ast.extra_data.get_unchecked(offset))
+                            quote!(ast.read_extra_unit(offset))
                         };
                         let read_expr = generate_extra_data_to_field(field_ty, data, schema);
                         let write_back = if field.attrs.invalidates.is_empty() {
@@ -377,7 +375,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
                         #[inline]
                         fn visit_children_with(self, visitor: &mut V) {
-                            let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+                            let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
                             match kind {
                                 #visit_children_arms
                                 _ => unsafe { std::hint::unreachable_unchecked() },
@@ -394,7 +392,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
                         #[inline]
                         fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-                            let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+                            let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
                             match kind {
                                 #visit_mut_children_arms
                                 _ => unsafe { std::hint::unreachable_unchecked() },
@@ -567,13 +565,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
     let traverse = generate_traverse(schema);
     let traverse_mut = generate_traverse_mut(schema);
 
-    let output = quote! {
-            #![allow(unused, clippy::useless_conversion, clippy::single_match)]
-            use crate::*;
-            use crate::brand::Brand;
-            use swc_next_allocator::Idx;
-            use crate::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
-
+    let visitors = quote! {
             pub trait Visit<'a, B = Brand<'static>> {
                 #visit_functions
             }
@@ -606,11 +598,30 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
             #traverse_mut
     };
 
-    RustOutput {
+    let mut output = RawOutput::from(RustOutput {
         path: output_path(AST_CRATE_PATH, "ast_visitor"),
-        tokens: output,
-    }
-    .into()
+        tokens: visitors,
+    });
+    // Format the generated items as ordinary Rust before wrapping them in the
+    // macro. Keep their module-level indentation inside the macro.
+    output.content = [
+        br#"#![allow(unused, clippy::useless_conversion, clippy::single_match)]
+#[doc(hidden)]
+#[macro_export]
+#[rustfmt::skip]
+macro_rules! define_ast_visitors {
+    ($ast:ident) => {
+use $ast::brand::Brand;
+use $ast::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
+use $ast::*;
+use swc_next_allocator::Idx;
+"#
+        .as_slice(),
+        &output.content,
+        b"    };\n}\n\ndefine_ast_visitors!(crate);\n",
+    ]
+    .concat();
+    output
 }
 
 fn generate_traverse(schema: &Schema) -> TokenStream {
@@ -766,7 +777,7 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         ctx: &mut #ctx_ty<'_, 'a, State, B>,
                     ) {
                         #guard
-                        let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+                        let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
                         match kind {
                             #arms
                             _ => unsafe { std::hint::unreachable_unchecked() },
@@ -1168,14 +1179,14 @@ fn generate_mut_enum_dispatch(node: &crate::schema::AstEnum, schema: &Schema) ->
     // this AST, so their node ID indexes initialized node data and its kind
     // belongs to this union. This matches the `Traverse` and `VisitMut` dispatch.
     quote! {
-        match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
             #arms
             _ => unsafe { std::hint::unreachable_unchecked() },
         }
     }
 }
 
-fn should_visit_type(type_id: TypeId, schema: &Schema) -> bool {
+pub(super) fn should_visit_type(type_id: TypeId, schema: &Schema) -> bool {
     match &schema.types[type_id] {
         AstType::Struct(_) | AstType::Enum(_) => true,
         AstType::SubRange(ast) => should_visit_type(ast.inner_type_id, schema),

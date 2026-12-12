@@ -14,6 +14,8 @@ mod semantic;
 mod strings;
 mod syntax;
 mod visit;
+#[cfg(all(feature = "wasm_plugin", target_endian = "little"))]
+pub mod wasm_plugin;
 
 mod generated {
     mod ast_builder;
@@ -44,6 +46,21 @@ pub use semantic::{ReferenceId, ScopeId, SymbolId};
 pub use strings::{AstUtf8, AstWtf8};
 pub use syntax::*;
 pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
+
+#[doc(hidden)]
+pub mod __private {
+    use crate::NodeId;
+
+    /// Reconstructs a branded node index from AST storage or the Wasm ABI.
+    ///
+    /// # Safety
+    ///
+    /// The index must refer to a live node in the AST identified by `B`.
+    #[inline(always)]
+    pub const unsafe fn node_id_from_raw<B>(raw: u32) -> NodeId<B> {
+        NodeId::new(raw)
+    }
+}
 
 use std::marker::PhantomData;
 
@@ -106,6 +123,12 @@ multi_index_vec! {
         pub(crate) data => data_mut => data_unchecked => data_mut_unchecked: NodePayload,
     }
 }
+
+/// Byte offset of the out-of-line extra-data start in a partial node payload.
+///
+/// `ast_tools` places `extra_data_start` at `PAYLOAD_SIZE - 4` and asserts this
+/// offset in every generated partial payload layout.
+const EXTRA_START_OFFSET: usize = 4;
 
 impl<'a, B> Ast<'a, B> {
     #[inline]
@@ -321,6 +344,31 @@ impl<'a, B> Ast<'a, B> {
     pub fn span(&self, node_id: NodeId<B>) -> Span {
         *self.nodes.span(node_id.into_raw())
     }
+
+    #[inline]
+    unsafe fn node_kind_unchecked(&self, node: NodeId<B>) -> NodeKind {
+        unsafe { *self.nodes.kind_unchecked(node.into_raw()) }
+    }
+
+    #[inline]
+    unsafe fn span_unchecked(&self, node: NodeId<B>) -> Span {
+        unsafe { *self.nodes.span_unchecked(node.into_raw()) }
+    }
+
+    #[inline]
+    unsafe fn set_span_unchecked(&mut self, node: NodeId<B>, span: Span) {
+        unsafe { *self.nodes.span_mut_unchecked(node.into_raw()) = span }
+    }
+
+    #[inline]
+    unsafe fn read_list_slot(&self, slot: ExtraDataId) -> u32 {
+        unsafe { self.extra_data.get_unchecked(slot).optional_node_id }
+    }
+
+    #[inline]
+    unsafe fn write_list_slot(&mut self, slot: ExtraDataId, node: u32) {
+        unsafe { *self.extra_data.get_unchecked_mut(slot) = ExtraDataUnit::from_raw_node_id(node) }
+    }
 }
 
 impl<'a> Ast<'a, brand::Brand<'static>> {
@@ -365,21 +413,18 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
     #[inline]
     pub unsafe fn replace_data<Old: AstNode, New: AstNode>(&mut self, old: Old, new: New) -> New {
         let old = old.node_id();
-        let new = new.node_id();
+        unsafe {
+            self.replace_node_data(old, new.node_id());
+            New::from_node_id_unchecked(old)
+        }
+    }
+
+    #[inline]
+    unsafe fn replace_node_data(&mut self, old: NodeId, new: NodeId) {
         assert_ne!(old, new);
         assert_eq!(new.index() + 1, self.nodes.len());
-
-        let span = *self.nodes.span(new);
-        let kind = *self.nodes.kind(new);
-        let flags = *self.nodes.flags(new);
-        let data = *self.nodes.data(new);
-        *self.nodes.span_mut(old) = span;
-        *self.nodes.kind_mut(old) = kind;
-        *self.nodes.flags_mut(old) = flags;
-        *self.nodes.data_mut(old) = data;
+        unsafe { self.set_data(old, new) };
         self.nodes.truncate(new.index());
-
-        unsafe { New::from_node_id_unchecked(old) }
     }
 }
 
@@ -556,6 +601,39 @@ impl<'a, B> Ast<'a, B> {
 
 #[doc(hidden)]
 impl<B> Ast<'_, B> {
+    /// Returns the start of `node`'s out-of-line extra data.
+    ///
+    /// # Safety
+    ///
+    /// `node` must be a live node whose payload stores extra data.
+    #[inline]
+    unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
+        // SAFETY: Partial payloads place `extra_data_start` at the same
+        // four-byte aligned offset.
+        unsafe {
+            let payload = self.nodes.data_unchecked(node.into_raw()).raw;
+            ExtraDataId::from_raw(
+                payload
+                    .as_ptr()
+                    .add(EXTRA_START_OFFSET)
+                    .cast::<u32>()
+                    .read(),
+            )
+        }
+    }
+
+    /// Reads one extra-data unit.
+    ///
+    /// # Safety
+    ///
+    /// `offset` must identify an initialized unit.
+    #[inline]
+    unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
+        debug_assert!(offset.index() < self.extra_data.len());
+        // SAFETY: The caller guarantees the unit is initialized.
+        unsafe { *self.extra_data.get_unchecked(offset) }
+    }
+
     /// Reads a two-unit value whose schema determines its active union field.
     ///
     /// # Safety

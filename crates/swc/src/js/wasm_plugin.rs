@@ -1,0 +1,301 @@
+//! Wasmtime runtime for SWC Next AST plugins.
+//!
+//! Enable the `wasm_plugin` feature on `swc_next`. The AST provider built from
+//! `swc_next_ecma_ast_provider` is bundled into this crate; `ast_tools`
+//! regenerates `crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm`.
+//! Compile the plugin as a `wasm32-unknown-unknown` cdylib using
+//! `swc_next_ecma_ast_plugin::wasm_plugin!(transform)` and pass
+//! `-C link-arg=--global-base=1114112` to rustc.
+//!
+//! The runtime links both core modules at load time with one linear memory,
+//! one stack and the guest allocator. Provider calls become local Wasm calls
+//! eligible for inlining. Create a worker per concurrent caller with
+//! [`WasmPluginModule::instantiate`].
+
+mod compose;
+
+use std::{ops::Range, path::Path};
+use swc_next_ecma_ast::{
+    AstCtx,
+    wasm_plugin::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, Sections},
+};
+use wasmtime::{
+    Cache, Config, Engine, Inlining, Instance, Memory, Module, Result, Store, TypedFunc, ensure,
+    error::Context,
+};
+
+/// Compiles plugins with the same AST provider and caches linked modules and
+/// native artifacts.
+pub struct WasmPluginRuntime {
+    engine: Engine,
+    provider: compose::Prepared,
+    cache: compose::Cache,
+}
+
+mod provider {
+    const PROVIDER_WASM: &[u8] = include_bytes!("wasm_plugin/prebuilt/provider.wasm");
+    const PROVIDER_HASH: [u8; 32] =
+        decode_hex(include_bytes!("wasm_plugin/prebuilt/provider.wasm.sha2sum"));
+
+    const fn decode_hex(hex: &[u8; 64]) -> [u8; 32] {
+        let mut bytes = [0u8; 32];
+        let mut index = 0;
+        while index < 32 {
+            bytes[index] = (hex_nibble(hex[index * 2]) << 4) | hex_nibble(hex[index * 2 + 1]);
+            index += 1;
+        }
+        bytes
+    }
+
+    const fn hex_nibble(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => panic!("invalid hexadecimal digit"),
+        }
+    }
+
+    #[inline]
+    pub(super) fn get() -> &'static [u8] {
+        #[cfg(debug_assertions)]
+        {
+            use sha2::{Digest, Sha256};
+            use std::sync::Once;
+
+            static PROVIDER_HASH_CHECK: Once = Once::new();
+
+            PROVIDER_HASH_CHECK.call_once(|| {
+                debug_assert_eq!(
+                    Sha256::digest(PROVIDER_WASM).as_slice(),
+                    PROVIDER_HASH.as_slice(),
+                    "bundled AST provider does not match provider.wasm.sha2sum"
+                );
+            });
+        }
+
+        PROVIDER_WASM
+    }
+
+    #[inline]
+    pub(super) fn hash() -> [u8; 32] {
+        PROVIDER_HASH
+    }
+}
+
+impl WasmPluginRuntime {
+    /// Prepare the bundled SWC AST provider and configure Wasmtime's disk cache.
+    ///
+    /// The linked-module cache is stored next to the Wasmtime cache directory.
+    pub fn new(cache_config: Option<&Path>) -> anyhow::Result<Self> {
+        let provider = compose::prepare_with_hash(provider::get(), provider::hash())
+            .context("preparing the bundled AST provider")?;
+        Self::build(provider, cache_config)
+    }
+
+    fn build(provider: compose::Prepared, cache_config: Option<&Path>) -> anyhow::Result<Self> {
+        let wasmtime_cache = Cache::from_file(cache_config)?;
+        let cache = compose::Cache::new(wasmtime_cache.directory());
+        let mut config = Config::new();
+        config.cache(Some(wasmtime_cache));
+        config.compiler_inlining(Inlining::Yes);
+        Ok(Self {
+            engine: Engine::new(&config)?,
+            provider,
+            cache,
+        })
+    }
+
+    /// Compose and compile a plugin built with the SWC Next Wasm AST API.
+    ///
+    /// The linked module is cached by the provider and plugin contents, so a
+    /// repeated load skips linking and goes straight to Wasmtime's compiled
+    /// module cache.
+    ///
+    /// # Safety
+    ///
+    /// Load trusted modules built against the matching provider and SDK.
+    /// The plugin shares the provider's memory and must uphold the AST handle
+    /// invariants, including retaining the original source bytes and a valid
+    /// program root, and passing valid enum discriminants to the provider.
+    /// Allocator callbacks must respect any AST borrow active in the provider.
+    /// The linked-module cache directory must be writable only by trusted users.
+    pub unsafe fn compile(&self, wasm: &[u8]) -> anyhow::Result<WasmPluginModule> {
+        let key = self.cache.key(&self.provider, wasm);
+        if let Some(bytes) = self.cache.get(&key) {
+            match Module::from_binary(&self.engine, &bytes) {
+                Ok(module) => return Ok(WasmPluginModule { module }),
+                // A damaged entry must not prevent a fresh link.
+                Err(_) => self.cache.remove(&key),
+            }
+        }
+        let bytes = compose::compose(&self.provider, wasm)?;
+        let module = Module::from_binary(&self.engine, &bytes)
+            .context("compiling the linked Wasm plugin")?;
+        self.cache.put(&key, &bytes);
+        Ok(WasmPluginModule { module })
+    }
+}
+
+/// A compiled plugin that can instantiate independent workers.
+#[derive(Clone)]
+pub struct WasmPluginModule {
+    module: Module,
+}
+
+impl WasmPluginModule {
+    /// Create a worker with its own store and shared linear memory.
+    pub fn instantiate(&self) -> anyhow::Result<WasmPlugin> {
+        Ok(WasmPlugin {
+            module: self.clone(),
+            instance: Some(PluginInstance::new(&self.module)?),
+        })
+    }
+}
+
+/// A plugin worker with a reusable Wasmtime store and AST provider.
+pub struct WasmPlugin {
+    module: WasmPluginModule,
+    instance: Option<PluginInstance>,
+}
+
+impl WasmPlugin {
+    /// Run this plugin on a parsed program, preserving source bytes and offsets.
+    ///
+    /// Obtain new node and string handles from the AST after a successful call.
+    /// On guest traps or invalid descriptors, the original AST is preserved.
+    /// The next invocation starts with a fresh Wasmtime store after a failure.
+    pub fn transform(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
+        if self.instance.is_none() {
+            self.instance = Some(PluginInstance::new(&self.module.module)?);
+        }
+        let result = self.instance.as_mut().unwrap().transform(ast);
+        if result.is_err() {
+            self.instance = None;
+        }
+        result.map_err(Into::into)
+    }
+}
+
+struct PluginInstance {
+    store: Store<()>,
+    memory: Memory,
+    // Both handles refer to allocations in this store's linear memory.
+    descriptor: u32,
+    previous_ast: Option<u32>,
+    reserve: TypedFunc<(u32, u32, u32, u32, u32, u32, u32), u32>,
+    begin: TypedFunc<(u32, u32, u32), u32>,
+    transform: TypedFunc<u32, ()>,
+    describe: TypedFunc<(u32, u32), ()>,
+}
+
+impl PluginInstance {
+    fn new(module: &Module) -> Result<Self> {
+        let mut store = Store::new(module.engine(), ());
+        let instance = Instance::new(&mut store, module, &[])?;
+        let abi = instance.get_typed_func::<(), u64>(&mut store, "swc_ast_abi")?;
+        let abi_version = abi.call(&mut store, ())?;
+        ensure!(
+            abi_version == ABI_VERSION,
+            "incompatible SWC AST provider transfer ABI version {abi_version}, expected {ABI_VERSION}"
+        );
+        let allocate_descriptor =
+            instance.get_typed_func::<(), u32>(&mut store, "swc_ast_allocate_descriptor")?;
+        let descriptor = allocate_descriptor.call(&mut store, ())?;
+        Ok(Self {
+            descriptor,
+            previous_ast: None,
+            reserve: instance.get_typed_func(&mut store, "swc_ast_reserve")?,
+            begin: instance.get_typed_func(&mut store, "swc_ast_begin")?,
+            transform: instance.get_typed_func(&mut store, "swc_ast_transform")?,
+            describe: instance.get_typed_func(&mut store, "swc_ast_describe")?,
+            memory: instance
+                .get_memory(&mut store, "memory")
+                .context("missing plugin memory")?,
+            store,
+        })
+    }
+
+    fn transform(&mut self, ast: &mut AstCtx<'_>) -> Result<()> {
+        let input = Sections::from_ast(ast).context("Wasm plugin input must be a program")?;
+        let (nodes, extra, source_len, strings, comments) = input
+            .dimensions()
+            .context("AST exceeds Wasm plugin ABI limits")?;
+        let previous = self.previous_ast.take().unwrap_or(0);
+        let input_handle = self
+            .reserve
+            .call(
+                &mut self.store,
+                (
+                    previous,
+                    self.descriptor,
+                    nodes,
+                    extra,
+                    source_len,
+                    strings,
+                    comments,
+                ),
+            )
+            .context("reserving plugin AST memory")?;
+        let memory = self.memory.data_mut(&mut self.store);
+        let (_, _, reserved) = read_descriptor(memory, self.descriptor)?;
+        for (range, bytes) in reserved.into_iter().zip(input.bytes) {
+            ensure!(
+                range.len() == bytes.len(),
+                "incorrect plugin input section size"
+            );
+            if !bytes.is_empty() {
+                memory[range].copy_from_slice(bytes);
+            }
+        }
+
+        let handle = self
+            .begin
+            .call(&mut self.store, (input_handle, input.root, input.flags))?;
+        self.transform
+            .call(&mut self.store, handle)
+            .context("executing Wasm plugin")?;
+
+        self.describe
+            .call(&mut self.store, (handle, self.descriptor))
+            .context("reading the Wasm AST result")?;
+        let memory = self.memory.data(&self.store);
+        let (root, flags, sections) = read_descriptor(memory, self.descriptor)?;
+        let result = Sections {
+            root,
+            flags,
+            bytes: sections.map(|section| &memory[section]),
+        };
+        // SAFETY: Trusted plugins must preserve the AST invariants. The
+        // descriptor ranges were checked against linear memory above.
+        unsafe { result.apply(ast) };
+
+        self.previous_ast = Some(handle);
+        Ok(())
+    }
+}
+
+fn read_descriptor(
+    memory: &[u8],
+    offset: u32,
+) -> Result<(u32, u32, [Range<usize>; SECTION_COUNT])> {
+    let offset = offset as usize;
+    let end = offset
+        .checked_add(DESCRIPTOR_WORDS * 4)
+        .context("plugin AST descriptor overflow")?;
+    let words = memory
+        .get(offset..end)
+        .context("plugin AST descriptor is out of bounds")?;
+    let word = |index| u32::from_le_bytes(words.as_chunks::<4>().0[index]);
+    let mut sections = std::array::from_fn(|_| 0..0);
+    for (index, section) in sections.iter_mut().enumerate() {
+        let start = word(2 + index * 2) as usize;
+        let len = word(3 + index * 2) as usize;
+        let end = start
+            .checked_add(len)
+            .context("plugin AST section overflow")?;
+        ensure!(end <= memory.len(), "plugin AST section is out of bounds");
+        *section = start..end;
+    }
+    Ok((word(0), word(1), sections))
+}

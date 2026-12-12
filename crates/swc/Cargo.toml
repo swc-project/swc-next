@@ -19,6 +19,22 @@ js_parser      = ["js", "dep:swc_next_ecma_parser", "dep:swc_next_ecma_semantic"
 js_transformer    = ["js", "js_parser", "js_generator"]
 js_transformer_v1 = ["js_transformer", "dep:swc_next_ecma_transformer_v1"]
 js_transformer_v2 = ["js_transformer", "dep:swc_next_ecma_transformer"]
+wasm_plugin       = [
+    "js",
+    "dep:anyhow",
+    "dep:wasm-encoder",
+    "dep:wasmparser",
+    "dep:wasmtime",
+    "dep:sha2",
+    "swc_next_ecma_ast/wasm_plugin",
+]
+
+[target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
+anyhow       = { workspace = true, optional = true }
+sha2         = { workspace = true, optional = true }
+wasm-encoder = { workspace = true, optional = true }
+wasmparser   = { workspace = true, optional = true }
+wasmtime     = { workspace = true, optional = true }
 
 [dependencies]
 serde                        = { workspace = true, optional = true, features = ["derive"] }
@@ -31,3 +47,6 @@ swc_next_ecma_parser         = { workspace = true, optional = true }
 swc_next_ecma_semantic       = { workspace = true, optional = true }
 swc_next_ecma_transformer    = { workspace = true, optional = true }
 swc_next_ecma_transformer_v1 = { workspace = true, optional = true }
+
+[dev-dependencies]
+wat = { workspace = true }

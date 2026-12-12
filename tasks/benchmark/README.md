@@ -62,6 +62,48 @@ cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 
 For the JavaScript N-API boundary, use [JavaScript API Gungraun](js/README.md).
 
+## Plugin transforms
+
+The comparison runs the same fixture selection through both JS plugin APIs,
+a Rust Wasm plugin and the same Rust visitor compiled natively.
+It reports parse, plugin, print and total times, plus Wasmtime module loading
+and instantiation. The Wasm plugin time includes the AST transfers between
+the native host and the Wasm AST provider.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @swc-next/core build:js
+pnpm --filter @swc-next/core build --release
+pnpm --filter @swc-next/core-ffi2 build:ffi2 --release
+cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown --profile wasm-release -- -C link-arg=--global-base=1114112
+cargo build --locked -p benchmark-wasm-plugin --features compare --release
+node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
+  ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
+```
+
+The AST provider is bundled into `swc_next`; `cargo run -p ast_tools` regenerates
+`crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm`.
+
+The Wasm worker reuses the guest AST allocator across inputs. The native path
+creates a fresh allocator for each input. Building the guest with
+`--features provider-walker` measures the provider traversal API while the
+native baseline uses the Rust visitor.
+
+For `react-remove-properties`, rebuild the guest with its matching feature and
+pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
+
+```sh
+cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- -C link-arg=--global-base=1114112
+node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
+  ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm react-remove-properties
+```
+
+Use `JS_PLUGIN_FILES`, `JS_PLUGIN_WARMUP` and `JS_PLUGIN_SAMPLES` to select the
+corpus and sample counts. Custom corpora can report differences in raw output,
+such as the order of regular expression flags. Use `WASM_PLUGIN_CACHE_CONFIG`
+to specify a Wasmtime cache config when measuring module loading with an empty
+or populated cache.
+
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
 The formatter receives a parsed document and preserves fenced code as plain text.
 

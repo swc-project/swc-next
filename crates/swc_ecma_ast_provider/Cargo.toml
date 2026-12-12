@@ -1,0 +1,16 @@
+[package]
+description        = "Wasm AST provider for SWC Next plugins"
+edition            = "2024"
+homepage.workspace = true
+keywords.workspace = true
+license.workspace  = true
+name               = "swc_next_ecma_ast_provider"
+repository.workspace = true
+version            = "0.10.1"
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+swc_next_allocator = { workspace = true }
+swc_next_ecma_ast  = { workspace = true, features = ["wasm_plugin"] }

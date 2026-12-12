@@ -1,0 +1,18 @@
+[package]
+description        = "Rust AST API for SWC Next Wasm plugins"
+edition            = "2024"
+homepage.workspace = true
+keywords.workspace = true
+license.workspace  = true
+name               = "swc_next_ecma_ast_plugin"
+repository.workspace = true
+version            = "0.10.1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+cow-utils           = { workspace = true }
+num-bigint          = { workspace = true }
+swc_next_allocator  = { workspace = true }
+swc_next_ast_macros = { workspace = true }
+
+[dependencies]
+swc_next_ecma_ast = { workspace = true }

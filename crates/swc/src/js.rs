@@ -31,6 +31,12 @@ pub mod minifier;
 pub mod parser;
 #[cfg(feature = "js_transformer")]
 pub mod transformer;
+#[cfg(all(
+    feature = "wasm_plugin",
+    not(target_family = "wasm"),
+    target_endian = "little"
+))]
+pub mod wasm_plugin;
 
 /// Options for transforming JavaScript and TypeScript source.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]

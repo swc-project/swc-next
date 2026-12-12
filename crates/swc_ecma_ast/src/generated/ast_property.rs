@@ -11,7 +11,7 @@ impl<B> Program<B> {
     #[inline]
     pub fn hashbang<'a>(self, ast: &Ast<'a, B>) -> Option<Hashbang<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).program.hashbang };
-        (raw != u32::MAX).then(|| Hashbang(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { Hashbang(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn directives<'a>(self, ast: &Ast<'a, B>) -> SubRange<Directive<B>> {
@@ -209,7 +209,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_block_statement(self, ast: &Ast<'_, B>) -> Option<BlockStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BlockStatement) {
             Some(BlockStatement(self.0))
         } else {
@@ -218,7 +218,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_break_statement(self, ast: &Ast<'_, B>) -> Option<BreakStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BreakStatement) {
             Some(BreakStatement(self.0))
         } else {
@@ -227,7 +227,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_continue_statement(self, ast: &Ast<'_, B>) -> Option<ContinueStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ContinueStatement) {
             Some(ContinueStatement(self.0))
         } else {
@@ -236,7 +236,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_debugger_statement(self, ast: &Ast<'_, B>) -> Option<DebuggerStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::DebuggerStatement) {
             Some(DebuggerStatement(self.0))
         } else {
@@ -245,7 +245,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_do_while_statement(self, ast: &Ast<'_, B>) -> Option<DoWhileStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::DoWhileStatement) {
             Some(DoWhileStatement(self.0))
         } else {
@@ -254,7 +254,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_empty_statement(self, ast: &Ast<'_, B>) -> Option<EmptyStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::EmptyStatement) {
             Some(EmptyStatement(self.0))
         } else {
@@ -263,7 +263,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_expression_statement(self, ast: &Ast<'_, B>) -> Option<ExpressionStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ExpressionStatement) {
             Some(ExpressionStatement(self.0))
         } else {
@@ -272,7 +272,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_for_in_statement(self, ast: &Ast<'_, B>) -> Option<ForInStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ForInStatement) {
             Some(ForInStatement(self.0))
         } else {
@@ -281,7 +281,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_for_of_statement(self, ast: &Ast<'_, B>) -> Option<ForOfStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ForOfStatement) {
             Some(ForOfStatement(self.0))
         } else {
@@ -290,7 +290,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_for_statement(self, ast: &Ast<'_, B>) -> Option<ForStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ForStatement) {
             Some(ForStatement(self.0))
         } else {
@@ -299,7 +299,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_if_statement(self, ast: &Ast<'_, B>) -> Option<IfStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IfStatement) {
             Some(IfStatement(self.0))
         } else {
@@ -308,7 +308,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_labeled_statement(self, ast: &Ast<'_, B>) -> Option<LabeledStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::LabeledStatement) {
             Some(LabeledStatement(self.0))
         } else {
@@ -317,7 +317,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_return_statement(self, ast: &Ast<'_, B>) -> Option<ReturnStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ReturnStatement) {
             Some(ReturnStatement(self.0))
         } else {
@@ -326,7 +326,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_switch_statement(self, ast: &Ast<'_, B>) -> Option<SwitchStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::SwitchStatement) {
             Some(SwitchStatement(self.0))
         } else {
@@ -335,7 +335,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_throw_statement(self, ast: &Ast<'_, B>) -> Option<ThrowStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ThrowStatement) {
             Some(ThrowStatement(self.0))
         } else {
@@ -344,7 +344,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_try_statement(self, ast: &Ast<'_, B>) -> Option<TryStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TryStatement) {
             Some(TryStatement(self.0))
         } else {
@@ -353,7 +353,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_while_statement(self, ast: &Ast<'_, B>) -> Option<WhileStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::WhileStatement) {
             Some(WhileStatement(self.0))
         } else {
@@ -362,7 +362,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_with_statement(self, ast: &Ast<'_, B>) -> Option<WithStatement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::WithStatement) {
             Some(WithStatement(self.0))
         } else {
@@ -371,7 +371,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_declaration(self, ast: &Ast<'_, B>) -> Option<Decl<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::VariableDeclaration
@@ -392,7 +392,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_import_declaration(self, ast: &Ast<'_, B>) -> Option<ImportDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportDeclaration) {
             Some(ImportDeclaration(self.0))
         } else {
@@ -404,7 +404,7 @@ impl<B> Stmt<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<ExportNamedDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ExportNamedDeclaration) {
             Some(ExportNamedDeclaration(self.0))
         } else {
@@ -416,7 +416,7 @@ impl<B> Stmt<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<ExportDefaultDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ExportDefaultDeclaration) {
             Some(ExportDefaultDeclaration(self.0))
         } else {
@@ -425,7 +425,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_export_all_declaration(self, ast: &Ast<'_, B>) -> Option<ExportAllDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ExportAllDeclaration) {
             Some(ExportAllDeclaration(self.0))
         } else {
@@ -434,7 +434,7 @@ impl<B> Stmt<B> {
     }
     #[inline]
     pub fn as_ts_export_assignment(self, ast: &Ast<'_, B>) -> Option<TsExportAssignment<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsExportAssignment) {
             Some(TsExportAssignment(self.0))
         } else {
@@ -446,7 +446,7 @@ impl<B> Stmt<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsNamespaceExportDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNamespaceExportDeclaration) {
             Some(TsNamespaceExportDeclaration(self.0))
         } else {
@@ -497,7 +497,7 @@ impl<B> Decl<B> {
     }
     #[inline]
     pub fn as_variable_declaration(self, ast: &Ast<'_, B>) -> Option<VariableDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::VariableDeclaration) {
             Some(VariableDeclaration(self.0))
         } else {
@@ -506,7 +506,7 @@ impl<B> Decl<B> {
     }
     #[inline]
     pub fn as_function(self, ast: &Ast<'_, B>) -> Option<Function<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Function) {
             Some(Function(self.0))
         } else {
@@ -515,7 +515,7 @@ impl<B> Decl<B> {
     }
     #[inline]
     pub fn as_class(self, ast: &Ast<'_, B>) -> Option<Class<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Class) {
             Some(Class(self.0))
         } else {
@@ -524,7 +524,7 @@ impl<B> Decl<B> {
     }
     #[inline]
     pub fn as_ts_function(self, ast: &Ast<'_, B>) -> Option<TsFunction<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsFunction) {
             Some(TsFunction(self.0))
         } else {
@@ -536,7 +536,7 @@ impl<B> Decl<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsTypeAliasDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeAliasDeclaration) {
             Some(TsTypeAliasDeclaration(self.0))
         } else {
@@ -548,7 +548,7 @@ impl<B> Decl<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsInterfaceDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsInterfaceDeclaration) {
             Some(TsInterfaceDeclaration(self.0))
         } else {
@@ -557,7 +557,7 @@ impl<B> Decl<B> {
     }
     #[inline]
     pub fn as_ts_enum_declaration(self, ast: &Ast<'_, B>) -> Option<TsEnumDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsEnumDeclaration) {
             Some(TsEnumDeclaration(self.0))
         } else {
@@ -566,7 +566,7 @@ impl<B> Decl<B> {
     }
     #[inline]
     pub fn as_ts_module_declaration(self, ast: &Ast<'_, B>) -> Option<TsModuleDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsModuleDeclaration) {
             Some(TsModuleDeclaration(self.0))
         } else {
@@ -575,7 +575,7 @@ impl<B> Decl<B> {
     }
     #[inline]
     pub fn as_ts_global_declaration(self, ast: &Ast<'_, B>) -> Option<TsGlobalDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsGlobalDeclaration) {
             Some(TsGlobalDeclaration(self.0))
         } else {
@@ -587,7 +587,7 @@ impl<B> Decl<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsImportEqualsDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsImportEqualsDeclaration) {
             Some(TsImportEqualsDeclaration(self.0))
         } else {
@@ -758,7 +758,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_identifier_reference(self, ast: &Ast<'_, B>) -> Option<IdentifierReference<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierReference) {
             Some(IdentifierReference(self.0))
         } else {
@@ -767,7 +767,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_this_expression(self, ast: &Ast<'_, B>) -> Option<ThisExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ThisExpression) {
             Some(ThisExpression(self.0))
         } else {
@@ -776,7 +776,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_super(self, ast: &Ast<'_, B>) -> Option<Super<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Super) {
             Some(Super(self.0))
         } else {
@@ -785,7 +785,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_meta_property(self, ast: &Ast<'_, B>) -> Option<MetaProperty<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::MetaProperty) {
             Some(MetaProperty(self.0))
         } else {
@@ -794,7 +794,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_, B>) -> Option<StringLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -803,7 +803,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_numeric_literal(self, ast: &Ast<'_, B>) -> Option<NumericLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::NumericLiteral) {
             Some(NumericLiteral(self.0))
         } else {
@@ -812,7 +812,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_big_int_literal(self, ast: &Ast<'_, B>) -> Option<BigIntLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BigIntLiteral) {
             Some(BigIntLiteral(self.0))
         } else {
@@ -821,7 +821,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_boolean_literal(self, ast: &Ast<'_, B>) -> Option<BooleanLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BooleanLiteral) {
             Some(BooleanLiteral(self.0))
         } else {
@@ -830,7 +830,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_null_literal(self, ast: &Ast<'_, B>) -> Option<NullLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::NullLiteral) {
             Some(NullLiteral(self.0))
         } else {
@@ -839,7 +839,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_reg_exp_literal(self, ast: &Ast<'_, B>) -> Option<RegExpLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::RegExpLiteral) {
             Some(RegExpLiteral(self.0))
         } else {
@@ -848,7 +848,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_template_literal(self, ast: &Ast<'_, B>) -> Option<TemplateLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TemplateLiteral) {
             Some(TemplateLiteral(self.0))
         } else {
@@ -857,7 +857,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_binary_expression(self, ast: &Ast<'_, B>) -> Option<BinaryExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BinaryExpression) {
             Some(BinaryExpression(self.0))
         } else {
@@ -866,7 +866,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_logical_expression(self, ast: &Ast<'_, B>) -> Option<LogicalExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::LogicalExpression) {
             Some(LogicalExpression(self.0))
         } else {
@@ -875,7 +875,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_unary_expression(self, ast: &Ast<'_, B>) -> Option<UnaryExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::UnaryExpression) {
             Some(UnaryExpression(self.0))
         } else {
@@ -884,7 +884,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_update_expression(self, ast: &Ast<'_, B>) -> Option<UpdateExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::UpdateExpression) {
             Some(UpdateExpression(self.0))
         } else {
@@ -893,7 +893,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_assignment_expression(self, ast: &Ast<'_, B>) -> Option<AssignmentExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::AssignmentExpression) {
             Some(AssignmentExpression(self.0))
         } else {
@@ -902,7 +902,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_conditional_expression(self, ast: &Ast<'_, B>) -> Option<ConditionalExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ConditionalExpression) {
             Some(ConditionalExpression(self.0))
         } else {
@@ -911,7 +911,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_sequence_expression(self, ast: &Ast<'_, B>) -> Option<SequenceExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::SequenceExpression) {
             Some(SequenceExpression(self.0))
         } else {
@@ -920,7 +920,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_member_expression(self, ast: &Ast<'_, B>) -> Option<MemberExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::MemberExpression) {
             Some(MemberExpression(self.0))
         } else {
@@ -929,7 +929,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_call_expression(self, ast: &Ast<'_, B>) -> Option<CallExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::CallExpression) {
             Some(CallExpression(self.0))
         } else {
@@ -938,7 +938,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_chain_expression(self, ast: &Ast<'_, B>) -> Option<ChainExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ChainExpression) {
             Some(ChainExpression(self.0))
         } else {
@@ -947,7 +947,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_new_expression(self, ast: &Ast<'_, B>) -> Option<NewExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::NewExpression) {
             Some(NewExpression(self.0))
         } else {
@@ -959,7 +959,7 @@ impl<B> Expr<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TaggedTemplateExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TaggedTemplateExpression) {
             Some(TaggedTemplateExpression(self.0))
         } else {
@@ -971,7 +971,7 @@ impl<B> Expr<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<ArrowFunctionExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrowFunctionExpression) {
             Some(ArrowFunctionExpression(self.0))
         } else {
@@ -980,7 +980,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_array_expression(self, ast: &Ast<'_, B>) -> Option<ArrayExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrayExpression) {
             Some(ArrayExpression(self.0))
         } else {
@@ -989,7 +989,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_object_expression(self, ast: &Ast<'_, B>) -> Option<ObjectExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectExpression) {
             Some(ObjectExpression(self.0))
         } else {
@@ -1001,7 +1001,7 @@ impl<B> Expr<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<ParenthesizedExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ParenthesizedExpression) {
             Some(ParenthesizedExpression(self.0))
         } else {
@@ -1010,7 +1010,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_function(self, ast: &Ast<'_, B>) -> Option<Function<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Function) {
             Some(Function(self.0))
         } else {
@@ -1019,7 +1019,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_class(self, ast: &Ast<'_, B>) -> Option<Class<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::Class) {
             Some(Class(self.0))
         } else {
@@ -1028,7 +1028,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_import_expression(self, ast: &Ast<'_, B>) -> Option<ImportExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportExpression) {
             Some(ImportExpression(self.0))
         } else {
@@ -1037,7 +1037,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_await_expression(self, ast: &Ast<'_, B>) -> Option<AwaitExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::AwaitExpression) {
             Some(AwaitExpression(self.0))
         } else {
@@ -1046,7 +1046,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_yield_expression(self, ast: &Ast<'_, B>) -> Option<YieldExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::YieldExpression) {
             Some(YieldExpression(self.0))
         } else {
@@ -1055,7 +1055,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_private_identifier(self, ast: &Ast<'_, B>) -> Option<PrivateIdentifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::PrivateIdentifier) {
             Some(PrivateIdentifier(self.0))
         } else {
@@ -1064,7 +1064,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_ts_as_expression(self, ast: &Ast<'_, B>) -> Option<TsAsExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsAsExpression) {
             Some(TsAsExpression(self.0))
         } else {
@@ -1073,7 +1073,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_ts_satisfies_expression(self, ast: &Ast<'_, B>) -> Option<TsSatisfiesExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsSatisfiesExpression) {
             Some(TsSatisfiesExpression(self.0))
         } else {
@@ -1082,7 +1082,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_ts_type_assertion(self, ast: &Ast<'_, B>) -> Option<TsTypeAssertion<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeAssertion) {
             Some(TsTypeAssertion(self.0))
         } else {
@@ -1091,7 +1091,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_ts_non_null_expression(self, ast: &Ast<'_, B>) -> Option<TsNonNullExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNonNullExpression) {
             Some(TsNonNullExpression(self.0))
         } else {
@@ -1103,7 +1103,7 @@ impl<B> Expr<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsInstantiationExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsInstantiationExpression) {
             Some(TsInstantiationExpression(self.0))
         } else {
@@ -1112,7 +1112,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_jsx_element(self, ast: &Ast<'_, B>) -> Option<JsxElement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxElement) {
             Some(JsxElement(self.0))
         } else {
@@ -1121,7 +1121,7 @@ impl<B> Expr<B> {
     }
     #[inline]
     pub fn as_jsx_fragment(self, ast: &Ast<'_, B>) -> Option<JsxFragment<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxFragment) {
             Some(JsxFragment(self.0))
         } else {
@@ -1164,7 +1164,7 @@ impl<B> BindingPattern<B> {
     }
     #[inline]
     pub fn as_binding_identifier(self, ast: &Ast<'_, B>) -> Option<BindingIdentifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingIdentifier) {
             Some(BindingIdentifier(self.0))
         } else {
@@ -1176,7 +1176,7 @@ impl<B> BindingPattern<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<SimpleAssignmentTarget<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1193,7 +1193,7 @@ impl<B> BindingPattern<B> {
     }
     #[inline]
     pub fn as_assignment_pattern(self, ast: &Ast<'_, B>) -> Option<AssignmentPattern<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::AssignmentPattern) {
             Some(AssignmentPattern(self.0))
         } else {
@@ -1202,7 +1202,7 @@ impl<B> BindingPattern<B> {
     }
     #[inline]
     pub fn as_binding_rest_element(self, ast: &Ast<'_, B>) -> Option<BindingRestElement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingRestElement) {
             Some(BindingRestElement(self.0))
         } else {
@@ -1211,7 +1211,7 @@ impl<B> BindingPattern<B> {
     }
     #[inline]
     pub fn as_array_pattern(self, ast: &Ast<'_, B>) -> Option<ArrayPattern<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrayPattern) {
             Some(ArrayPattern(self.0))
         } else {
@@ -1220,7 +1220,7 @@ impl<B> BindingPattern<B> {
     }
     #[inline]
     pub fn as_object_pattern(self, ast: &Ast<'_, B>) -> Option<ObjectPattern<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectPattern) {
             Some(ObjectPattern(self.0))
         } else {
@@ -1254,7 +1254,7 @@ impl<B> AssignmentTarget<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<SimpleAssignmentTarget<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1271,7 +1271,7 @@ impl<B> AssignmentTarget<B> {
     }
     #[inline]
     pub fn as_array_assignment_target(self, ast: &Ast<'_, B>) -> Option<ArrayPattern<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrayPattern) {
             Some(ArrayPattern(self.0))
         } else {
@@ -1280,7 +1280,7 @@ impl<B> AssignmentTarget<B> {
     }
     #[inline]
     pub fn as_object_assignment_target(self, ast: &Ast<'_, B>) -> Option<ObjectPattern<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectPattern) {
             Some(ObjectPattern(self.0))
         } else {
@@ -1315,7 +1315,7 @@ impl<B> SimpleAssignmentTarget<B> {
     }
     #[inline]
     pub fn as_identifier_reference(self, ast: &Ast<'_, B>) -> Option<IdentifierReference<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierReference) {
             Some(IdentifierReference(self.0))
         } else {
@@ -1324,7 +1324,7 @@ impl<B> SimpleAssignmentTarget<B> {
     }
     #[inline]
     pub fn as_member_expression(self, ast: &Ast<'_, B>) -> Option<MemberExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::MemberExpression) {
             Some(MemberExpression(self.0))
         } else {
@@ -1333,7 +1333,7 @@ impl<B> SimpleAssignmentTarget<B> {
     }
     #[inline]
     pub fn as_ts_as_expression(self, ast: &Ast<'_, B>) -> Option<TsAsExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsAsExpression) {
             Some(TsAsExpression(self.0))
         } else {
@@ -1342,7 +1342,7 @@ impl<B> SimpleAssignmentTarget<B> {
     }
     #[inline]
     pub fn as_ts_satisfies_expression(self, ast: &Ast<'_, B>) -> Option<TsSatisfiesExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsSatisfiesExpression) {
             Some(TsSatisfiesExpression(self.0))
         } else {
@@ -1351,7 +1351,7 @@ impl<B> SimpleAssignmentTarget<B> {
     }
     #[inline]
     pub fn as_ts_type_assertion(self, ast: &Ast<'_, B>) -> Option<TsTypeAssertion<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeAssertion) {
             Some(TsTypeAssertion(self.0))
         } else {
@@ -1360,7 +1360,7 @@ impl<B> SimpleAssignmentTarget<B> {
     }
     #[inline]
     pub fn as_ts_non_null_expression(self, ast: &Ast<'_, B>) -> Option<TsNonNullExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNonNullExpression) {
             Some(TsNonNullExpression(self.0))
         } else {
@@ -1421,7 +1421,7 @@ impl<B> PropertyKey<B> {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_, B>) -> Option<IdentifierName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -1430,7 +1430,7 @@ impl<B> PropertyKey<B> {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1491,7 +1491,7 @@ impl<B> ModuleExportName<B> {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_, B>) -> Option<IdentifierName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -1500,7 +1500,7 @@ impl<B> ModuleExportName<B> {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_, B>) -> Option<StringLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -1561,7 +1561,7 @@ impl<B> Argument<B> {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1612,7 +1612,7 @@ impl<B> Argument<B> {
     }
     #[inline]
     pub fn as_spread_element(self, ast: &Ast<'_, B>) -> Option<SpreadElement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::SpreadElement) {
             Some(SpreadElement(self.0))
         } else {
@@ -1631,7 +1631,7 @@ impl<B> ObjectPropertyKind<B> {
     }
     #[inline]
     pub fn as_object_property(self, ast: &Ast<'_, B>) -> Option<ObjectProperty<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectProperty) {
             Some(ObjectProperty(self.0))
         } else {
@@ -1640,7 +1640,7 @@ impl<B> ObjectPropertyKind<B> {
     }
     #[inline]
     pub fn as_spread_element(self, ast: &Ast<'_, B>) -> Option<SpreadElement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::SpreadElement) {
             Some(SpreadElement(self.0))
         } else {
@@ -1701,7 +1701,7 @@ impl<B> ForStatementInit<B> {
     }
     #[inline]
     pub fn as_variable_declaration(self, ast: &Ast<'_, B>) -> Option<VariableDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::VariableDeclaration) {
             Some(VariableDeclaration(self.0))
         } else {
@@ -1710,7 +1710,7 @@ impl<B> ForStatementInit<B> {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1781,7 +1781,7 @@ impl<B> ForStatementLeft<B> {
     }
     #[inline]
     pub fn as_variable_declaration(self, ast: &Ast<'_, B>) -> Option<VariableDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::VariableDeclaration) {
             Some(VariableDeclaration(self.0))
         } else {
@@ -1790,7 +1790,7 @@ impl<B> ForStatementLeft<B> {
     }
     #[inline]
     pub fn as_assignment_target(self, ast: &Ast<'_, B>) -> Option<AssignmentTarget<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1861,7 +1861,7 @@ impl<B> ArrowFunctionBody<B> {
     }
     #[inline]
     pub fn as_function_body(self, ast: &Ast<'_, B>) -> Option<FunctionBody<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::FunctionBody) {
             Some(FunctionBody(self.0))
         } else {
@@ -1870,7 +1870,7 @@ impl<B> ArrowFunctionBody<B> {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -1931,7 +1931,7 @@ impl<B> FormalParameterItem<B> {
     }
     #[inline]
     pub fn as_formal_parameter(self, ast: &Ast<'_, B>) -> Option<FormalParameter<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::FormalParameter) {
             Some(FormalParameter(self.0))
         } else {
@@ -1940,7 +1940,7 @@ impl<B> FormalParameterItem<B> {
     }
     #[inline]
     pub fn as_ts_parameter_property(self, ast: &Ast<'_, B>) -> Option<TsParameterProperty<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsParameterProperty) {
             Some(TsParameterProperty(self.0))
         } else {
@@ -1963,7 +1963,7 @@ impl<B> FormalParameterPattern<B> {
     }
     #[inline]
     pub fn as_binding_identifier(self, ast: &Ast<'_, B>) -> Option<BindingIdentifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingIdentifier) {
             Some(BindingIdentifier(self.0))
         } else {
@@ -1972,7 +1972,7 @@ impl<B> FormalParameterPattern<B> {
     }
     #[inline]
     pub fn as_array_pattern(self, ast: &Ast<'_, B>) -> Option<ArrayPattern<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ArrayPattern) {
             Some(ArrayPattern(self.0))
         } else {
@@ -1981,7 +1981,7 @@ impl<B> FormalParameterPattern<B> {
     }
     #[inline]
     pub fn as_object_pattern(self, ast: &Ast<'_, B>) -> Option<ObjectPattern<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ObjectPattern) {
             Some(ObjectPattern(self.0))
         } else {
@@ -2012,7 +2012,7 @@ impl<B> ClassElement<B> {
     }
     #[inline]
     pub fn as_method_definition(self, ast: &Ast<'_, B>) -> Option<MethodDefinition<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::MethodDefinition) {
             Some(MethodDefinition(self.0))
         } else {
@@ -2021,7 +2021,7 @@ impl<B> ClassElement<B> {
     }
     #[inline]
     pub fn as_property_definition(self, ast: &Ast<'_, B>) -> Option<PropertyDefinition<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::PropertyDefinition) {
             Some(PropertyDefinition(self.0))
         } else {
@@ -2030,7 +2030,7 @@ impl<B> ClassElement<B> {
     }
     #[inline]
     pub fn as_static_block(self, ast: &Ast<'_, B>) -> Option<StaticBlock<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StaticBlock) {
             Some(StaticBlock(self.0))
         } else {
@@ -2039,7 +2039,7 @@ impl<B> ClassElement<B> {
     }
     #[inline]
     pub fn as_ts_method_definition(self, ast: &Ast<'_, B>) -> Option<TsMethodDefinition<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsMethodDefinition) {
             Some(TsMethodDefinition(self.0))
         } else {
@@ -2048,7 +2048,7 @@ impl<B> ClassElement<B> {
     }
     #[inline]
     pub fn as_ts_index_signature(self, ast: &Ast<'_, B>) -> Option<TsIndexSignature<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIndexSignature) {
             Some(TsIndexSignature(self.0))
         } else {
@@ -2071,7 +2071,7 @@ impl<B> ImportDeclarationSpecifier<B> {
     }
     #[inline]
     pub fn as_import_specifier(self, ast: &Ast<'_, B>) -> Option<ImportSpecifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportSpecifier) {
             Some(ImportSpecifier(self.0))
         } else {
@@ -2083,7 +2083,7 @@ impl<B> ImportDeclarationSpecifier<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<ImportDefaultSpecifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportDefaultSpecifier) {
             Some(ImportDefaultSpecifier(self.0))
         } else {
@@ -2095,7 +2095,7 @@ impl<B> ImportDeclarationSpecifier<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<ImportNamespaceSpecifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ImportNamespaceSpecifier) {
             Some(ImportNamespaceSpecifier(self.0))
         } else {
@@ -2106,7 +2106,7 @@ impl<B> ImportDeclarationSpecifier<B> {
 impl<B> ExportDefaultDeclarationKind<B> {
     #[inline]
     pub fn is_expr(self, ast: &Ast<'_, B>) -> bool {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => true,
             NodeKind::ThisExpression => true,
@@ -2159,7 +2159,7 @@ impl<B> ExportDefaultDeclarationKind<B> {
     }
     #[inline]
     pub fn is_function(self, ast: &Ast<'_, B>) -> bool {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if kind == NodeKind::Function {
             let function = Function(self.0);
             function.function_type(ast) == FunctionType::FunctionDeclaration
@@ -2169,7 +2169,7 @@ impl<B> ExportDefaultDeclarationKind<B> {
     }
     #[inline]
     pub fn is_class(self, ast: &Ast<'_, B>) -> bool {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if kind == NodeKind::Class {
             let class = Class(self.0);
             class.class_type(ast) == ClassType::ClassDeclaration
@@ -2179,17 +2179,17 @@ impl<B> ExportDefaultDeclarationKind<B> {
     }
     #[inline]
     pub fn is_ts_function(self, ast: &Ast<'_, B>) -> bool {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         matches!(kind, NodeKind::TsFunction)
     }
     #[inline]
     pub fn is_ts_interface_declaration(self, ast: &Ast<'_, B>) -> bool {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         matches!(kind, NodeKind::TsInterfaceDeclaration)
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if match kind {
             NodeKind::IdentifierReference => true,
             NodeKind::ThisExpression => true,
@@ -2246,7 +2246,7 @@ impl<B> ExportDefaultDeclarationKind<B> {
     }
     #[inline]
     pub fn as_function(self, ast: &Ast<'_, B>) -> Option<Function<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if if kind == NodeKind::Function {
             let function = Function(self.0);
             function.function_type(ast) == FunctionType::FunctionDeclaration
@@ -2260,7 +2260,7 @@ impl<B> ExportDefaultDeclarationKind<B> {
     }
     #[inline]
     pub fn as_class(self, ast: &Ast<'_, B>) -> Option<Class<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if if kind == NodeKind::Class {
             let class = Class(self.0);
             class.class_type(ast) == ClassType::ClassDeclaration
@@ -2274,7 +2274,7 @@ impl<B> ExportDefaultDeclarationKind<B> {
     }
     #[inline]
     pub fn as_ts_function(self, ast: &Ast<'_, B>) -> Option<TsFunction<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsFunction) {
             Some(TsFunction(self.0))
         } else {
@@ -2286,7 +2286,7 @@ impl<B> ExportDefaultDeclarationKind<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsInterfaceDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsInterfaceDeclaration) {
             Some(TsInterfaceDeclaration(self.0))
         } else {
@@ -2914,7 +2914,7 @@ impl<B> ArrayPattern<B> {
                 .array_pattern
                 .rest
         };
-        (raw != u32::MAX).then(|| BindingRestElement(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { BindingRestElement(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn elements<'a>(self, ast: &Ast<'a, B>) -> SubRange<Option<BindingPattern<B>>> {
@@ -2975,7 +2975,7 @@ impl<B> ObjectPattern<B> {
                 .object_pattern
                 .rest
         };
-        (raw != u32::MAX).then(|| BindingRestElement(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { BindingRestElement(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn properties<'a>(self, ast: &Ast<'a, B>) -> SubRange<BindingProperty<B>> {
@@ -3236,9 +3236,11 @@ impl<B> ConditionalExpression<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Expr(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Expr(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -3254,9 +3256,11 @@ impl<B> ConditionalExpression<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Expr(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Expr(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -3527,7 +3531,8 @@ impl<B> VariableDeclarator<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3546,7 +3551,7 @@ impl<B> VariableDeclarator<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3633,9 +3638,11 @@ impl<B> IfStatement<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Stmt(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Stmt(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -3653,7 +3660,7 @@ impl<B> IfStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Stmt(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Stmt(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3767,7 +3774,7 @@ impl<B> SwitchCase<B> {
     #[inline]
     pub fn test<'a>(self, ast: &Ast<'a, B>) -> Option<Expr<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).switch_case.test };
-        (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn consequent<'a>(self, ast: &Ast<'a, B>) -> SubRange<Stmt<B>> {
@@ -3824,7 +3831,7 @@ impl<B> ForStatement<B> {
                 .for_statement
                 .init
         };
-        (raw != u32::MAX).then(|| ForStatementInit(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { ForStatementInit(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn test<'a>(self, ast: &Ast<'a, B>) -> Option<Expr<B>> {
@@ -3841,7 +3848,7 @@ impl<B> ForStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3860,7 +3867,7 @@ impl<B> ForStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3877,9 +3884,11 @@ impl<B> ForStatement<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Stmt(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Stmt(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -3974,9 +3983,11 @@ impl<B> ForInStatement<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Expr(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Expr(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -3992,9 +4003,11 @@ impl<B> ForInStatement<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Stmt(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Stmt(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -4074,9 +4087,11 @@ impl<B> ForOfStatement<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Expr(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Expr(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -4092,9 +4107,11 @@ impl<B> ForOfStatement<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Stmt(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Stmt(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -4177,7 +4194,7 @@ impl<B> TryStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| CatchClause(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { CatchClause(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -4196,7 +4213,8 @@ impl<B> TryStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| BlockStatement(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { BlockStatement(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -4256,7 +4274,7 @@ impl<B> CatchClause<B> {
                 .catch_clause
                 .param
         };
-        (raw != u32::MAX).then(|| BindingPattern(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { BindingPattern(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeAnnotation<B>> {
@@ -4273,7 +4291,8 @@ impl<B> CatchClause<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -4290,9 +4309,11 @@ impl<B> CatchClause<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            BlockStatement(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                BlockStatement(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -4356,7 +4377,7 @@ impl<B> BreakStatement<B> {
                 .break_statement
                 .label
         };
-        (raw != u32::MAX).then(|| LabelIdentifier(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { LabelIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_label<'a>(self, ast: &mut Ast<'a, B>, label: Option<LabelIdentifier<B>>) {
@@ -4378,7 +4399,7 @@ impl<B> ContinueStatement<B> {
                 .continue_statement
                 .label
         };
-        (raw != u32::MAX).then(|| LabelIdentifier(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { LabelIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_label<'a>(self, ast: &mut Ast<'a, B>, label: Option<LabelIdentifier<B>>) {
@@ -4470,7 +4491,7 @@ impl<B> ReturnStatement<B> {
                 .return_statement
                 .argument
         };
-        (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_argument<'a>(self, ast: &mut Ast<'a, B>, argument: Option<Expr<B>>) {
@@ -4612,7 +4633,7 @@ impl<B> Class<B> {
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> Option<BindingIdentifier<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).class.id };
-        (raw != u32::MAX).then(|| BindingIdentifier(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn decorators<'a>(self, ast: &Ast<'a, B>) -> SubRange<Decorator<B>> {
@@ -4643,7 +4664,9 @@ impl<B> Class<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -4662,7 +4685,7 @@ impl<B> Class<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -4684,7 +4707,9 @@ impl<B> Class<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -4715,9 +4740,11 @@ impl<B> Class<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            ClassBody(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                ClassBody(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -4952,9 +4979,11 @@ impl<B> MethodDefinition<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            PropertyKey(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                PropertyKey(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -4970,9 +4999,11 @@ impl<B> MethodDefinition<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            Function(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                Function(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -5150,9 +5181,11 @@ impl<B> PropertyDefinition<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            PropertyKey(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                PropertyKey(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -5170,7 +5203,8 @@ impl<B> PropertyDefinition<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5189,7 +5223,7 @@ impl<B> PropertyDefinition<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5373,7 +5407,7 @@ impl<B> Function<B> {
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> Option<BindingIdentifier<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).function.id };
-        (raw != u32::MAX).then(|| BindingIdentifier(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
@@ -5390,7 +5424,9 @@ impl<B> Function<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -5409,7 +5445,8 @@ impl<B> Function<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5426,9 +5463,11 @@ impl<B> Function<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FormalParameters(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FormalParameters(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -5446,7 +5485,8 @@ impl<B> Function<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5463,9 +5503,11 @@ impl<B> Function<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FunctionBody(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FunctionBody(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -5840,7 +5882,7 @@ impl<B> FormalParameters<B> {
                 .formal_parameters
                 .rest
         };
-        (raw != u32::MAX).then(|| FormalParameterRest(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { FormalParameterRest(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn items<'a>(self, ast: &Ast<'a, B>) -> SubRange<FormalParameterItem<B>> {
@@ -5940,7 +5982,8 @@ impl<B> FormalParameter<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5959,7 +6002,7 @@ impl<B> FormalParameter<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -6084,7 +6127,8 @@ impl<B> FormalParameterRest<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -6339,7 +6383,8 @@ impl<B> ArrowFunctionExpression<B> {
                 .arrow_function_expression
                 .type_parameters
         };
-        (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn params<'a>(self, ast: &Ast<'a, B>) -> FormalParameters<B> {
@@ -6354,9 +6399,11 @@ impl<B> ArrowFunctionExpression<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FormalParameters(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FormalParameters(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -6374,7 +6421,8 @@ impl<B> ArrowFunctionExpression<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -6391,9 +6439,11 @@ impl<B> ArrowFunctionExpression<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            ArrowFunctionBody(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                ArrowFunctionBody(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -6602,7 +6652,9 @@ impl<B> CallExpression<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -6737,7 +6789,9 @@ impl<B> TaggedTemplateExpression<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -6754,9 +6808,11 @@ impl<B> TaggedTemplateExpression<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TemplateLiteral(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TemplateLiteral(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -6839,7 +6895,9 @@ impl<B> NewExpression<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -6948,7 +7006,7 @@ impl<B> YieldExpression<B> {
                 .yield_expression
                 .argument
         };
-        (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_delegate<'a>(self, ast: &mut Ast<'a, B>, delegate: bool) {
@@ -7045,7 +7103,7 @@ impl<B> ImportExpression<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -7441,7 +7499,7 @@ impl<B> ExportNamedDeclaration<B> {
                 .export_named_declaration
                 .declaration
         };
-        (raw != u32::MAX).then(|| Decl(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { Decl(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn specifiers<'a>(self, ast: &Ast<'a, B>) -> SubRange<ExportSpecifier<B>> {
@@ -7472,7 +7530,8 @@ impl<B> ExportNamedDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| StringLiteral(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { StringLiteral(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -7619,7 +7678,7 @@ impl<B> ExportAllDeclaration<B> {
                 .export_all_declaration
                 .exported
         };
-        (raw != u32::MAX).then(|| ModuleExportName(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { ModuleExportName(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn source<'a>(self, ast: &Ast<'a, B>) -> StringLiteral<B> {
@@ -7634,9 +7693,11 @@ impl<B> ExportAllDeclaration<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            StringLiteral(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                StringLiteral(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -7941,7 +8002,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_any_keyword(self, ast: &Ast<'_, B>) -> Option<TsAnyKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsAnyKeyword) {
             Some(TsAnyKeyword(self.0))
         } else {
@@ -7950,7 +8011,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_unknown_keyword(self, ast: &Ast<'_, B>) -> Option<TsUnknownKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsUnknownKeyword) {
             Some(TsUnknownKeyword(self.0))
         } else {
@@ -7959,7 +8020,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_never_keyword(self, ast: &Ast<'_, B>) -> Option<TsNeverKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNeverKeyword) {
             Some(TsNeverKeyword(self.0))
         } else {
@@ -7968,7 +8029,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_void_keyword(self, ast: &Ast<'_, B>) -> Option<TsVoidKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsVoidKeyword) {
             Some(TsVoidKeyword(self.0))
         } else {
@@ -7977,7 +8038,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_null_keyword(self, ast: &Ast<'_, B>) -> Option<TsNullKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNullKeyword) {
             Some(TsNullKeyword(self.0))
         } else {
@@ -7986,7 +8047,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_undefined_keyword(self, ast: &Ast<'_, B>) -> Option<TsUndefinedKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsUndefinedKeyword) {
             Some(TsUndefinedKeyword(self.0))
         } else {
@@ -7995,7 +8056,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_string_keyword(self, ast: &Ast<'_, B>) -> Option<TsStringKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsStringKeyword) {
             Some(TsStringKeyword(self.0))
         } else {
@@ -8004,7 +8065,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_number_keyword(self, ast: &Ast<'_, B>) -> Option<TsNumberKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNumberKeyword) {
             Some(TsNumberKeyword(self.0))
         } else {
@@ -8013,7 +8074,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_big_int_keyword(self, ast: &Ast<'_, B>) -> Option<TsBigIntKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsBigIntKeyword) {
             Some(TsBigIntKeyword(self.0))
         } else {
@@ -8022,7 +8083,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_boolean_keyword(self, ast: &Ast<'_, B>) -> Option<TsBooleanKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsBooleanKeyword) {
             Some(TsBooleanKeyword(self.0))
         } else {
@@ -8031,7 +8092,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_symbol_keyword(self, ast: &Ast<'_, B>) -> Option<TsSymbolKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsSymbolKeyword) {
             Some(TsSymbolKeyword(self.0))
         } else {
@@ -8040,7 +8101,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_object_keyword(self, ast: &Ast<'_, B>) -> Option<TsObjectKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsObjectKeyword) {
             Some(TsObjectKeyword(self.0))
         } else {
@@ -8049,7 +8110,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_intrinsic_keyword(self, ast: &Ast<'_, B>) -> Option<TsIntrinsicKeyword<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIntrinsicKeyword) {
             Some(TsIntrinsicKeyword(self.0))
         } else {
@@ -8058,7 +8119,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_this_type(self, ast: &Ast<'_, B>) -> Option<TsThisType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsThisType) {
             Some(TsThisType(self.0))
         } else {
@@ -8067,7 +8128,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_type_reference(self, ast: &Ast<'_, B>) -> Option<TsTypeReference<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeReference) {
             Some(TsTypeReference(self.0))
         } else {
@@ -8076,7 +8137,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_type_query(self, ast: &Ast<'_, B>) -> Option<TsTypeQuery<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeQuery) {
             Some(TsTypeQuery(self.0))
         } else {
@@ -8085,7 +8146,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_import_type(self, ast: &Ast<'_, B>) -> Option<TsImportType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsImportType) {
             Some(TsImportType(self.0))
         } else {
@@ -8094,7 +8155,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_literal_type(self, ast: &Ast<'_, B>) -> Option<TsLiteralType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsLiteralType) {
             Some(TsLiteralType(self.0))
         } else {
@@ -8103,7 +8164,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_template_literal_type(self, ast: &Ast<'_, B>) -> Option<TsTemplateLiteralType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTemplateLiteralType) {
             Some(TsTemplateLiteralType(self.0))
         } else {
@@ -8112,7 +8173,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_array_type(self, ast: &Ast<'_, B>) -> Option<TsArrayType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsArrayType) {
             Some(TsArrayType(self.0))
         } else {
@@ -8121,7 +8182,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_indexed_access_type(self, ast: &Ast<'_, B>) -> Option<TsIndexedAccessType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIndexedAccessType) {
             Some(TsIndexedAccessType(self.0))
         } else {
@@ -8130,7 +8191,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_tuple_type(self, ast: &Ast<'_, B>) -> Option<TsTupleType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTupleType) {
             Some(TsTupleType(self.0))
         } else {
@@ -8139,7 +8200,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_optional_type(self, ast: &Ast<'_, B>) -> Option<TsOptionalType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsOptionalType) {
             Some(TsOptionalType(self.0))
         } else {
@@ -8148,7 +8209,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_rest_type(self, ast: &Ast<'_, B>) -> Option<TsRestType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsRestType) {
             Some(TsRestType(self.0))
         } else {
@@ -8157,7 +8218,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_js_doc_nullable_type(self, ast: &Ast<'_, B>) -> Option<TsJsDocNullableType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsJsDocNullableType) {
             Some(TsJsDocNullableType(self.0))
         } else {
@@ -8169,7 +8230,7 @@ impl<B> TsType<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsJsDocNonNullableType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsJsDocNonNullableType) {
             Some(TsJsDocNonNullableType(self.0))
         } else {
@@ -8178,7 +8239,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_js_doc_unknown_type(self, ast: &Ast<'_, B>) -> Option<TsJsDocUnknownType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsJsDocUnknownType) {
             Some(TsJsDocUnknownType(self.0))
         } else {
@@ -8187,7 +8248,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_union_type(self, ast: &Ast<'_, B>) -> Option<TsUnionType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsUnionType) {
             Some(TsUnionType(self.0))
         } else {
@@ -8196,7 +8257,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_intersection_type(self, ast: &Ast<'_, B>) -> Option<TsIntersectionType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIntersectionType) {
             Some(TsIntersectionType(self.0))
         } else {
@@ -8205,7 +8266,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_conditional_type(self, ast: &Ast<'_, B>) -> Option<TsConditionalType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsConditionalType) {
             Some(TsConditionalType(self.0))
         } else {
@@ -8214,7 +8275,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_infer_type(self, ast: &Ast<'_, B>) -> Option<TsInferType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsInferType) {
             Some(TsInferType(self.0))
         } else {
@@ -8223,7 +8284,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_type_operator(self, ast: &Ast<'_, B>) -> Option<TsTypeOperator<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeOperator) {
             Some(TsTypeOperator(self.0))
         } else {
@@ -8232,7 +8293,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_parenthesized_type(self, ast: &Ast<'_, B>) -> Option<TsParenthesizedType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsParenthesizedType) {
             Some(TsParenthesizedType(self.0))
         } else {
@@ -8241,7 +8302,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_function_type(self, ast: &Ast<'_, B>) -> Option<TsFunctionType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsFunctionType) {
             Some(TsFunctionType(self.0))
         } else {
@@ -8250,7 +8311,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_constructor_type(self, ast: &Ast<'_, B>) -> Option<TsConstructorType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsConstructorType) {
             Some(TsConstructorType(self.0))
         } else {
@@ -8259,7 +8320,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_type_predicate(self, ast: &Ast<'_, B>) -> Option<TsTypePredicate<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypePredicate) {
             Some(TsTypePredicate(self.0))
         } else {
@@ -8268,7 +8329,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_type_literal(self, ast: &Ast<'_, B>) -> Option<TsTypeLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsTypeLiteral) {
             Some(TsTypeLiteral(self.0))
         } else {
@@ -8277,7 +8338,7 @@ impl<B> TsType<B> {
     }
     #[inline]
     pub fn as_ts_mapped_type(self, ast: &Ast<'_, B>) -> Option<TsMappedType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsMappedType) {
             Some(TsMappedType(self.0))
         } else {
@@ -8296,7 +8357,7 @@ impl<B> TsTypeName<B> {
     }
     #[inline]
     pub fn as_identifier_reference(self, ast: &Ast<'_, B>) -> Option<IdentifierReference<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierReference) {
             Some(IdentifierReference(self.0))
         } else {
@@ -8305,7 +8366,7 @@ impl<B> TsTypeName<B> {
     }
     #[inline]
     pub fn as_ts_qualified_name(self, ast: &Ast<'_, B>) -> Option<TsQualifiedName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsQualifiedName) {
             Some(TsQualifiedName(self.0))
         } else {
@@ -8336,7 +8397,7 @@ impl<B> TsQualifiedNameLeft<B> {
     }
     #[inline]
     pub fn as_identifier_reference(self, ast: &Ast<'_, B>) -> Option<IdentifierReference<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierReference) {
             Some(IdentifierReference(self.0))
         } else {
@@ -8345,7 +8406,7 @@ impl<B> TsQualifiedNameLeft<B> {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_, B>) -> Option<IdentifierName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -8354,7 +8415,7 @@ impl<B> TsQualifiedNameLeft<B> {
     }
     #[inline]
     pub fn as_binding_identifier(self, ast: &Ast<'_, B>) -> Option<BindingIdentifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingIdentifier) {
             Some(BindingIdentifier(self.0))
         } else {
@@ -8363,7 +8424,7 @@ impl<B> TsQualifiedNameLeft<B> {
     }
     #[inline]
     pub fn as_this_expression(self, ast: &Ast<'_, B>) -> Option<ThisExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ThisExpression) {
             Some(ThisExpression(self.0))
         } else {
@@ -8372,7 +8433,7 @@ impl<B> TsQualifiedNameLeft<B> {
     }
     #[inline]
     pub fn as_ts_qualified_name(self, ast: &Ast<'_, B>) -> Option<TsQualifiedName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsQualifiedName) {
             Some(TsQualifiedName(self.0))
         } else {
@@ -8391,7 +8452,7 @@ impl<B> TsImportTypeQualifier<B> {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_, B>) -> Option<IdentifierName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -8400,7 +8461,7 @@ impl<B> TsImportTypeQualifier<B> {
     }
     #[inline]
     pub fn as_ts_qualified_name(self, ast: &Ast<'_, B>) -> Option<TsQualifiedName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsQualifiedName) {
             Some(TsQualifiedName(self.0))
         } else {
@@ -8426,7 +8487,7 @@ impl<B> TsTypeQueryExprName<B> {
     }
     #[inline]
     pub fn as_ts_type_name(self, ast: &Ast<'_, B>) -> Option<TsTypeName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName
@@ -8438,7 +8499,7 @@ impl<B> TsTypeQueryExprName<B> {
     }
     #[inline]
     pub fn as_this_expression(self, ast: &Ast<'_, B>) -> Option<ThisExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::ThisExpression) {
             Some(ThisExpression(self.0))
         } else {
@@ -8447,7 +8508,7 @@ impl<B> TsTypeQueryExprName<B> {
     }
     #[inline]
     pub fn as_ts_import_type(self, ast: &Ast<'_, B>) -> Option<TsImportType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsImportType) {
             Some(TsImportType(self.0))
         } else {
@@ -8482,7 +8543,7 @@ impl<B> TsLiteral<B> {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_, B>) -> Option<StringLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -8491,7 +8552,7 @@ impl<B> TsLiteral<B> {
     }
     #[inline]
     pub fn as_numeric_literal(self, ast: &Ast<'_, B>) -> Option<NumericLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::NumericLiteral) {
             Some(NumericLiteral(self.0))
         } else {
@@ -8500,7 +8561,7 @@ impl<B> TsLiteral<B> {
     }
     #[inline]
     pub fn as_big_int_literal(self, ast: &Ast<'_, B>) -> Option<BigIntLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BigIntLiteral) {
             Some(BigIntLiteral(self.0))
         } else {
@@ -8509,7 +8570,7 @@ impl<B> TsLiteral<B> {
     }
     #[inline]
     pub fn as_boolean_literal(self, ast: &Ast<'_, B>) -> Option<BooleanLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BooleanLiteral) {
             Some(BooleanLiteral(self.0))
         } else {
@@ -8518,7 +8579,7 @@ impl<B> TsLiteral<B> {
     }
     #[inline]
     pub fn as_template_literal(self, ast: &Ast<'_, B>) -> Option<TemplateLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TemplateLiteral) {
             Some(TemplateLiteral(self.0))
         } else {
@@ -8527,7 +8588,7 @@ impl<B> TsLiteral<B> {
     }
     #[inline]
     pub fn as_unary_expression(self, ast: &Ast<'_, B>) -> Option<UnaryExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::UnaryExpression) {
             Some(UnaryExpression(self.0))
         } else {
@@ -8586,7 +8647,7 @@ impl<B> TsTupleElement<B> {
     }
     #[inline]
     pub fn as_ts_type(self, ast: &Ast<'_, B>) -> Option<TsType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::TsAnyKeyword
@@ -8635,7 +8696,7 @@ impl<B> TsTupleElement<B> {
     }
     #[inline]
     pub fn as_ts_named_tuple_member(self, ast: &Ast<'_, B>) -> Option<TsNamedTupleMember<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsNamedTupleMember) {
             Some(TsNamedTupleMember(self.0))
         } else {
@@ -8666,7 +8727,7 @@ impl<B> TsTypeElement<B> {
     }
     #[inline]
     pub fn as_ts_property_signature(self, ast: &Ast<'_, B>) -> Option<TsPropertySignature<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsPropertySignature) {
             Some(TsPropertySignature(self.0))
         } else {
@@ -8675,7 +8736,7 @@ impl<B> TsTypeElement<B> {
     }
     #[inline]
     pub fn as_ts_method_signature(self, ast: &Ast<'_, B>) -> Option<TsMethodSignature<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsMethodSignature) {
             Some(TsMethodSignature(self.0))
         } else {
@@ -8687,7 +8748,7 @@ impl<B> TsTypeElement<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsCallSignatureDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsCallSignatureDeclaration) {
             Some(TsCallSignatureDeclaration(self.0))
         } else {
@@ -8699,7 +8760,7 @@ impl<B> TsTypeElement<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsConstructSignatureDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsConstructSignatureDeclaration) {
             Some(TsConstructSignatureDeclaration(self.0))
         } else {
@@ -8708,7 +8769,7 @@ impl<B> TsTypeElement<B> {
     }
     #[inline]
     pub fn as_ts_index_signature(self, ast: &Ast<'_, B>) -> Option<TsIndexSignature<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsIndexSignature) {
             Some(TsIndexSignature(self.0))
         } else {
@@ -8727,7 +8788,7 @@ impl<B> TsTypePredicateName<B> {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_, B>) -> Option<IdentifierName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -8736,7 +8797,7 @@ impl<B> TsTypePredicateName<B> {
     }
     #[inline]
     pub fn as_ts_this_type(self, ast: &Ast<'_, B>) -> Option<TsThisType<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsThisType) {
             Some(TsThisType(self.0))
         } else {
@@ -8759,7 +8820,7 @@ impl<B> TsEnumMemberName<B> {
     }
     #[inline]
     pub fn as_identifier_name(self, ast: &Ast<'_, B>) -> Option<IdentifierName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::IdentifierName) {
             Some(IdentifierName(self.0))
         } else {
@@ -8768,7 +8829,7 @@ impl<B> TsEnumMemberName<B> {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_, B>) -> Option<StringLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -8777,7 +8838,7 @@ impl<B> TsEnumMemberName<B> {
     }
     #[inline]
     pub fn as_template_literal(self, ast: &Ast<'_, B>) -> Option<TemplateLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TemplateLiteral) {
             Some(TemplateLiteral(self.0))
         } else {
@@ -8800,7 +8861,7 @@ impl<B> TsModuleName<B> {
     }
     #[inline]
     pub fn as_binding_identifier(self, ast: &Ast<'_, B>) -> Option<BindingIdentifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::BindingIdentifier) {
             Some(BindingIdentifier(self.0))
         } else {
@@ -8809,7 +8870,7 @@ impl<B> TsModuleName<B> {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_, B>) -> Option<StringLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -8818,7 +8879,7 @@ impl<B> TsModuleName<B> {
     }
     #[inline]
     pub fn as_ts_qualified_name(self, ast: &Ast<'_, B>) -> Option<TsQualifiedName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsQualifiedName) {
             Some(TsQualifiedName(self.0))
         } else {
@@ -8837,7 +8898,7 @@ impl<B> TsModuleBody<B> {
     }
     #[inline]
     pub fn as_ts_module_block(self, ast: &Ast<'_, B>) -> Option<TsModuleBlock<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsModuleBlock) {
             Some(TsModuleBlock(self.0))
         } else {
@@ -8846,7 +8907,7 @@ impl<B> TsModuleBody<B> {
     }
     #[inline]
     pub fn as_ts_module_declaration(self, ast: &Ast<'_, B>) -> Option<TsModuleDeclaration<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsModuleDeclaration) {
             Some(TsModuleDeclaration(self.0))
         } else {
@@ -8868,7 +8929,7 @@ impl<B> TsModuleReference<B> {
     }
     #[inline]
     pub fn as_ts_type_name(self, ast: &Ast<'_, B>) -> Option<TsTypeName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName
@@ -8883,7 +8944,7 @@ impl<B> TsModuleReference<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<TsExternalModuleReference<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::TsExternalModuleReference) {
             Some(TsExternalModuleReference(self.0))
         } else {
@@ -8907,7 +8968,7 @@ impl<B> TsFunction<B> {
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> Option<BindingIdentifier<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).ts_function.id };
-        (raw != u32::MAX).then(|| BindingIdentifier(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
@@ -8924,7 +8985,9 @@ impl<B> TsFunction<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -8943,7 +9006,8 @@ impl<B> TsFunction<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -8960,9 +9024,11 @@ impl<B> TsFunction<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FormalParameters(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FormalParameters(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -8980,7 +9046,8 @@ impl<B> TsFunction<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9158,9 +9225,11 @@ impl<B> TsMethodDefinition<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            PropertyKey(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                PropertyKey(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -9176,9 +9245,11 @@ impl<B> TsMethodDefinition<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsFunction(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsFunction(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -9338,7 +9409,8 @@ impl<B> TsTypeReference<B> {
                 .ts_type_reference
                 .type_arguments
         };
-        (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterInstantiation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_type_name<'a>(self, ast: &mut Ast<'a, B>, type_name: TsTypeName<B>) {
@@ -9432,7 +9504,8 @@ impl<B> TsTypeQuery<B> {
                 .ts_type_query
                 .type_arguments
         };
-        (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterInstantiation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_expr_name<'a>(self, ast: &mut Ast<'a, B>, expr_name: TsTypeQueryExprName<B>) {
@@ -9487,7 +9560,7 @@ impl<B> TsImportType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9506,7 +9579,8 @@ impl<B> TsImportType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsImportTypeQualifier(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsImportTypeQualifier(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9525,7 +9599,9 @@ impl<B> TsImportType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -9644,7 +9720,7 @@ impl<B> TsTypeParameter<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9663,7 +9739,7 @@ impl<B> TsTypeParameter<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -10201,9 +10277,11 @@ impl<B> TsConditionalType<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsType(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsType(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -10219,9 +10297,11 @@ impl<B> TsConditionalType<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsType(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsType(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -10237,9 +10317,11 @@ impl<B> TsConditionalType<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsType(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsType(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -10400,7 +10482,8 @@ impl<B> TsFunctionType<B> {
                 .ts_function_type
                 .type_parameters
         };
-        (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn this_param<'a>(self, ast: &Ast<'a, B>) -> Option<TsThisParameter<B>> {
@@ -10417,7 +10500,8 @@ impl<B> TsFunctionType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -10434,9 +10518,11 @@ impl<B> TsFunctionType<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FormalParameters(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FormalParameters(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -10452,9 +10538,11 @@ impl<B> TsFunctionType<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsTypeAnnotation(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsTypeAnnotation(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -10540,7 +10628,8 @@ impl<B> TsConstructorType<B> {
                 .ts_constructor_type
                 .type_parameters
         };
-        (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn params<'a>(self, ast: &Ast<'a, B>) -> FormalParameters<B> {
@@ -10555,9 +10644,11 @@ impl<B> TsConstructorType<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FormalParameters(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FormalParameters(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -10573,9 +10664,11 @@ impl<B> TsConstructorType<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsTypeAnnotation(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsTypeAnnotation(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -10660,7 +10753,7 @@ impl<B> TsTypePredicate<B> {
                 .ts_type_predicate
                 .type_annotation
         };
-        (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_asserts<'a>(self, ast: &mut Ast<'a, B>, asserts: bool) {
@@ -10759,9 +10852,11 @@ impl<B> TsMappedType<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsType(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsType(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -10779,7 +10874,7 @@ impl<B> TsMappedType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -10798,7 +10893,7 @@ impl<B> TsMappedType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -10912,7 +11007,7 @@ impl<B> TsPropertySignature<B> {
                 .ts_property_signature
                 .type_annotation
         };
-        (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut Ast<'a, B>, computed: bool) {
@@ -10998,7 +11093,9 @@ impl<B> TsMethodSignature<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -11017,7 +11114,8 @@ impl<B> TsMethodSignature<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11034,9 +11132,11 @@ impl<B> TsMethodSignature<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FormalParameters(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FormalParameters(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -11054,7 +11154,8 @@ impl<B> TsMethodSignature<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11175,7 +11276,8 @@ impl<B> TsCallSignatureDeclaration<B> {
                 .ts_call_signature_declaration
                 .type_parameters
         };
-        (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn this_param<'a>(self, ast: &Ast<'a, B>) -> Option<TsThisParameter<B>> {
@@ -11192,7 +11294,8 @@ impl<B> TsCallSignatureDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11209,9 +11312,11 @@ impl<B> TsCallSignatureDeclaration<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FormalParameters(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FormalParameters(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -11229,7 +11334,8 @@ impl<B> TsCallSignatureDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11317,7 +11423,8 @@ impl<B> TsConstructSignatureDeclaration<B> {
                 .ts_construct_signature_declaration
                 .type_parameters
         };
-        (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn params<'a>(self, ast: &Ast<'a, B>) -> FormalParameters<B> {
@@ -11332,9 +11439,11 @@ impl<B> TsConstructSignatureDeclaration<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            FormalParameters(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                FormalParameters(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -11352,7 +11461,8 @@ impl<B> TsConstructSignatureDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11530,7 +11640,9 @@ impl<B> TsTypeAliasDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -11547,9 +11659,11 @@ impl<B> TsTypeAliasDeclaration<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsType(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsType(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -11641,7 +11755,9 @@ impl<B> TsInterfaceDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -11672,9 +11788,11 @@ impl<B> TsInterfaceDeclaration<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            TsInterfaceBody(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                TsInterfaceBody(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -11797,7 +11915,8 @@ impl<B> TsInterfaceHeritage<B> {
                 .ts_interface_heritage
                 .type_arguments
         };
-        (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterInstantiation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -11845,7 +11964,8 @@ impl<B> TsClassImplements<B> {
                 .ts_class_implements
                 .type_arguments
         };
-        (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+        (raw != u32::MAX)
+            .then(|| unsafe { TsTypeParameterInstantiation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -11982,7 +12102,7 @@ impl<B> TsEnumMember<B> {
                 .ts_enum_member
                 .initializer
         };
-        (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut Ast<'a, B>, computed: bool) {
@@ -12050,7 +12170,8 @@ impl<B> TsModuleDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeLiteral(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { TsTypeLiteral(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -12069,7 +12190,7 @@ impl<B> TsModuleDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsModuleBody(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe { TsModuleBody(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -12356,7 +12477,7 @@ impl<B> TsThisParameter<B> {
                 .ts_this_parameter
                 .type_annotation
         };
-        (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_type_annotation<'a>(
@@ -12785,7 +12906,7 @@ impl<B> JsxElementName<B> {
     }
     #[inline]
     pub fn as_jsx_identifier(self, ast: &Ast<'_, B>) -> Option<JsxIdentifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxIdentifier) {
             Some(JsxIdentifier(self.0))
         } else {
@@ -12794,7 +12915,7 @@ impl<B> JsxElementName<B> {
     }
     #[inline]
     pub fn as_jsx_namespaced_name(self, ast: &Ast<'_, B>) -> Option<JsxNamespacedName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxNamespacedName) {
             Some(JsxNamespacedName(self.0))
         } else {
@@ -12803,7 +12924,7 @@ impl<B> JsxElementName<B> {
     }
     #[inline]
     pub fn as_jsx_member_expression(self, ast: &Ast<'_, B>) -> Option<JsxMemberExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxMemberExpression) {
             Some(JsxMemberExpression(self.0))
         } else {
@@ -12822,7 +12943,7 @@ impl<B> JsxMemberExpressionObject<B> {
     }
     #[inline]
     pub fn as_jsx_identifier(self, ast: &Ast<'_, B>) -> Option<JsxIdentifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxIdentifier) {
             Some(JsxIdentifier(self.0))
         } else {
@@ -12831,7 +12952,7 @@ impl<B> JsxMemberExpressionObject<B> {
     }
     #[inline]
     pub fn as_jsx_member_expression(self, ast: &Ast<'_, B>) -> Option<JsxMemberExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxMemberExpression) {
             Some(JsxMemberExpression(self.0))
         } else {
@@ -12850,7 +12971,7 @@ impl<B> JsxAttributeName<B> {
     }
     #[inline]
     pub fn as_jsx_identifier(self, ast: &Ast<'_, B>) -> Option<JsxIdentifier<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxIdentifier) {
             Some(JsxIdentifier(self.0))
         } else {
@@ -12859,7 +12980,7 @@ impl<B> JsxAttributeName<B> {
     }
     #[inline]
     pub fn as_jsx_namespaced_name(self, ast: &Ast<'_, B>) -> Option<JsxNamespacedName<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxNamespacedName) {
             Some(JsxNamespacedName(self.0))
         } else {
@@ -12878,7 +12999,7 @@ impl<B> JsxAttributeItem<B> {
     }
     #[inline]
     pub fn as_jsx_attribute(self, ast: &Ast<'_, B>) -> Option<JsxAttribute<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxAttribute) {
             Some(JsxAttribute(self.0))
         } else {
@@ -12887,7 +13008,7 @@ impl<B> JsxAttributeItem<B> {
     }
     #[inline]
     pub fn as_jsx_spread_attribute(self, ast: &Ast<'_, B>) -> Option<JsxSpreadAttribute<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxSpreadAttribute) {
             Some(JsxSpreadAttribute(self.0))
         } else {
@@ -12914,7 +13035,7 @@ impl<B> JsxAttributeValue<B> {
     }
     #[inline]
     pub fn as_string_literal(self, ast: &Ast<'_, B>) -> Option<StringLiteral<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::StringLiteral) {
             Some(StringLiteral(self.0))
         } else {
@@ -12926,7 +13047,7 @@ impl<B> JsxAttributeValue<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<JsxExpressionContainer<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxExpressionContainer) {
             Some(JsxExpressionContainer(self.0))
         } else {
@@ -12935,7 +13056,7 @@ impl<B> JsxAttributeValue<B> {
     }
     #[inline]
     pub fn as_jsx_element(self, ast: &Ast<'_, B>) -> Option<JsxElement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxElement) {
             Some(JsxElement(self.0))
         } else {
@@ -12944,7 +13065,7 @@ impl<B> JsxAttributeValue<B> {
     }
     #[inline]
     pub fn as_jsx_fragment(self, ast: &Ast<'_, B>) -> Option<JsxFragment<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxFragment) {
             Some(JsxFragment(self.0))
         } else {
@@ -13005,7 +13126,7 @@ impl<B> JsxExpression<B> {
     }
     #[inline]
     pub fn as_expr(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(
             kind,
             NodeKind::IdentifierReference
@@ -13056,7 +13177,7 @@ impl<B> JsxExpression<B> {
     }
     #[inline]
     pub fn as_jsx_empty_expression(self, ast: &Ast<'_, B>) -> Option<JsxEmptyExpression<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxEmptyExpression) {
             Some(JsxEmptyExpression(self.0))
         } else {
@@ -13087,7 +13208,7 @@ impl<B> JsxChild<B> {
     }
     #[inline]
     pub fn as_jsx_text(self, ast: &Ast<'_, B>) -> Option<JsxText<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxText) {
             Some(JsxText(self.0))
         } else {
@@ -13099,7 +13220,7 @@ impl<B> JsxChild<B> {
         self,
         ast: &Ast<'_, B>,
     ) -> Option<JsxExpressionContainer<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxExpressionContainer) {
             Some(JsxExpressionContainer(self.0))
         } else {
@@ -13108,7 +13229,7 @@ impl<B> JsxChild<B> {
     }
     #[inline]
     pub fn as_jsx_spread_child(self, ast: &Ast<'_, B>) -> Option<JsxSpreadChild<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxSpreadChild) {
             Some(JsxSpreadChild(self.0))
         } else {
@@ -13117,7 +13238,7 @@ impl<B> JsxChild<B> {
     }
     #[inline]
     pub fn as_jsx_element(self, ast: &Ast<'_, B>) -> Option<JsxElement<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxElement) {
             Some(JsxElement(self.0))
         } else {
@@ -13126,7 +13247,7 @@ impl<B> JsxChild<B> {
     }
     #[inline]
     pub fn as_jsx_fragment(self, ast: &Ast<'_, B>) -> Option<JsxFragment<B>> {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { ast.node_kind_unchecked(self.0) };
         if matches!(kind, NodeKind::JsxFragment) {
             Some(JsxFragment(self.0))
         } else {
@@ -13177,7 +13298,8 @@ impl<B> JsxElement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| JsxClosingElement(NodeId::new(raw)))
+                (raw != u32::MAX)
+                    .then(|| unsafe { JsxClosingElement(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -13272,7 +13394,9 @@ impl<B> JsxOpeningElement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
+                (raw != u32::MAX).then(|| unsafe {
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
+                })
             }
         }
     }
@@ -13418,9 +13542,11 @@ impl<B> JsxFragment<B> {
         debug_assert!(offset < ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
-            JsxClosingFragment(NodeId::new(
-                (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-            ))
+            unsafe {
+                JsxClosingFragment(__private::node_id_from_raw(
+                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
+                ))
+            }
         }
     }
     #[inline]
@@ -13617,7 +13743,7 @@ impl<B> JsxAttribute<B> {
                 .jsx_attribute
                 .value
         };
-        (raw != u32::MAX).then(|| JsxAttributeValue(NodeId::new(raw)))
+        (raw != u32::MAX).then(|| unsafe { JsxAttributeValue(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_name<'a>(self, ast: &mut Ast<'a, B>, name: JsxAttributeName<B>) {
