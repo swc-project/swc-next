@@ -4998,6 +4998,10 @@ impl<'a> SymbolTracker<'a> {
         let scope_maps = &self.scope_maps;
         let symbols = &self.symbols;
 
+        // All bindings are final here. Repeated reads in a binding scope
+        // (including empty child scopes) can reuse the entire lookup, even
+        // when it reached an outer binding or found no binding at all.
+        let mut recent = [None; 64];
         for reference in &mut self.references {
             debug_assert!(matches!(
                 reference.flags.space,
@@ -5015,29 +5019,39 @@ impl<'a> SymbolTracker<'a> {
                 let jump = jumps[reference.scope.index()];
                 if let Some(first) = jump.effective {
                     let hash = FxBuildHasher.hash_one(name);
-                    if let Some((_, &sym)) = scope_maps[first]
-                        .raw_entry()
-                        .from_hash(hash, |candidate| *candidate == name)
+                    let index = (hash as usize ^ first.index()) & (recent.len() - 1);
+                    if let Some((scope, key, result)) = recent[index]
+                        && first == scope
+                        && name == key
                     {
-                        Some(sym)
-                    } else if let Some(mut current) = jump.next {
-                        let mut found = None;
-                        loop {
-                            if let Some((_, &sym)) = scope_maps[current]
-                                .raw_entry()
-                                .from_hash(hash, |candidate| *candidate == name)
-                            {
-                                found = Some(sym);
-                                break;
-                            }
-                            let Some(next) = jumps[current.index()].next else {
-                                break;
-                            };
-                            current = next;
-                        }
-                        found
+                        result
                     } else {
-                        None
+                        let result = if let Some((_, &sym)) = scope_maps[first]
+                            .raw_entry()
+                            .from_hash(hash, |candidate| *candidate == name)
+                        {
+                            Some(sym)
+                        } else if let Some(mut current) = jump.next {
+                            let mut found = None;
+                            loop {
+                                if let Some((_, &sym)) = scope_maps[current]
+                                    .raw_entry()
+                                    .from_hash(hash, |candidate| *candidate == name)
+                                {
+                                    found = Some(sym);
+                                    break;
+                                }
+                                let Some(next) = jumps[current.index()].next else {
+                                    break;
+                                };
+                                current = next;
+                            }
+                            found
+                        } else {
+                            None
+                        };
+                        recent[index] = Some((first, name, result));
+                        result
                     }
                 } else {
                     None
