@@ -331,7 +331,8 @@ pub(super) fn return_undefined(ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
 /// The items of a sequence before the conditional expression join the
 /// test. Not for an async generator; see `Compressor::async_generator`.
 pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
-    let last = ast.get_node_in_sub_range(list.iter().next_back()?);
+    let slot = list.iter().next_back()?;
+    let last = ast.get_node_in_sub_range(slot);
     let StmtData::ReturnStatement(statement) = ast.stmt_data(last) else {
         return None;
     };
@@ -365,13 +366,8 @@ pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Optio
     let test = statements::sequence(ast, &items);
     let returned = ast.stmt_return_statement(span, Some(value));
     let replacement = ast.stmt_if_statement(span, test, returned, None);
-    let statements: Vec<_> = list
-        .iter()
-        .map(|id| ast.get_node_in_sub_range(id))
-        .take(list.len() - 1)
-        .chain([replacement])
-        .collect();
-    Some(ast.add_sub_range(statements))
+    list.replace_slot(ast, slot, replacement);
+    Some(list)
 }
 
 /// Builds `left && right` for `&&` or `||`. A right operand with the same
