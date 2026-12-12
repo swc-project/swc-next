@@ -604,7 +604,7 @@ pub(super) fn has_unlabeled_switch_break(ast: &Ast<'_>, statements: SubRange<Stm
         .any(|id| stmt_has_unlabeled_switch_break(ast, ast.get_node_in_sub_range(id)))
 }
 
-fn stmt_has_unlabeled_switch_break(ast: &Ast<'_>, statement: Stmt) -> bool {
+pub(super) fn stmt_has_unlabeled_switch_break(ast: &Ast<'_>, statement: Stmt) -> bool {
     match ast.stmt_data(statement) {
         StmtData::BreakStatement(stmt) => stmt.label(ast).is_none(),
         StmtData::BlockStatement(block) => has_unlabeled_switch_break(ast, block.body(ast)),
