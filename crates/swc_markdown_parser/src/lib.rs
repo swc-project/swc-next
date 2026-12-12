@@ -1734,6 +1734,20 @@ mod tests {
                 BlockKind::BlockQuote(_)
             ));
 
+            let doc = parse_with_options("[^n]: One\n  \n    two", options);
+            assert_eq!(footnote_blocks(&doc, "n").len(), 3);
+            assert_eq!(doc.blocks.len(), 1);
+
+            let doc = parse_with_options("[^n]: ```\n  \n    \n      \n    ```", options);
+            let [code] = footnote_blocks(&doc, "n") else {
+                panic!();
+            };
+            let BlockKind::Fence(fence) = &code.kind else {
+                panic!();
+            };
+            assert!(fence.closing.is_some());
+            assert_eq!(fence.code.value, "  \n\n  ");
+
             let doc = parse_with_options("[^abc🙂]: -\tItem\n      > Quote", options);
             let [list, quote] = footnote_blocks(&doc, "abc🙂") else {
                 panic!();

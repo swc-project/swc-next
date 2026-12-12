@@ -12,8 +12,29 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         label: Span,
         blocks: &[Block],
+        lines: &[SourceLine],
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
+        // A short blank can end the definition in other renderers. Keep its
+        // original layout so content stays on the same side of that boundary.
+        if lines.iter().skip(1).any(|line| {
+            !line.raw.is_empty()
+                && self.text(line.content).trim_matches([' ', '\t']).is_empty()
+                && line.indent(self.document.source) < 4
+        }) {
+            for (index, line) in lines.iter().enumerate() {
+                if index != 0 {
+                    writer.literal_line_with_indent();
+                }
+                if line.content.is_empty() && line.virtual_spaces == 0 {
+                    writer.trim();
+                } else {
+                    writer.text(&"    "[..usize::from(line.virtual_spaces)]);
+                    writer.text(self.text(line.content));
+                }
+            }
+            return Ok(());
+        }
         writer.text("[^");
         writer.text(self.text(label));
         writer.text("]:");
@@ -129,7 +150,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     if extended {
                         writer.literal_line_with_indent();
                     } else {
-                        writer.hard_line();
+                        self.blank_line(writer);
                     }
                 }
             }

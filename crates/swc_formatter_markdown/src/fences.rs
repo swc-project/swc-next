@@ -196,36 +196,22 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut previous = None;
         for line in lines {
             if fenced || previous.is_some() {
-                self.line_before_code(writer, previous.unwrap_or_default(), line);
+                self.line_after_code(writer, previous.unwrap_or_default());
             }
             writer.text_copied(line);
             previous = Some(line);
         }
         if fenced {
-            line_after_code(writer, previous.unwrap_or_default());
+            self.line_after_code(writer, previous.unwrap_or_default());
         }
     }
 
-    fn line_before_code(&self, writer: &mut Writer<'a>, previous: &str, line: &str) {
-        let indent = self.blank_code_indent;
-        // The parser keeps the footnote columns on a whitespace-only row. Its
-        // cooked value already includes those columns, so replay only the other prefixes.
-        if indent.scopes != 0 && !line.is_empty() && line.bytes().all(|b| matches!(b, b' ' | b'\t'))
-        {
-            indent.without_footnote_prefixes(writer, |writer| line_after_code(writer, previous));
+    fn line_after_code(&self, writer: &mut Writer<'_>, previous: &str) {
+        if previous.is_empty() {
+            self.blank_line(writer);
         } else {
-            line_after_code(writer, previous);
+            writer.literal_line_with_indent();
         }
-    }
-}
-
-// Empty logical lines have no padding of their own. Preserve trailing whitespace
-// that belongs to the preceding code line.
-fn line_after_code(writer: &mut Writer<'_>, previous: &str) {
-    if previous.is_empty() {
-        writer.hard_line();
-    } else {
-        writer.literal_line_with_indent();
     }
 }
 

@@ -274,10 +274,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
                 writer.literal_line_with_indent();
                 if blank {
-                    if !quote_prefix.is_empty() {
-                        writer.text(&quote_prefix[..quote_prefix.len() - 1]);
+                    if let Some(marker) = quote_prefix.strip_suffix(' ') {
+                        writer.text(marker);
                     }
-                    writer.hard_line();
+                    self.blank_line(writer);
                 }
             }
 
@@ -475,7 +475,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 write_source_lines(writer, &block.logical_text(self.document.source, span));
             }
             BlockKind::Extension(BlockExtension::Footnote { label, blocks }) => {
-                self.footnote(*label, blocks, writer)?;
+                self.footnote(*label, blocks, &block.lines, writer)?;
             }
             BlockKind::Extension(BlockExtension::Math { meta, body, .. }) => {
                 let continuation = match container {
@@ -663,7 +663,7 @@ impl<'a> Formatter<'a, '_, '_> {
             if let Some(marker) = quote_prefix.strip_suffix(' ') {
                 writer.text(marker);
             }
-            writer.hard_line();
+            self.blank_line(writer);
         }
         if !replay_prefix && !omit_prefix {
             writer.text(quote_prefix);
