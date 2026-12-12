@@ -3864,6 +3864,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_ecma_parser_v2"
+version = "0.0.0"
+dependencies = [
+ "swc_next_ecma_ast",
+]
+
+[[package]]
 name = "swc_next_ecma_semantic"
 version = "0.10.1"
 dependencies = [
