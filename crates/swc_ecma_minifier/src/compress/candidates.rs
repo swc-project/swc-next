@@ -1217,28 +1217,43 @@ impl Candidates {
         }
         if options.conditionals && options.reduce_funcs {
             for symbol in reduction.moved.pending_symbols() {
-                if reduction.alias_targets.contains(symbol) {
-                    let mut uses = reduction.post_alias_live_uses(&semantic, symbol);
-                    if let (Some((a, _)), Some((b, _)), None) =
-                        (uses.next(), uses.next(), uses.next())
-                    {
-                        candidates
-                            .two_use_functions
-                            .insert(semantic.reference(a).node);
-                        candidates
-                            .two_use_functions
-                            .insert(semantic.reference(b).node);
-                    }
+                let info = semantic.symbol(symbol);
+                let own_extent = if info.flags.contains(SymbolFlags::FUNCTION)
+                    && !info.flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                {
+                    let decl = semantic.declaration(info.declaration);
+                    declarations
+                        .function(symbol, decl.node)
+                        .map(|function| order.extent(function.node_id()))
                 } else {
-                    let mut uses = reduction.live_uses(&semantic, symbol);
-                    if let (Some(a), Some(b), None) = (uses.next(), uses.next(), uses.next()) {
-                        candidates
-                            .two_use_functions
-                            .insert(semantic.reference(a).node);
-                        candidates
-                            .two_use_functions
-                            .insert(semantic.reference(b).node);
-                    }
+                    None
+                };
+                // Self-references inside the function, including reads
+                // redirected there from eliminated aliases, do not count.
+                let outside = |id: swc_next_ecma_semantic::ReferenceId| {
+                    own_extent.is_none_or(|extent| {
+                        !extent.contains(order.extent(semantic.reference(id).node))
+                    })
+                };
+                let (a, b, c) = if reduction.alias_targets.contains(symbol) {
+                    let mut uses = reduction
+                        .post_alias_live_uses(&semantic, symbol)
+                        .map(|(id, _)| id)
+                        .filter(|&id| outside(id));
+                    (uses.next(), uses.next(), uses.next())
+                } else {
+                    let mut uses = reduction
+                        .live_uses(&semantic, symbol)
+                        .filter(|&id| outside(id));
+                    (uses.next(), uses.next(), uses.next())
+                };
+                if let (Some(a), Some(b), None) = (a, b, c) {
+                    candidates
+                        .two_use_functions
+                        .insert(semantic.reference(a).node);
+                    candidates
+                        .two_use_functions
+                        .insert(semantic.reference(b).node);
                 }
             }
         }

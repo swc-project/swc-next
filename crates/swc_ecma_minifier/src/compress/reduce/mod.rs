@@ -58,7 +58,7 @@ use self::{
 };
 use super::{
     ScopeInfo,
-    inline::{LiveUses, MoveDecisionState, MovedFunctions},
+    inline::{MoveDecisionState, MovedFunctions},
     order::{Extent, TreeOrder},
     parameters,
     value::Value,
@@ -763,14 +763,7 @@ impl Reduction {
             ast,
             context,
             declarations,
-            &|symbol| {
-                let mut uses = self.live_uses(context.semantic, symbol);
-                match (uses.next(), uses.next()) {
-                    (None, _) => LiveUses::None,
-                    (Some(id), None) => LiveUses::One(id),
-                    _ => LiveUses::Many,
-                }
-            },
+            &|id| self.is_removed(id),
             &|symbol| {
                 self.lost_uses
                     .as_ref()

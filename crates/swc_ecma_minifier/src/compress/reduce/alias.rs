@@ -637,10 +637,11 @@ impl Reduction {
             if scope.kind == ScopeKind::With || (has_dynamic && context.dynamic.shadows(current)) {
                 return true;
             }
-            // A moved function declaration that keeps its name becomes a named
-            // function expression whose name binds inside its own scope.
+            // A moved function declaration that keeps its name (with
+            // `keep_fn_names` or live self-references) becomes a named function
+            // expression whose name binds inside its own scope.
             if scope.kind == ScopeKind::Function
-                && context.options.keep_fn_names
+                && (context.options.keep_fn_names || self.moved.recursive.contains(scope.node))
                 && self.moved.declarations.contains(scope.node)
                 && let NodeKindData::Function(function) = ast.kind_data(scope.node)
                 && let Some(binding) = function.id(ast)
@@ -1008,7 +1009,7 @@ mod tests {
         );
         assert_eq!(
             out,
-            "function m(ctx){function walk(x){return x&&walk(x.next)}ctx.s([\"walk\",walk])}"
+            "function m(ctx){ctx.s([\"walk\",function walk(x){return x&&walk(x.next)}])}"
         );
 
         let out = compress_mangled(
@@ -1149,6 +1150,12 @@ mod tests {
             "function m(ctx){var a=ctx.i(1);var b=a;function h(){return b}use(a);{let a=ctx.i(2);use(a);return[a,h]}}",
         );
         assert!(out.contains("b=a") && out.contains("return b"));
+
+        // A moved recursive function keeps its name, which binds inside it.
+        let out = compress(
+            "function m(ctx){var x=ctx.i(1);var b=x;function g(){function x(n){return n>0?x(n-1)+b.f:0}return x(ctx.k)}return[x,g]}",
+        );
+        assert!(out.contains("b=x") && out.contains("b.f"));
     }
 
     #[test]
