@@ -169,6 +169,9 @@ pub(super) const ARRAY_INDEX: usize = 1;
 /// The index of `Math` in [`stable_global_index`].
 pub(super) const MATH_INDEX: usize = 2;
 
+/// The index of `Number` in [`stable_global_index`].
+pub(super) const NUMBER_INDEX: usize = 4;
+
 /// The index of `String` in [`stable_global_index`].
 pub(super) const STRING_INDEX: usize = 5;
 
@@ -189,8 +192,8 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
         b"Array" => 1,
         b"Math" => MATH_INDEX,
         b"JSON" => 3,
-        b"Number" => 4,
-        b"String" => 5,
+        b"Number" => NUMBER_INDEX,
+        b"String" => STRING_INDEX,
         b"Symbol" => 6,
         b"Reflect" => 7,
         b"Promise" => 8,

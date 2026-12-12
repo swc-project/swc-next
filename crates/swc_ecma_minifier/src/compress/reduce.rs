@@ -766,10 +766,10 @@ impl Scan<'_, '_> {
         }
     }
 
-    /// Treats `globalThis.Math` or `globalThis.String` as a write to that
-    /// global unless it only names the object of another member, as the
-    /// namespace is otherwise stored or passed on and can be modified through
-    /// that alias.
+    /// Treats `globalThis.Math`, `globalThis.Number`, or `globalThis.String`
+    /// as a write to that global unless it only names the object of another
+    /// member, as the namespace is otherwise stored or passed on and can be
+    /// modified through that alias.
     #[inline]
     fn track_global_namespace(&mut self, member: MemberExpression) {
         let ast = self.ast;
@@ -777,6 +777,9 @@ impl Scan<'_, '_> {
             match super::calls::property_name(ast, member) {
                 Some("Math") => {
                     self.declarations.patched_globals |= 1 << super::collapse::MATH_INDEX;
+                }
+                Some("Number") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::NUMBER_INDEX;
                 }
                 Some("String") => {
                     self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;

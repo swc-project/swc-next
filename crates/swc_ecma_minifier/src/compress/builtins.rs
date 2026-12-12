@@ -1983,6 +1983,24 @@ mod tests {
             "function f(){return Number.isNaN(0/0)}Number.isNaN=x;"
         );
 
+        let input = "globalThis.Number.isNaN=()=>false;function f(){return Number.isNaN(0/0)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return Number.isNaN(0/0)}globalThis.Number.isNaN=()=>!1;"
+        );
+
+        let input = "const N=globalThis.Number;N.isNaN=x;function f(){return Number.isNaN(0/0)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return Number.isNaN(0/0)}let N=globalThis.Number;N.isNaN=x;"
+        );
+
+        let input = "function patch(N){N.isNaN=()=>false}patch(globalThis.Number);console.log(Number.isNaN(0/0))";
+        assert_eq!(
+            minify(input),
+            "function patch(N){N.isNaN=()=>!1}patch(globalThis.Number),console.log(Number.isNaN(0/0));"
+        );
+
         assert_eq!(
             minify("function f(parseInt){return parseInt('10')}"),
             "function f(parseInt){return parseInt(\"10\")}"

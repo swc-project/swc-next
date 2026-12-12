@@ -825,8 +825,10 @@ impl Candidates {
         }
         candidates.string_prototype_used =
             declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
-        let mut number_static_safe =
-            dynamic.is_empty() && written_constructors & (1u32 << builtins::NUMBER) == 0;
+        let mut number_static_safe = declarations.patched_globals & (1 << collapse::NUMBER_INDEX)
+            == 0
+            && dynamic.is_empty()
+            && written_constructors & (1u32 << builtins::NUMBER) == 0;
         let mut string_static_safe = !candidates.string_prototype_used
             && dynamic.is_empty()
             && written_constructors & (1u32 << builtins::STRING) == 0;
