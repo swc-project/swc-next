@@ -1318,7 +1318,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         let mut lines = source.split('\n');
         self.text.push_str(lines.next().unwrap_or_default());
         for line in lines {
-            self.text.push_str(ending.as_str());
+            ending.write_to(&mut self.text);
             self.text.push_str(line);
         }
     }
@@ -1367,7 +1367,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
     fn literal_line(&mut self, indent: M::State, options: PrintOptions, mode: Mode) {
         self.write_indent(options);
         self.view.invalidate_line(mode);
-        self.text.push_str(options.line_ending.as_str());
+        options.line_ending.write_to(&mut self.text);
         self.view.column = self.model.width(indent, options);
         self.pending_indent = indent;
     }

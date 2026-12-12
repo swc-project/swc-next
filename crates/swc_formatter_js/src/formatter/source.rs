@@ -7,6 +7,51 @@ use swc_next_ecma_ast::{Comment, Span};
 use super::Formatter;
 use crate::{FormatError, document::Writer};
 
+const LINE_TERMINATORS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
+
+/// A physical source line, excluding its ECMAScript line terminator.
+#[derive(Clone, Copy)]
+pub(super) struct SourceLine {
+    pub(super) start: usize,
+    pub(super) end: usize,
+    pub(super) next: usize,
+}
+
+impl SourceLine {
+    pub(super) fn containing(source: &str, offset: usize, lower_bound: usize) -> Self {
+        let start =
+            source[lower_bound..offset]
+                .rfind(LINE_TERMINATORS)
+                .map_or(lower_bound, |index| {
+                    let terminator = lower_bound + index;
+                    let width = if source.as_bytes()[terminator].is_ascii() {
+                        1
+                    } else {
+                        '\u{2028}'.len_utf8()
+                    };
+                    terminator + width
+                });
+        Self::from_start(source, start, offset)
+    }
+
+    pub(super) fn starting_at(source: &str, start: usize) -> Self {
+        Self::from_start(source, start, start)
+    }
+
+    fn from_start(source: &str, start: usize, search_start: usize) -> Self {
+        let end = source[search_start..]
+            .find(LINE_TERMINATORS)
+            .map_or(source.len(), |index| search_start + index);
+        let next = match source.as_bytes().get(end) {
+            Some(b'\r') if source.as_bytes().get(end + 1) == Some(&b'\n') => end + 2,
+            Some(b'\r' | b'\n') => end + 1,
+            Some(_) => end + '\u{2028}'.len_utf8(),
+            None => end,
+        };
+        Self { start, end, next }
+    }
+}
+
 /// A copied keyword must stay a separate token when its neighboring syntax
 /// is formatted independently and may lose a delimiter.
 #[derive(Clone, Copy, Default)]
