@@ -48,10 +48,15 @@ enum LiveUses {
 #[derive(Default)]
 pub(super) struct MovedFunctions {
     /// The only uses of functions that do not move because the use is in a
-    /// nested function or class. `inline` keeps a call that would move such
-    /// a use out of its function, which only a second pass would move then;
-    /// see `iife`.
-    pub(super) nested_uses: IdSet<NodeId>,
+    /// nested function or class, paired with the enclosing execution container
+    /// of their declaration when `Boundary::None` rejected the move (`None`
+    /// when unconditionally blocked, e.g. `Boundary::Arrow`). `inline` keeps a
+    /// call that would lift such a use out of its nesting relative to that
+    /// container, which only a second pass would move then; see `iife`.
+    pub(super) nested_uses: Vec<(NodeId, Option<NodeId>)>,
+    /// The entries of `nested_uses` that came from `Found::NestedRecursive`,
+    /// whose bindings stay pending and can still become candidates.
+    nested_recursive_uses: IdSet<NodeId>,
     /// The function that replaces each moved reference.
     pub(super) uses: FxHashMap<NodeId, Expr>,
     /// The keys of `uses`, which the traversal tests for each reference.
@@ -220,8 +225,10 @@ impl MovedFunctions {
             );
             match found {
                 Found::Candidate(candidate) => {
-                    self.nested_uses
-                        .remove(context.semantic.reference(candidate.use_id).node);
+                    let use_node = context.semantic.reference(candidate.use_id).node;
+                    if self.nested_recursive_uses.remove(use_node) {
+                        self.nested_uses.retain(|&(node, _)| node != use_node);
+                    }
                     let function = candidate.function.node_id();
                     // An alias holds the function until its own use.
                     if candidate.source.is_some() {
@@ -252,16 +259,19 @@ impl MovedFunctions {
                     self.may_move.remove(symbol);
                     false
                 }
-                Found::Nested(use_node) => {
-                    self.nested_uses.insert(use_node);
+                Found::Nested(use_node, container) => {
+                    self.nested_uses.push((use_node, container));
                     self.may_move.remove(symbol);
                     false
                 }
                 Found::NestedRecursive {
                     use_node,
+                    container,
                     waits_on_alias,
                 } => {
-                    self.nested_uses.insert(use_node);
+                    if self.nested_recursive_uses.insert(use_node) {
+                        self.nested_uses.push((use_node, container));
+                    }
                     *waits = waits_on_alias;
                     true
                 }
@@ -1174,13 +1184,17 @@ enum Found {
     /// function does not move, also not to the initializer of an alias.
     Kept(Expr),
     Never,
-    /// The use, which is in a nested function or class.
-    Nested(NodeId),
+    /// The use, which is in a nested function or class, and its declaration's
+    /// enclosing execution container when only `Boundary::None` applies.
+    Nested(NodeId, Option<NodeId>),
     /// A recursive function declaration whose callee use is in a nested
     /// function or class only because its own self-references expose its
     /// identity; dead code could still remove those self-references.
+    /// `container` is the declaration's enclosing execution container, as in
+    /// `Nested`.
     NestedRecursive {
         use_node: NodeId,
+        container: Option<NodeId>,
         waits_on_alias: bool,
     },
     /// The binding is an alias of a function whose binding has more than
@@ -1273,13 +1287,22 @@ fn candidate(
     let Some(mut between) =
         scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
     else {
+        // `Boundary::Arrow` can cross arrow functions (including regular
+        // functions later rewritten to arrows), so keep it unconditionally
+        // blocked. `Boundary::None` never crosses any function, class, or
+        // static block, so staying nested inside another container preserves
+        // idempotency.
+        let container = (boundary == Boundary::None)
+            .then(|| super::reduce::enclosing_container(semantic, declaration.scope))
+            .flatten();
         if is_recursive && callee && !arrow && !exposes {
             return Found::NestedRecursive {
                 use_node: reference.node,
+                container,
                 waits_on_alias: source.is_some(),
             };
         }
-        return Found::Nested(reference.node);
+        return Found::Nested(reference.node, container);
     };
     // `await` in the parameters of an arrow function is an operator when the
     // enclosing function is async.

@@ -25,8 +25,9 @@ use swc_next_ecma_ast::{
     IdentifierReference, JsxAttributeItemData, JsxAttributeValueData, JsxChild, JsxChildData,
     JsxElement, JsxExpression, JsxExpressionData, MetaProperty, NodeId, NodeKindData,
     ObjectPattern, ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData,
-    ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange,
-    Super, SymbolId, ThisExpression, UnaryOperator, VariableDeclaration, Visit, VisitWith,
+    ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
+    SubRange, Super, SymbolId, ThisExpression, UnaryOperator, VariableDeclaration, Visit,
+    VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
@@ -70,6 +71,9 @@ pub(super) struct Inline {
     /// uses that a function would move to; see
     /// `Reduction::nested_collapse_reads` and `MovedFunctions::nested_uses`.
     blocked: IdSet<NodeId>,
+    /// Enclosing execution container of each `blocked` read's declaration, or
+    /// `None` when the read is unconditionally blocked.
+    blocked_containers: FxHashMap<NodeId, Option<NodeId>>,
     /// Whether `blocked` contains at least one read.
     has_blocked: bool,
 }
@@ -141,6 +145,17 @@ impl Inline {
         }
     }
 
+    /// Propagates blocked-read status when a rewrite clones `original` into
+    /// `cloned`.
+    pub(super) fn record_cloned_blocked(&mut self, original: NodeId, cloned: NodeId) {
+        if self.blocked.contains(original) {
+            self.blocked.insert(cloned);
+            if let Some(&container) = self.blocked_containers.get(&original) {
+                self.blocked_containers.insert(cloned, container);
+            }
+        }
+    }
+
     /// Finds the parameters of function expressions and arrow functions,
     /// and of the function declarations that `reduce_funcs` can move.
     pub(super) fn build(
@@ -152,8 +167,26 @@ impl Inline {
         reduction: &Reduction,
     ) -> Self {
         let mut inline = Self::default();
-        inline.blocked.extend(&reduction.nested_collapse_reads);
-        inline.blocked.extend(&reduction.moved.nested_uses);
+        let blocked_len = reduction.nested_collapse_reads.len() + reduction.moved.nested_uses.len();
+        if blocked_len > 0 {
+            inline.blocked_containers.reserve(blocked_len);
+            for &(node, container) in reduction
+                .nested_collapse_reads
+                .iter()
+                .chain(&reduction.moved.nested_uses)
+            {
+                inline.blocked.insert(node);
+                inline
+                    .blocked_containers
+                    .entry(node)
+                    .and_modify(|existing| {
+                        if *existing != container {
+                            *existing = None;
+                        }
+                    })
+                    .or_insert(container);
+            }
+        }
         inline.has_blocked = !inline.blocked.is_empty();
         // Functions that are called where they are written and only return
         // a value, which are inlined before the calls around them.
@@ -650,14 +683,13 @@ fn quick_inlinable_body(
 
 /// Checks whether a callee whose shape passed `quick_inlinable_body` uses
 /// disallowed function context (`this`/`arguments`/`super`/`new.target`),
-/// direct `eval`, `await`/`yield`, or (inside `value_expr`) any read in
-/// `blocked`, in a single traversal.
+/// direct `eval`, or `await`/`yield` in its parameters or `value_expr`, in a
+/// single traversal.
 fn has_disallowed_inline_body(
     ast: &Ast<'_>,
     callee: Expr,
     params: FormalParameters,
     value_expr: Option<Expr>,
-    blocked: Option<&IdSet<NodeId>>,
 ) -> bool {
     match ast.expr_data(callee) {
         ExprData::Function(function) => {
@@ -665,7 +697,6 @@ fn has_disallowed_inline_body(
                 ast,
                 root: function.node_id(),
                 own_context: true,
-                blocked: None,
                 found: false,
             };
             params.visit_with(&mut finder);
@@ -673,23 +704,17 @@ fn has_disallowed_inline_body(
                 return true;
             }
             if let Some(value) = value_expr {
-                finder.blocked = blocked;
                 value.visit_with(&mut finder);
             }
             finder.found
         }
         ExprData::ArrowFunctionExpression(_) => {
-            let mut finder = Names {
-                ast,
-                blocked: None,
-                found: false,
-            };
+            let mut finder = Names { ast, found: false };
             params.visit_with(&mut finder);
             if finder.found {
                 return true;
             }
             if let Some(value) = value_expr {
-                finder.blocked = blocked;
                 value.visit_with(&mut finder);
             }
             finder.found
@@ -706,7 +731,7 @@ fn inlinable_body(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Inli
         InlinedBody::Value(expr) | InlinedBody::VoidExpr(expr) => Some(expr),
         InlinedBody::Empty => None,
     };
-    (!has_disallowed_inline_body(ast, callee, params, value_expr, None)).then_some((params, body))
+    (!has_disallowed_inline_body(ast, callee, params, value_expr)).then_some((params, body))
 }
 
 /// The value that a function body only returns: `a` for `return a;`. A body
@@ -764,11 +789,7 @@ pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters
             // A direct `eval` runs in the scope of the function, and `await` and
             // `yield` are keywords in a returned value in an async function or a
             // generator.
-            let mut finder = Names {
-                ast,
-                blocked: None,
-                found: false,
-            };
+            let mut finder = Names { ast, found: false };
             callee.visit_with(&mut finder);
             (!finder.found).then_some((arrow.params(ast), value))
         }
@@ -798,7 +819,6 @@ pub(super) fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
         ast,
         root: function.node_id(),
         own_context: true,
-        blocked: None,
         found: false,
     };
     function.visit_with(&mut finder);
@@ -953,19 +973,41 @@ impl Compressor {
                 }
             }
         }
-        // Check function context, direct `eval`, `await`/`yield`, and blocked
-        // reads in one walk only after all cheap eligibility checks pass.
-        let blocked = self
-            .candidates
-            .inline
-            .has_blocked
-            .then_some(&self.candidates.inline.blocked);
-        if has_disallowed_inline_body(ast, callee, params, value_expr, blocked) {
+        // Check function context, direct `eval`, and `await`/`yield` in one
+        // walk only after all cheap eligibility checks pass.
+        if has_disallowed_inline_body(ast, callee, params, value_expr) {
             return None;
         }
         let Some(value) = value_expr else {
             return Some(undefined(ast, ast.span(call.node_id())));
         };
+        // A value that moves out of its function must not give
+        // `collapse_vars` or `reduce_funcs` a read that only a second pass
+        // would take, nor fold away or drop a blocked read.
+        if self.candidates.inline.has_blocked {
+            let has_substitution = !planned.is_empty();
+            let has_constant_arg = planned
+                .iter()
+                .any(|(_, arg)| arg.is_none_or(|expr| is_constant(ast, expr)));
+            let mut finder = Blocked {
+                ast,
+                blocked: &self.candidates.inline.blocked,
+                containers: &self.candidates.inline.blocked_containers,
+                pure_calls: &self.candidates.pure_calls,
+                nesting: &self.nesting,
+                inner_nesting: Vec::new(),
+                has_constant_arg,
+                has_substitution,
+                discarded: unused && matches!(body, InlinedBody::Value(_)),
+                in_droppable: unused || !matches!(body, InlinedBody::Value(_)),
+                in_typeof: false,
+                found: false,
+            };
+            value.visit_with(&mut finder);
+            if finder.found {
+                return None;
+            }
+        }
         let substituted = if planned.is_empty() {
             value
         } else {
@@ -1077,6 +1119,9 @@ impl Compressor {
                 let new_id = cloned.node_id();
                 self.candidates.collapse.invalidate_read(orig_id);
                 self.candidates.inline.record_cloned_read(orig_id, new_id);
+                self.candidates
+                    .inline
+                    .record_cloned_blocked(orig_id, new_id);
                 if self.candidates.pure_reads.contains(orig_id) {
                     self.candidates.pure_reads.insert(new_id);
                 }
@@ -1224,14 +1269,12 @@ impl<'a> Visit<'a> for Nested<'a, '_> {
 }
 
 /// Finds `this`, `arguments`, `super`, and `new.target` in a function's own
-/// context (matching `ArrowContext`), as well as direct `eval` calls, the
-/// names `await` and `yield`, and optionally any read in `blocked` anywhere
-/// inside the visited tree.
+/// context (matching `ArrowContext`), as well as direct `eval` calls and the
+/// names `await` and `yield` anywhere inside the visited tree.
 struct InlineContext<'a, 'b> {
     ast: &'b Ast<'a>,
     root: NodeId,
     own_context: bool,
-    blocked: Option<&'b IdSet<NodeId>>,
     found: bool,
 }
 
@@ -1433,13 +1476,6 @@ impl<'a> Visit<'a> for InlineContext<'a, '_> {
         if self.found {
             return;
         }
-        if self
-            .blocked
-            .is_some_and(|blocked| blocked.contains(node.node_id()))
-        {
-            self.found = true;
-            return;
-        }
         let name = node.name(self.ast);
         let len = name.len();
         if len == 5 && matches!(self.ast.get_utf8(name), "await" | "yield")
@@ -1460,11 +1496,9 @@ impl<'a> Visit<'a> for InlineContext<'a, '_> {
     }
 }
 
-/// Finds direct `eval` calls, the names `await` and `yield`, and optionally
-/// any read in `blocked`.
+/// Finds direct `eval` calls, and the names `await` and `yield`.
 struct Names<'a, 'b> {
     ast: &'b Ast<'a>,
-    blocked: Option<&'b IdSet<NodeId>>,
     found: bool,
 }
 
@@ -1562,13 +1596,6 @@ impl<'a> Visit<'a> for Names<'a, '_> {
         if self.found {
             return;
         }
-        if self
-            .blocked
-            .is_some_and(|blocked| blocked.contains(node.node_id()))
-        {
-            self.found = true;
-            return;
-        }
         let name = node.name(self.ast);
         if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
             self.found = true;
@@ -1580,6 +1607,192 @@ impl<'a> Visit<'a> for Names<'a, '_> {
         if !self.found {
             let name = node.name(self.ast);
             if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
+                self.found = true;
+            }
+        }
+    }
+}
+
+/// Finds reads in `blocked` that would no longer be nested relative to their
+/// declaration container if moved to the current call site, or that could be
+/// folded away during argument substitution or dropped when the call result
+/// is unused.
+struct Blocked<'a, 'b> {
+    ast: &'b Ast<'a>,
+    blocked: &'b IdSet<NodeId>,
+    containers: &'b FxHashMap<NodeId, Option<NodeId>>,
+    pure_calls: &'b IdSet<NodeId>,
+    nesting: &'b [NodeId],
+    /// Execution containers entered inside the returned value itself, matching
+    /// `Compressor::nesting` (`Function`, `ArrowFunctionExpression`, `Class`
+    /// body, `StaticBlock`).
+    inner_nesting: Vec<NodeId>,
+    has_constant_arg: bool,
+    has_substitution: bool,
+    discarded: bool,
+    in_droppable: bool,
+    in_typeof: bool,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for Blocked<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_function(&mut self, node: Function) {
+        if self.found {
+            return;
+        }
+        self.inner_nesting.push(node.node_id());
+        node.visit_children_with(self);
+        self.inner_nesting.pop();
+    }
+
+    #[inline]
+    fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+        if self.found {
+            return;
+        }
+        self.inner_nesting.push(node.node_id());
+        node.visit_children_with(self);
+        self.inner_nesting.pop();
+    }
+
+    #[inline]
+    fn visit_class(&mut self, node: Class) {
+        if self.found {
+            return;
+        }
+        let ast = self.ast;
+        // Keep decorators and `super_class` outside the class container,
+        // matching `Compressor::walk_class`.
+        node.decorators(ast).visit_with(self);
+        if let Some(super_class) = node.super_class(ast) {
+            super_class.visit_with(self);
+        }
+        if self.found {
+            return;
+        }
+        self.inner_nesting.push(node.node_id());
+        node.body(ast).visit_with(self);
+        self.inner_nesting.pop();
+    }
+
+    #[inline]
+    fn visit_static_block(&mut self, node: StaticBlock) {
+        if self.found {
+            return;
+        }
+        self.inner_nesting.push(node.node_id());
+        node.visit_children_with(self);
+        self.inner_nesting.pop();
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if self.found {
+            return;
+        }
+        match self.ast.expr_data(node) {
+            ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_) => {
+                let prev = self.in_droppable;
+                self.in_droppable = true;
+                node.visit_children_with(self);
+                self.in_droppable = prev;
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let expressions = sequence.expressions(self.ast);
+                let last = expressions.len().saturating_sub(1);
+                for (index, slot) in expressions.iter().enumerate() {
+                    if self.found {
+                        break;
+                    }
+                    let expr = self.ast.get_node_in_sub_range(slot);
+                    if index < last {
+                        let prev = self.in_droppable;
+                        self.in_droppable = true;
+                        expr.visit_with(self);
+                        self.in_droppable = prev;
+                    } else {
+                        expr.visit_with(self);
+                    }
+                }
+            }
+            ExprData::UnaryExpression(unary)
+                if unary.operator(self.ast) == UnaryOperator::Typeof =>
+            {
+                let prev = self.in_typeof;
+                self.in_typeof = true;
+                unary.argument(self.ast).visit_with(self);
+                self.in_typeof = prev;
+            }
+            ExprData::IdentifierReference(_)
+            | ExprData::ParenthesizedExpression(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_)
+            | ExprData::Class(_)
+            | ExprData::UnaryExpression(_)
+            | ExprData::BinaryExpression(_)
+            | ExprData::ArrayExpression(_)
+            | ExprData::ObjectExpression(_)
+            | ExprData::TemplateLiteral(_) => node.visit_children_with(self),
+            ExprData::CallExpression(_) | ExprData::NewExpression(_)
+                if self.discarded
+                    && self.inner_nesting.is_empty()
+                    && super::effects::pure_arguments(self.ast, node).is_none()
+                    && !self.pure_calls.contains(node.node_id()) =>
+            {
+                self.discarded = false;
+                node.visit_children_with(self);
+                self.discarded = true;
+            }
+            ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
+                node.visit_children_with(self);
+            }
+            _ if self.discarded && self.inner_nesting.is_empty() => {
+                self.discarded = false;
+                node.visit_children_with(self);
+                self.discarded = true;
+            }
+            _ => node.visit_children_with(self),
+        }
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        if !self.found && self.blocked.contains(node.node_id()) {
+            let still_nested = match self.containers.get(&node.node_id()).copied().flatten() {
+                Some(decl_container) => {
+                    if self.inner_nesting.is_empty() {
+                        self.nesting
+                            .split_last()
+                            .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
+                    } else {
+                        self.nesting.contains(&decl_container)
+                            || self
+                                .inner_nesting
+                                .split_last()
+                                .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
+                    }
+                }
+                None => false,
+            };
+            if !still_nested
+                || self.discarded
+                || (self.in_droppable && self.has_constant_arg)
+                || (self.in_typeof && self.has_substitution)
+            {
                 self.found = true;
             }
         }
@@ -1814,6 +2027,7 @@ impl Substitute<'_> {
                 changed |= self.walk_function(ast, function);
             }
             ExprData::ArrowFunctionExpression(arrow) => {
+                self.compressor.nesting.push(arrow.node_id());
                 changed |= self.walk_formal_parameters(ast, arrow.params(ast));
                 match ast.arrow_function_body_data(arrow.body(ast)) {
                     ArrowFunctionBodyData::Expr(expr) => {
@@ -1823,6 +2037,7 @@ impl Substitute<'_> {
                         changed |= self.walk_stmt_list(ast, body.body(ast));
                     }
                 }
+                self.compressor.nesting.pop();
             }
             ExprData::Class(class) => {
                 changed |= self.walk_class(ast, class);
@@ -2155,8 +2370,10 @@ impl Substitute<'_> {
     }
 
     fn walk_function(&mut self, ast: &mut Ast<'_>, function: Function) -> bool {
+        self.compressor.nesting.push(function.node_id());
         let mut changed = self.walk_formal_parameters(ast, function.params(ast));
         changed |= self.walk_stmt_list(ast, function.body(ast).body(ast));
+        self.compressor.nesting.pop();
         changed
     }
 
@@ -2172,6 +2389,7 @@ impl Substitute<'_> {
                 }
             }
         }
+        self.compressor.nesting.push(class.node_id());
         for slot in class.body(ast).body(ast).iter() {
             if self.replacements.is_empty() {
                 break;
@@ -2219,7 +2437,9 @@ impl Substitute<'_> {
                     }
                 }
                 ClassElementData::StaticBlock(block) => {
+                    self.compressor.nesting.push(block.node_id());
                     changed |= self.walk_stmt_list(ast, block.body(ast));
+                    self.compressor.nesting.pop();
                 }
                 ClassElementData::TsMethodDefinition(method) => {
                     changed |= self.walk_decorators(ast, method.decorators(ast));
@@ -2240,6 +2460,7 @@ impl Substitute<'_> {
                 ClassElementData::TsIndexSignature(_) => {}
             }
         }
+        self.compressor.nesting.pop();
         changed
     }
 
@@ -2710,5 +2931,231 @@ mod tests {
 
         let output = minify_stable("/* @__PURE__ */ (function() { a(); })();", &no_mangle);
         assert_eq!(output, "");
+    }
+
+    #[test]
+    fn nested_single_use_call_inlining() {
+        let opts = no_mangle();
+        let top_level = MinifierOptions {
+            compress: Some(CompressOptions {
+                top_level: true,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let out = minify_stable(
+            "function m(ctx){var re=/[a-z][A-Z]/;function hasWord(s){return re.test(s)}function words(s){return hasWord(s)?s.split(\" \"):[s]}return words}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){var re=/[a-z][A-Z]/;return function(s){return re.test(s)?s.split(\" \"):[s]}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var g=/[a-z]/g;function matchAll(e){return e.match(g)||[]}return function(e){return matchAll(e)}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var g=/[a-z]/g;return function(e){return e.match(g)||[]}}"
+        );
+
+        let out = minify_stable(
+            "function m(ctx){var re=/[a-z][A-Z]/;function hasWord(s){return re.test(s)}function words(s){return hasWord(s)?s.split(\" \"):[s]}return words(ctx)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){var re=/[a-z][A-Z]/;return(s=>re.test(s)?s.split(\" \"):[s])(ctx)}"
+        );
+
+        let no_arrows = MinifierOptions {
+            compress: Some(CompressOptions {
+                arrows: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let out = minify_stable(
+            "function m(){const fn=s=>s+1;function wrap(s){return fn(s)}return s=>wrap(s)}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function m(){let fn=s=>s+1;return s=>function(s){return fn(s)}(s)}"
+        );
+
+        let out = minify_stable(
+            "function m(){const fn=s=>s+1;function wrap(s){return fn(s)}return function(s){return wrap(s)}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){let fn=s=>s+1;return function(s){return(s=>fn(s))(s)}}"
+        );
+
+        let out = minify_stable(
+            "function m(){function target(){return 1}function get(s){return use(target,s)}return function(s){return get(s)}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){function target(){return 1}return function(s){return use(target,s)}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=/[a-z]/;function test(s){return re.test(s)}return class{static{use(test(\"b\"))}}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=/[a-z]/;return class{static{use(re.test(\"b\"))}}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=/[a-z]/;function test(s){return re.test(s)}return class{p=test(\"a\")}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=/[a-z]/;return class{p=re.test(\"a\")}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=/[a-z]/;class C extends(function(s){return re.test(s)})(\"a\"){}return 1}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=/[a-z]/;return(s=>re.test(s))(\"a\"),1}"
+        );
+
+        let out = minify_stable(
+            "function m(ctx=1){var re=/[a-z]/;return function(s){return(s=>re.test(s))(s)?s.split(\" \"):[s]}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx=1){var re=/[a-z]/;return function(s){return re.test(s)?s.split(\" \"):[s]}}"
+        );
+
+        let out = minify_stable(
+            "var re=/[a-z]/;export default function(s){return(s=>re.test(s))(s)?s.split(\" \"):[s]}",
+            &top_level,
+        );
+        assert_eq!(
+            out,
+            "var re=/[a-z]/;export default function(s){return re.test(s)?s.split(\" \"):[s]}"
+        );
+
+        let out = minify_stable(
+            "var re=/[a-z]/;export default(s=>re.test(s))(\"a\");",
+            &top_level,
+        );
+        assert_eq!(out, "var re=/[a-z]/;export default(s=>re.test(s))(\"a\");");
+
+        let out = minify_stable(
+            "function m(){var Box=(function(){function Box(){this.a=1}Box.prototype.v=function(){};return Box})();var box=new Box();function reset(key){box=new Box(key)}var validate=function(key){if(key)reset(key);box.v()};var C=(function(){function C(){validate()}return C})();return C}",
+            &opts,
+        );
+        assert!(out.contains("new Box(key)"));
+
+        let out = minify_stable(
+            "function m(){var re=/[a-z]/;function f(flag){return flag&&re.test(\"a\")}return function(){return f(0)}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=/[a-z]/;return function(){return(flag=>flag&&re.test(\"a\"))(0)}}"
+        );
+
+        let out = minify_stable(
+            "function m(x){var re=/[a-z]/;function f(a){return typeof re===\"object\"?a:x}return function(){return f(x)}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(x){var re=/[a-z]/;return function(){return(a=>\"object\"==typeof re?a:x)(x)}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();return(function(){return function(){return re.test(\"x\")}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return function(){return re.test(\"x\")}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();return(()=>()=>re.test(\"x\"))()}",
+            &opts,
+        );
+        assert_eq!(out, "function m(){var re=make();return()=>re.test(\"x\")}");
+
+        let out = minify_stable(
+            "function m(){var re=make();return(function(){return class{p=re.test(\"x\")}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return class{p=re.test(\"x\")}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();return(function(){return class{static{use(re.test(\"x\"))}}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return class{static{use(re.test(\"x\"))}}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();return(function(){return class extends re.Base{}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return(()=>class extends re.Base{})()}"
+        );
+
+        let out = minify_stable(
+            "function m(){return(function(){return function(){var re=make();return(function(){return re.test(\"x\")})()}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){return function(){var re=make();return(()=>re.test(\"x\"))()}}"
+        );
+
+        let out = minify_stable(
+            "function m(){return(function(){return class{static{var re=make();use((function(){return re.test(\"x\")})())}}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){return class{static{var re=make();use((()=>re.test(\"x\"))())}}}"
+        );
+
+        let out = minify_stable(
+            "function m(){const fn=s=>s+1;return(function(){return()=>fn(1)})()}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function m(){let fn=s=>s+1;return function(){return()=>fn(1)}()}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();(function(){return function(){return re.test(\"x\")}})();return 1}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return(()=>function(){return re.test(\"x\")})(),1}"
+        );
     }
 }

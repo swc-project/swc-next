@@ -1103,13 +1103,7 @@ impl Candidates {
         // cannot throw into `dropped_reads` (which becomes `pure_reads`).
         let collect_pure = options.side_effects && symbol_count > 0;
         if options.collapse_vars {
-            reduction.collect_collapse_candidates(
-                ast,
-                &context,
-                &declarations,
-                node_count,
-                options.unused,
-            );
+            reduction.collect_collapse_candidates(ast, &context, &declarations, options.unused);
         }
         if collect_pure {
             let mut grew = false;
