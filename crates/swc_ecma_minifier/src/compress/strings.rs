@@ -2193,5 +2193,23 @@ mod tests {
             minify("String.fromCharCode=g;function f(){return String.fromCharCode(65)}"),
             "function f(){return String.fromCharCode(65)}String.fromCharCode=g;"
         );
+
+        let input = "const S=globalThis.String;S.fromCharCode=g;function f(){return String.fromCharCode(65)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return String.fromCharCode(65)}let S=globalThis.String;S.fromCharCode=g;"
+        );
+
+        let input = "const S=window['String'];S.fromCharCode=g;function f(){return String.fromCharCode(65)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return String.fromCharCode(65)}let S=window.String;S.fromCharCode=g;"
+        );
+
+        let input = "function patch(S){S.fromCharCode=()=>'patched'}patch(globalThis.String);console.log(String.fromCharCode(65))";
+        assert_eq!(
+            minify(input),
+            "function patch(S){S.fromCharCode=()=>\"patched\"}patch(globalThis.String),console.log(String.fromCharCode(65));"
+        );
     }
 }
