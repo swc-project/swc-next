@@ -94,7 +94,7 @@ impl Reduction {
         let mut candidates: Vec<AliasCandidate> = Vec::new();
         let mut uses_buf: Vec<ReferenceId> = Vec::new();
 
-        for &(binding, declarator) in &declarations.declarator_list {
+        for &(symbol, binding, declarator) in &declarations.declarator_list {
             let Some(init) = declarator.init else {
                 continue;
             };
@@ -109,17 +109,12 @@ impl Reduction {
             {
                 continue;
             }
-            let Some(symbol) = semantic.symbol_of(binding) else {
-                continue;
-            };
-            if !context.in_function.contains(symbol)
+            if declarator.in_loop_head
+                || !context.in_function.contains(symbol)
                 || self.removed_symbols.contains(symbol)
                 || self.inlined_symbols.contains(symbol)
                 || self.moved.declarators.contains(binding)
                 || self.moved.blockers.contains(binding)
-                || declarations
-                    .loop_heads
-                    .contains(declarator.holder.node_id())
             {
                 continue;
             }
@@ -200,6 +195,7 @@ impl Reduction {
                 ast,
                 context,
                 &self.moved,
+                &self.removed_references,
                 &uses_buf,
                 symbol,
                 decl.scope,
@@ -540,6 +536,7 @@ impl Reduction {
                 ast,
                 context,
                 &self.moved,
+                &self.removed_references,
                 &[init_ref],
                 target,
                 decl.scope,
@@ -570,6 +567,7 @@ impl Reduction {
                 ast,
                 context,
                 &self.moved,
+                &self.removed_references,
                 &[init_ref],
                 target,
                 decl.scope,

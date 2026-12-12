@@ -647,7 +647,7 @@ impl Scan<'_, '_> {
                 JUMP_NONE
             }
             NodeKindData::VariableDeclaration(decl) => {
-                self.walk_variable_declaration(decl);
+                self.walk_variable_declaration(decl, false);
                 JUMP_NONE
             }
             NodeKindData::BlockStatement(block) => self.walk_block_statement(block),
@@ -730,8 +730,7 @@ impl Scan<'_, '_> {
                 if let Some(init) = statement.init(ast) {
                     let init_id = init.node_id();
                     if let NodeKindData::VariableDeclaration(decl) = ast.kind_data(init_id) {
-                        self.walk_variable_declaration(decl);
-                        self.declarations.loop_heads.insert(init_id);
+                        self.walk_variable_declaration(decl, true);
                     } else {
                         self.walk_expr_id(init_id);
                     }
@@ -769,8 +768,7 @@ impl Scan<'_, '_> {
                 let left_id = statement.left(ast).node_id();
                 match ast.kind_data(left_id) {
                     NodeKindData::VariableDeclaration(decl) => {
-                        self.walk_variable_declaration(decl);
-                        self.declarations.loop_heads.insert(left_id);
+                        self.walk_variable_declaration(decl, true);
                     }
                     NodeKindData::IdentifierReference(_) => {
                         self.order.leaf(left_id);
@@ -810,8 +808,7 @@ impl Scan<'_, '_> {
                 let left_id = statement.left(ast).node_id();
                 match ast.kind_data(left_id) {
                     NodeKindData::VariableDeclaration(decl) => {
-                        self.walk_variable_declaration(decl);
-                        self.declarations.loop_heads.insert(left_id);
+                        self.walk_variable_declaration(decl, true);
                     }
                     NodeKindData::IdentifierReference(_) => {
                         self.order.leaf(left_id);
@@ -1031,7 +1028,7 @@ impl Scan<'_, '_> {
     fn walk_decl(&mut self, decl: Decl) {
         let ast = self.ast;
         match ast.kind_data(decl.node_id()) {
-            NodeKindData::VariableDeclaration(decl) => self.walk_variable_declaration(decl),
+            NodeKindData::VariableDeclaration(decl) => self.walk_variable_declaration(decl, false),
             NodeKindData::Function(function) => self.walk_function(function),
             NodeKindData::Class(class) => self.walk_class(class),
             NodeKindData::TsTypeAliasDeclaration(_)
@@ -1100,6 +1097,9 @@ impl Scan<'_, '_> {
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::None;
         if let Some(param) = catch.param(ast) {
+            if let Some(scope) = self.semantic.scope_of(catch.node_id()) {
+                self.declarations.catch_scopes.push(scope);
+            }
             let param_id = param.node_id();
             if ast.node_kind(param_id) == NodeKind::BindingIdentifier {
                 self.order.leaf(param_id);
@@ -1339,7 +1339,7 @@ impl Scan<'_, '_> {
     }
 
     #[inline(never)]
-    fn walk_variable_declaration(&mut self, declaration: VariableDeclaration) {
+    fn walk_variable_declaration(&mut self, declaration: VariableDeclaration, in_loop_head: bool) {
         let ast = self.ast;
         let kind = declaration.kind(ast);
         if kind == VariableKind::Var {
@@ -1399,6 +1399,7 @@ impl Scan<'_, '_> {
                     holder: declaration,
                     init,
                     kind,
+                    in_loop_head,
                     extent,
                 };
                 self.declarations.record_declarator(
@@ -1985,7 +1986,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     }
 
     fn visit_variable_declaration(&mut self, declaration: VariableDeclaration) {
-        self.walk_variable_declaration(declaration);
+        self.walk_variable_declaration(declaration, false);
     }
 
     fn visit_logical_expression(&mut self, expr: LogicalExpression) {
