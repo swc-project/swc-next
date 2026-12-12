@@ -163,21 +163,6 @@ impl<'a> Formatter<'a, '_, '_> {
         before_marker: usize,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        let parent_aligned = self.lists_aligned;
-        self.lists_aligned =
-            parent_aligned && layout.minimum_indent == 0 && self.is_aligned_list(list);
-        let result = self.list_items(list, layout, before_marker, writer);
-        self.lists_aligned = parent_aligned;
-        result
-    }
-
-    fn list_items(
-        &mut self,
-        list: &List,
-        layout: ListLayout,
-        before_marker: usize,
-        writer: &mut Writer<'a>,
-    ) -> Result<(), EmbeddedError> {
         let start = list.start.unwrap_or(1);
         let item_number = |item: &ListItem| {
             self.text(item.marker)
@@ -188,6 +173,29 @@ impl<'a> Formatter<'a, '_, '_> {
         let use_ones = list.ordered
             && list.items.get(1).and_then(item_number) == Some(1)
             && (start != 0 || list.items.get(2).and_then(item_number) == Some(1));
+        let number_at = |index: usize| {
+            if use_ones && index != 0 {
+                1
+            } else {
+                start.saturating_add(index as u64).min(999_999_999)
+            }
+        };
+        let parent_aligned = self.lists_aligned;
+        self.lists_aligned =
+            parent_aligned && layout.minimum_indent == 0 && self.is_aligned_list(list);
+        let result = self.list_items(list, layout, before_marker, number_at, writer);
+        self.lists_aligned = parent_aligned;
+        result
+    }
+
+    fn list_items(
+        &mut self,
+        list: &List,
+        layout: ListLayout,
+        before_marker: usize,
+        number_at: impl Fn(usize) -> u64,
+        writer: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
         let tab_width = usize::from(self.context.print_options().indent_width.value());
         let mut separated = false;
         for (index, item) in list.items.iter().enumerate() {
@@ -229,13 +237,6 @@ impl<'a> Formatter<'a, '_, '_> {
                     before = child;
                 }
             }
-            let number = || {
-                if use_ones && index != 0 {
-                    1
-                } else {
-                    start.saturating_add(index as u64).min(999_999_999)
-                }
-            };
             let (max_padding, starts_on_next_line) = match first {
                 None
                 | Some(Block {
@@ -260,7 +261,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     let widest_marker = if list.ordered {
                         item.marker
                             .len()
-                            .max(number().checked_ilog10().unwrap_or(0) as usize + 2)
+                            .max(number_at(index).checked_ilog10().unwrap_or(0) as usize + 2)
                     } else {
                         1
                     };
@@ -286,7 +287,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 _ => (4, false),
             };
             let marker = if list.ordered {
-                let number = number();
+                let number = number_at(index);
                 let delimiter = if layout.alternate_marker { ')' } else { '.' };
                 // Only the final nonempty item can absorb a following code block.
                 // Keep enough digits when three leading spaces, the delimiter,
@@ -304,9 +305,8 @@ impl<'a> Formatter<'a, '_, '_> {
             } else {
                 Cow::Borrowed("-")
             };
-            let aligned_padding = if list.ordered && self.lists_aligned && tab_width != 0 {
-                let extra = (tab_width - (marker.len() + 1) % tab_width) % tab_width;
-                if extra <= 3 { 1 + extra } else { 1 }
+            let aligned_padding = if list.ordered && self.lists_aligned {
+                marker_padding(marker.len(), tab_width)
             } else {
                 1
             };
@@ -475,6 +475,14 @@ impl<'a> Formatter<'a, '_, '_> {
                 + (text.len() - text.trim_start_matches([' ', '\t']).len()),
         )
     }
+}
+
+fn marker_padding(width: usize, tab_width: usize) -> usize {
+    if tab_width == 0 {
+        return 1;
+    }
+    let extra = (tab_width - (width + 1) % tab_width) % tab_width;
+    if extra <= 3 { 1 + extra } else { 1 }
 }
 
 fn formats_children(kind: &BlockKind) -> bool {
