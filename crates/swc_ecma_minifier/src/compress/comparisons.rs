@@ -59,14 +59,15 @@ impl Compressor {
         &self,
         ast: &mut Ast<'_>,
         logical: LogicalExpression,
+        operator: LogicalOperator,
+        right_binary: BinaryExpression,
     ) -> Option<Expr> {
-        let operator = logical.operator(ast);
         let (loose, strict) = match operator {
             LogicalOperator::Or => (BinaryOperator::Equal, BinaryOperator::StrictEqual),
             LogicalOperator::And => (BinaryOperator::NotEqual, BinaryOperator::StrictNotEqual),
             LogicalOperator::NullishCoalescing => return None,
         };
-        let right = nullish_comparison(ast, logical.right(ast), loose, strict)?;
+        let right = nullish_comparison_binary(ast, right_binary, loose, strict)?;
         let left_expr = skip_parentheses(ast, logical.left(ast));
         if let Some(left) = nullish_comparison(ast, left_expr, loose, strict) {
             return self.merge_nullish_pair(ast, logical.span(ast), left, right, loose);
@@ -130,15 +131,16 @@ impl Compressor {
         &self,
         ast: &mut Ast<'_>,
         logical: LogicalExpression,
+        operator: LogicalOperator,
+        right_binary: BinaryExpression,
         context: Context,
     ) {
-        let operator = logical.operator(ast);
         let expect_object = match operator {
             LogicalOperator::And => true,
             LogicalOperator::Or => false,
             LogicalOperator::NullishCoalescing => return,
         };
-        let Some((rhs_operand, not_null)) = null_comparison(ast, logical.right(ast)) else {
+        let Some((rhs_operand, not_null)) = null_comparison(ast, right_binary) else {
             return;
         };
         let Some(typeof_arg) =
@@ -183,9 +185,9 @@ impl Compressor {
         &mut self,
         ast: &mut Ast<'_>,
         binary: BinaryExpression,
-    ) {
+    ) -> bool {
         let Some((typeof_expr, undefined_is_greater)) = typeof_undefined(ast, binary) else {
-            return;
+            return false;
         };
         let operator = if undefined_is_greater {
             BinaryOperator::LessThan
@@ -222,7 +224,7 @@ impl Compressor {
         }
         let ExprData::UnaryExpression(unary) = ast.expr_data(skip_parentheses(ast, typeof_operand))
         else {
-            return;
+            return true;
         };
         let argument = unary.argument(ast);
         if let Some(&binding) = self.candidates.typeofs.get(&argument.node_id()) {
@@ -232,20 +234,23 @@ impl Compressor {
                 binding,
             });
         }
+        true
     }
 
     /// Shortens a strict equality whose operands have the same type, such
     /// as `typeof a === "b"`, to `==`.
-    pub(super) fn loosen_equality(&self, ast: &mut Ast<'_>, binary: BinaryExpression) {
+    pub(super) fn loosen_equality(&self, ast: &mut Ast<'_>, binary: BinaryExpression) -> bool {
         let operator = match binary.operator(ast) {
             BinaryOperator::StrictEqual => BinaryOperator::Equal,
             BinaryOperator::StrictNotEqual => BinaryOperator::NotEqual,
-            _ => return,
+            _ => return false,
         };
         let left = primitive_type(ast, binary.left(ast));
         if left.is_some() && left == primitive_type(ast, binary.right(ast)) {
             binary.set_operator(ast, operator);
+            return true;
         }
+        false
     }
 }
 
@@ -257,7 +262,7 @@ impl Compressor {
 ///
 /// Evaluating a constant has no effect, so the order of the operands is not
 /// observable.
-pub(super) fn order_operands(ast: &mut Ast<'_>, binary: BinaryExpression) {
+pub(super) fn order_operands(ast: &mut Ast<'_>, binary: BinaryExpression) -> bool {
     if !matches!(
         binary.operator(ast),
         BinaryOperator::Equal
@@ -265,14 +270,16 @@ pub(super) fn order_operands(ast: &mut Ast<'_>, binary: BinaryExpression) {
             | BinaryOperator::StrictEqual
             | BinaryOperator::StrictNotEqual
     ) {
-        return;
+        return false;
     }
     let (left, right) = (binary.left(ast), binary.right(ast));
     if is_typeof(ast, left) && Value::of(ast, right).is_some() {
         move_before(ast, right, left);
         binary.set_left(ast, right);
         binary.set_right(ast, left);
+        return true;
     }
+    false
 }
 
 /// Gives a constant that moves in front of `operand` an empty span at the
@@ -413,6 +420,15 @@ fn nullish_comparison(
     let ExprData::BinaryExpression(binary) = ast.expr_data(skip_parentheses(ast, expr)) else {
         return None;
     };
+    nullish_comparison_binary(ast, binary, loose, strict)
+}
+
+fn nullish_comparison_binary(
+    ast: &Ast<'_>,
+    binary: BinaryExpression,
+    loose: BinaryOperator,
+    strict: BinaryOperator,
+) -> Option<NullishComparison> {
     let operator = binary.operator(ast);
     let expect_undefined = loose == BinaryOperator::Equal;
     if let Some(operand) = typeof_undefined_operand(ast, binary, expect_undefined) {
@@ -503,19 +519,22 @@ fn typeof_undefined_operand(
 
 /// Reads `x !== null`, `x != null`, `x === null`, or `x == null` (in either
 /// operand order) and returns `(x, is_not_null)`. Does not match `undefined`.
-fn null_comparison(ast: &Ast<'_>, expr: Expr) -> Option<(Expr, bool)> {
-    let ExprData::BinaryExpression(binary) = ast.expr_data(skip_parentheses(ast, expr)) else {
-        return None;
-    };
+fn null_comparison(ast: &Ast<'_>, binary: BinaryExpression) -> Option<(Expr, bool)> {
     let not_null = match binary.operator(ast) {
         BinaryOperator::StrictNotEqual | BinaryOperator::NotEqual => true,
         BinaryOperator::StrictEqual | BinaryOperator::Equal => false,
         _ => return None,
     };
     let (left, right) = (binary.left(ast), binary.right(ast));
-    if Value::of(ast, right) == Some(Value::Null) {
+    if matches!(
+        ast.expr_data(skip_parentheses(ast, right)),
+        ExprData::NullLiteral(_)
+    ) {
         Some((left, not_null))
-    } else if Value::of(ast, left) == Some(Value::Null) {
+    } else if matches!(
+        ast.expr_data(skip_parentheses(ast, left)),
+        ExprData::NullLiteral(_)
+    ) {
         Some((right, not_null))
     } else {
         None

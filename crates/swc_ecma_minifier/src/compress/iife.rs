@@ -77,6 +77,62 @@ struct Read {
 }
 
 impl Inline {
+    /// Registers `cloned` as an additional read of the same parameter when a
+    /// rewrite duplicates `original`.
+    pub(super) fn record_cloned_read(&mut self, original: NodeId, cloned: NodeId) {
+        if let Some((&binding, &Some(orig))) = self
+            .reads
+            .iter()
+            .find(|&(_, read)| read.is_some_and(|r| r.node == original))
+        {
+            self.reads.remove(&binding);
+            self.pairs.insert(
+                binding,
+                (
+                    orig,
+                    Read {
+                        node: cloned,
+                        nested: orig.nested,
+                    },
+                ),
+            );
+            return;
+        }
+        if let Some((&binding, &(r1, r2))) = self
+            .pairs
+            .iter()
+            .find(|&(_, &(r1, r2))| r1.node == original || r2.node == original)
+        {
+            let nested = if r1.node == original {
+                r1.nested
+            } else {
+                r2.nested
+            };
+            self.pairs.remove(&binding);
+            self.many.insert(
+                binding,
+                vec![
+                    r1,
+                    r2,
+                    Read {
+                        node: cloned,
+                        nested,
+                    },
+                ],
+            );
+            return;
+        }
+        for reads in self.many.values_mut() {
+            if let Some(&orig) = reads.iter().find(|r| r.node == original) {
+                reads.push(Read {
+                    node: cloned,
+                    nested: orig.nested,
+                });
+                return;
+            }
+        }
+    }
+
     /// Finds the parameters of function expressions and arrow functions,
     /// and of the function declarations that `reduce_funcs` can move.
     pub(super) fn build(
@@ -379,9 +435,17 @@ fn block_may_collapse_to_void(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool
                     return false;
                 }
             }
+            StmtData::SwitchStatement(sw) => {
+                if sw.cases(ast).iter().any(|id| {
+                    !block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
+                }) {
+                    return false;
+                }
+            }
             StmtData::ExpressionStatement(_)
             | StmtData::EmptyStatement(_)
             | StmtData::ReturnStatement(_)
+            | StmtData::BreakStatement(_)
             | StmtData::Declaration(_) => {}
             _ => return false,
         }
@@ -398,9 +462,13 @@ fn stmt_may_collapse_to_void(ast: &Ast<'_>, statement: Stmt) -> bool {
                     .alternate(ast)
                     .is_none_or(|alt| stmt_may_collapse_to_void(ast, alt))
         }
+        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().all(|id| {
+            block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
+        }),
         StmtData::ExpressionStatement(_)
         | StmtData::EmptyStatement(_)
-        | StmtData::ReturnStatement(_) => true,
+        | StmtData::ReturnStatement(_)
+        | StmtData::BreakStatement(_) => true,
         _ => false,
     }
 }
@@ -438,8 +506,14 @@ fn block_may_return_only_value(ast: &Ast<'_>, statements: SubRange<Stmt>) -> boo
                     return true;
                 }
             }
+            StmtData::SwitchStatement(sw) => {
+                if sw.cases(ast).iter().any(|id| {
+                    block_may_return_only_value(ast, ast.get_node_in_sub_range(id).consequent(ast))
+                }) {
+                    return true;
+                }
+            }
             StmtData::TryStatement(_)
-            | StmtData::SwitchStatement(_)
             | StmtData::ThrowStatement(_)
             | StmtData::WithStatement(_)
             | StmtData::LabeledStatement(_)
@@ -467,6 +541,12 @@ fn contains_return_value(ast: &Ast<'_>, statement: Stmt) -> bool {
         StmtData::DoWhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
         StmtData::ForStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
         StmtData::WhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
+        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().any(|id| {
+            ast.get_node_in_sub_range(id)
+                .consequent(ast)
+                .iter()
+                .any(|stmt_id| contains_return_value(ast, ast.get_node_in_sub_range(stmt_id)))
+        }),
         _ => false,
     }
 }

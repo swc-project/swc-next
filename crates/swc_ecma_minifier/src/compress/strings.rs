@@ -21,13 +21,13 @@ use swc_next_allocator::{
     wtf8::{Wtf8, Wtf8Buf},
 };
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, Ast, BinaryExpression, BinaryOperator, CallExpression, Expr, ExprData,
-    GetSpan, MemberExpression, PropertyKeyData, SubRange, TemplateLiteral,
+    Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
+    MemberExpression, PropertyKeyData, SubRange, TemplateLiteral,
 };
 
 use super::{
     Compressor, calls, quoted_length, substitution_length, template_quasi_length, types,
-    value::{Value, is_white_space, skip_parentheses},
+    value::{Value, is_white_space, skip_parentheses, to_uint32},
 };
 
 /// Maximum number of dynamic expressions allowed when flattening `.concat(...)`
@@ -159,10 +159,90 @@ enum FoldedString {
     String(Wtf8Buf),
     Number(f64),
     Boolean(bool),
+    Undefined,
+    StringArray(Vec<Wtf8Buf>),
+}
+
+/// ECMAScript `ToUint16` for an already-converted `f64`.
+fn to_uint16(n: f64) -> u16 {
+    if !n.is_finite() || n == 0.0 {
+        return 0;
+    }
+    let int = n.trunc();
+    let rem = int % 65536.0;
+    let wrapped = if rem < 0.0 { rem + 65536.0 } else { rem };
+    wrapped as u16
+}
+
+/// Appends the ECMAScript `GetSubstitution` expansion of `repl` (for a plain
+/// string match without captures) into `out`, returning `None` if `out` would
+/// exceed `max_units`.
+fn push_substitution(
+    out: &mut Vec<u16>,
+    haystack: &[u16],
+    match_pos: usize,
+    match_len: usize,
+    repl: &[u16],
+    max_units: usize,
+) -> Option<()> {
+    let mut i = 0;
+    while i < repl.len() {
+        if repl[i] == u16::from(b'$')
+            && let Some(&next) = repl.get(i + 1)
+        {
+            match next {
+                x if x == u16::from(b'$') => {
+                    if out.len() >= max_units {
+                        return None;
+                    }
+                    out.push(u16::from(b'$'));
+                    i += 2;
+                    continue;
+                }
+                x if x == u16::from(b'&') => {
+                    if out.len().saturating_add(match_len) > max_units {
+                        return None;
+                    }
+                    out.extend_from_slice(&haystack[match_pos..match_pos + match_len]);
+                    i += 2;
+                    continue;
+                }
+                x if x == u16::from(b'`') => {
+                    if out.len().saturating_add(match_pos) > max_units {
+                        return None;
+                    }
+                    out.extend_from_slice(&haystack[..match_pos]);
+                    i += 2;
+                    continue;
+                }
+                x if x == u16::from(b'\'') => {
+                    let suffix = &haystack[match_pos + match_len..];
+                    if out.len().saturating_add(suffix.len()) > max_units {
+                        return None;
+                    }
+                    out.extend_from_slice(suffix);
+                    i += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if out.len() >= max_units {
+            return None;
+        }
+        out.push(repl[i]);
+        i += 1;
+    }
+    Some(())
 }
 
 /// Evaluates one of the supported exact `String.prototype` methods on `s`.
-fn eval_string_method(s: &Wtf8, method: &str, args: &[Value<'_>]) -> Option<FoldedString> {
+fn eval_string_method(
+    s: &Wtf8,
+    method: &str,
+    args: &[Value<'_>],
+    orig_cost: usize,
+) -> Option<FoldedString> {
     let ascii = s.as_bytes().is_ascii();
     match method {
         "charAt" => {
@@ -356,6 +436,328 @@ fn eval_string_method(s: &Wtf8, method: &str, args: &[Value<'_>]) -> Option<Fold
                 &units[start..end],
             )))
         }
+        "trimStart" | "trimLeft" => {
+            if let Some(text) = s.as_str() {
+                let mut out = Wtf8Buf::new();
+                out.push_str(text.trim_start_matches(is_white_space));
+                return Some(FoldedString::String(out));
+            }
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let is_ws = |&u: &u16| char::from_u32(u32::from(u)).is_some_and(is_white_space);
+            let start = units.iter().position(|u| !is_ws(u)).unwrap_or(units.len());
+            Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(
+                &units[start..],
+            )))
+        }
+        "trimEnd" | "trimRight" => {
+            if let Some(text) = s.as_str() {
+                let mut out = Wtf8Buf::new();
+                out.push_str(text.trim_end_matches(is_white_space));
+                return Some(FoldedString::String(out));
+            }
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let is_ws = |&u: &u16| char::from_u32(u32::from(u)).is_some_and(is_white_space);
+            let end = units.iter().rposition(|u| !is_ws(u)).map_or(0, |i| i + 1);
+            Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(
+                &units[..end],
+            )))
+        }
+        "repeat" => {
+            let count = arg_to_int(args.first().copied())?;
+            if count < 0.0 || !count.is_finite() {
+                return None;
+            }
+            if count == 0.0 || s.is_empty() {
+                return Some(FoldedString::String(Wtf8Buf::new()));
+            }
+            if count > orig_cost as f64 {
+                return None;
+            }
+            let count = count as usize;
+            let total = count.checked_mul(s.len())?;
+            if total > orig_cost {
+                return None;
+            }
+            let mut out = Wtf8Buf::with_capacity(total);
+            for _ in 0..count {
+                out.push_wtf8(s);
+            }
+            Some(FoldedString::String(out))
+        }
+        "padStart" | "padEnd" => {
+            let max_len = arg_to_int(args.first().copied())?;
+            let s_len = utf16_len(s);
+            if max_len <= s_len as f64 {
+                let mut out = Wtf8Buf::new();
+                out.push_wtf8(s);
+                return Some(FoldedString::String(out));
+            }
+            if !max_len.is_finite() || max_len > (orig_cost + 16) as f64 {
+                return None;
+            }
+            let filler = match args.get(1).copied().filter(|&v| v != Value::Undefined) {
+                Some(v) => arg_to_string(Some(v))?,
+                None => Wtf8Buf::from_str(" "),
+            };
+            if filler.is_empty() {
+                let mut out = Wtf8Buf::new();
+                out.push_wtf8(s);
+                return Some(FoldedString::String(out));
+            }
+            let pad_len = max_len as usize - s_len;
+            let pad = if filler.as_bytes().is_ascii() {
+                let fb = filler.as_bytes();
+                let mut bytes = Vec::with_capacity(pad_len);
+                while bytes.len() < pad_len {
+                    let take = (pad_len - bytes.len()).min(fb.len());
+                    bytes.extend_from_slice(&fb[..take]);
+                }
+                let mut buf = Wtf8Buf::new();
+                buf.push_str(std::str::from_utf8(&bytes).ok()?);
+                buf
+            } else {
+                let fu: Vec<u16> = filler.to_ill_formed_utf16().collect();
+                let mut units = Vec::with_capacity(pad_len);
+                while units.len() < pad_len {
+                    let take = (pad_len - units.len()).min(fu.len());
+                    units.extend_from_slice(&fu[..take]);
+                }
+                Wtf8Buf::from_ill_formed_utf16(&units)
+            };
+            let mut out = Wtf8Buf::with_capacity(pad.len() + s.len());
+            if method == "padStart" {
+                out.push_wtf8(&pad);
+                out.push_wtf8(s);
+            } else {
+                out.push_wtf8(s);
+                out.push_wtf8(&pad);
+            }
+            Some(FoldedString::String(out))
+        }
+        "codePointAt" => {
+            let pos = arg_to_int(args.first().copied())?;
+            if pos < 0.0 {
+                return Some(FoldedString::Undefined);
+            }
+            if ascii {
+                let bytes = s.as_bytes();
+                return if pos < bytes.len() as f64 {
+                    Some(FoldedString::Number(f64::from(bytes[pos as usize])))
+                } else {
+                    Some(FoldedString::Undefined)
+                };
+            }
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            if pos >= units.len() as f64 {
+                return Some(FoldedString::Undefined);
+            }
+            let idx = pos as usize;
+            let first = units[idx];
+            let cp = if (0xD800..=0xDBFF).contains(&first)
+                && let Some(&second) = units.get(idx + 1)
+                && (0xDC00..=0xDFFF).contains(&second)
+            {
+                0x10000 + ((u32::from(first) - 0xD800) << 10) + (u32::from(second) - 0xDC00)
+            } else {
+                u32::from(first)
+            };
+            Some(FoldedString::Number(f64::from(cp)))
+        }
+        "at" => {
+            let k = arg_to_int(args.first().copied())?;
+            if ascii {
+                let bytes = s.as_bytes();
+                let len = bytes.len() as f64;
+                let idx = if k < 0.0 { len + k } else { k };
+                if idx < 0.0 || idx >= len {
+                    return Some(FoldedString::Undefined);
+                }
+                let mut out = Wtf8Buf::new();
+                out.push_str(std::str::from_utf8(&bytes[idx as usize..=idx as usize]).ok()?);
+                return Some(FoldedString::String(out));
+            }
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let len = units.len() as f64;
+            let idx = if k < 0.0 { len + k } else { k };
+            if idx < 0.0 || idx >= len {
+                return Some(FoldedString::Undefined);
+            }
+            Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(&[
+                units[idx as usize],
+            ])))
+        }
+        "replace" | "replaceAll" => {
+            let search = arg_to_string(args.first().copied())?;
+            let repl = arg_to_string(args.get(1).copied())?;
+            let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let needle: Vec<u16> = search.to_ill_formed_utf16().collect();
+            let repl_units: Vec<u16> = repl.to_ill_formed_utf16().collect();
+            let max_units = orig_cost + 16;
+            if method == "replace" {
+                let pos = slice_index_of(&haystack, &needle, 0);
+                if pos < 0 {
+                    let mut out = Wtf8Buf::new();
+                    out.push_wtf8(s);
+                    return Some(FoldedString::String(out));
+                }
+                let pos = pos as usize;
+                let mut out = Vec::with_capacity(haystack.len());
+                out.extend_from_slice(&haystack[..pos]);
+                push_substitution(
+                    &mut out,
+                    &haystack,
+                    pos,
+                    needle.len(),
+                    &repl_units,
+                    max_units,
+                )?;
+                let tail = &haystack[pos + needle.len()..];
+                if out.len().saturating_add(tail.len()) > max_units {
+                    return None;
+                }
+                out.extend_from_slice(tail);
+                return Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(&out)));
+            }
+            let mut out = Vec::with_capacity(haystack.len());
+            if needle.is_empty() {
+                for pos in 0..=haystack.len() {
+                    push_substitution(&mut out, &haystack, pos, 0, &repl_units, max_units)?;
+                    if pos < haystack.len() {
+                        if out.len() >= max_units {
+                            return None;
+                        }
+                        out.push(haystack[pos]);
+                    }
+                }
+                return Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(&out)));
+            }
+            let mut cursor = 0;
+            while cursor <= haystack.len() {
+                let pos = slice_index_of(&haystack, &needle, cursor);
+                if pos < 0 {
+                    break;
+                }
+                let pos = pos as usize;
+                let chunk = &haystack[cursor..pos];
+                if out.len().saturating_add(chunk.len()) > max_units {
+                    return None;
+                }
+                out.extend_from_slice(chunk);
+                push_substitution(
+                    &mut out,
+                    &haystack,
+                    pos,
+                    needle.len(),
+                    &repl_units,
+                    max_units,
+                )?;
+                cursor = pos + needle.len();
+            }
+            let tail = &haystack[cursor..];
+            if out.len().saturating_add(tail.len()) > max_units {
+                return None;
+            }
+            out.extend_from_slice(tail);
+            Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(&out)))
+        }
+        "split" => {
+            let limit = match args.get(1).copied() {
+                None | Some(Value::Undefined) => u32::MAX,
+                Some(v) => to_uint32(v.to_number()?),
+            };
+            if limit == 0 {
+                return Some(FoldedString::StringArray(Vec::new()));
+            }
+            let Some(sep_val) = args.first().copied().filter(|&v| v != Value::Undefined) else {
+                let mut out = Wtf8Buf::new();
+                out.push_wtf8(s);
+                return Some(FoldedString::StringArray(vec![out]));
+            };
+            let sep = arg_to_string(Some(sep_val))?;
+            if s.is_empty() {
+                return if sep.is_empty() {
+                    Some(FoldedString::StringArray(Vec::new()))
+                } else {
+                    Some(FoldedString::StringArray(vec![Wtf8Buf::new()]))
+                };
+            }
+            let mut parts = Vec::new();
+            let mut est_cost = 2usize; // `[]`
+            let mut push_part = |parts: &mut Vec<Wtf8Buf>, part: Wtf8Buf| -> bool {
+                if !parts.is_empty() {
+                    est_cost += 1;
+                }
+                est_cost += quoted_length(&part);
+                if est_cost > orig_cost {
+                    return false;
+                }
+                parts.push(part);
+                true
+            };
+            let limit = limit as usize;
+            if ascii && sep.as_bytes().is_ascii() {
+                let hay = s.as_bytes();
+                let ndl = sep.as_bytes();
+                if ndl.is_empty() {
+                    for &b in hay.iter().take(limit) {
+                        let mut buf = Wtf8Buf::new();
+                        buf.push_str(std::str::from_utf8(&[b]).ok()?);
+                        if !push_part(&mut parts, buf) {
+                            return None;
+                        }
+                    }
+                } else {
+                    let mut start = 0;
+                    while parts.len() < limit {
+                        let pos = slice_index_of(hay, ndl, start);
+                        if pos < 0 {
+                            let mut buf = Wtf8Buf::new();
+                            buf.push_str(std::str::from_utf8(&hay[start..]).ok()?);
+                            if !push_part(&mut parts, buf) {
+                                return None;
+                            }
+                            break;
+                        }
+                        let pos = pos as usize;
+                        let mut buf = Wtf8Buf::new();
+                        buf.push_str(std::str::from_utf8(&hay[start..pos]).ok()?);
+                        if !push_part(&mut parts, buf) {
+                            return None;
+                        }
+                        start = pos + ndl.len();
+                    }
+                }
+            } else {
+                let hay: Vec<u16> = s.to_ill_formed_utf16().collect();
+                let ndl: Vec<u16> = sep.to_ill_formed_utf16().collect();
+                if ndl.is_empty() {
+                    for &u in hay.iter().take(limit) {
+                        if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&[u])) {
+                            return None;
+                        }
+                    }
+                } else {
+                    let mut start = 0;
+                    while parts.len() < limit {
+                        let pos = slice_index_of(&hay, &ndl, start);
+                        if pos < 0 {
+                            if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&hay[start..]))
+                            {
+                                return None;
+                            }
+                            break;
+                        }
+                        let pos = pos as usize;
+                        if !push_part(&mut parts, Wtf8Buf::from_ill_formed_utf16(&hay[start..pos]))
+                        {
+                            return None;
+                        }
+                        start = pos + ndl.len();
+                    }
+                }
+            }
+            Some(FoldedString::StringArray(parts))
+        }
         "toLowerCase" if ascii => {
             let lowered = s.as_bytes().to_ascii_lowercase();
             let mut out = Wtf8Buf::new();
@@ -473,13 +875,16 @@ impl Compressor {
         &self,
         ast: &mut Ast<'_>,
         node: Expr,
-        binary: BinaryExpression,
+        left_expr: Expr,
+        right_expr: Expr,
+        left_val: Option<Value<'_>>,
+        right_val: Option<Value<'_>>,
     ) -> Option<Expr> {
         // Left-nested: `(a + c1) + c2`
-        if let Some(c2) = Value::of(ast, binary.right(ast))
+        if let Some(c2) = right_val
             && c2 != Value::BigInt
             && let ExprData::BinaryExpression(inner) =
-                ast.expr_data(skip_parentheses(ast, binary.left(ast)))
+                ast.expr_data(skip_parentheses(ast, left_expr))
             && inner.operator(ast) == BinaryOperator::Add
             && let Some(c1) = Value::of(ast, inner.right(ast))
             && c1 != Value::BigInt
@@ -512,10 +917,10 @@ impl Compressor {
         }
 
         // Right-nested: `c1 + (c2 + b)`
-        if let Some(c1) = Value::of(ast, binary.left(ast))
+        if let Some(c1) = left_val
             && c1 != Value::BigInt
             && let ExprData::BinaryExpression(inner) =
-                ast.expr_data(skip_parentheses(ast, binary.right(ast)))
+                ast.expr_data(skip_parentheses(ast, right_expr))
             && inner.operator(ast) == BinaryOperator::Add
             && let Some(c2) = Value::of(ast, inner.left(ast))
             && c2 != Value::BigInt
@@ -572,8 +977,25 @@ impl Compressor {
         if member.optional(ast) {
             return None;
         }
-        let method = calls::property_name(ast, member)?;
         let receiver = skip_parentheses(ast, member.object(ast));
+        if !matches!(
+            ast.expr_data(receiver),
+            ExprData::StringLiteral(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::IdentifierReference(_)
+        ) {
+            return None;
+        }
+        let method = calls::property_name(ast, member)?;
+
+        if matches!(method, "fromCharCode" | "fromCodePoint")
+            && self.candidates.string_static_safe
+            && self.candidates.constructors.contains(receiver.node_id())
+            && let ExprData::IdentifierReference(ident) = ast.expr_data(receiver)
+            && ast.get_utf8(ident.name(ast)) == "String"
+        {
+            return self.fold_string_from_codes(ast, node, call, method);
+        }
 
         if method == "concat" {
             if let Some(folded) =
@@ -781,6 +1203,58 @@ impl Compressor {
         None
     }
 
+    /// Folds `String.fromCharCode(...)` and `String.fromCodePoint(...)` calls
+    /// with constant numeric arguments into a string literal when no longer.
+    fn fold_string_from_codes(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        method: &str,
+    ) -> Option<Expr> {
+        let arguments = call.arguments(ast);
+        let mut orig_cost = "String.".len() + method.len() + "()".len();
+        let mut units: Vec<u16> = Vec::with_capacity(arguments.len());
+        let is_code_point = method == "fromCodePoint";
+        for (i, id) in arguments.iter().enumerate() {
+            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+                return None;
+            };
+            let value = Value::of(ast, arg)?;
+            if value == Value::BigInt {
+                return None;
+            }
+            if i > 0 {
+                orig_cost += 1;
+            }
+            orig_cost += constant_length(value, self.options.booleans);
+            let num = value.to_number()?;
+            if is_code_point {
+                if !num.is_finite() || num.fract() != 0.0 || !(0.0..=1_114_111.0).contains(&num) {
+                    return None;
+                }
+                let cp = num as u32;
+                if cp <= 0xFFFF {
+                    units.push(cp as u16);
+                } else {
+                    let offset = cp - 0x10000;
+                    units.push((0xD800 + (offset >> 10)) as u16);
+                    units.push((0xDC00 + (offset & 0x3FF)) as u16);
+                }
+            } else {
+                units.push(to_uint16(num));
+            }
+        }
+        let out = Wtf8Buf::from_ill_formed_utf16(&units);
+        if quoted_length(&out) > orig_cost {
+            return None;
+        }
+        let span = node.span(ast);
+        let value = ast.add_wtf8(&out);
+        let raw = ast.empty_utf8();
+        Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+    }
+
     /// Folds a constant method call on a `StringLiteral` when shorter.
     fn fold_constant_string_method(
         &self,
@@ -797,6 +1271,8 @@ impl Compressor {
             method,
             "charAt"
                 | "charCodeAt"
+                | "codePointAt"
+                | "at"
                 | "indexOf"
                 | "lastIndexOf"
                 | "slice"
@@ -806,6 +1282,16 @@ impl Compressor {
                 | "endsWith"
                 | "includes"
                 | "trim"
+                | "trimStart"
+                | "trimLeft"
+                | "trimEnd"
+                | "trimRight"
+                | "repeat"
+                | "padStart"
+                | "padEnd"
+                | "replace"
+                | "replaceAll"
+                | "split"
                 | "toLowerCase"
                 | "toUpperCase"
         ) {
@@ -830,7 +1316,7 @@ impl Compressor {
             values.push(value);
         }
 
-        let result = eval_string_method(s, method, &values)?;
+        let result = eval_string_method(s, method, &values, orig_cost)?;
         let span = node.span(ast);
         match result {
             FoldedString::String(out) => {
@@ -854,6 +1340,25 @@ impl Compressor {
                     return None;
                 }
                 self.value_expr(ast, span, value)
+            }
+            FoldedString::Undefined => {
+                if self.cost(Value::Undefined) > orig_cost {
+                    return None;
+                }
+                self.value_expr(ast, span, Value::Undefined)
+            }
+            FoldedString::StringArray(parts) => {
+                let raw = ast.empty_utf8();
+                let elements: Vec<_> = parts
+                    .iter()
+                    .map(|part| {
+                        let value = ast.add_wtf8(part);
+                        let lit = Expr::StringLiteral(ast.string_literal(span, value, raw));
+                        Some(Argument::Expr(lit))
+                    })
+                    .collect();
+                let range = ast.add_sub_range(elements);
+                Some(ast.expr_array_expression(span, range))
             }
         }
     }
@@ -1581,6 +2086,144 @@ mod tests {
         assert_eq!(
             minify_with("function f(){return['a','b'].join('-')}", unpristine),
             "function f(){return[\"a\",\"b\"].join(\"-\")}"
+        );
+    }
+
+    #[test]
+    fn extended_string_methods_and_from_codes() {
+        assert_eq!(
+            minify("function f(){return'ab'.repeat(3)}"),
+            "function f(){return\"ababab\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'0'.repeat(24)}"),
+            "function f(){return\"0\".repeat(24)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'a'.repeat(-1)}"),
+            "function f(){return\"a\".repeat(-1)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'  ab  '.trimStart()}"),
+            "function f(){return\"ab  \"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'  ab  '.trimEnd()}"),
+            "function f(){return\"  ab\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'ab'.padStart(5,'0')}"),
+            "function f(){return\"000ab\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'ab'.padEnd(5)}"),
+            "function f(){return\"ab   \"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'ab'.padStart(40)}"),
+            "function f(){return\"ab\".padStart(40)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'ab'.codePointAt(1)}"),
+            "function f(){return 98}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'𐀀'.codePointAt(0)}"),
+            "function f(){return 65536}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'ab'.codePointAt(5)}"),
+            "function f(){}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'ab'.at(-1)}"),
+            "function f(){return\"b\"}"
+        );
+
+        assert_eq!(minify("function f(){return'ab'.at(5)}"), "function f(){}");
+
+        assert_eq!(
+            minify("function f(){return'a.b.c'.replace('.','$$')}"),
+            "function f(){return\"a$b.c\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'a.b.c'.replaceAll('.','-')}"),
+            "function f(){return\"a-b-c\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'a,b'.split(',')}"),
+            "function f(){return[\"a\",\"b\"]}"
+        );
+
+        assert_eq!(
+            minify("function f(){return''.split('')}"),
+            "function f(){return[]}"
+        );
+
+        assert_eq!(
+            minify("function f(){return''.split(',')}"),
+            "function f(){return[\"\"]}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'a,b,c'.split(',',2)}"),
+            "function f(){return[\"a\",\"b\"]}"
+        );
+
+        assert_eq!(
+            minify("function f(){return'a|b|c|d|e|f|g|h|i|j'.split('|')}"),
+            "function f(){return\"a|b|c|d|e|f|g|h|i|j\".split(\"|\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return String.fromCharCode(65,66)}"),
+            "function f(){return\"AB\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return String.fromCodePoint(65,65536)}"),
+            "function f(){return\"A𐀀\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return String.fromCodePoint(-1)}"),
+            "function f(){return String.fromCodePoint(-1)}"
+        );
+
+        assert_eq!(
+            minify("String.fromCharCode=g;function f(){return String.fromCharCode(65)}"),
+            "function f(){return String.fromCharCode(65)}String.fromCharCode=g;"
+        );
+
+        let input = "const S=globalThis.String;S.fromCharCode=g;function f(){return String.fromCharCode(65)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return String.fromCharCode(65)}let S=globalThis.String;S.fromCharCode=g;"
+        );
+
+        let input = "const S=window['String'];S.fromCharCode=g;function f(){return String.fromCharCode(65)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return String.fromCharCode(65)}let S=window.String;S.fromCharCode=g;"
+        );
+
+        let input = "function patch(S){S.fromCharCode=()=>'patched'}patch(globalThis.String);console.log(String.fromCharCode(65))";
+        assert_eq!(
+            minify(input),
+            "function patch(S){S.fromCharCode=()=>\"patched\"}patch(globalThis.String),console.log(String.fromCharCode(65));"
         );
     }
 }
