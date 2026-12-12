@@ -32,6 +32,7 @@ pub struct SwcMinifierCase {
     options: MinifierOptions,
     exec_options: MinifierOptions,
     exec_mode: Option<ExecMode>,
+    expected_stdout: Option<String>,
     source_type: SourceType,
 }
 
@@ -77,14 +78,14 @@ impl SwcMinifierCase {
                 };
                 let options = minifier_options(config);
                 let exec_options = with_mangle(options.clone(), mangle);
-                let exec_mode = if skip_exec {
-                    None
-                } else if case_dir.join("expected.repeat-stdout").try_exists()? {
-                    Some(ExecMode::RepeatStdout)
-                } else if case_dir.join("expected.stdout").try_exists()? {
-                    Some(ExecMode::Stdout)
+                let (exec_mode, expected_stdout) = if skip_exec {
+                    (None, None)
+                } else if let Some(stdout) = read_optional(&case_dir.join("expected.repeat-stdout"))? {
+                    (Some(ExecMode::RepeatStdout), Some(stdout))
+                } else if let Some(stdout) = read_optional(&case_dir.join("expected.stdout"))? {
+                    (Some(ExecMode::Stdout), Some(stdout))
                 } else {
-                    None
+                    (None, None)
                 };
                 let relative_path = case_dir.strip_prefix(&root).unwrap();
                 cases.push(Self {
@@ -94,6 +95,7 @@ impl SwcMinifierCase {
                     options,
                     exec_options,
                     exec_mode,
+                    expected_stdout,
                     source_type,
                     path,
                 });
@@ -186,5 +188,9 @@ impl MinifierExecCase for SwcMinifierCase {
 
     fn exec_mode(&self) -> Option<ExecMode> {
         self.exec_mode
+    }
+
+    fn expected_stdout(&self) -> Option<&str> {
+        self.expected_stdout.as_deref()
     }
 }

@@ -75,7 +75,12 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
             if orig_stdout.contains("function ") || orig_stdout.contains("function(") {
                 return None;
             }
-            let result = check_stdout(None, &orig_stdout, eval(&first.code, is_module));
+            let result = check_stdout(
+                None,
+                &orig_stdout,
+                case.expected_stdout(),
+                eval(&first.code, is_module),
+            );
             Some((false, result))
         }
         ExecMode::RepeatStdout => {
@@ -86,12 +91,22 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
                 return None;
             };
 
-            let result =
-                check_stdout(Some(1), &orig_stdout, eval(&first.code, false)).and_then(|()| {
-                    let second = minify(&first.code, SourceType::Script, options)
-                        .map_err(|error| format!("round 2 minify failed: {error}"))?;
-                    check_stdout(Some(2), &orig_stdout, eval(&second.code, false))
-                });
+            let result = check_stdout(
+                Some(1),
+                &orig_stdout,
+                case.expected_stdout(),
+                eval(&first.code, false),
+            )
+            .and_then(|()| {
+                let second = minify(&first.code, SourceType::Script, options)
+                    .map_err(|error| format!("round 2 minify failed: {error}"))?;
+                check_stdout(
+                    Some(2),
+                    &orig_stdout,
+                    case.expected_stdout(),
+                    eval(&second.code, false),
+                )
+            });
             Some((false, result))
         }
         ExecMode::Test262 => {
@@ -167,7 +182,12 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
     }
 }
 
-fn check_stdout(round: Option<usize>, expected: &str, outcome: ExecOutcome) -> Result<(), String> {
+fn check_stdout(
+    round: Option<usize>,
+    expected: &str,
+    fixture_expected: Option<&str>,
+    outcome: ExecOutcome,
+) -> Result<(), String> {
     let prefix = match round {
         Some(n) => format!("round {n} "),
         None => String::new(),
@@ -178,6 +198,16 @@ fn check_stdout(round: Option<usize>, expected: &str, outcome: ExecOutcome) -> R
     };
     match outcome {
         ExecOutcome::Ok(stdout) if stdout == expected => Ok(()),
+        ExecOutcome::Ok(stdout)
+            if fixture_expected.is_some_and(|fixture| {
+                let fixture = fixture.trim_end_matches(['\r', '\n']);
+                let orig = expected.trim_end_matches(['\r', '\n']);
+                let actual = stdout.trim_end_matches(['\r', '\n']);
+                orig != fixture && actual == fixture
+            }) =>
+        {
+            Ok(())
+        }
         ExecOutcome::Ok(stdout) => Err(format!(
             "{prefix}stdout differs: expected {:?}, got {:?}",
             truncate(expected),

@@ -92,6 +92,13 @@ pub trait MinifierExecCase: Case {
         None
     }
 
+    /// Optional expected stdout declared by the fixture itself (e.g. SWC's
+    /// `expected.stdout`), used when lossy options intentionally make the
+    /// minified stdout differ from the original source.
+    fn expected_stdout(&self) -> Option<&str> {
+        None
+    }
+
     /// For negative runtime tests (e.g. Test262 `phase: runtime`), the
     /// expected error constructor name such as `"TypeError"`.
     fn expected_runtime_error(&self) -> Option<&str> {
