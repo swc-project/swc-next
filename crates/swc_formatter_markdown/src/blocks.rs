@@ -4,7 +4,7 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
     Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, SourceLine, Span,
-    alert_label, front_matter_opener,
+    alert_label, front_matter_opener, html_interrupts_paragraph,
 };
 
 use self::list::{ItemLayout, ListLayout};
@@ -14,8 +14,13 @@ mod list;
 
 #[derive(Clone, Copy)]
 pub(super) enum Container {
-    Document { keep_front_matter_open: bool },
-    Quote { per_block_indent: bool },
+    Document {
+        keep_front_matter_open: bool,
+    },
+    Quote {
+        per_block_indent: bool,
+        keep_quote_end: bool,
+    },
     Footnote,
     Item(ItemLayout),
 }
@@ -48,7 +53,89 @@ impl<'a> InlinePlacement<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct BlockLayout {
+    list: ListLayout,
+    keep_quote_end: bool,
+}
+
+// Only an open paragraph can take a line without its quote prefix. Look
+// through the final container chain, ignoring the blank we might remove.
+fn may_end_in_paragraph(mut blocks: &[Block]) -> bool {
+    while let Some(last) = blocks.iter().rfind(|b| !matches!(b.kind, BlockKind::Blank)) {
+        match &last.kind {
+            BlockKind::BlockQuote(children) => blocks = children,
+            BlockKind::List(list) => {
+                let Some(item) = list.items.last() else {
+                    return false;
+                };
+                blocks = &item.blocks;
+            }
+            // Extensions such as Liquid can be plain text to another renderer.
+            BlockKind::Paragraph(_)
+            | BlockKind::Definition(_)
+            | BlockKind::Raw
+            | BlockKind::Recovery(_)
+            | BlockKind::Extension(_) => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
 impl<'a> Formatter<'a, '_, '_> {
+    fn can_continue_quote(&self, next: &Block) -> bool {
+        match &next.kind {
+            // Setext headings and tables start with ordinary paragraph text.
+            BlockKind::Heading(heading) => heading.opening.is_none(),
+            BlockKind::Html => next.lines.first().is_none_or(|line| {
+                !html_interrupts_paragraph(self.text(line.content).trim_start_matches([' ', '\t']))
+            }),
+            BlockKind::List(_)
+            | BlockKind::BlockQuote(_)
+            | BlockKind::Fence(_)
+            | BlockKind::ThematicBreak
+            | BlockKind::Ignore(_) => false,
+            _ => true,
+        }
+    }
+
+    fn block_layout(
+        &self,
+        blocks: &[Block],
+        window: Range<usize>,
+        previous: Option<&Block>,
+        container: Container,
+        alternate: bool,
+        ignored: bool,
+    ) -> BlockLayout {
+        let index = window.start;
+        let block = &blocks[index];
+        // With no intervening blank, a marker-only line can be the sole
+        // barrier to lazy continuation. Pass the boundary down the final
+        // container chain so the quote prints it at its actual indentation.
+        let keep_quote_end = matches!(block.kind, BlockKind::List(_) | BlockKind::BlockQuote(_))
+            && match blocks.get(index + 1) {
+                Some(next) if matches!(next.kind, BlockKind::Blank) => false,
+                // A range edit doesn't own the following separator.
+                Some(next) => {
+                    (index + 1 == window.end
+                        || !self.needs_blank_line(&blocks[..=index], block, next, container, false))
+                        && self.can_continue_quote(next)
+                }
+                None => match container {
+                    Container::Quote { keep_quote_end, .. } => keep_quote_end,
+                    Container::Item(item) => item.keep_quote_end,
+                    _ => false,
+                },
+            };
+        let list = self.list_layout(blocks, window, previous, container, alternate, ignored);
+        BlockLayout {
+            list,
+            keep_quote_end,
+        }
+    }
+
     pub(super) fn blocks(
         &mut self,
         blocks: &[Block],
@@ -91,7 +178,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let container = Container::Document {
             keep_front_matter_open,
         };
-        let list = self.list_layout(
+        let layout = self.block_layout(
             blocks,
             index..window.end,
             before,
@@ -108,12 +195,12 @@ impl<'a> Formatter<'a, '_, '_> {
             // The untouched paragraph would absorb dashes as a Setext underline.
             writer.text("***");
         } else {
-            self.present_block(first, container, before, list, writer)?;
+            self.present_block(first, container, before, layout, writer)?;
         }
         self.write_blocks(
             blocks,
             index + 1..window.end,
-            Some((first, list.alternate_marker)),
+            Some((first, layout.list.alternate_marker)),
             container,
             writer,
         )?;
@@ -144,7 +231,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 continue;
             }
 
-            let list = self.list_layout(
+            let layout = self.block_layout(
                 blocks,
                 index..window.end,
                 previous,
@@ -152,16 +239,17 @@ impl<'a> Formatter<'a, '_, '_> {
                 alternate_list,
                 ignore_next,
             );
-            alternate_list = list.alternate_marker;
+            alternate_list = layout.list.alternate_marker;
             if matches!(
                 container,
                 Container::Quote {
-                    per_block_indent: true
+                    per_block_indent: true,
+                    ..
                 }
             ) {
                 // Keep the sibling code on the same quote margin as its list.
                 if !matches!(block.kind, BlockKind::IndentedCode(_)) || quote_prefix.is_empty() {
-                    quote_prefix = self.quote_prefix(block, list.minimum_indent);
+                    quote_prefix = self.quote_prefix(block, layout.list.minimum_indent);
                 }
             }
             if let Some(before) = previous {
@@ -227,11 +315,11 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
                 });
             } else if quote_prefix.is_empty() {
-                self.present_block(block, container, previous, list, writer)?;
+                self.present_block(block, container, previous, layout, writer)?;
             } else {
                 writer.text(quote_prefix);
                 self.aligned(Prefix::Quote(quote_prefix), writer, |formatter, writer| {
-                    formatter.present_block(block, container, previous, list, writer)
+                    formatter.present_block(block, container, previous, layout, writer)
                 })?;
             }
             ignore_next = !ignore_next && matches!(block.kind, BlockKind::Ignore(Ignore::Next));
@@ -246,7 +334,7 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         container: Container,
         previous: Option<&Block>,
-        list: ListLayout,
+        layout: BlockLayout,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         match container {
@@ -254,7 +342,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 let (opening, alignment) = item.block_prefix(&block.kind, previous.is_none());
                 writer.text(opening);
                 self.aligned(Prefix::Indent(alignment), writer, |formatter, writer| {
-                    formatter.block(block, container, previous, list, alignment, writer)
+                    formatter.block(block, container, previous, layout, alignment, writer)
                 })
             }
             Container::Footnote if previous.is_none() => {
@@ -262,10 +350,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 let must_break = matches!(block.kind, BlockKind::IndentedCode(_));
                 writer.group(must_break, |writer| {
                     writer.soft_line();
-                    self.block(block, container, previous, list, "", writer)
+                    self.block(block, container, previous, layout, "", writer)
                 })
             }
-            _ => self.block(block, container, previous, list, "", writer),
+            _ => self.block(block, container, previous, layout, "", writer),
         }
     }
 
@@ -274,7 +362,7 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         container: Container,
         previous: Option<&Block>,
-        list_layout: ListLayout,
+        layout: BlockLayout,
         alignment: &str,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
@@ -343,16 +431,28 @@ impl<'a> Formatter<'a, '_, '_> {
                         && self.text(block.span).contains("$$")
                         && self.needs_variable_quote_indent(children);
                     let prefix = if per_block_indent { "" } else { "> " };
-                    let quote = Container::Quote { per_block_indent };
+                    let quote = Container::Quote {
+                        per_block_indent,
+                        keep_quote_end: layout.keep_quote_end,
+                    };
                     writer.text(prefix);
                     self.aligned(Prefix::Quote(prefix), writer, |formatter, writer| {
                         formatter.blocks(children, quote, writer)
                     })?;
+                    if layout.keep_quote_end
+                        && children
+                            .last()
+                            .is_some_and(|last| matches!(last.kind, BlockKind::Blank))
+                        && may_end_in_paragraph(children)
+                    {
+                        writer.hard_line();
+                        writer.text(">");
+                    }
                 } else {
                     writer.text(">");
                 }
             }
-            BlockKind::List(list) => self.list(list, list_layout, alignment.len(), writer)?,
+            BlockKind::List(list) => self.list(list, layout, alignment.len(), writer)?,
             BlockKind::Fence(fence) => self.fence(block, fence, writer)?,
             BlockKind::IndentedCode(code) => {
                 let spelling = self.text(block.span);
