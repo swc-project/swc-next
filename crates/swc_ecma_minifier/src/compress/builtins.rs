@@ -522,6 +522,7 @@ fn validate_and_escape_regexp(pattern: &str) -> Option<String> {
         return Some("(?:)".to_owned());
     }
     let mut parser = RegExpValidator {
+        src: pattern,
         bytes: pattern.as_bytes(),
         pos: 0,
         out: String::with_capacity(pattern.len()),
@@ -537,6 +538,7 @@ fn validate_and_escape_regexp(pattern: &str) -> Option<String> {
 }
 
 struct RegExpValidator<'a> {
+    src: &'a str,
     bytes: &'a [u8],
     pos: usize,
     out: String,
@@ -894,7 +896,7 @@ impl<'a> RegExpValidator<'a> {
     }
 
     fn push_char(&mut self) -> Option<char> {
-        let rest = std::str::from_utf8(&self.bytes[self.pos..]).ok()?;
+        let rest = self.src.get(self.pos..)?;
         let ch = rest.chars().next()?;
         self.pos += ch.len_utf8();
         match ch {
