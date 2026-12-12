@@ -25,8 +25,8 @@ use swc_next_ecma_ast::{
     IdentifierReference, JsxAttributeItemData, JsxAttributeValueData, JsxChild, JsxChildData,
     JsxElement, JsxExpression, JsxExpressionData, NodeId, NodeKindData, ObjectPattern,
     ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
-    SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
-    UnaryOperator, VariableDeclaration, Visit, VisitWith,
+    SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
+    SubRange, SymbolId, UnaryOperator, VariableDeclaration, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
@@ -893,7 +893,7 @@ impl Compressor {
         };
         // A value that moves out of its function must not give
         // `collapse_vars` or `reduce_funcs` a read that only a second pass
-        // would take, nor fold away a blocked read during substitution.
+        // would take, nor fold away or drop a blocked read.
         if !self.candidates.inline.blocked_containers.is_empty() {
             let has_substitution = !planned.is_empty();
             let has_constant_arg = planned
@@ -903,9 +903,12 @@ impl Compressor {
                 ast,
                 blocked: &self.candidates.inline.blocked,
                 containers: &self.candidates.inline.blocked_containers,
+                pure_calls: &self.candidates.pure_calls,
                 nesting: &self.nesting,
+                inner_nesting: Vec::new(),
                 has_constant_arg,
                 has_substitution,
+                discarded: unused && matches!(body, InlinedBody::Value(_)),
                 in_droppable: unused || !matches!(body, InlinedBody::Value(_)),
                 in_typeof: false,
                 found: false,
@@ -1394,14 +1397,21 @@ impl<'a> Visit<'a> for Names<'a, '_> {
 
 /// Finds reads in `blocked` that would no longer be nested relative to their
 /// declaration container if moved to the current call site, or that could be
-/// folded away during argument substitution.
+/// folded away during argument substitution or dropped when the call result
+/// is unused.
 struct Blocked<'a, 'b> {
     ast: &'b Ast<'a>,
     blocked: &'b IdSet<NodeId>,
     containers: &'b FxHashMap<NodeId, Option<NodeId>>,
+    pure_calls: &'b IdSet<NodeId>,
     nesting: &'b [NodeId],
+    /// Execution containers entered inside the returned value itself, matching
+    /// `Compressor::nesting` (`Function`, `ArrowFunctionExpression`, `Class`
+    /// body, `StaticBlock`).
+    inner_nesting: Vec<NodeId>,
     has_constant_arg: bool,
     has_substitution: bool,
+    discarded: bool,
     in_droppable: bool,
     in_typeof: bool,
     found: bool,
@@ -1419,6 +1429,56 @@ impl<'a> Visit<'a> for Blocked<'a, '_> {
         if !self.found {
             node.visit_children_with(self);
         }
+    }
+
+    #[inline]
+    fn visit_function(&mut self, node: Function) {
+        if self.found {
+            return;
+        }
+        self.inner_nesting.push(node.node_id());
+        node.visit_children_with(self);
+        self.inner_nesting.pop();
+    }
+
+    #[inline]
+    fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+        if self.found {
+            return;
+        }
+        self.inner_nesting.push(node.node_id());
+        node.visit_children_with(self);
+        self.inner_nesting.pop();
+    }
+
+    #[inline]
+    fn visit_class(&mut self, node: Class) {
+        if self.found {
+            return;
+        }
+        let ast = self.ast;
+        // Keep decorators and `super_class` outside the class container,
+        // matching `Compressor::walk_class`.
+        node.decorators(ast).visit_with(self);
+        if let Some(super_class) = node.super_class(ast) {
+            super_class.visit_with(self);
+        }
+        if self.found {
+            return;
+        }
+        self.inner_nesting.push(node.node_id());
+        node.body(ast).visit_with(self);
+        self.inner_nesting.pop();
+    }
+
+    #[inline]
+    fn visit_static_block(&mut self, node: StaticBlock) {
+        if self.found {
+            return;
+        }
+        self.inner_nesting.push(node.node_id());
+        node.visit_children_with(self);
+        self.inner_nesting.pop();
     }
 
     #[inline]
@@ -1459,6 +1519,34 @@ impl<'a> Visit<'a> for Blocked<'a, '_> {
                 unary.argument(self.ast).visit_with(self);
                 self.in_typeof = prev;
             }
+            ExprData::IdentifierReference(_)
+            | ExprData::ParenthesizedExpression(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_)
+            | ExprData::Class(_)
+            | ExprData::UnaryExpression(_)
+            | ExprData::BinaryExpression(_)
+            | ExprData::ArrayExpression(_)
+            | ExprData::ObjectExpression(_)
+            | ExprData::TemplateLiteral(_) => node.visit_children_with(self),
+            ExprData::CallExpression(_) | ExprData::NewExpression(_)
+                if self.discarded
+                    && self.inner_nesting.is_empty()
+                    && super::effects::pure_arguments(self.ast, node).is_none()
+                    && !self.pure_calls.contains(node.node_id()) =>
+            {
+                self.discarded = false;
+                node.visit_children_with(self);
+                self.discarded = true;
+            }
+            ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
+                node.visit_children_with(self);
+            }
+            _ if self.discarded && self.inner_nesting.is_empty() => {
+                self.discarded = false;
+                node.visit_children_with(self);
+                self.discarded = true;
+            }
             _ => node.visit_children_with(self),
         }
     }
@@ -1467,13 +1555,23 @@ impl<'a> Visit<'a> for Blocked<'a, '_> {
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
         if !self.found && self.blocked.contains(node.node_id()) {
             let still_nested = match self.containers.get(&node.node_id()).copied().flatten() {
-                Some(decl_container) => self
-                    .nesting
-                    .split_last()
-                    .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container)),
+                Some(decl_container) => {
+                    if self.inner_nesting.is_empty() {
+                        self.nesting
+                            .split_last()
+                            .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
+                    } else {
+                        self.nesting.contains(&decl_container)
+                            || self
+                                .inner_nesting
+                                .split_last()
+                                .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
+                    }
+                }
                 None => false,
             };
             if !still_nested
+                || self.discarded
                 || (self.in_droppable && self.has_constant_arg)
                 || (self.in_typeof && self.has_substitution)
             {
@@ -2760,6 +2858,84 @@ mod tests {
         assert_eq!(
             out,
             "function m(x){var re=/[a-z]/;return function(){return(a=>\"object\"==typeof re?a:x)(x)}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();return(function(){return function(){return re.test(\"x\")}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return function(){return re.test(\"x\")}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();return(()=>()=>re.test(\"x\"))()}",
+            &opts,
+        );
+        assert_eq!(out, "function m(){var re=make();return()=>re.test(\"x\")}");
+
+        let out = minify_stable(
+            "function m(){var re=make();return(function(){return class{p=re.test(\"x\")}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return class{p=re.test(\"x\")}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();return(function(){return class{static{use(re.test(\"x\"))}}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return class{static{use(re.test(\"x\"))}}}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();return(function(){return class extends re.Base{}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return(()=>class extends re.Base{})()}"
+        );
+
+        let out = minify_stable(
+            "function m(){return(function(){return function(){var re=make();return(function(){return re.test(\"x\")})()}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){return function(){var re=make();return(()=>re.test(\"x\"))()}}"
+        );
+
+        let out = minify_stable(
+            "function m(){return(function(){return class{static{var re=make();use((function(){return re.test(\"x\")})())}}})()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){return class{static{var re=make();use((()=>re.test(\"x\"))())}}}"
+        );
+
+        let out = minify_stable(
+            "function m(){const fn=s=>s+1;return(function(){return()=>fn(1)})()}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function m(){let fn=s=>s+1;return function(){return()=>fn(1)}()}"
+        );
+
+        let out = minify_stable(
+            "function m(){var re=make();(function(){return function(){return re.test(\"x\")}})();return 1}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){var re=make();return(()=>function(){return re.test(\"x\")})(),1}"
         );
     }
 }
