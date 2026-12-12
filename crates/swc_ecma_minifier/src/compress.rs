@@ -4987,14 +4987,31 @@ impl Compressor {
             }
             _ => {}
         }
+        let is_let = node.kind(ast) == VariableKind::Let;
         for slot in node.declarators(ast).iter() {
             let decl = ast.get_node_in_sub_range(slot);
             let init = decl.init(ast);
-            self.walk_binding_pattern(ast, decl.id(ast));
-            if let Some(init) = init
-                && let Some(replacement) = self.traverse_expr(ast, init, NAMING_POSITION)
-            {
-                decl.set_init(ast, Some(replacement));
+            if let Some(replacement) = self.walk_binding_pattern(ast, decl.id(ast)) {
+                decl.set_id(ast, replacement);
+            }
+            if let Some(mut init) = init {
+                if let Some(replacement) = self.traverse_expr(ast, init, NAMING_POSITION) {
+                    decl.set_init(ast, Some(replacement));
+                    init = replacement;
+                }
+                let decl_id = decl.node_id();
+                if is_let
+                    && self.options.side_effects
+                    && !self.extracted.contains(decl_id)
+                    && !self.trailing.contains(&decl_id)
+                    && matches!(
+                        ast.binding_pattern_data(decl.id(ast)),
+                        BindingPatternData::BindingIdentifier(_)
+                    )
+                    && Value::of(ast, init) == Some(Value::Undefined)
+                {
+                    decl.set_init(ast, None);
+                }
             }
         }
     }
@@ -5057,40 +5074,64 @@ impl Compressor {
     }
 
     #[inline]
-    fn walk_binding_pattern(&mut self, ast: &mut Ast<'_>, pattern: BindingPattern) {
+    fn walk_binding_pattern(
+        &mut self,
+        ast: &mut Ast<'_>,
+        pattern: BindingPattern,
+    ) -> Option<BindingPattern> {
         match ast.binding_pattern_data(pattern) {
-            BindingPatternData::BindingIdentifier(_) => {}
+            BindingPatternData::BindingIdentifier(_) => None,
             BindingPatternData::SimpleAssignmentTarget(target) => {
                 self.walk_simple_assignment_target(ast, target);
+                None
             }
             BindingPatternData::AssignmentPattern(assign) => {
-                let right = assign.right(ast);
-                self.walk_binding_pattern(ast, assign.left(ast));
+                let mut right = assign.right(ast);
+                let mut left = assign.left(ast);
+                if let Some(replacement) = self.walk_binding_pattern(ast, left) {
+                    assign.set_left(ast, replacement);
+                    left = replacement;
+                }
                 if let Some(replacement) = self.traverse_expr(ast, right, NAMING_POSITION) {
                     assign.set_right(ast, replacement);
+                    right = replacement;
                 }
+                if self.options.side_effects && Value::of(ast, right) == Some(Value::Undefined) {
+                    return Some(left);
+                }
+                None
             }
             BindingPatternData::BindingRestElement(rest) => {
-                self.walk_binding_pattern(ast, rest.argument(ast));
+                if let Some(replacement) = self.walk_binding_pattern(ast, rest.argument(ast)) {
+                    rest.set_argument(ast, replacement);
+                }
+                None
             }
             BindingPatternData::ArrayPattern(array) => {
                 self.walk_array_pattern(ast, array);
+                None
             }
             BindingPatternData::ObjectPattern(object) => {
                 self.walk_object_pattern(ast, object);
+                None
             }
         }
     }
 
     #[inline(never)]
     fn walk_array_pattern(&mut self, ast: &mut Ast<'_>, array: ArrayPattern) {
-        for slot in array.elements(ast).iter() {
-            if let Some(elem) = ast.get_node_in_sub_range(slot) {
-                self.walk_binding_pattern(ast, elem);
+        let elements = array.elements(ast);
+        for slot in elements.iter() {
+            if let Some(elem) = ast.get_node_in_sub_range(slot)
+                && let Some(replacement) = self.walk_binding_pattern(ast, elem)
+            {
+                elements.replace_slot(ast, slot, Some(replacement));
             }
         }
-        if let Some(rest) = array.rest(ast) {
-            self.walk_binding_pattern(ast, rest.argument(ast));
+        if let Some(rest) = array.rest(ast)
+            && let Some(replacement) = self.walk_binding_pattern(ast, rest.argument(ast))
+        {
+            rest.set_argument(ast, replacement);
         }
     }
 
@@ -5106,7 +5147,9 @@ impl Compressor {
                     prop.set_key(ast, PropertyKey::Expr(replacement));
                 }
             }
-            self.walk_binding_pattern(ast, prop.value(ast));
+            if let Some(replacement) = self.walk_binding_pattern(ast, prop.value(ast)) {
+                prop.set_value(ast, replacement);
+            }
             let renames = &self.candidates.property_renames;
             if !renames.is_empty() && !renames.is_external_read(prop.node_id()) {
                 renames.rename_key(ast, prop.key(ast));
@@ -5120,8 +5163,10 @@ impl Compressor {
                 prop.set_shorthand(ast, false);
             }
         }
-        if let Some(rest) = object.rest(ast) {
-            self.walk_binding_pattern(ast, rest.argument(ast));
+        if let Some(rest) = object.rest(ast)
+            && let Some(replacement) = self.walk_binding_pattern(ast, rest.argument(ast))
+        {
+            rest.set_argument(ast, replacement);
         }
     }
 
@@ -9155,6 +9200,47 @@ mod tests {
         );
         assert_eq!(output, "function f(){var x;return x===void 0}");
     }
+    #[test]
+    fn drop_undefined_defaults_and_let_inits() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(x){let{a=void 0,b=1}=x;return[a,b]}", &no_mangle);
+        assert_eq!(output, "function f(x){let{a,b=1}=x;return[a,b]}");
+
+        let output = minify_stable(
+            "function f(x){let[a=undefined,[b=void 0]=void 0]=x;return[a,b]}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){let[a,[b]]=x;return[a,b]}");
+
+        let output = minify_stable("function f(x){let a;({a=void 0}=x);return a}", &no_mangle);
+        assert_eq!(output, "function f(x){let a;return{a}=x,a}");
+
+        let output = minify_stable("function f({a=void 0}){return a}", &no_mangle);
+        assert_eq!(output, "function f({a}){return a}");
+
+        let output = minify_stable("function f(a=void 0){return a}", &no_mangle);
+        assert_eq!(output, "function f(a=void 0){return a}");
+
+        let output = minify_stable("function f(x){let{a=void g()}=x;return a}", &no_mangle);
+        assert_eq!(output, "function f(x){let{a=void g()}=x;return a}");
+
+        let output = minify_stable("function f(x){let a=void 0;if(x)a=1;return a}", &no_mangle);
+        assert_eq!(output, "function f(x){let a;return x&&(a=1),a}");
+
+        let output = minify_stable(
+            "function f(x){for(let i=0;i<2;i++){var a=void 0;if(x)a=1;use(a)}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(x){for(let i=0;i<2;i++){var a=void 0;x&&(a=1),use(a)}}"
+        );
+
+        let output = minify_stable("export const a=void 0;export let b=void 0;", &no_mangle);
+        assert_eq!(output, "export const a=void 0;export let b;");
+    }
+
     #[test]
     fn conditional_wrapper_factoring() {
         let no_mangle = no_mangle();
