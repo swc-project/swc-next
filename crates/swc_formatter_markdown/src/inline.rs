@@ -66,7 +66,10 @@ enum LinePrefix {
     #[default]
     None,
     Escape,
+    // A protected continuation can stay on its own line in Preserve mode.
     Indent,
+    // Prefer joining a soft break when dedenting would open another block.
+    JoinOrIndent,
 }
 
 impl Word {
@@ -89,7 +92,7 @@ impl Word {
         match self.prefix {
             LinePrefix::None => Cow::Borrowed(value),
             LinePrefix::Escape => Cow::Owned(format!("\\{value}")),
-            LinePrefix::Indent => Cow::Owned(format!("    {value}")),
+            LinePrefix::Indent | LinePrefix::JoinOrIndent => Cow::Owned(format!("    {value}")),
         }
     }
 
@@ -201,6 +204,12 @@ impl<'a> InlineSource<'a> {
                     return None;
                 }
                 let source = self.document.source;
+                if self.document.dialect() == Dialect::Extended
+                    && (next.lazy || next.indent(source) >= 4)
+                    && next.has_description_marker(source)
+                {
+                    return Some(LinePrefix::Indent);
+                }
                 // Prose after a Liquid closer keeps the node inline when dedented.
                 if next.indent_protects_paragraph(source, *previous)
                     && !following.is_some_and(|inline| {
@@ -211,13 +220,13 @@ impl<'a> InlineSource<'a> {
                                 .is_some_and(|rest| !rest.trim().is_empty())
                     })
                 {
-                    return Some(LinePrefix::Indent);
+                    return Some(LinePrefix::JoinOrIndent);
                 }
                 if next.normalization_opens_table(source, *previous) {
                     // Soft breaks can join the delimiter to its header. An escape
                     // protects a required break even if its previous line reflows.
                     return Some(if separation == Separation::SourceLine {
-                        LinePrefix::Indent
+                        LinePrefix::JoinOrIndent
                     } else {
                         LinePrefix::Escape
                     });
@@ -606,7 +615,7 @@ impl<'a> Prose<'a> {
                     .words
                     .get(index + 1)
                     .is_none_or(|next| next.before >= Separation::SourceLine);
-            let join = may_join_source_line(word, value) && !setext;
+            let join = may_join_source_line(word, value, wrap) && !setext;
             if join {
                 word.before = Separation::Space;
                 word.prefix = LinePrefix::None;
@@ -678,7 +687,7 @@ impl<'a> Prose<'a> {
         let lines = &mut self.words[1..];
         if lines
             .iter()
-            .any(|&word| may_join_source_line(word, word.text(&self.buffer)))
+            .any(|&word| may_join_source_line(word, word.text(&self.buffer), ProseWrap::Preserve))
         {
             return false;
         }
@@ -1489,9 +1498,11 @@ fn setext_marker(word: &str) -> bool {
     matches!(first, Some(b'-' | b'=')) && word.bytes().all(|byte| Some(byte) == first)
 }
 
-fn may_join_source_line(word: Word, text: &str) -> bool {
+fn may_join_source_line(word: Word, text: &str, wrap: ProseWrap) -> bool {
     word.before == Separation::SourceLine
-        && (word.prefix == LinePrefix::Indent || text.starts_with('>'))
+        && (word.prefix == LinePrefix::JoinOrIndent
+            || wrap != ProseWrap::Preserve && word.prefix == LinePrefix::Indent
+            || text.starts_with('>'))
 }
 
 fn protect_trailing_backslash(word: &mut Word, previous: &str) {

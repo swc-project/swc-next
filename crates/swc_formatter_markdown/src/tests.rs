@@ -1407,6 +1407,25 @@ fn description_lists() {
         ..SyntaxOptions::default()
     };
 
+    let preserve = SyntaxOptions::default();
+    let source = "Term\n    : Definition\n";
+    assert_eq!(format_extended(source, layout, preserve), source);
+
+    let source = "> Term\n: Definition\n";
+    assert_eq!(
+        format_extended(source, layout, preserve),
+        "> Term\n>     : Definition\n"
+    );
+
+    let source = "Term\n    : Description\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        "Term :\nDescription\n"
+    );
+
+    let source = "Term  \n    : Description\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
     let source = "Rapport : valider.\n";
     assert_eq!(
         format_extended(source, layout, syntax),
