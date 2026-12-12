@@ -2098,6 +2098,21 @@ fn markdown_fence_dispatch() {
     let unknown = "```example extra\n  x    =1\n```\n";
     assert_eq!(format(unknown, options).unwrap(), unknown);
 
+    let capitalized = "```Javascript\nvar a = 1\n```\n";
+    assert_eq!(format(capitalized, options).unwrap(), capitalized);
+
+    let typescript = "```TypeScript\nlet a:number=1\n```\n";
+    assert_eq!(format(typescript, options).unwrap(), typescript);
+
+    let md = "```MD\n*  a\n```\n";
+    assert_eq!(format(md, options).unwrap(), md);
+
+    let lowercase = "```js\nvar a = 1\n```\n";
+    assert_eq!(
+        format(lowercase, options).unwrap(),
+        "```js\nvar a = 1;\n```\n"
+    );
+
     let incomplete = "```ts\nconst =\n```\n";
     assert_eq!(format(incomplete, options).unwrap(), incomplete);
 

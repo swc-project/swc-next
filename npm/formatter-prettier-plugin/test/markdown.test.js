@@ -229,6 +229,41 @@ test("resolves Angular fences and honors explicitly registered languages", async
   );
 });
 
+test("matches fence languages case-sensitively like Prettier", async () => {
+  const capitalized = "```Javascript\nvar a = 1\n```\n";
+  assert.equal(await formatWithPrettierGuests(capitalized), capitalized);
+
+  const upperAlias = "```JS\nvar a = 1\n```\n";
+  assert.equal(await formatWithPrettierGuests(upperAlias), upperAlias);
+
+  const lowercase = "```javascript\nvar a = 1\n```\n";
+  assert.equal(
+    await formatWithPrettierGuests(lowercase),
+    "```javascript\nvar a = 1;\n```\n",
+  );
+
+  const angularTs = "```ANGULAR-TS\nlet a:number=1\n```\n";
+  assert.equal(await formatWithPrettierGuests(angularTs), angularTs);
+
+  const angularHtml = "```ANGULAR-HTML\n@if (ready) {<div>ready</div>}\n```\n";
+  assert.equal(await formatWithPrettierGuests(angularHtml), angularHtml);
+
+  const filename = "```readme\n*  a\n```\n";
+  assert.equal(await formatWithPrettierGuests(filename), filename);
+
+  const alias = '```LWC\n<div   class="a"></div>\n```\n';
+  assert.equal(
+    await formatWithPrettierGuests(alias),
+    '```LWC\n<div class="a"></div>\n```\n',
+  );
+
+  const extension = '```JSON-tmLanguage\n{"a":1}\n```\n';
+  assert.equal(
+    await formatWithPrettierGuests(extension),
+    '```JSON-tmLanguage\n{ "a": 1 }\n```\n',
+  );
+});
+
 test("routes an alias to the loaded plugin and replaces its empty Doc", async () => {
   const child = probe(
     (text, options) => {

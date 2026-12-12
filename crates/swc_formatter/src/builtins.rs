@@ -33,7 +33,8 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         if context.input_kind() != InputKind::Document {
             return Ok(unsupported);
         }
-        let (lang, source_type) = match request.language.to_ascii_lowercase().as_str() {
+        // Like Prettier, match the language as written: `JS` is not `js`.
+        let (lang, source_type) = match request.language {
             "md" | "markdown" => {
                 return context
                     .produce(&MarkdownDocumentProducer, request.source, &self.markdown)
