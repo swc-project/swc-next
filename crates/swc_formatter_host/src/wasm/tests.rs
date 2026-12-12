@@ -221,6 +221,43 @@ fn protocol_detection() {
     assert!(WasmPlugin::new(&both).is_err());
 }
 
+fn swc_info(bytes: &[u8]) -> WasmPlugin {
+    let functions = format!(
+        r#"(func (export "get_plugin_info") (result i32) i32.const {})"#,
+        bytes.len()
+    );
+    plugin(SWC, "", &functions, bytes)
+}
+
+#[test]
+fn discovery() {
+    let words = swc_info(br#"{"name":"words","fileExtensions":["txt","words"]}"#);
+    let info = words.info().unwrap();
+    assert_eq!(info.name, "words");
+    assert_eq!(info.file_extensions, ["txt", "words"]);
+    assert!(info.file_names.is_empty());
+
+    let name = br#"{"name":"json"}"#;
+    let matching = br#"{"fileExtensions":["json"],"fileNames":[".config"]}"#;
+    let functions = format!(
+        r#"(func (export "get_plugin_info") (result i32) i32.const {offset})
+           (func (export "get_config_file_matching") (param i32) (result i32)
+             (memory.copy (i32.const 0) (i32.const {offset}) (i32.const {len}))
+             i32.const {len})"#,
+        offset = name.len(),
+        len = matching.len(),
+    );
+    let bytes = [name.as_slice(), matching.as_slice()].concat();
+    let info = plugin(DPRINT, "", &functions, &bytes).info().unwrap();
+    assert_eq!(info.name, "json");
+    assert_eq!(info.file_extensions, ["json"]);
+    assert_eq!(info.file_names, [".config"]);
+
+    let invalid = swc_info(br#"{"name":"words","fileExtensions":[1]}"#);
+    assert!(invalid.info().is_err());
+    assert!(group().info().is_err());
+}
+
 struct Route(WasmPlugin);
 
 impl EmbeddedDispatcher for Route {

@@ -45,6 +45,11 @@
 //! allowing the outer printer to apply line endings and root prefixes.
 //! A successful empty result is distinct from unchanged input or fallback.
 //!
+//! For discovery, [`WasmPlugin::info`] reads JSON from `get_plugin_info() -> len`.
+//! SWC reports `name` and `fileExtensions` together. dprint reports the name
+//! there and returns `fileExtensions` and `fileNames` separately through
+//! `get_config_file_matching(id) -> len`. Explicit routing can skip discovery.
+//!
 //! # Embedded documents
 //!
 //! Both protocols call [`FormatContext::embed_text_with`] on the active context.
@@ -82,7 +87,7 @@ use wasmtime::{Config, Engine, ExternType, InstancePre, Linker, Module, ValType}
 use self::instance::{Guest, State};
 pub use crate::protocol::SourceDiagnostic;
 use crate::{
-    DispatchOutcome, DocumentProducer, FallbackReason, FormatContext,
+    DispatchOutcome, DocumentProducer, FallbackReason, FormatContext, FormatSession,
     protocol::encode_print_options,
 };
 
@@ -135,6 +140,16 @@ impl Protocol {
     }
 }
 
+/// Routing hints for an application that loads plugins by path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginInfo {
+    pub name: String,
+    /// Extensions without leading dots.
+    pub file_extensions: Vec<String>,
+    /// Exact file names, including dotfiles, reported by dprint plugins.
+    pub file_names: Vec<String>,
+}
+
 /// A compiled formatter. Pass a UTF-8 file path as its producer options.
 /// Paths are sent to the guest for syntax selection and never opened by the host.
 pub struct WasmPlugin {
@@ -165,6 +180,31 @@ impl WasmPlugin {
 
     pub fn protocol(&self) -> Protocol {
         self.protocol
+    }
+
+    /// Query a fresh instance using the default layout. Per-file overrides
+    /// are only sent at format time. Call once when registering the plugin.
+    pub fn info(&self) -> Result<PluginInfo> {
+        let session = FormatSession::default();
+        let mut guest = self.configured_guest(session.context())?;
+        let mut info: Map<String, Value> = serde_json::from_str(guest.text("get_plugin_info")?)?;
+        let name = serde_json::from_value(info.remove("name").ok_or("missing plugin name")?)?;
+        if self.protocol == Protocol::DprintV4 {
+            let len = guest.call("get_config_file_matching", 1_u32)?;
+            info = serde_json::from_slice(guest.receive(len)?)?;
+        }
+        let extensions = info
+            .remove("fileExtensions")
+            .ok_or("missing file extensions")?;
+        Ok(PluginInfo {
+            name,
+            file_extensions: serde_json::from_value(extensions)?,
+            file_names: info
+                .remove("fileNames")
+                .map(serde_json::from_value)
+                .transpose()?
+                .unwrap_or_default(),
+        })
     }
 
     /// Sets the Wasmtime fuel budget for each invocation, including module

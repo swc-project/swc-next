@@ -33,6 +33,7 @@ documents to native producers and both kinds of Wasm plugin.
 | SWC v1 | A decoded SWCD document whose groups the host can lay out |
 | dprint schema 4 | Preformatted UTF-8 text wrapped with `Writer::literal_text` |
 
+Use `WasmPlugin::info` to discover the plugin name and file associations.
 Use trusted whole-document plugins. See the [ABI and limits](src/wasm.rs).
 
 ## Testing
