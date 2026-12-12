@@ -6070,7 +6070,8 @@ impl Compressor {
                     if let Some(replacement) = self.traverse_expr(ast, expr, 0) {
                         spread.set_argument(ast, replacement);
                     }
-                    if self.options.evaluate && is_flattenable_object_spread(ast, spread.argument(ast))
+                    if self.options.evaluate
+                        && is_flattenable_object_spread(ast, spread.argument(ast))
                     {
                         has_flattenable = true;
                     }
@@ -7352,13 +7353,7 @@ fn is_dense_array_literal(ast: &Ast<'_>, expr: Expr) -> bool {
 fn is_noop_object_spread(ast: &Ast<'_>, expr: Expr) -> bool {
     matches!(
         Value::of(ast, expr),
-        Some(
-            Value::Null
-                | Value::Undefined
-                | Value::Boolean(_)
-                | Value::Number(_)
-                | Value::BigInt
-        )
+        Some(Value::Null | Value::Undefined | Value::Boolean(_) | Value::Number(_) | Value::BigInt)
     )
 }
 
