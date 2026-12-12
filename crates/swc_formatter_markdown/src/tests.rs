@@ -219,6 +219,35 @@ fn list_items() {
     let source = "-\n   > [!NOTE]\n  > Read this.\n";
     assert_eq!(format_extended(source, layout, syntax), source);
 
+    let source = "1. - a\n2. - b\n3. done\n";
+    assert_eq!(format(source, wider, syntax), "1.  - a\n2.  - b\n3. done\n");
+
+    let aligned = PrintOptions {
+        indent_width: 5.try_into().unwrap(),
+        ..layout
+    };
+    let source = "1.  - a\n2.  - b\n3.  done\n";
+    assert_eq!(
+        format(source, aligned, syntax),
+        "1.   - a\n2.   - b\n3.   done\n"
+    );
+
+    let narrow = PrintOptions {
+        indent_width: 3.try_into().unwrap(),
+        ..layout
+    };
+    let source = "8.  a\n9. - b\n10. end\n";
+    assert_eq!(format(source, narrow, syntax), "8. a\n9. - b\n10.   end\n");
+
+    let source = "98. a\n99. b\n100. c\n";
+    assert_eq!(format(source, layout, syntax), "98. a\n99. b\n100.  c\n");
+
+    let source = "1.  - a\n2. b\n";
+    assert_eq!(format(source, layout, syntax), "1.  - a\n2.  b\n");
+
+    let source = "1. - a\n2. b\n";
+    assert_eq!(format(source, wider, syntax), "1.  - a\n2. b\n");
+
     let source = "-\n  [ ] Install.\n-\n  [x] Configure.\n";
     assert_eq!(
         format(source, layout, syntax),
