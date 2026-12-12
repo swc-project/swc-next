@@ -1891,8 +1891,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         node: TsTypeParameterInstantiation,
     ) -> bool {
         self.single_call_type_argument(node).is_some_and(|first| {
-            !call_type_is_noncompact(self.ast.ts_type_data(first))
-                && !self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::Source)
+            let data = self.ast.ts_type_data(first);
+            // A function type owns its parameter and return type breaks.
+            // Expanding either body does not change the surrounding call frame.
+            matches!(data, TsTypeData::TsFunctionType(_))
+                || !call_type_is_noncompact(data)
+                    && !self.call_type_arguments_have_break(first, TypeArgumentBreakBasis::Source)
         })
     }
 
