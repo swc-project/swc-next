@@ -67,6 +67,8 @@ struct MovedFunctionsInner {
     /// their bodies and keep their names as named function expressions, by
     /// function node.
     recursive: IdSet<NodeId>,
+    /// Incremented whenever `uses` or `recursive` is rebuilt by `decide`.
+    revision: u32,
     /// The function that replaces each moved reference.
     uses: FxHashMap<NodeId, Expr>,
     /// The keys of `targets`.
@@ -231,6 +233,13 @@ impl MovedFunctions {
         self.inner
             .as_deref()
             .is_some_and(|inner| inner.recursive.contains(node))
+    }
+
+    /// Revision incremented whenever `uses` or `recursive` is rebuilt by
+    /// `decide`.
+    #[inline]
+    pub(super) fn revision(&self) -> u32 {
+        self.inner.as_deref().map_or(0, |inner| inner.revision)
     }
 
     /// Whether binding `node` has its declarator removed because it moves.
@@ -910,6 +919,7 @@ impl MovedFunctionsInner {
             }
         }
         self.uses.clear();
+        self.revision = self.revision.wrapping_add(1);
         self.use_nodes.clear();
         self.declarations.clear();
         self.recursive.clear();

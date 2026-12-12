@@ -74,6 +74,10 @@ pub(in crate::compress) struct Declarations {
     /// by `symbol_decls`. Entries spilled into `overflow_functions` become
     /// `None`.
     pub(super) function_list: Vec<(NodeId, Option<Function>, parameters::ParamList)>,
+    /// Function declarations with simple parameters and an empty or
+    /// single-`return` body (without directives, async, or generator),
+    /// collected during `scan` for `Reduction::collect_wrapper_candidates`.
+    pub(super) wrapper_functions: Vec<(NodeId, Function, parameters::ParamList, Option<Expr>)>,
     /// Single-symbol class declarations, referenced by `symbol_decls`.
     pub(super) class_list: Vec<(NodeId, Class)>,
     /// Fallback for redeclared symbols or bindings without a symbol.
@@ -165,12 +169,48 @@ pub(in crate::compress) struct Declarations {
     pub(in crate::compress) catch_scopes: Vec<ScopeId>,
 }
 
+const CALLEE_CALL_OPTIONAL_BIT: u32 = 1 << 31;
+const CALLEE_CALL_ARGS_MASK: u32 = !CALLEE_CALL_OPTIONAL_BIT;
+
 /// A call with the reference that it calls and the number of its arguments.
 #[derive(Clone, Copy)]
 pub(super) struct CalleeCall {
     pub(super) callee: NodeId,
-    pub(super) call: NodeId,
-    pub(super) arguments: u32,
+    pub(super) call: CallExpression,
+    /// Low 31 bits: argument count; top bit: whether the call is optional.
+    arguments_and_flags: u32,
+}
+
+impl CalleeCall {
+    #[inline]
+    pub(super) fn new(
+        callee: NodeId,
+        call: CallExpression,
+        arguments: usize,
+        optional: bool,
+    ) -> Self {
+        let count = (arguments as u32).min(CALLEE_CALL_ARGS_MASK);
+        Self {
+            callee,
+            call,
+            arguments_and_flags: count
+                | if optional {
+                    CALLEE_CALL_OPTIONAL_BIT
+                } else {
+                    0
+                },
+        }
+    }
+
+    #[inline]
+    pub(super) fn arguments(self) -> u32 {
+        self.arguments_and_flags & CALLEE_CALL_ARGS_MASK
+    }
+
+    #[inline]
+    pub(super) fn is_optional(self) -> bool {
+        self.arguments_and_flags & CALLEE_CALL_OPTIONAL_BIT != 0
+    }
 }
 
 /// An assignment whose right-hand side survives removal of its target.
@@ -471,19 +511,6 @@ impl Declarations {
             .copied()
             .unwrap_or(DECL_EMPTY);
         (raw & DECL_TAG_MASK == DECL_TAG_FUNCTION).then_some((raw & DECL_INDEX_MASK) as usize)
-    }
-
-    pub(super) fn iter_functions(&self) -> impl Iterator<Item = (NodeId, Function)> + '_ {
-        self.function_list
-            .iter()
-            .filter_map(|&(binding, function, _)| function.map(|function| (binding, function)))
-            .chain(
-                self.overflow_functions
-                    .iter()
-                    .filter_map(|(&binding, &function)| {
-                        function.map(|function| (binding, function))
-                    }),
-            )
     }
 
     #[inline]
