@@ -23,10 +23,10 @@ use swc_next_ecma_ast::{
     FormalParameterItemData, FormalParameterKind, FormalParameterPattern,
     FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType,
     IdentifierReference, JsxAttributeItemData, JsxAttributeValueData, JsxChild, JsxChildData,
-    JsxElement, JsxExpression, JsxExpressionData, NodeId, NodeKindData, ObjectPattern,
-    ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
-    SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
-    UnaryOperator, VariableDeclaration, Visit, VisitWith,
+    JsxElement, JsxExpression, JsxExpressionData, MetaProperty, NodeId, NodeKindData,
+    ObjectPattern, ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData,
+    ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange,
+    Super, SymbolId, ThisExpression, UnaryOperator, VariableDeclaration, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
@@ -58,6 +58,9 @@ pub(super) struct Inline {
     many: FxHashMap<NodeId, (u32, u32)>,
     /// The reads that the ranges in `many` index, one list after another.
     many_reads: Vec<Read>,
+    /// Lazily populated reverse index from each tracked parameter read node to
+    /// `(binding, nested)`, built on the first `record_cloned_read` call.
+    read_to_binding: Option<FxHashMap<NodeId, (NodeId, bool)>>,
     /// Calls that initialize a variable with the function that they return,
     /// as in `var a = (function () { return function () {}; })()`. The
     /// analysis does not see a function there, so `reduce_funcs` would move
@@ -67,6 +70,8 @@ pub(super) struct Inline {
     /// uses that a function would move to; see
     /// `Reduction::nested_collapse_reads` and `MovedFunctions::nested_uses`.
     blocked: IdSet<NodeId>,
+    /// Whether `blocked` contains at least one read.
+    has_blocked: bool,
 }
 
 /// The read of a parameter.
@@ -84,67 +89,55 @@ impl Inline {
     /// Registers `cloned` as an additional read of the same parameter when a
     /// rewrite duplicates `original`.
     pub(super) fn record_cloned_read(&mut self, original: NodeId, cloned: NodeId) {
-        if let Some((&binding, &Some(orig))) = self
-            .reads
-            .iter()
-            .find(|&(_, read)| read.is_some_and(|r| r.node == original))
-        {
-            self.reads.remove(&binding);
-            self.pairs.insert(
-                binding,
-                (
-                    orig,
-                    Read {
-                        node: cloned,
-                        nested: orig.nested,
-                    },
-                ),
-            );
+        if self.reads.is_empty() && self.pairs.is_empty() && self.many.is_empty() {
             return;
         }
-        if let Some((&binding, &(r1, r2))) = self
-            .pairs
-            .iter()
-            .find(|&(_, &(r1, r2))| r1.node == original || r2.node == original)
-        {
-            let nested = if r1.node == original {
-                r1.nested
-            } else {
-                r2.nested
-            };
-            self.pairs.remove(&binding);
+        let reverse = self.read_to_binding.get_or_insert_with(|| {
+            let mut map = FxHashMap::with_capacity_and_hasher(
+                self.reads.len() + self.pairs.len() * 2 + self.many_reads.len(),
+                Default::default(),
+            );
+            for (&binding, &read) in &self.reads {
+                if let Some(read) = read {
+                    map.insert(read.node, (binding, read.nested));
+                }
+            }
+            for (&binding, &(r1, r2)) in &self.pairs {
+                map.insert(r1.node, (binding, r1.nested));
+                map.insert(r2.node, (binding, r2.nested));
+            }
+            for (&binding, &(start, end)) in &self.many {
+                for &read in &self.many_reads[start as usize..end as usize] {
+                    map.insert(read.node, (binding, read.nested));
+                }
+            }
+            map
+        });
+        let Some(&(binding, nested)) = reverse.get(&original) else {
+            return;
+        };
+        reverse.insert(cloned, (binding, nested));
+        let added = Read {
+            node: cloned,
+            nested,
+        };
+        if let Some(Some(orig)) = self.reads.remove(&binding) {
+            self.pairs.insert(binding, (orig, added));
+        } else if let Some((r1, r2)) = self.pairs.remove(&binding) {
             let start = self.many_reads.len() as u32;
-            self.many_reads.extend([
-                r1,
-                r2,
-                Read {
-                    node: cloned,
-                    nested,
-                },
-            ]);
+            self.many_reads.extend([r1, r2, added]);
             self.many
                 .insert(binding, (start, self.many_reads.len() as u32));
-            return;
-        }
-        for range in self.many.values_mut() {
+        } else if let Some(range) = self.many.get_mut(&binding) {
             let (start, end) = (range.0 as usize, range.1 as usize);
-            if let Some(&orig) = self.many_reads[start..end]
-                .iter()
-                .find(|r| r.node == original)
-            {
-                // Only the last range can grow in place; move any other
-                // range to the end of the list first.
-                if end != self.many_reads.len() {
-                    range.0 = self.many_reads.len() as u32;
-                    self.many_reads.extend_from_within(start..end);
-                }
-                self.many_reads.push(Read {
-                    node: cloned,
-                    nested: orig.nested,
-                });
-                range.1 = self.many_reads.len() as u32;
-                return;
+            // Only the last range can grow in place; move any other
+            // range to the end of the list first.
+            if end != self.many_reads.len() {
+                range.0 = self.many_reads.len() as u32;
+                self.many_reads.extend_from_within(start..end);
             }
+            self.many_reads.push(added);
+            range.1 = self.many_reads.len() as u32;
         }
     }
 
@@ -161,6 +154,7 @@ impl Inline {
         let mut inline = Self::default();
         inline.blocked.extend(&reduction.nested_collapse_reads);
         inline.blocked.extend(&reduction.moved.nested_uses);
+        inline.has_blocked = !inline.blocked.is_empty();
         // Functions that are called where they are written and only return
         // a value, which are inlined before the calls around them.
         let mut transparent = IdSet::default();
@@ -606,30 +600,90 @@ fn body_outcome(ast: &Ast<'_>, body: FunctionBody) -> Option<InlinedBody> {
     }
 }
 
-/// The parameters and body outcome of a callee that `inline_call` can inline,
-/// including void-returning single-expression and empty bodies.
-fn inlinable_body(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, InlinedBody)> {
+/// Cheap O(1) pre-filter for `inlinable_body`: extracts the parameters, body
+/// outcome, and whether the callee is an arrow function without walking the
+/// body for function context or forbidden names.
+fn quick_inlinable_body(
+    ast: &Ast<'_>,
+    callee: Expr,
+) -> Option<(FormalParameters, InlinedBody, bool)> {
     match ast.expr_data(callee) {
         ExprData::Function(function)
             if function.id(ast).is_none() && !function.generator(ast) && !function.r#async(ast) =>
         {
             let body = body_outcome(ast, function.body(ast))?;
-            if uses_function_context(ast, function) {
-                return None;
-            }
-            Some((function.params(ast), body))
+            Some((function.params(ast), body, false))
         }
         ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
             let body = match ast.arrow_function_body_data(arrow.body(ast)) {
                 ArrowFunctionBodyData::Expr(value) => InlinedBody::Value(value),
                 ArrowFunctionBodyData::FunctionBody(body) => body_outcome(ast, body)?,
             };
-            let mut finder = Names { ast, found: false };
-            callee.visit_with(&mut finder);
-            (!finder.found).then_some((arrow.params(ast), body))
+            Some((arrow.params(ast), body, true))
         }
         _ => None,
     }
+}
+
+/// Checks whether a callee whose shape passed `quick_inlinable_body` uses
+/// disallowed function context (`this`/`arguments`/`super`/`new.target`),
+/// direct `eval`, `await`/`yield`, or (inside `value_expr`) any read in
+/// `blocked`, in a single traversal.
+fn has_disallowed_inline_body(
+    ast: &Ast<'_>,
+    callee: Expr,
+    params: FormalParameters,
+    value_expr: Option<Expr>,
+    blocked: Option<&IdSet<NodeId>>,
+) -> bool {
+    match ast.expr_data(callee) {
+        ExprData::Function(function) => {
+            let mut finder = InlineContext {
+                ast,
+                root: function.node_id(),
+                own_context: true,
+                blocked: None,
+                found: false,
+            };
+            params.visit_with(&mut finder);
+            if finder.found {
+                return true;
+            }
+            if let Some(value) = value_expr {
+                finder.blocked = blocked;
+                value.visit_with(&mut finder);
+            }
+            finder.found
+        }
+        ExprData::ArrowFunctionExpression(_) => {
+            let mut finder = Names {
+                ast,
+                blocked: None,
+                found: false,
+            };
+            params.visit_with(&mut finder);
+            if finder.found {
+                return true;
+            }
+            if let Some(value) = value_expr {
+                finder.blocked = blocked;
+                value.visit_with(&mut finder);
+            }
+            finder.found
+        }
+        _ => true,
+    }
+}
+
+/// The parameters and body outcome of a callee that `inline_call` can inline,
+/// including void-returning single-expression and empty bodies.
+fn inlinable_body(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, InlinedBody)> {
+    let (params, body, _) = quick_inlinable_body(ast, callee)?;
+    let value_expr = match body {
+        InlinedBody::Value(expr) | InlinedBody::VoidExpr(expr) => Some(expr),
+        InlinedBody::Empty => None,
+    };
+    (!has_disallowed_inline_body(ast, callee, params, value_expr, None)).then_some((params, body))
 }
 
 /// The value that a function body only returns: `a` for `return a;`. A body
@@ -687,7 +741,11 @@ pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters
             // A direct `eval` runs in the scope of the function, and `await` and
             // `yield` are keywords in a returned value in an async function or a
             // generator.
-            let mut finder = Names { ast, found: false };
+            let mut finder = Names {
+                ast,
+                blocked: None,
+                found: false,
+            };
             callee.visit_with(&mut finder);
             (!finder.found).then_some((arrow.params(ast), value))
         }
@@ -717,6 +775,7 @@ pub(super) fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
         ast,
         root: function.node_id(),
         own_context: true,
+        blocked: None,
         found: false,
     };
     function.visit_with(&mut finder);
@@ -737,29 +796,18 @@ impl Compressor {
             return None;
         }
         let callee = skip_parentheses(ast, call.callee(ast));
-        if !matches!(
-            ast.expr_data(callee),
-            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
-        ) || self.candidates.inline.kept.contains(call.node_id())
-            || super::inline::noinline(ast, ast.span(call.node_id()))
-        {
+        let (params, body, is_arrow) = quick_inlinable_body(ast, callee)?;
+        if params.rest(ast).is_some() || self.candidates.inline.kept.contains(call.node_id()) {
             return None;
         }
-        let (params, body) = inlinable_body(ast, callee)?;
-        if params.rest(ast).is_some() {
-            return None;
-        }
+        let is_void_or_unused = unused || !matches!(body, InlinedBody::Value(_));
         // Keep `/* @__PURE__ */` calls intact when their result is unused or
         // void so `drop_value` can eliminate the call and its body together.
-        if (unused || !matches!(body, InlinedBody::Value(_)))
-            && (super::effects::pure_arguments(ast, Expr::CallExpression(call)).is_some()
-                || self.candidates.pure_calls.contains(call.node_id()))
-        {
+        if is_void_or_unused && self.candidates.pure_calls.contains(call.node_id()) {
             return None;
         }
         let items = params.items(ast);
         let arguments = call.arguments(ast);
-        let is_arrow = matches!(ast.expr_data(callee), ExprData::ArrowFunctionExpression(_));
         let arrow_like = is_arrow || (self.options.arrows && self.options.target >= 2015);
         let wrapper_savings: isize = match body {
             InlinedBody::Value(_) => {
@@ -785,6 +833,8 @@ impl Compressor {
         };
         let mut extra_cost: isize = 0;
         let mut planned: Vec<(SurvivingReads, Option<Expr>)> = Vec::new();
+        let mut has_nested_non_const = false;
+        let mut total_replacements: usize = 0;
         for index in 0..items.len().max(arguments.len()) {
             let argument = match arguments
                 .get_node(ast, index)
@@ -814,15 +864,18 @@ impl Compressor {
                     }
                 }
                 (None, [_]) => {
+                    total_replacements += 1;
                     planned.push((reads, None));
                 }
                 (Some(argument), &[read]) => {
-                    let value = value_expr?;
-                    if read.nested && !is_constant(ast, argument) && runs_later_in(ast, value, read)
-                        || !self.is_movable_argument(ast, argument)
-                    {
+                    let _ = value_expr?;
+                    if !self.is_movable_argument(ast, argument) {
                         return None;
                     }
+                    if read.nested && !is_constant(ast, argument) {
+                        has_nested_non_const = true;
+                    }
+                    total_replacements += 1;
                     planned.push((reads, Some(argument)));
                 }
                 (None, many) => {
@@ -830,25 +883,25 @@ impl Compressor {
                     let param_len = ast.get_utf8(binding.name(ast)).len() as isize;
                     let arg_cost = "void 0".len() as isize;
                     extra_cost += count * arg_cost - (count * param_len + param_len);
+                    total_replacements += many.len();
                     planned.push((reads, None));
                 }
                 (Some(argument), many) => {
-                    let value = value_expr?;
+                    let _ = value_expr?;
                     if !self.is_movable_argument(ast, argument) {
-                        return None;
-                    }
-                    let constant = is_constant(ast, argument);
-                    if !constant
-                        && many
-                            .iter()
-                            .any(|&read| read.nested && runs_later_in(ast, value, read))
-                    {
                         return None;
                     }
                     let arg_cost = movable_cost(ast, argument, self.options.booleans)? as isize;
                     let count = many.len() as isize;
                     let param_len = ast.get_utf8(binding.name(ast)).len() as isize;
                     extra_cost += count * arg_cost - (count * param_len + param_len + arg_cost);
+                    if !has_nested_non_const
+                        && !is_constant(ast, argument)
+                        && many.iter().any(|read| read.nested)
+                    {
+                        has_nested_non_const = true;
+                    }
+                    total_replacements += many.len();
                     planned.push((reads, Some(argument)));
                 }
             }
@@ -856,24 +909,45 @@ impl Compressor {
         if extra_cost > wrapper_savings {
             return None;
         }
+        if super::inline::noinline(ast, ast.span(call.node_id())) {
+            return None;
+        }
+        if is_void_or_unused
+            && super::effects::pure_arguments(ast, Expr::CallExpression(call)).is_some()
+        {
+            return None;
+        }
+        if has_nested_non_const && let Some(value) = value_expr {
+            for (reads, argument) in &planned {
+                if let Some(argument) = *argument
+                    && !is_constant(ast, argument)
+                    && reads
+                        .as_slice()
+                        .iter()
+                        .any(|&read| read.nested && runs_later_in(ast, value, read))
+                {
+                    return None;
+                }
+            }
+        }
+        // Check function context, direct `eval`, `await`/`yield`, and blocked
+        // reads in one walk only after all cheap eligibility checks pass.
+        let blocked = self
+            .candidates
+            .inline
+            .has_blocked
+            .then_some(&self.candidates.inline.blocked);
+        if has_disallowed_inline_body(ast, callee, params, value_expr, blocked) {
+            return None;
+        }
         let Some(value) = value_expr else {
             return Some(undefined(ast, ast.span(call.node_id())));
         };
-        // A value that moves out of its function must not give
-        // `collapse_vars` a read that only a second pass would take.
-        let mut finder = Blocked {
-            ast,
-            blocked: &self.candidates.inline.blocked,
-            found: false,
-        };
-        value.visit_with(&mut finder);
-        if finder.found {
-            return None;
-        }
         let substituted = if planned.is_empty() {
             value
         } else {
-            let mut replacements = FxHashMap::default();
+            let mut replacements =
+                FxHashMap::with_capacity_and_hasher(total_replacements, Default::default());
             for (reads, argument) in planned {
                 for (index, &read) in reads.as_slice().iter().enumerate() {
                     let expr = match argument {
@@ -1127,12 +1201,14 @@ impl<'a> Visit<'a> for Nested<'a, '_> {
 }
 
 /// Finds `this`, `arguments`, `super`, and `new.target` in a function's own
-/// context (matching `ArrowContext`), as well as direct `eval` calls and the
-/// names `await` and `yield` anywhere inside the function (matching `Names`).
+/// context (matching `ArrowContext`), as well as direct `eval` calls, the
+/// names `await` and `yield`, and optionally any read in `blocked` anywhere
+/// inside the visited tree.
 struct InlineContext<'a, 'b> {
     ast: &'b Ast<'a>,
     root: NodeId,
     own_context: bool,
+    blocked: Option<&'b IdSet<NodeId>>,
     found: bool,
 }
 
@@ -1141,6 +1217,76 @@ impl<'a> Visit<'a> for InlineContext<'a, '_> {
 
     fn ast(&self) -> &Ast<'a> {
         self.ast
+    }
+
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_decl(&mut self, node: Decl) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_binding_pattern(&mut self, node: BindingPattern) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_property_key(&mut self, node: PropertyKey) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_argument(&mut self, node: Argument) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_object_property_kind(&mut self, node: ObjectPropertyKind) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_formal_parameter_item(&mut self, node: FormalParameterItem) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_class_element(&mut self, node: ClassElement) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
     }
 
     fn visit_function(&mut self, node: Function) {
@@ -1164,27 +1310,48 @@ impl<'a> Visit<'a> for InlineContext<'a, '_> {
         let ast = self.ast;
         for id in node.decorators(ast).iter() {
             ast.get_node_in_sub_range(id).visit_with(self);
+            if self.found {
+                return;
+            }
         }
         if let Some(super_class) = node.super_class(ast) {
             super_class.visit_with(self);
+            if self.found {
+                return;
+            }
         }
         for id in node.body(ast).body(ast).iter() {
+            if self.found {
+                return;
+            }
             match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method) => {
                     for id in method.decorators(ast).iter() {
                         ast.get_node_in_sub_range(id).visit_with(self);
+                        if self.found {
+                            return;
+                        }
                     }
                     if method.computed(ast) {
                         method.key(ast).visit_with(self);
+                        if self.found {
+                            return;
+                        }
                     }
                     method.value(ast).visit_with(self);
                 }
                 ClassElementData::PropertyDefinition(property) => {
                     for id in property.decorators(ast).iter() {
                         ast.get_node_in_sub_range(id).visit_with(self);
+                        if self.found {
+                            return;
+                        }
                     }
                     if property.computed(ast) {
                         property.key(ast).visit_with(self);
+                        if self.found {
+                            return;
+                        }
                     }
                     if let Some(value) = property.value(ast) {
                         let prev = self.own_context;
@@ -1205,32 +1372,76 @@ impl<'a> Visit<'a> for InlineContext<'a, '_> {
         }
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
+    #[inline]
+    fn visit_this_expression(&mut self, _node: ThisExpression) {
+        if self.own_context {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_super(&mut self, _node: Super) {
+        if self.own_context {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_meta_property(&mut self, _node: MetaProperty) {
+        if self.own_context {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_call_expression(&mut self, node: CallExpression) {
         if self.found {
             return;
         }
-        self.found = match node {
-            NodeKindData::ThisExpression(_)
-            | NodeKindData::Super(_)
-            | NodeKindData::MetaProperty(_) => self.own_context,
-            NodeKindData::CallExpression(call) => {
-                crate::dynamic::direct_eval(self.ast, call).is_some()
+        if crate::dynamic::direct_eval(self.ast, node).is_some() {
+            self.found = true;
+            return;
+        }
+        node.visit_children_with(self);
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        if self.found {
+            return;
+        }
+        if self
+            .blocked
+            .is_some_and(|blocked| blocked.contains(node.node_id()))
+        {
+            self.found = true;
+            return;
+        }
+        let name = node.name(self.ast);
+        let len = name.len();
+        if len == 5 && matches!(self.ast.get_utf8(name), "await" | "yield")
+            || self.own_context && len == 9 && self.ast.get_utf8(name) == "arguments"
+        {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
+        if !self.found {
+            let name = node.name(self.ast);
+            if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
+                self.found = true;
             }
-            NodeKindData::IdentifierReference(reference) => {
-                let name = self.ast.get_utf8(reference.name(self.ast));
-                matches!(name, "await" | "yield") || (self.own_context && name == "arguments")
-            }
-            NodeKindData::BindingIdentifier(binding) => {
-                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
-            }
-            _ => false,
-        };
+        }
     }
 }
 
-/// Finds direct `eval` calls, and the names `await` and `yield`.
+/// Finds direct `eval` calls, the names `await` and `yield`, and optionally
+/// any read in `blocked`.
 struct Names<'a, 'b> {
     ast: &'b Ast<'a>,
+    blocked: Option<&'b IdSet<NodeId>>,
     found: bool,
 }
 
@@ -1325,11 +1536,19 @@ impl<'a> Visit<'a> for Names<'a, '_> {
 
     #[inline]
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if !self.found {
-            let name = node.name(self.ast);
-            if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
-                self.found = true;
-            }
+        if self.found {
+            return;
+        }
+        if self
+            .blocked
+            .is_some_and(|blocked| blocked.contains(node.node_id()))
+        {
+            self.found = true;
+            return;
+        }
+        let name = node.name(self.ast);
+        if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
+            self.found = true;
         }
     }
 
@@ -1340,42 +1559,6 @@ impl<'a> Visit<'a> for Names<'a, '_> {
             if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
                 self.found = true;
             }
-        }
-    }
-}
-
-/// Finds the reads in `blocked`.
-struct Blocked<'a, 'b> {
-    ast: &'b Ast<'a>,
-    blocked: &'b IdSet<NodeId>,
-    found: bool,
-}
-
-impl<'a> Visit<'a> for Blocked<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_stmt(&mut self, node: Stmt) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_expr(&mut self, node: Expr) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if !self.found && self.blocked.contains(node.node_id()) {
-            self.found = true;
         }
     }
 }
@@ -1396,9 +1579,6 @@ struct Substitute<'c> {
 
 impl Substitute<'_> {
     fn walk_expr(&mut self, ast: &mut Ast<'_>, node: Expr, flags: Flags) -> Subst {
-        if let Some(argument) = self.replacements.remove(&node.node_id()) {
-            return Subst::Replaced(argument);
-        }
         if self.replacements.is_empty() {
             return Subst::Unchanged;
         }
@@ -1416,8 +1596,13 @@ impl Substitute<'_> {
             };
         }
         match ast.expr_data(node) {
-            ExprData::IdentifierReference(_)
-            | ExprData::NumericLiteral(_)
+            ExprData::IdentifierReference(_) => {
+                return match self.replacements.remove(&node.node_id()) {
+                    Some(argument) => Subst::Replaced(argument),
+                    None => Subst::Unchanged,
+                };
+            }
+            ExprData::NumericLiteral(_)
             | ExprData::StringLiteral(_)
             | ExprData::BooleanLiteral(_)
             | ExprData::NullLiteral(_)
