@@ -473,15 +473,20 @@ impl Candidates {
             || !options.keep_fargs
             || track_immutable;
         let outermost_loops = if track_stable && track_immutable && !declarations.loops.is_empty() {
-            let mut stack: Vec<Extent> = Vec::new();
+            let mut outermost: Vec<Extent> = Vec::new();
+            let mut last_end = 0u32;
             for &loop_extent in &declarations.loops {
-                while stack.last().is_some_and(|&prev| loop_extent.contains(prev)) {
-                    stack.pop();
+                if loop_extent.start >= last_end {
+                    outermost.push(loop_extent);
+                    last_end = loop_extent.end;
                 }
-                stack.push(loop_extent);
             }
-            debug_assert!(stack.windows(2).all(|pair| pair[0].end <= pair[1].start));
-            stack
+            debug_assert!(
+                outermost
+                    .windows(2)
+                    .all(|pair| pair[0].end <= pair[1].start)
+            );
+            outermost
         } else {
             Vec::new()
         };
