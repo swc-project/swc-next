@@ -31,16 +31,13 @@ use super::{
     value::{Value, skip_parentheses},
 };
 
-/// Context and position flags passed through `Compressor::traverse_expr`.
+/// Context and position flags passed through `Compressor::traverse_expr`,
+/// `collapse_vars`, and `iife::Substitute`.
 ///
 /// - bits `0..=3`: expression value-use context (`TRUTHY`, `UNUSED`,
-///   `AND_OPERAND`, `NEGATED`), propagated purely via `traverse_expr`'s `ctx`
-///   parameter and `collapse_vars` walks without touching `node_flags`.
+///   `AND_OPERAND`, `NEGATED`).
 /// - bits `4..=7`: position flags (`REFERENCE_POSITION`, `KEPT_MEMBER`,
-///   `TYPEOF_MEMBER`, `NAMING_POSITION`), also passed directly via `ctx`
-///   during `traverse_expr` and persisted into `Compressor::node_flags` only
-///   for surviving nodes that `collapse_vars` or `iife::Substitute` may
-///   recompress later.
+///   `TYPEOF_MEMBER`, `NAMING_POSITION`).
 pub(super) type Flags = u8;
 /// Only the truthiness of the value is used.
 pub(super) const TRUTHY: Flags = 1 << 0;

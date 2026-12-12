@@ -31,7 +31,10 @@ use swc_next_ecma_semantic::{
 
 use super::{
     Compressor, ParameterStarts, ScopeInfo,
-    booleans::{self, AND_OPERAND, Context, Flags, NEGATED, TRUTHY, UNUSED},
+    booleans::{
+        self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
+        REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
+    },
     effects::may_have_side_effects,
     is_global_var, is_initialized,
     order::TreeOrder,
@@ -919,7 +922,8 @@ impl Compressor {
                 for id in declaration.declarators(ast).iter() {
                     let declarator = ast.get_node_in_sub_range(id);
                     if let Some(init) = declarator.init(ast)
-                        && let Some(collapsed) = self.collapse_into(ast, buffers, init, 0)
+                        && let Some(collapsed) =
+                            self.collapse_into(ast, buffers, init, NAMING_POSITION)
                     {
                         changed = true;
                         if collapsed != init {
@@ -1126,7 +1130,7 @@ impl Compressor {
                 }
                 return false;
             };
-            let Some(collapsed) = self.collapse_into(ast, buffers, init, 0) else {
+            let Some(collapsed) = self.collapse_into(ast, buffers, init, NAMING_POSITION) else {
                 return false;
             };
             declarator.set_init(ast, Some(collapsed));
@@ -1601,7 +1605,7 @@ impl Compressor {
         found: &mut bool,
     ) -> Walk {
         if let Some(value) = self.found(ast, search, expr) {
-            let value = self.move_unnamed(ast, value, expr);
+            let value = self.move_unnamed(ast, value, flags);
             return Walk::Found(Some(self.compress_moved(ast, value, flags)));
         }
         let several = matches!(search.target, Some(Target::Pure));
@@ -1613,20 +1617,15 @@ impl Compressor {
             ($child:expr, $child_flags:expr, $new:ident => $apply:expr) => {
                 visit!(@walk, $child, $child_flags, $new => $apply);
             };
-            // A `typeof` operand, where a sequence or a conditional must not
-            // become a bare reference.
-            (reference $child:expr, $new:ident => $apply:expr) => {
-                visit!(@walk_reference, $child, 0, $new => $apply);
-            };
             // An optional call callee or template tag, where a replaced
             // member or dynamic reference becomes `(0, value)`.
             (callee $child:expr, $new:ident => $apply:expr) => {
-                visit!(@walk_callee, $child, 0, $new => $apply);
+                visit!(@walk_callee, $child, REFERENCE_POSITION | KEPT_MEMBER, $new => $apply);
             };
             // A non-optional call callee, where bare `eval` also becomes
             // `(0, eval)` so the call stays indirect.
             (call_callee $child:expr, $new:ident => $apply:expr) => {
-                visit!(@walk_call_callee, $child, 0, $new => $apply);
+                visit!(@walk_call_callee, $child, REFERENCE_POSITION | KEPT_MEMBER, $new => $apply);
             };
             (@$method:ident, $child:expr, $child_flags:expr, $new:ident => $apply:expr) => {
                 let child = $child;
@@ -1703,8 +1702,7 @@ impl Compressor {
             | ExprData::ArrowFunctionExpression(_) => return Walk::Clean,
             ExprData::ParenthesizedExpression(parenthesized) => {
                 let inner = parenthesized.expression(ast);
-                let child_flags = booleans::child_flags(ast, expr, flags, inner);
-                visit!(inner, child_flags, new => parenthesized.set_expression(ast, new));
+                visit!(inner, flags, new => parenthesized.set_expression(ast, new));
             }
             ExprData::SequenceExpression(sequence) => {
                 let expressions = sequence.expressions(ast);
@@ -1740,7 +1738,7 @@ impl Compressor {
                     }) {
                         return Walk::Fail;
                     }
-                    visit!(reference unary.argument(ast), new => unary.set_argument(ast, new));
+                    visit!(unary.argument(ast), REFERENCE_POSITION | TYPEOF_MEMBER, new => unary.set_argument(ast, new));
                 }
                 UnaryOperator::Void => {
                     visit!(unary.argument(ast), new => unary.set_argument(ast, new));
@@ -1793,11 +1791,14 @@ impl Compressor {
                     return Walk::Dirty;
                 };
                 let compound = assignment.operator(ast) != AssignmentOperator::Assign;
+                let mut right_flags = 0;
                 match ast.simple_assignment_target_data(target) {
                     // A compound assignment reads the target first.
                     SimpleAssignmentTargetData::IdentifierReference(_) => {
                         if compound {
                             effect!();
+                        } else {
+                            right_flags = NAMING_POSITION;
                         }
                     }
                     SimpleAssignmentTargetData::MemberExpression(member) => {
@@ -1834,7 +1835,7 @@ impl Compressor {
                 ) {
                     maybe!(assignment.right(ast));
                 } else {
-                    visit!(assignment.right(ast), new => assignment.set_right(ast, new));
+                    visit!(assignment.right(ast), right_flags, new => assignment.set_right(ast, new));
                 }
                 return Walk::Dirty;
             }
@@ -1979,7 +1980,7 @@ impl Compressor {
                                     effect!();
                                 }
                             }
-                            visit!(property.value(ast), new => {
+                            visit!(property.value(ast), NAMING_POSITION, new => {
                                 property.set_value(ast, new);
                                 super::update_shorthand(
                                     ast,
@@ -2138,7 +2139,7 @@ impl Compressor {
         });
         self.collapse_depth -= 1;
         if let Some((value, detach)) = matched {
-            let value = self.move_unnamed(ast, value, inner);
+            let value = self.move_unnamed(ast, value, flags);
             let value = self.compress_moved(ast, value, flags);
             let replacement = if detach {
                 super::unbound_value(ast, ast.span(inner.node_id()), value)
@@ -2147,27 +2148,7 @@ impl Compressor {
             };
             return Walk::Found(Some(replacement));
         }
-        self.walk_reference(ast, search, expr, flags)
-    }
-
-    /// Walks a callee, a tag, or a `typeof` operand. The traversal removed
-    /// its reference position mark, so the walk marks it again for the
-    /// compression of its replaced read: `(0, a.b)()` keeps the `0` that
-    /// keeps `this` undefined.
-    fn walk_reference(
-        &mut self,
-        ast: &mut Ast<'_>,
-        search: &Search,
-        expr: Expr,
-        flags: Flags,
-    ) -> Walk {
-        self.mark_reference_position(ast, expr);
-        let walk = self.walk(ast, search, expr, flags);
-        self.take_node_flag(
-            skip_parentheses(ast, expr).node_id(),
-            booleans::REFERENCE_POSITION,
-        );
-        walk
+        self.walk(ast, search, expr, flags)
     }
 
     /// Compresses a value that moved to a position with `flags` again, with
@@ -2227,24 +2208,24 @@ impl Compressor {
         expr: Expr,
         flags: Flags,
     ) -> Option<Expr> {
-        match ast.expr_data(expr) {
+        let data = ast.expr_data(expr);
+        match data {
             ExprData::BinaryExpression(binary) => self.compress_binary(ast, binary),
             ExprData::MemberExpression(member) if self.options.properties => {
                 super::properties::member(ast, member);
             }
             _ => {}
         }
-        let stored = self.node_flags_of(expr.node_id());
         let context = if matches!(
-            ast.expr_data(expr),
+            data,
             ExprData::CallExpression(_) | ExprData::MemberExpression(_)
         ) {
             Context::from_flags(flags)
         } else {
             Context::at(ast, expr, flags)
         };
-        let replacement = self.compress_expr(ast, expr, context, flags | stored);
-        self.keep_unnamed(ast, expr, replacement, stored)
+        let replacement = self.compress_expr(ast, expr, context, flags)?;
+        Some(self.keep_unnamed(ast, data, replacement, flags))
     }
 }
 
