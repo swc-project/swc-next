@@ -35,7 +35,7 @@ fn expect_generated_ts_recovery_pair(
 }
 
 #[track_caller]
-fn expect_generic_parameters(source: &str, lang: Lang, pretty: &str, compact: &str) {
+fn expect_round_trip(source: &str, lang: Lang, pretty: &str, compact: &str) {
     let allocator = Allocator::new();
     for preserve_parens in [false, true] {
         let parse_options = ParseOptions {
@@ -69,10 +69,28 @@ fn expect_generic_parameters(source: &str, lang: Lang, pretty: &str, compact: &s
 }
 
 #[test]
+fn test_class_heritage() {
+    for lang in [Lang::Js, Lang::Ts, Lang::Tsx] {
+        expect_round_trip(
+            "class App extends (@decorate class {}) {}",
+            lang,
+            "class App extends (@decorate class {\n}) {\n}\n",
+            "class App extends(@decorate class{}){}",
+        );
+
+        expect_round_trip(
+            "class App extends (@decorate class {}).Base {}",
+            lang,
+            "class App extends (@decorate class {\n}).Base {\n}\n",
+            "class App extends(@decorate class{}).Base{}",
+        );
+    }
+}
+
+#[test]
 fn test_jsx_postfix_operands() {
     for lang in [Lang::Jsx, Lang::Tsx] {
-        let expect =
-            |source, pretty, compact| expect_generic_parameters(source, lang, pretty, compact);
+        let expect = |source, pretty, compact| expect_round_trip(source, lang, pretty, compact);
 
         expect(
             "x = (<div />).props;",
@@ -134,8 +152,7 @@ fn test_jsx_postfix_operands() {
 
 #[test]
 fn test_jsx_typescript_operands() {
-    let expect =
-        |source, pretty, compact| expect_generic_parameters(source, Lang::Tsx, pretty, compact);
+    let expect = |source, pretty, compact| expect_round_trip(source, Lang::Tsx, pretty, compact);
 
     expect("x = (<div />)!;", "x = (<div />)!;\n", "x=(<div/>)!;");
 
@@ -149,8 +166,7 @@ fn test_jsx_typescript_operands() {
 #[test]
 fn test_jsx_expression_contexts() {
     for lang in [Lang::Jsx, Lang::Tsx] {
-        let expect =
-            |source, pretty, compact| expect_generic_parameters(source, lang, pretty, compact);
+        let expect = |source, pretty, compact| expect_round_trip(source, lang, pretty, compact);
 
         expect("x = <div />;", "x = <div />;\n", "x=<div/>;");
 
@@ -203,49 +219,49 @@ fn test_minify_type_spacing() {
 #[test]
 fn test_generic_arrows() {
     for lang in [Lang::Ts, Lang::Tsx] {
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <T,>(x: T) => x;",
             lang,
             "const f = <T,>(x: T) => x;\n",
             "const f=<T,>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <const T,>(x: T) => x;",
             lang,
             "const f = <const T,>(x: T) => x;\n",
             "const f=<const T,>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <T extends object>(x: T) => x;",
             lang,
             "const f = <T extends object>(x: T) => x;\n",
             "const f=<T extends object>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <T = string,>(x: T) => x;",
             lang,
             "const f = <T = string,>(x: T) => x;\n",
             "const f=<T=string,>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <const T extends object = {}>(x: T) => x;",
             lang,
             "const f = <const T extends object = {}>(x: T) => x;\n",
             "const f=<const T extends object={}>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = async <T,>(x: T): Promise<T> => x;",
             lang,
             "const f = async <T,>(x: T): Promise<T> => x;\n",
             "const f=async<T,>(x:T):Promise<T>=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <T, U,>(x: T, y: U) => x;",
             lang,
             "const f = <T, U>(x: T, y: U) => x;\n",
@@ -256,35 +272,35 @@ fn test_generic_arrows() {
 
 #[test]
 fn test_generic_parameter_contexts() {
-    expect_generic_parameters(
+    expect_round_trip(
         "const f = <T>(x: T) => x;",
         Lang::Ts,
         "const f = <T,>(x: T) => x;\n",
         "const f=<T,>(x:T)=>x;",
     );
 
-    expect_generic_parameters(
+    expect_round_trip(
         "function f<T,>(x: T) {}",
         Lang::Tsx,
         "function f<T>(x: T) {\n}\n",
         "function f<T>(x:T){}",
     );
 
-    expect_generic_parameters(
+    expect_round_trip(
         "class C<T,> {}",
         Lang::Tsx,
         "class C<T> {\n}\n",
         "class C<T>{}",
     );
 
-    expect_generic_parameters(
+    expect_round_trip(
         "interface I<T,> {}",
         Lang::Tsx,
         "interface I<T> {}\n",
         "interface I<T>{}",
     );
 
-    expect_generic_parameters(
+    expect_round_trip(
         "type F = <T,>(x: T) => T;",
         Lang::Tsx,
         "type F = <T>(x: T) => T;\n",
@@ -295,30 +311,30 @@ fn test_generic_parameter_contexts() {
 #[test]
 fn test_generic_postfix() {
     for lang in [Lang::Ts, Lang::Tsx] {
-        expect_generic_parameters("new f<T>`x`", lang, "new f<T>`x`();\n", "new f<T>`x`;");
+        expect_round_trip("new f<T>`x`", lang, "new f<T>`x`();\n", "new f<T>`x`;");
 
-        expect_generic_parameters(
+        expect_round_trip(
             "new f<T>`x`(y)",
             lang,
             "new f<T>`x`(y);\n",
             "new f<T>`x`(y);",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "new f<T>`x`.y",
             lang,
             "new f<T>`x`.y();\n",
             "new f<T>`x`.y;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "new f<T>`x`<U>(y)",
             lang,
             "new f<T>`x`<U>(y);\n",
             "new f<T>`x`<U>(y);",
         );
 
-        expect_generic_parameters("(f?.x)<T>`y`", lang, "(f?.x)<T>`y`;\n", "(f?.x)<T>`y`;");
+        expect_round_trip("(f?.x)<T>`y`", lang, "(f?.x)<T>`y`;\n", "(f?.x)<T>`y`;");
     }
 }
 

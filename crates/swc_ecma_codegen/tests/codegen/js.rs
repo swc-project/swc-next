@@ -362,6 +362,8 @@ fn test_expression_token_boundary_controls() {
 #[test]
 fn test_expression_token_boundary_mappings() {
     // VLQ segments map each token after its inserted separator.
+    expect_token_boundary_mapping("await value", b"AAAA,MAAMA");
+
     expect_token_boundary_mapping("await true", b"AAAA,MAAM");
 
     expect_token_boundary_mapping("throw await null", b"AAAA,MAAM,MAAM");

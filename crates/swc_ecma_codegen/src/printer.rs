@@ -132,6 +132,7 @@ struct Printer<'a> {
     // syntax must be parenthesized.
     stmt_start: usize,
     export_default_start: usize,
+    heritage_start: usize,
     arrow_expr_start: usize,
     for_of_init_start: usize,
     for_init_start: usize,
@@ -362,6 +363,7 @@ impl<'a> Printer<'a> {
             needs_semicolon: false,
             stmt_start: usize::MAX,
             export_default_start: usize::MAX,
+            heritage_start: usize::MAX,
             arrow_expr_start: usize::MAX,
             for_of_init_start: usize::MAX,
             for_init_start: usize::MAX,
@@ -873,6 +875,11 @@ impl<'a> Printer<'a> {
     #[inline]
     fn print_identifier(&mut self, name: &str) {
         self.print_space_before_identifier();
+        self.print_identifier_text(name);
+    }
+
+    #[inline]
+    fn print_identifier_text(&mut self, name: &str) {
         if !self.options.ascii_only || name.is_ascii() {
             self.print_bytes(name);
         } else {
@@ -1675,7 +1682,6 @@ impl<'a> Printer<'a> {
             self.print_space();
         }
         if let Some(id) = f.id(self.ast) {
-            self.print_space_before_identifier();
             self.print_binding_identifier(id);
         }
         if let Some(params) = f.type_parameters(self.ast) {
@@ -1790,7 +1796,22 @@ impl<'a> Printer<'a> {
         let name = self.ast.get_utf8(id.name(self.ast));
         self.print_space_before_identifier();
         self.add_source_mapping_for_name(id.span(self.ast), name);
-        self.print_identifier(name);
+        self.print_identifier_text(name);
+    }
+
+    #[inline(always)]
+    fn print_identifier_reference(&mut self, id: IdentifierReference) {
+        let name = self.ast.get_utf8(id.name(self.ast));
+        let wrap = self.js.len() == self.for_of_init_start && name == "let";
+        if wrap {
+            self.print("(");
+        }
+        self.print_space_before_identifier();
+        self.add_source_mapping_for_name(id.span(self.ast), name);
+        self.print_identifier_text(name);
+        if wrap {
+            self.print(")");
+        }
     }
 
     fn print_binding(&mut self, binding: BindingPattern) {
@@ -1909,16 +1930,7 @@ impl<'a> Printer<'a> {
     fn print_simple_assignment_target(&mut self, target: SimpleAssignmentTarget) {
         match self.ast.simple_assignment_target_data(target) {
             SimpleAssignmentTargetData::IdentifierReference(i) => {
-                let name = self.ast.get_utf8(i.name(self.ast));
-                let wrap = self.js.len() == self.for_of_init_start && name == "let";
-                if wrap {
-                    self.print("(");
-                }
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name);
-                if wrap {
-                    self.print(")");
-                }
+                self.print_identifier_reference(i)
             }
             SimpleAssignmentTargetData::MemberExpression(m) => self.print_member(m, false),
             SimpleAssignmentTargetData::TsAsExpression(e) => {
@@ -2140,37 +2152,45 @@ impl<'a> Printer<'a> {
         self.forbid_in = forbid_in;
     }
 
+    #[inline]
     fn print_expr_leading_comments(&mut self, expr: Expr) {
-        let is_at_stmt_start = self.js.len() == self.stmt_start;
-        let is_at_export_default_start = self.js.len() == self.export_default_start;
-        let is_at_for_init_start = self.js.len() == self.for_init_start;
-        self.print_comments_before(expr.span(self.ast).start, false, true);
-        if is_at_stmt_start {
-            self.stmt_start = self.js.len();
+        if self.next_comment_end == u32::MAX {
+            return;
         }
-        if is_at_export_default_start {
-            self.export_default_start = self.js.len();
+        let offset = expr.span(self.ast).start;
+        if self.next_comment_end <= offset {
+            self.print_expr_comments(offset);
         }
-        if is_at_for_init_start {
-            self.for_init_start = self.js.len();
+    }
+
+    #[cold]
+    fn print_expr_comments(&mut self, offset: u32) {
+        let start = self.js.len();
+        self.print_comments_before_slow(offset, false, true);
+        self.advance_expr_start(start);
+    }
+
+    // Leading comments and pure annotations leave the first token in the
+    // same syntactic position, even when it belongs to a nested expression.
+    fn advance_expr_start(&mut self, start: usize) {
+        for offset in [
+            &mut self.stmt_start,
+            &mut self.export_default_start,
+            &mut self.heritage_start,
+            &mut self.arrow_expr_start,
+            &mut self.for_init_start,
+            &mut self.for_of_init_start,
+        ] {
+            if *offset == start {
+                *offset = self.js.len();
+            }
         }
     }
 
     fn print_expr_with_context(&mut self, expr: Expr, level: Precedence, context: ExprContext) {
         self.print_expr_leading_comments(expr);
         match self.ast.expr_data(expr) {
-            ExprData::IdentifierReference(e) => {
-                let name = self.ast.get_utf8(e.name(self.ast));
-                let wrap = self.js.len() == self.for_of_init_start && name == "let";
-                if wrap {
-                    self.print("(");
-                }
-                self.add_source_mapping_for_name(expr.span(self.ast), name);
-                self.print_identifier(name);
-                if wrap {
-                    self.print(")");
-                }
-            }
+            ExprData::IdentifierReference(e) => self.print_identifier_reference(e),
             ExprData::ThisExpression(_) => {
                 self.print_space_before_identifier();
                 self.add_source_mapping(expr.span(self.ast).start);
@@ -2791,20 +2811,7 @@ impl<'a> Printer<'a> {
             }
             let start = self.js.len();
             self.print("/* #__PURE__ */ ");
-            // An annotation does not change the callee's syntactic position.
-            // Keep expression-start checks aligned with its first token.
-            if self.stmt_start == start {
-                self.stmt_start = self.js.len();
-            }
-            if self.export_default_start == start {
-                self.export_default_start = self.js.len();
-            }
-            if self.arrow_expr_start == start {
-                self.arrow_expr_start = self.js.len();
-            }
-            if self.for_of_init_start == start {
-                self.for_of_init_start = self.js.len();
-            }
+            self.advance_expr_start(start);
         }
         let callee = e.callee(self.ast);
         let optional = e.optional(self.ast);
@@ -3281,8 +3288,12 @@ impl<'a> Printer<'a> {
     fn print_class(&mut self, c: Class, declaration: bool) {
         let is_expression = c.class_type(self.ast) == ClassType::ClassExpression;
         let offset = self.js.len();
-        let wrap =
-            is_expression && (offset == self.stmt_start || offset == self.export_default_start);
+        // The class can also start a longer base expression, as in
+        // `extends (@dec class {}).Base`.
+        let wrap = is_expression
+            && (offset == self.stmt_start
+                || offset == self.export_default_start
+                || (offset == self.heritage_start && !c.decorators(self.ast).is_empty()));
         if wrap {
             self.print("(");
         }
@@ -3310,6 +3321,7 @@ impl<'a> Printer<'a> {
             self.print(" extends");
             self.print_space();
             let type_arguments = c.super_type_arguments(self.ast);
+            self.heritage_start = self.js.len();
             self.print_expr_with_context(s, Precedence::Postfix, ExprContext::NO_INSTANTIATION);
             if let Some(t) = type_arguments {
                 self.print_ts_type_args(t);
