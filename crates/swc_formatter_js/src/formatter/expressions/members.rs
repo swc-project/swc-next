@@ -1089,7 +1089,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .first()
                     .map_or(expression_span.start, |comment| comment.span.start);
                 let opening = if opening == LineConstraint::Unconstrained {
-                    self.line_constraint(span.start + 1, first)
+                    self.token_gap_constraint(span.start + 1, first)
                 } else {
                     opening
                 };
@@ -1145,7 +1145,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if line_comment {
                 writer.hard_line();
             } else {
-                self.line_constraint(end, span.end - 1).write(
+                self.token_gap_constraint(end, span.end - 1).write(
                     writer,
                     FlatSeparator::Empty,
                     |writer| {

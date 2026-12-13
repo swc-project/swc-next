@@ -522,8 +522,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     })
                                     .any(|own_line| own_line)
                             });
-                            let trailing_comma =
-                                self.options.trailing_commas != TrailingCommas::None;
+                            let trailing_comma = terminal
+                                && self.options.trailing_commas != TrailingCommas::None
+                                && !self.diagnostic_keeps_list_inline(content);
                             let write_comma = |writer: &mut Writer<'ast>| {
                                 if !terminal {
                                     writer.text(",");
@@ -1400,7 +1401,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Bound packets retain their source geometry even when the colon moves.
         let prefix_start = leading
             .first()
-            .map_or(value_start, |comment| comment.span.start);
+            .map_or(boundary.value_start, |comment| comment.span.start);
         let after_colon = operator_line
             .last()
             .map_or(colon.end, |comment| comment.span.end);

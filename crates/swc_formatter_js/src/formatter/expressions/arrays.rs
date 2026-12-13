@@ -499,7 +499,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .iter()
             .map(|id| ast.get_node_in_sub_range(id));
         let mut slots = array_slots(elements);
-        let trailing_comma = if self.options.trailing_commas == TrailingCommas::None {
+        let trailing_comma = if self.options.trailing_commas == TrailingCommas::None
+            || self.diagnostic_keeps_list_inline(span)
+        {
             TrailingCommaPolicy::Forbidden
         } else {
             TrailingCommaPolicy::IfBreak(

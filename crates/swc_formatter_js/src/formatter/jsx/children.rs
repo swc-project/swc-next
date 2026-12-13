@@ -81,6 +81,7 @@ impl JsxChildrenLayout {
 pub(super) enum JsxBoundaryLine {
     #[default]
     Soft,
+    SourceBreak,
     Inline,
     Hard,
 }
@@ -97,6 +98,7 @@ impl JsxBoundaryLine {
     pub(super) fn write(self, writer: &mut Writer<'_>) {
         match self {
             Self::Soft => writer.soft_line(),
+            Self::SourceBreak => writer.group(true, Writer::soft_line),
             Self::Inline => {}
             Self::Hard => writer.hard_line(),
         }
@@ -173,12 +175,20 @@ impl JsxContentEdge {
         };
         // A source line tests the sibling after the entire text run, even
         // when deciding whether its first word can join the preceding child.
-        let join = if text_line && !opaque_text_edges {
-            single_unit && !following_self_closing
-        } else {
-            single_unit || !adjacent_self_closing
-        };
-        if join { Soft } else { Hard }
+        let can_join = single_unit || !adjacent_self_closing;
+        if text_line && !opaque_text_edges {
+            if single_unit && !following_self_closing {
+                return Soft;
+            }
+            // A source newline may be a soft separator that wrapped on the
+            // previous pass. Keep it broken without invalidating later groups.
+            if can_join {
+                return JsxBoundaryLine::SourceBreak;
+            }
+        } else if can_join {
+            return Soft;
+        }
+        Hard
     }
 }
 

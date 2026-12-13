@@ -174,6 +174,21 @@ function commonIndent(lines) {
   return indent ?? "";
 }
 
+// Match the Markdown guest's opening and closing fences before adding a
+// template margin. A leading newline would turn the opener into a thematic break.
+function hasFrontMatter(lines) {
+  const fence = lines[0].slice(0, 3);
+  if (fence !== "---" && fence !== "+++") return false;
+  const language = lines[0].slice(3).trim();
+  if (!/^[\w-]*$/u.test(language)) return false;
+  const yaml = fence === "---" && (!language || language === "yaml");
+  return lines.some((line, index) => {
+    if (index === 0) return false;
+    const closing = line.trimEnd();
+    return closing === fence || (yaml && closing === "...");
+  });
+}
+
 function markdown({ quasis }) {
   const { raw, cooked } = quasis[0];
   // A tag can read raw escape spellings as well as its cooked Markdown.
@@ -181,27 +196,34 @@ function markdown({ quasis }) {
     return;
   const lines = cooked.split("\n");
   const indentation = commonIndent(lines);
-  const source = indentation
-    ? lines
-        .map((line) =>
-          line.startsWith(indentation) ? line.slice(indentation.length) : line,
-        )
-        .join("\n")
-    : cooked;
+  // Normalizing mixed code indentation would create a common template margin
+  // on the next pass and remove the code block.
+  if (
+    !indentation &&
+    lines.every((line) => !line.trim() || /^(?: {4}| {0,3}\t)/u.test(line))
+  )
+    return;
+  const contentLines = indentation
+    ? lines.map((line) =>
+        line.startsWith(indentation) ? line.slice(indentation.length) : line,
+      )
+    : lines;
+  const source = indentation ? contentLines.join("\n") : cooked;
   return async (textToDoc) => {
     const doc = await textToDoc(source, {
       parser: "markdown",
       __inJsTemplate: true,
     });
     const content = mapStrings(doc, escapeCooked);
-    return [
-      "`",
-      indentation
-        ? indent([softline, content])
-        : [literalline, dedentToRoot(content)],
-      softline,
-      "`",
-    ];
+    if (hasFrontMatter(contentLines))
+      return [
+        "`",
+        dedentToRoot(content),
+        source.endsWith("\n") ? literalline : "",
+        "`",
+      ];
+    if (indentation) return ["`", indent([hardline, content]), hardline, "`"];
+    return ["`", literalline, dedentToRoot(content), softline, "`"];
   };
 }
 

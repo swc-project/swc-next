@@ -4566,7 +4566,16 @@ fn fill_after_separator_break() {
     };
     let soft = print(false);
     let hard = print(true);
-    assert_eq!(soft, hard);
+    // A hard line in flat mode invalidates the fit of the following group
+    // even if an intervening separator also breaks.
+    assert_eq!(
+        soft,
+        "\n    {aaaaa}\n    Done.{\" \"}\n    <b>bold</b>{\" \"}\n    x"
+    );
+    assert_eq!(
+        hard,
+        "\n    {aaaaa}\n    Done.{\" \"}\n    <b>\n      bold\n    </b>{\" \"}\n    x"
+    );
 }
 
 #[test]

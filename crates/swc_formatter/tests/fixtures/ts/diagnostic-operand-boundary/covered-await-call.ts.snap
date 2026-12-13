@@ -11,7 +11,7 @@ async function run() {
 ---------- Output ----------
 async function run() {
   // @ts-expect-error
-  (await missingSource.load(request)).select({ first: firstValue, second: secondValue, }).finish();
+  (await missingSource.load(request)).select({ first: firstValue, second: secondValue }).finish();
 }
 
 ---------- Options ----------
@@ -19,5 +19,5 @@ async function run() {
 ---------- Output ----------
 async function run() {
   // @ts-expect-error
-  (await missingSource.load(request)).select({ first: firstValue, second: secondValue, }).finish();
+  (await missingSource.load(request)).select({ first: firstValue, second: secondValue }).finish();
 }
