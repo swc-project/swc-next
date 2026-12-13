@@ -16,7 +16,6 @@ use crate::cases::{
     Case, ExecMode, MinifierExecCase, fixtures,
     terser_options::{
         has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value,
-        with_mangle,
     },
 };
 
@@ -226,7 +225,8 @@ fn parse_compress_block(file: &Path, stem: &str, source: &str, out: &mut Vec<Ter
         };
         let skip_exec =
             config.ie8 || config.drop_console || has_global_defs || has_purity_annotation(&input);
-        let options = with_mangle(minifier_options(config), mangle);
+        let mut options = minifier_options(config);
+        options.mangle = mangle;
 
         let exec_mode = if skip_exec || !has_expect_stdout {
             None

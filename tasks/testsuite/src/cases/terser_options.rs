@@ -140,21 +140,6 @@ fn defines<K: AsRef<str>>(
         .collect()
 }
 
-/// Attaches mangle options to `options`, pairing `keep_fn_names` and
-/// `keep_class_names` into `compress` to match Terser and SWC semantics where
-/// mangle name preservation also prevents compression from dropping names.
-pub(super) fn with_mangle(
-    mut options: MinifierOptions,
-    mangle: Option<MangleOptions>,
-) -> MinifierOptions {
-    if let (Some(compress), Some(mangle)) = (&mut options.compress, &mangle) {
-        compress.keep_fn_names |= mangle.keep_fn_names;
-        compress.keep_class_names |= mangle.keep_class_names;
-    }
-    options.mangle = mangle;
-    options
-}
-
 pub(super) fn has_purity_annotation(source: &str) -> bool {
     source.contains("#__PURE__")
         || source.contains("@__PURE__")

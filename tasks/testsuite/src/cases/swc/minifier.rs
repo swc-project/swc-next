@@ -14,7 +14,6 @@ use crate::{
         Case, ExecMode, MinifierExecCase, MinifierSnapshotCase, fixtures,
         terser_options::{
             has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value,
-            with_mangle,
         },
     },
     util::read_optional,
@@ -77,10 +76,19 @@ impl SwcMinifierCase {
                     None
                 };
                 let options = minifier_options(config);
-                let exec_options = with_mangle(options.clone(), mangle);
+                // In SWC fixtures, `mangle.keep_fnames` / `keep_classnames`
+                // also prevents compression from dropping function/class names.
+                let mut exec_options = options.clone();
+                if let (Some(compress), Some(mangle)) = (&mut exec_options.compress, &mangle) {
+                    compress.keep_fn_names |= mangle.keep_fn_names;
+                    compress.keep_class_names |= mangle.keep_class_names;
+                }
+                exec_options.mangle = mangle;
                 let (exec_mode, expected_stdout) = if skip_exec {
                     (None, None)
-                } else if let Some(stdout) = read_optional(&case_dir.join("expected.repeat-stdout"))? {
+                } else if let Some(stdout) =
+                    read_optional(&case_dir.join("expected.repeat-stdout"))?
+                {
                     (Some(ExecMode::RepeatStdout), Some(stdout))
                 } else if let Some(stdout) = read_optional(&case_dir.join("expected.stdout"))? {
                     (Some(ExecMode::Stdout), Some(stdout))
