@@ -315,6 +315,23 @@ impl Test262Case {
     }
 }
 
+/// Test262 path substrings skipped by `minifier_exec`.
+const IGNORE: &[&str] = &[
+    // `Function.prototype.toString()` tests assert exact comments and
+    // whitespace from the original source, which minification intentionally
+    // removes.
+    "built-ins/Function/prototype/toString/",
+    // QuickJS-NG bug: `{ [key]: () => {} }` evaluates `ToPropertyKey(key)`
+    // twice (once for setting the arrow function name and once for defining
+    // the property), whereas ECMAScript 13.2.5.5 evaluates it once.
+    "language/computed-property-names/to-name-side-effects/object.js",
+    // Parser/AST limitation (tracked in `estree_test262.snap`):
+    // `SimpleAssignmentTarget` does not preserve parentheses around `(fn)`
+    // in `(fn) = function() {}`, so `parse -> codegen` drops them before
+    // minification even runs.
+    "language/expressions/assignment/fn-name-lhs-cover.js",
+];
+
 impl MinifierExecCase for Test262Case {
     fn minifier_options(&self) -> MinifierOptions {
         MinifierOptions {
@@ -335,11 +352,8 @@ impl MinifierExecCase for Test262Case {
         if !self.is_runtime_eligible() {
             return None;
         }
-        // `Function.prototype.toString()` tests assert exact comments and
-        // whitespace from the original source, which minification intentionally
-        // removes.
         let path = self.path().to_string_lossy().replace('\\', "/");
-        if path.contains("built-ins/Function/prototype/toString/") {
+        if IGNORE.iter().any(|pattern| path.contains(pattern)) {
             return None;
         }
         Some(ExecMode::Test262)

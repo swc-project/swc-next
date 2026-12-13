@@ -68,6 +68,7 @@ fn parse_compress_file(file: &Path, stem: &str, source: &str, out: &mut Vec<Ters
 fn split_top_level_blocks(source: &str) -> Vec<&str> {
     let mut blocks = Vec::new();
     let mut current_start: Option<usize> = None;
+    let mut in_block_comment = false;
     let mut offset = 0;
 
     for line in source.split_inclusive('\n') {
@@ -75,8 +76,23 @@ fn split_top_level_blocks(source: &str) -> Vec<&str> {
         offset += line.len();
 
         if current_start.is_none() {
-            let trimmed = line.trim_end();
-            if is_block_header(trimmed) {
+            let mut rest = line.trim();
+            if in_block_comment {
+                let Some(end) = rest.find("*/") else {
+                    continue;
+                };
+                in_block_comment = false;
+                rest = rest[end + 2..].trim_start();
+            }
+            while let Some(after_open) = rest.strip_prefix("/*") {
+                let Some(end) = after_open.find("*/") else {
+                    in_block_comment = true;
+                    rest = "";
+                    break;
+                };
+                rest = after_open[end + 2..].trim_start();
+            }
+            if !in_block_comment && is_block_header(rest) {
                 current_start = Some(line_start);
             }
         } else if line.starts_with('}')
