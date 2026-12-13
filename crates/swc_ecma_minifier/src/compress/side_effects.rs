@@ -261,7 +261,7 @@ impl Compressor {
     fn keeps_discarded_class(&self, ast: &Ast<'_>, class: Class) -> bool {
         effects::class_members(ast, class, &|expr| {
             effects::may_have_side_effects(ast, expr)
-        }) || effects::keeps_heritage(ast, class)
+        }) || self.candidates.kept_heritage.contains(class.node_id())
     }
 
     /// Whether extracting `value` out of an object property whose value is

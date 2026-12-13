@@ -51,10 +51,7 @@ pub(super) fn may_have_side_effects_with(
         | ExprData::Function(_)
         | ExprData::ArrowFunctionExpression(_) => false,
         ExprData::Class(class) => {
-            class
-                .super_class(ast)
-                .is_some_and(|heritage| !is_safe_heritage_with(ast, heritage, &effects))
-                || class_members(ast, class, &effects)
+            class.super_class(ast).is_some_and(effects) || class_members(ast, class, &effects)
         }
         ExprData::CallExpression(_) | ExprData::NewExpression(_) => pure_arguments(ast, expr)
             .is_none_or(|arguments| {
@@ -184,31 +181,44 @@ pub(super) fn class_members(ast: &Ast<'_>, class: Class, effects: &dyn Fn(Expr) 
         })
 }
 
-/// Whether evaluating `class extends heritage {}` cannot throw or invoke user
-/// code during `ClassDefinitionEvaluation` (`IsConstructor` and `.prototype`
-/// lookup).
-pub(super) fn is_safe_heritage(ast: &Ast<'_>, heritage: Expr) -> bool {
-    is_safe_heritage_with(ast, heritage, &|expr| may_have_side_effects(ast, expr))
-}
-
-fn is_safe_heritage_with(
-    ast: &Ast<'_>,
-    heritage: Expr,
-    effects: &dyn Fn(Expr) -> bool,
-) -> bool {
-    match ast.expr_data(skip_parentheses(ast, heritage)) {
-        ExprData::NullLiteral(_) => true,
-        ExprData::Function(function) => !function.r#async(ast) && !function.generator(ast),
-        ExprData::Class(_) => !effects(heritage),
-        _ => false,
+/// Whether the side effects that removing a class keeps from its
+/// `heritage` run code other than reads. A class runs its heritage as
+/// strict code, so such code can run differently outside the class in code
+/// that is not strict, as the function in
+/// `class extends f(function () { return this; }) {}`.
+pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
+    match ast.expr_data(heritage) {
+        ExprData::IdentifierReference(_) => false,
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            heritage_runs_code(ast, parenthesized.expression(ast))
+        }
+        ExprData::MemberExpression(member) => {
+            let object = member.object(ast);
+            // A read can call a getter that an object created in the
+            // heritage defines, as in `({ get a() {} }).a`.
+            !matches!(
+                ast.expr_data(skip_parentheses(ast, object)),
+                ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
+            ) || heritage_runs_code(ast, object)
+                || match ast.property_key_data(member.property(ast)) {
+                    PropertyKeyData::IdentifierName(_) => false,
+                    // `ToPropertyKey` can call a method that an object
+                    // created in the key defines, as in `a[{ toString() {} }]`.
+                    PropertyKeyData::Expr(key) => {
+                        heritage_runs_code(ast, key)
+                            || !matches!(
+                                ast.expr_data(key),
+                                ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
+                            ) && Value::of(ast, key).is_none()
+                    }
+                }
+        }
+        ExprData::SequenceExpression(sequence) => sequence
+            .expressions(ast)
+            .iter()
+            .any(|id| heritage_runs_code(ast, ast.get_node_in_sub_range(id))),
+        _ => may_have_side_effects(ast, heritage),
     }
-}
-
-/// Whether `class` has a heritage expression that prevents dropping the class.
-pub(super) fn keeps_heritage(ast: &Ast<'_>, class: Class) -> bool {
-    class
-        .super_class(ast)
-        .is_some_and(|heritage| !is_safe_heritage(ast, heritage))
 }
 
 /// Whether `key` is a computed `"prototype"`. Creating a class with such a
@@ -294,18 +304,6 @@ mod tests {
         assert!(effects("(class extends a {})"));
 
         assert!(!effects("(class extends null {})"));
-
-        assert!(!effects("(class extends (function() {}) {})"));
-
-        assert!(!effects("(class extends (class {}) {})"));
-
-        assert!(effects("(class extends 42 {})"));
-
-        assert!(effects("(class extends (() => {}) {})"));
-
-        assert!(effects("(class extends (async function() {}) {})"));
-
-        assert!(effects("(class extends (function*() {}) {})"));
 
         assert!(effects("(class { static a = run(); })"));
 

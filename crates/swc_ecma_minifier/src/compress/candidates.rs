@@ -262,6 +262,8 @@ pub(super) struct Candidates {
     pub(super) dropped_writes: IdSet<NodeId>,
     /// Names of class declarations that are replaced with their heritage.
     pub(super) removed_classes: IdSet<NodeId>,
+    /// Classes that their heritage keeps; see `reduce::keeps_heritage`.
+    pub(super) kept_heritage: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants that are not
@@ -404,6 +406,7 @@ impl Candidates {
             options.directives,
             options.collapse_vars || options.conditionals,
             &mut candidates.strict_bodies,
+            &mut candidates.kept_heritage,
         );
         let mut collapse = (options.collapse_vars || options.conditionals)
             .then(|| collapse::Builder::new(track_globals));
@@ -1448,6 +1451,7 @@ impl ScopeInfo {
         collect_directives: bool,
         track_generators: bool,
         strict_bodies: &mut IdSet<NodeId>,
+        kept_heritage: &mut IdSet<NodeId>,
     ) -> Self {
         let root_program = ast.root_program().node_id();
         let scopes = semantic.iter_scopes();
@@ -1500,6 +1504,13 @@ impl ScopeInfo {
                             }
                             _ => {}
                         }
+                    }
+                }
+                ScopeKind::Class => {
+                    if let NodeKindData::Class(class) = ast.kind_data(scope.node)
+                        && reduce::keeps_heritage(ast, semantic, class)
+                    {
+                        kept_heritage.insert(scope.node);
                     }
                 }
                 _ => {}
