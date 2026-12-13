@@ -5,7 +5,7 @@ use memchr::{memchr, memchr3};
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::*;
 
-use crate::operator::{BinaryExprVisitor, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
+use crate::operator::{BinaryFrame, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
 use crate::util::{next_code_point, push_code_point_escape, push_u16_escape, quote_into};
 
 use crate::{
@@ -119,7 +119,7 @@ struct Printer<'a> {
     options: Options,
     js: Vec<u8>,
     comments: &'a [Comment],
-    expr_visitor_stack: Vec<BinaryExprVisitor>,
+    binary_stack: Vec<BinaryFrame>,
     builder: ChunkBuilder<'a>,
     next_comment: usize,
     next_comment_end: u32,
@@ -132,6 +132,7 @@ struct Printer<'a> {
     // syntax must be parenthesized.
     stmt_start: usize,
     export_default_start: usize,
+    heritage_start: usize,
     arrow_expr_start: usize,
     for_of_init_start: usize,
     for_init_start: usize,
@@ -193,140 +194,6 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
     Printer::init(unsafe { tree.ast() }, options).generate()
 }
 
-impl BinaryExprVisitor {
-    fn prepare(&mut self, p: &mut Printer<'_>) {
-        let e = self.e;
-
-        let operator = e.operator(p.ast);
-        let precedence = operator.precedence();
-
-        self.operator = operator;
-        self.wrap = self.level > precedence
-            || (self.flags && operator == BinaryishOperator::Binary(BinaryOperator::In));
-
-        if self.wrap {
-            p.print("(");
-        }
-
-        let local_forbid_in = self.flags && !self.wrap;
-        p.forbid_in = local_forbid_in;
-
-        self.left_level = if operator.is_right_associative() {
-            precedence.next()
-        } else {
-            precedence
-        };
-        self.right_level = if operator.is_right_associative() {
-            precedence
-        } else {
-            precedence.next()
-        };
-        self.left_flags = local_forbid_in;
-        self.left_context = operator.following_context();
-        self.right_context = self.context.inside_group(self.wrap)
-            & (ExprContext::WRAP_TS_CAST | ExprContext::NO_INSTANTIATION);
-
-        match operator {
-            BinaryishOperator::Logical(LogicalOperator::NullishCoalescing) => {
-                // "??" cannot directly contain "||" or "&&" without
-                // parentheses.
-                let needs_nullish_wrap = |child| {
-                    matches!(
-                        p.ast.expr_data(child),
-                        ExprData::LogicalExpression(logical)
-                            if matches!(
-                                logical.operator(p.ast),
-                                LogicalOperator::And | LogicalOperator::Or
-                            )
-                    )
-                };
-                if needs_nullish_wrap(e.left(p.ast)) {
-                    self.left_level = Precedence::Prefix;
-                }
-                if needs_nullish_wrap(e.right(p.ast)) {
-                    self.right_level = Precedence::Prefix;
-                }
-            }
-            BinaryishOperator::Binary(BinaryOperator::Exponent) => {
-                // The left-hand side of "**" cannot be certain unary
-                // expressions without parentheses.
-                if matches!(
-                    p.ast.expr_data(e.left(p.ast)),
-                    ExprData::UnaryExpression(_)
-                        | ExprData::AwaitExpression(_)
-                        | ExprData::TsTypeAssertion(_)
-                ) {
-                    self.left_level = Precedence::Call;
-                }
-            }
-            BinaryishOperator::Binary(BinaryOperator::LeftShift) => {
-                let (mut expression, type_annotation) = match p.ast.expr_data(e.left(p.ast)) {
-                    ExprData::TsAsExpression(assertion) => (
-                        assertion.expression(p.ast),
-                        assertion.type_annotation(p.ast),
-                    ),
-                    ExprData::TsSatisfiesExpression(assertion) => (
-                        assertion.expression(p.ast),
-                        assertion.type_annotation(p.ast),
-                    ),
-                    _ => return,
-                };
-                if !p.ts_type_can_precede_left_shift(type_annotation) {
-                    return;
-                }
-                // Keep grouping if the cast's operand would absorb the shift.
-                loop {
-                    expression = match p.ast.expr_data(expression) {
-                        ExprData::TsAsExpression(assertion) => assertion.expression(p.ast),
-                        ExprData::TsSatisfiesExpression(assertion) => assertion.expression(p.ast),
-                        ExprData::BinaryExpression(binary)
-                            if binary.operator(p.ast).precedence() < Precedence::Shift =>
-                        {
-                            return;
-                        }
-                        ExprData::LogicalExpression(logical)
-                            if logical.operator(p.ast).precedence() < Precedence::Shift =>
-                        {
-                            return;
-                        }
-                        _ => break,
-                    };
-                }
-                self.left_level = Precedence::Compare;
-            }
-            _ => {}
-        }
-    }
-
-    fn visit_right_and_finish(self, p: &mut Printer<'_>) {
-        p.print_space();
-        if self.operator.is_keyword() {
-            p.print_space_before_identifier();
-            p.print(self.operator.as_str());
-            p.print_space();
-        } else {
-            match self.operator {
-                BinaryishOperator::Binary(operator) => {
-                    let operator_code = OperatorCode::Binary(operator);
-                    p.print_operator(operator_code, operator.as_str());
-                }
-                BinaryishOperator::Logical(_) => p.print(self.operator.as_str()),
-            }
-        }
-        if !self.operator.is_keyword() {
-            p.print_space();
-        }
-
-        p.forbid_in = self.flags && !self.wrap;
-        p.print_expr_with_context(self.e.right(p.ast), self.right_level, self.right_context);
-
-        if self.wrap {
-            p.print(")");
-        }
-        p.forbid_in = self.flags;
-    }
-}
-
 impl<'a> Printer<'a> {
     fn init(ast: &'a Ast<'a>, options: Options) -> Self {
         let has_source_map = options.source_map_path.is_some();
@@ -352,7 +219,7 @@ impl<'a> Printer<'a> {
             options,
             js: Vec::with_capacity(ast.source().len()),
             comments,
-            expr_visitor_stack: Vec::new(),
+            binary_stack: Vec::new(),
             builder: make_chunk_builder(line_offset_tables, source_map_hint),
             next_comment: 0,
             next_comment_end,
@@ -362,6 +229,7 @@ impl<'a> Printer<'a> {
             needs_semicolon: false,
             stmt_start: usize::MAX,
             export_default_start: usize::MAX,
+            heritage_start: usize::MAX,
             arrow_expr_start: usize::MAX,
             for_of_init_start: usize::MAX,
             for_init_start: usize::MAX,
@@ -428,7 +296,7 @@ impl<'a> Printer<'a> {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn print(&mut self, text: &str) {
         self.js.extend_from_slice(text.as_bytes());
     }
@@ -571,6 +439,10 @@ impl<'a> Printer<'a> {
             }
             match comment.kind {
                 CommentKind::Line => {
+                    // In JSX, `<//` starts a closing tag instead of a line comment.
+                    if self.js.last() == Some(&b'<') && self.ast.is_jsx() {
+                        self.print(" ");
+                    }
                     self.print("//");
                     self.print_script_text(value);
                     self.print("\n");
@@ -703,13 +575,17 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn has_direct_argument_comments(&self, args: SubRange<Argument>, close_offset: u32) -> bool {
+    fn has_direct_argument_comments(
+        &self,
+        args: impl Iterator<Item = Argument> + Clone,
+        close_offset: u32,
+    ) -> bool {
         self.comments[self.next_comment..]
             .iter()
             .take_while(|comment| comment.span.end <= close_offset)
             .any(|comment| {
-                !args.iter().any(|id| {
-                    let span = self.ast.get_node_in_sub_range(id).span(self.ast);
+                !args.clone().any(|arg| {
+                    let span = arg.span(self.ast);
                     span.start <= comment.span.start && comment.span.end <= span.end
                 })
             })
@@ -748,14 +624,14 @@ impl<'a> Printer<'a> {
     #[inline]
     fn print_space(&mut self) {
         if !self.options.minify {
-            self.print(" ");
+            self.js.push(b' ');
         }
     }
 
     #[inline]
     fn print_newline(&mut self) {
         if !self.options.minify {
-            self.print("\n");
+            self.js.push(b'\n');
         }
     }
 
@@ -869,6 +745,11 @@ impl<'a> Printer<'a> {
     #[inline]
     fn print_identifier(&mut self, name: &str) {
         self.print_space_before_identifier();
+        self.print_identifier_text(name);
+    }
+
+    #[inline]
+    fn print_identifier_text(&mut self, name: &str) {
         if !self.options.ascii_only || name.is_ascii() {
             self.print_bytes(name);
         } else {
@@ -894,10 +775,9 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
-        let allow_backtick = allow_backtick && self.options.minify;
+    fn string_quote(&self, value: &Wtf8, allow_backtick: bool) -> u8 {
         let bytes = value.as_bytes();
-        let quote = if allow_backtick {
+        if allow_backtick && self.options.minify {
             let mut single_quotes = 0usize;
             let mut double_quotes = 0usize;
             let mut newlines = 0usize;
@@ -932,7 +812,15 @@ impl<'a> Printer<'a> {
             } else {
                 b'"'
             }
-        };
+        }
+    }
+
+    fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
+        let quote = self.string_quote(value, allow_backtick);
+        self.print_quoted_with(value, quote);
+    }
+
+    fn print_quoted_with(&mut self, value: &Wtf8, quote: u8) {
         quote_into(
             &mut self.js,
             value,
@@ -1039,12 +927,22 @@ impl<'a> Printer<'a> {
                 }
                 self.print_indent();
                 self.stmt_start = self.js.len();
-                let wrap = prevent_directive
-                    && matches!(self.ast.expr_data(expression), ExprData::StringLiteral(_));
-                if wrap {
-                    self.print("(");
+                // A compact string may print as a template, which cannot start a directive.
+                let mut wrap = false;
+                if prevent_directive
+                    && let ExprData::StringLiteral(literal) = self.ast.expr_data(expression)
+                {
+                    let value = self.ast.get_wtf8(literal.value(self.ast));
+                    let quote = self.string_quote(value, true);
+                    wrap = quote != b'`';
+                    if wrap {
+                        self.print("(");
+                    }
+                    self.add_source_mapping(literal.span(self.ast).start);
+                    self.print_quoted_with(value, quote);
+                } else {
+                    self.print_expr(expression, Precedence::Lowest);
                 }
-                self.print_expr(expression, Precedence::Lowest);
                 self.print_comments_before(s.span(self.ast).end, false, true);
                 if wrap {
                     self.print(")");
@@ -1188,7 +1086,11 @@ impl<'a> Printer<'a> {
                 self.print("return");
                 if let Some(value) = s.argument(self.ast) {
                     self.print_space();
-                    self.print_expr_without_leading_line_terminator(value, Precedence::Lowest);
+                    self.print_expr_without_leading_line_terminator(
+                        value,
+                        Precedence::Lowest,
+                        ExprContext::empty(),
+                    );
                 }
                 self.print_semicolon_after_statement();
             }
@@ -1201,6 +1103,7 @@ impl<'a> Printer<'a> {
                 self.print_expr_without_leading_line_terminator(
                     s.argument(self.ast),
                     Precedence::Lowest,
+                    ExprContext::empty(),
                 );
                 self.print_semicolon_after_statement();
             }
@@ -1651,6 +1554,8 @@ impl<'a> Printer<'a> {
     }
 
     fn print_function(&mut self, f: Function) {
+        let old_forbid_in = self.forbid_in;
+        self.forbid_in = false;
         let is_expression = matches!(f.function_type(self.ast), FunctionType::FunctionExpression);
         let offset = self.js.len();
         let wrap =
@@ -1669,7 +1574,6 @@ impl<'a> Printer<'a> {
             self.print_space();
         }
         if let Some(id) = f.id(self.ast) {
-            self.print_space_before_identifier();
             self.print_binding_identifier(id);
         }
         if let Some(params) = f.type_parameters(self.ast) {
@@ -1681,6 +1585,7 @@ impl<'a> Printer<'a> {
         }
         self.print_space();
         self.print_function_body(f.body(self.ast));
+        self.forbid_in = old_forbid_in;
         self.print_attached_trailing_comments(f.body(self.ast).span(self.ast).end);
         if wrap {
             self.print(")");
@@ -1783,7 +1688,22 @@ impl<'a> Printer<'a> {
         let name = self.ast.get_utf8(id.name(self.ast));
         self.print_space_before_identifier();
         self.add_source_mapping_for_name(id.span(self.ast), name);
-        self.print_identifier(name);
+        self.print_identifier_text(name);
+    }
+
+    #[inline(always)]
+    fn print_identifier_reference(&mut self, id: IdentifierReference) {
+        let name = self.ast.get_utf8(id.name(self.ast));
+        let wrap = self.js.len() == self.for_of_init_start && name == "let";
+        if wrap {
+            self.print("(");
+        }
+        self.print_space_before_identifier();
+        self.add_source_mapping_for_name(id.span(self.ast), name);
+        self.print_identifier_text(name);
+        if wrap {
+            self.print(")");
+        }
     }
 
     fn print_binding(&mut self, binding: BindingPattern) {
@@ -1902,16 +1822,7 @@ impl<'a> Printer<'a> {
     fn print_simple_assignment_target(&mut self, target: SimpleAssignmentTarget) {
         match self.ast.simple_assignment_target_data(target) {
             SimpleAssignmentTargetData::IdentifierReference(i) => {
-                let name = self.ast.get_utf8(i.name(self.ast));
-                let wrap = self.js.len() == self.for_of_init_start && name == "let";
-                if wrap {
-                    self.print("(");
-                }
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name);
-                if wrap {
-                    self.print(")");
-                }
+                self.print_identifier_reference(i)
             }
             SimpleAssignmentTargetData::MemberExpression(m) => self.print_member(m, false),
             SimpleAssignmentTargetData::TsAsExpression(e) => {
@@ -2077,6 +1988,7 @@ impl<'a> Printer<'a> {
                 ExprData::TsInstantiationExpression(expression) => expression.expression(self.ast),
                 ExprData::ParenthesizedExpression(expression) => expression.expression(self.ast),
                 ExprData::RegExpLiteral(_)
+                | ExprData::PrivateIdentifier(_)
                 | ExprData::Class(_)
                 | ExprData::Super(_)
                 | ExprData::UpdateExpression(_) => break false,
@@ -2107,13 +2019,18 @@ impl<'a> Printer<'a> {
         self.has_leading_line_terminator_before(offset)
     }
 
-    fn print_expr_without_leading_line_terminator(&mut self, expr: Expr, level: Precedence) {
+    fn print_expr_without_leading_line_terminator(
+        &mut self,
+        expr: Expr,
+        level: Precedence,
+        context: ExprContext,
+    ) {
         if self.expr_has_leading_line_terminator(expr) {
             self.print("(");
             self.print_expr(expr, Precedence::Lowest);
             self.print(")");
         } else {
-            self.print_expr(expr, level);
+            self.print_expr_with_context(expr, level, context);
         }
     }
 
@@ -2121,37 +2038,57 @@ impl<'a> Printer<'a> {
         self.print_expr_with_context(expr, level, ExprContext::empty());
     }
 
+    fn print_grouped(&mut self, group: bool, print: impl FnOnce(&mut Self)) {
+        if !group {
+            return print(self);
+        }
+        let forbid_in = self.forbid_in;
+        self.forbid_in = false;
+        self.js.push(b'(');
+        print(self);
+        self.js.push(b')');
+        self.forbid_in = forbid_in;
+    }
+
+    #[inline]
     fn print_expr_leading_comments(&mut self, expr: Expr) {
-        let is_at_stmt_start = self.js.len() == self.stmt_start;
-        let is_at_export_default_start = self.js.len() == self.export_default_start;
-        let is_at_for_init_start = self.js.len() == self.for_init_start;
-        self.print_comments_before(expr.span(self.ast).start, false, true);
-        if is_at_stmt_start {
-            self.stmt_start = self.js.len();
+        if self.next_comment_end == u32::MAX {
+            return;
         }
-        if is_at_export_default_start {
-            self.export_default_start = self.js.len();
+        let offset = expr.span(self.ast).start;
+        if self.next_comment_end <= offset {
+            self.print_expr_comments(offset);
         }
-        if is_at_for_init_start {
-            self.for_init_start = self.js.len();
+    }
+
+    #[cold]
+    fn print_expr_comments(&mut self, offset: u32) {
+        let start = self.js.len();
+        self.print_comments_before_slow(offset, false, true);
+        self.advance_expr_start(start);
+    }
+
+    // Leading comments and pure annotations leave the first token in the
+    // same syntactic position, even when it belongs to a nested expression.
+    fn advance_expr_start(&mut self, start: usize) {
+        for offset in [
+            &mut self.stmt_start,
+            &mut self.export_default_start,
+            &mut self.heritage_start,
+            &mut self.arrow_expr_start,
+            &mut self.for_init_start,
+            &mut self.for_of_init_start,
+        ] {
+            if *offset == start {
+                *offset = self.js.len();
+            }
         }
     }
 
     fn print_expr_with_context(&mut self, expr: Expr, level: Precedence, context: ExprContext) {
         self.print_expr_leading_comments(expr);
         match self.ast.expr_data(expr) {
-            ExprData::IdentifierReference(e) => {
-                let name = self.ast.get_utf8(e.name(self.ast));
-                let wrap = self.js.len() == self.for_of_init_start && name == "let";
-                if wrap {
-                    self.print("(");
-                }
-                self.add_source_mapping_for_name(expr.span(self.ast), name);
-                self.print_identifier(name);
-                if wrap {
-                    self.print(")");
-                }
-            }
+            ExprData::IdentifierReference(e) => self.print_identifier_reference(e),
             ExprData::ThisExpression(_) => {
                 self.print_space_before_identifier();
                 self.add_source_mapping(expr.span(self.ast).start);
@@ -2192,10 +2129,10 @@ impl<'a> Printer<'a> {
                 self.print("null");
             }
             ExprData::RegExpLiteral(e) => {
-                // Avoid forming a single-line comment or a "</script"
-                // sequence across the token boundary.
+                // Avoid starting a comment, JSX closing tag or "</script".
                 if let Some(&last) = self.js.last()
                     && (last == b'/'
+                        || (last == b'<' && self.ast.is_jsx())
                         || (self.options.inline_script
                             && last == b'<'
                             && self
@@ -2250,7 +2187,11 @@ impl<'a> Printer<'a> {
                 let operator = e.operator(self.ast);
                 self.print_operator(OperatorCode::Assignment, operator.as_str());
                 self.print_space();
-                self.print_expr(e.right(self.ast), Precedence::Assignment);
+                self.print_expr_with_context(
+                    e.right(self.ast),
+                    Precedence::Assignment,
+                    context.comparison_tail(wrap),
+                );
                 if wrap {
                     self.print(")");
                 }
@@ -2283,7 +2224,11 @@ impl<'a> Printer<'a> {
                 self.print(":");
                 self.print_space();
                 self.forbid_in = old_forbid_in && !wrap;
-                self.print_expr(e.alternate(self.ast), Precedence::Yield);
+                self.print_expr_with_context(
+                    e.alternate(self.ast),
+                    Precedence::Yield,
+                    context.comparison_tail(wrap),
+                );
                 if wrap {
                     self.print(")");
                 }
@@ -2294,7 +2239,13 @@ impl<'a> Printer<'a> {
                 if wrap {
                     self.print("(");
                 }
-                for (i, id) in e.expressions(self.ast).iter().enumerate() {
+                let expressions = e.expressions(self.ast);
+                let last_close = self.last_ts_close(
+                    expressions
+                        .iter()
+                        .map(|slot| Some(self.ast.get_node_in_sub_range(slot))),
+                );
+                for (i, id) in expressions.iter().enumerate() {
                     if i != 0 {
                         self.print(",");
                         self.print_space();
@@ -2304,7 +2255,13 @@ impl<'a> Printer<'a> {
                     } else {
                         Precedence::Assignment
                     };
-                    self.print_expr(self.ast.get_node_in_sub_range(id), member_level);
+                    let tail = if i < last_close {
+                        ExprContext::WRAP_TS_COMPARISON
+                    } else {
+                        context.comparison_tail(wrap)
+                    };
+                    let item = self.ast.get_node_in_sub_range(id);
+                    self.print_expr_with_context(item, member_level, tail);
                 }
                 if wrap {
                     self.print(")");
@@ -2355,80 +2312,40 @@ impl<'a> Printer<'a> {
                 }
                 self.print_template(e.quasi(self.ast), true);
             }
-            ExprData::ArrowFunctionExpression(e) => self.print_arrow(e, level),
+            ExprData::ArrowFunctionExpression(e) => self.print_arrow(e, level, context),
             ExprData::ArrayExpression(e) => self.print_array(e),
             ExprData::ObjectExpression(e) => self.print_object(e, level),
             ExprData::ParenthesizedExpression(e) => {
-                self.print("(");
-                self.print_expr(e.expression(self.ast), Precedence::Lowest);
-                self.print_comments_before(e.span(self.ast).end, false, true);
-                self.print(")");
+                self.print_grouped(true, |p| {
+                    p.print_expr(e.expression(p.ast), Precedence::Lowest);
+                    p.print_comments_before(e.span(p.ast).end, false, true);
+                });
             }
             ExprData::Function(e) => self.print_function(e),
             ExprData::Class(e) => self.print_class(e, false),
             ExprData::ImportExpression(e) => {
-                if context.contains(ExprContext::IN_NEW_CALLEE) {
-                    self.print("(");
-                }
-                let old_forbid_in = self.forbid_in;
-                self.forbid_in = false;
-                self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
-                if e.sync(self.ast) {
-                    self.print("import.sync(");
-                } else {
-                    match e.phase(self.ast) {
-                        Some(ImportPhase::Source) => self.print("import.source("),
-                        Some(ImportPhase::Defer) => self.print("import.defer("),
-                        None => self.print("import("),
+                self.print_grouped(context.contains(ExprContext::IN_NEW_CALLEE), |p| {
+                    p.print_space_before_identifier();
+                    p.add_source_mapping(e.span(p.ast).start);
+                    p.print(if e.sync(p.ast) {
+                        "import.sync"
+                    } else {
+                        match e.phase(p.ast) {
+                            Some(ImportPhase::Source) => "import.source",
+                            Some(ImportPhase::Defer) => "import.defer",
+                            None => "import",
+                        }
+                    });
+                    let mut args = ArrayVec::<_, 2>::new();
+                    args.push(Argument::Expr(e.source(p.ast)));
+                    if let Some(options) = e.options(p.ast) {
+                        args.push(Argument::Expr(options));
                     }
-                }
-                let close_offset = e.span(self.ast).end.saturating_sub(1);
-                let source_span = e.source(self.ast).span(self.ast);
-                let options_span = e.options(self.ast).map(|options| options.span(self.ast));
-                let multiline = !self.options.minify
-                    && self.comments[self.next_comment..]
-                        .iter()
-                        .take_while(|comment| comment.span.end <= close_offset)
-                        .any(|comment| {
-                            !(source_span.start <= comment.span.start
-                                && comment.span.end <= source_span.end
-                                || options_span.is_some_and(|span| {
-                                    span.start <= comment.span.start && comment.span.end <= span.end
-                                }))
-                        });
-                if multiline {
-                    self.indent += 1;
-                    self.print_newline();
-                    let source = e.source(self.ast);
-                    self.print_comments_before(source.span(self.ast).start, true, true);
-                    self.print_indent();
-                    self.print_expr(source, Precedence::Assignment);
-                    if let Some(options) = e.options(self.ast) {
-                        self.print(",");
-                        self.print_newline();
-                        self.print_comments_before(options.span(self.ast).start, true, true);
-                        self.print_indent();
-                        self.print_expr(options, Precedence::Assignment);
-                    }
-                    self.print_newline();
-                    self.discard_comments_before_trailing_comma(close_offset);
-                    self.print_comments_before(close_offset, true, true);
-                    self.indent -= 1;
-                    self.print_indent();
-                } else {
-                    self.print_expr(e.source(self.ast), Precedence::Assignment);
-                    if let Some(options) = e.options(self.ast) {
-                        self.print(",");
-                        self.print_space();
-                        self.print_expr(options, Precedence::Assignment);
-                    }
-                }
-                self.print(")");
-                self.forbid_in = old_forbid_in;
-                if context.contains(ExprContext::IN_NEW_CALLEE) {
-                    self.print(")");
-                }
+                    p.print_argument_list(
+                        args.iter().copied(),
+                        e.span(p.ast).end.saturating_sub(1),
+                    );
+                });
             }
             ExprData::AwaitExpression(e) => self.print_await(e, level, context),
             ExprData::YieldExpression(e) => {
@@ -2444,7 +2361,11 @@ impl<'a> Printer<'a> {
                 }
                 if let Some(value) = e.argument(self.ast) {
                     self.print_space();
-                    self.print_expr_without_leading_line_terminator(value, Precedence::Yield);
+                    self.print_expr_without_leading_line_terminator(
+                        value,
+                        Precedence::Yield,
+                        context.comparison_tail(wrap),
+                    );
                 }
                 if wrap {
                     self.print(")");
@@ -2456,32 +2377,20 @@ impl<'a> Printer<'a> {
                 self.print("#");
                 self.print_identifier(name);
             }
-            ExprData::TsAsExpression(e) => {
-                let wrap =
-                    level > Precedence::Compare || context.contains(ExprContext::WRAP_TS_CAST);
-                if wrap {
-                    self.print("(");
-                }
-                self.print_expr(e.expression(self.ast), Precedence::Compare);
-                self.print(" as ");
-                self.print_ts_type(e.type_annotation(self.ast), TsTypePrecedence::Lowest);
-                if wrap {
-                    self.print(")");
-                }
-            }
-            ExprData::TsSatisfiesExpression(e) => {
-                let wrap =
-                    level > Precedence::Compare || context.contains(ExprContext::WRAP_TS_CAST);
-                if wrap {
-                    self.print("(");
-                }
-                self.print_expr(e.expression(self.ast), Precedence::Compare);
-                self.print(" satisfies ");
-                self.print_ts_type(e.type_annotation(self.ast), TsTypePrecedence::Lowest);
-                if wrap {
-                    self.print(")");
-                }
-            }
+            ExprData::TsAsExpression(e) => self.print_ts_cast(
+                e.expression(self.ast),
+                " as ",
+                e.type_annotation(self.ast),
+                level,
+                context,
+            ),
+            ExprData::TsSatisfiesExpression(e) => self.print_ts_cast(
+                e.expression(self.ast),
+                " satisfies ",
+                e.type_annotation(self.ast),
+                level,
+                context,
+            ),
             ExprData::TsTypeAssertion(e) => self.print_ts_type_assertion(e, level, context),
             ExprData::TsNonNullExpression(e) => {
                 self.print_ts_non_null(e, context.contains(ExprContext::IN_NEW_CALLEE))
@@ -2530,6 +2439,22 @@ impl<'a> Printer<'a> {
         }
     }
 
+    fn print_ts_cast(
+        &mut self,
+        value: Expr,
+        operator: &str,
+        ty: TsType,
+        level: Precedence,
+        context: ExprContext,
+    ) {
+        let wrap = level > Precedence::Compare || context.contains(ExprContext::WRAP_TS_CAST);
+        self.print_grouped(wrap, |p| {
+            p.print_expr(value, Precedence::Compare);
+            p.print(operator);
+            p.print_ts_type(ty, TsTypePrecedence::Lowest);
+        });
+    }
+
     fn print_ts_non_null(&mut self, expression: TsNonNullExpression, in_new_callee: bool) {
         let operand = expression.expression(self.ast);
         let level = if matches!(self.ast.expr_data(operand), ExprData::ChainExpression(_)) {
@@ -2543,67 +2468,161 @@ impl<'a> Printer<'a> {
         self.print_operator(OperatorCode::TsNonNull, "!");
     }
 
-    fn print_binaryish(&mut self, e: Binaryish, level: Precedence, context: ExprContext) {
-        // Binary-expression printing is iterative instead of recursive to
-        // avoid overflowing the call stack for deeply nested ASTs.
-        let operator = e.operator(self.ast);
-        let mut visitor = BinaryExprVisitor {
-            e,
-            level,
-            flags: self.forbid_in,
-            context,
-            left_level: Precedence::Lowest,
-            left_flags: false,
-            left_context: ExprContext::empty(),
-            operator,
-            wrap: false,
-            right_level: Precedence::Lowest,
-            right_context: ExprContext::empty(),
-        };
-
-        // Use a single stack to reduce allocation overhead.
-        let stack_bottom = self.expr_visitor_stack.len();
-
+    fn print_binaryish(
+        &mut self,
+        mut e: Binaryish,
+        mut level: Precedence,
+        mut context: ExprContext,
+    ) {
+        // Follow the left spine iteratively. Only unfinished right operands
+        // need space on the stack.
+        let stack_bottom = self.binary_stack.len();
         loop {
-            visitor.prepare(self);
+            let (left, operator, right) = e.parts(self.ast);
+            let precedence = operator.precedence();
+            let forbid_in = self.forbid_in;
+            let wrap = level > precedence
+                || (forbid_in && operator == BinaryishOperator::Binary(BinaryOperator::In))
+                || (operator == BinaryishOperator::Binary(BinaryOperator::LessThan)
+                    && context.contains(ExprContext::WRAP_TS_COMPARISON)
+                    && self.ast.is_ts());
+            if wrap {
+                self.js.push(b'(');
+                self.forbid_in = false;
+            }
 
-            let left = visitor.e.left(self.ast);
-            let left_binaryish = match self.ast.expr_data(left) {
-                ExprData::BinaryExpression(e) => Some(Binaryish::Binary(e)),
-                ExprData::LogicalExpression(e) => Some(Binaryish::Logical(e)),
-                _ => None,
+            let left_data = self.ast.expr_data(left);
+            let (left_level, right_level) =
+                self.binary_operand_levels(operator, precedence, left_data, right);
+            let right_context = context.inside_group(wrap)
+                & (ExprContext::WRAP_TS_CAST
+                    | ExprContext::NO_INSTANTIATION
+                    | ExprContext::WRAP_TS_COMPARISON);
+            let frame = BinaryFrame {
+                right,
+                operator,
+                forbid_in,
+                wrap,
+                right_level,
+                right_context,
             };
-            let Some(left_binaryish) = left_binaryish else {
-                self.print_expr_with_context(left, visitor.left_level, visitor.left_context);
-                visitor.visit_right_and_finish(self);
-                break;
+            level = left_level;
+            context = operator.following_context();
+            e = match left_data {
+                ExprData::BinaryExpression(e) => Binaryish::Binary(e),
+                ExprData::LogicalExpression(e) => Binaryish::Logical(e),
+                _ => {
+                    self.print_expr_with_context(left, level, context);
+                    self.finish_binary(frame);
+                    break;
+                }
             };
-
             self.print_expr_leading_comments(left);
-
-            // Only allocate heap memory on the stack for nested binary-ish
-            // expressions.
-            self.expr_visitor_stack.push(visitor);
-            visitor = BinaryExprVisitor {
-                e: left_binaryish,
-                level: visitor.left_level,
-                flags: visitor.left_flags,
-                context: visitor.left_context,
-                left_level: Precedence::Lowest,
-                left_flags: false,
-                left_context: ExprContext::empty(),
-                operator: visitor.operator,
-                wrap: false,
-                right_level: Precedence::Lowest,
-                right_context: ExprContext::empty(),
-            };
+            self.binary_stack.push(frame);
         }
 
-        // Process all binary operations from the deepest-visited node back
-        // toward our original top-level binary operation.
-        while self.expr_visitor_stack.len() > stack_bottom {
-            let visitor = self.expr_visitor_stack.pop().unwrap();
-            visitor.visit_right_and_finish(self);
+        while self.binary_stack.len() > stack_bottom {
+            let frame = self.binary_stack.pop().unwrap();
+            self.finish_binary(frame);
+        }
+    }
+
+    fn binary_operand_levels(
+        &self,
+        operator: BinaryishOperator,
+        level: Precedence,
+        left: ExprData,
+        right: Expr,
+    ) -> (Precedence, Precedence) {
+        match operator {
+            BinaryishOperator::Logical(LogicalOperator::NullishCoalescing) => {
+                // `??` cannot directly contain `||` or `&&`.
+                let operand = |data: ExprData, normal| {
+                    if matches!(data, ExprData::LogicalExpression(e)
+                        if matches!(e.operator(self.ast), LogicalOperator::And | LogicalOperator::Or))
+                    {
+                        Precedence::Prefix
+                    } else {
+                        normal
+                    }
+                };
+                (
+                    operand(left, level),
+                    operand(self.ast.expr_data(right), level.next()),
+                )
+            }
+            BinaryishOperator::Binary(BinaryOperator::Exponent) => {
+                // Exponentiation associates to the right and disallows unary left operands.
+                let lhs = if matches!(
+                    left,
+                    ExprData::UnaryExpression(_)
+                        | ExprData::AwaitExpression(_)
+                        | ExprData::TsTypeAssertion(_)
+                ) {
+                    Precedence::Call
+                } else {
+                    level.next()
+                };
+                (lhs, level)
+            }
+            // Without a group, TypeScript can read `(a < b) > (c || d)` as a generic call.
+            BinaryishOperator::Binary(BinaryOperator::GreaterThan)
+                if matches!(left, ExprData::BinaryExpression(b) if b.operator(self.ast) == BinaryOperator::LessThan)
+                    && self.ast.is_ts()
+                    && !self.rejects_type_arguments(right) =>
+            {
+                (level.next(), level.next())
+            }
+            _ => (level, level.next()),
+        }
+    }
+
+    // A newline that moves from before `>` to after it may turn two
+    // comparisons into an instantiation followed by a new statement.
+    #[cold]
+    fn print_comments_before_gt(&mut self, right: Expr) {
+        let start = right.span(self.ast).start;
+        let before_gt = self.comments[self.next_comment..]
+            .iter()
+            .take_while(|comment| comment.span.end <= start)
+            .find(|comment| {
+                self.ast
+                    .source()
+                    .get(comment.span.end as usize..start as usize)
+                    .is_some_and(|text| text.trim_start().starts_with('>'))
+            });
+        if let Some(comment) = before_gt {
+            self.print_comments_before(comment.span.end, false, true);
+        } else {
+            self.print_space();
+        }
+    }
+
+    fn finish_binary(&mut self, frame: BinaryFrame) {
+        if frame.operator == BinaryishOperator::Binary(BinaryOperator::GreaterThan)
+            && self.next_comment_end != u32::MAX
+            && self.ast.is_ts()
+            && self.next_comment_end <= frame.right.span(self.ast).start
+        {
+            self.print_comments_before_gt(frame.right);
+        } else {
+            self.print_space();
+        }
+        match frame.operator {
+            BinaryishOperator::Binary(op @ (BinaryOperator::In | BinaryOperator::Instanceof)) => {
+                self.print_space_before_identifier();
+                self.print(op.as_str());
+            }
+            BinaryishOperator::Binary(op) => {
+                self.print_operator(OperatorCode::Binary(op), op.as_str())
+            }
+            BinaryishOperator::Logical(op) => self.print(op.as_str()),
+        }
+        self.print_space();
+        self.print_expr_with_context(frame.right, frame.right_level, frame.right_context);
+        if frame.wrap {
+            self.js.push(b')');
+            self.forbid_in = frame.forbid_in;
         }
     }
 
@@ -2772,20 +2791,7 @@ impl<'a> Printer<'a> {
             }
             let start = self.js.len();
             self.print("/* #__PURE__ */ ");
-            // An annotation does not change the callee's syntactic position.
-            // Keep expression-start checks aligned with its first token.
-            if self.stmt_start == start {
-                self.stmt_start = self.js.len();
-            }
-            if self.export_default_start == start {
-                self.export_default_start = self.js.len();
-            }
-            if self.arrow_expr_start == start {
-                self.arrow_expr_start = self.js.len();
-            }
-            if self.for_of_init_start == start {
-                self.for_of_init_start = self.js.len();
-            }
+            self.advance_expr_start(start);
         }
         let callee = e.callee(self.ast);
         let optional = e.optional(self.ast);
@@ -2849,18 +2855,126 @@ impl<'a> Printer<'a> {
         }
     }
 
+    // A sign rejects type arguments even after a newline. An ordinary
+    // value does so only on the same line. Be conservative with comments
+    // that have not been printed yet.
+    fn rejects_type_arguments(&self, expr: Expr) -> bool {
+        let data = self.ast.expr_data(expr);
+        if let ExprData::UnaryExpression(unary) = data {
+            return matches!(
+                unary.operator(self.ast),
+                UnaryOperator::Positive | UnaryOperator::Negate
+            );
+        }
+        if self.next_comment_end <= expr.span(self.ast).start {
+            return false;
+        }
+        match data {
+            ExprData::IdentifierReference(id) => !matches!(
+                self.ast.get_utf8(id.name(self.ast)),
+                "" | "as" | "satisfies" | "in" | "instanceof"
+            ),
+            ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_) => true,
+            // Strings may print as templates, and regexps start with `/`.
+            ExprData::RegExpLiteral(_) | ExprData::StringLiteral(_) => false,
+            _ => Self::simple_ts_operand(data),
+        }
+    }
+
+    fn simple_ts_operand(data: ExprData) -> bool {
+        matches!(
+            data,
+            ExprData::IdentifierReference(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::ThisExpression(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::RegExpLiteral(_)
+        )
+    }
+
+    fn may_close_type_arguments(&self, expr: Expr) -> bool {
+        let data = self.ast.expr_data(expr);
+        let ExprData::BinaryExpression(binary) = data else {
+            return !Self::simple_ts_operand(data);
+        };
+        if !Self::simple_ts_operand(self.ast.expr_data(binary.left(self.ast))) {
+            return true;
+        }
+        let right = binary.right(self.ast);
+        match binary.operator(self.ast) {
+            BinaryOperator::GreaterThan
+            | BinaryOperator::RightShift
+            | BinaryOperator::UnsignedRightShift => !self.rejects_type_arguments(right),
+            _ => !Self::simple_ts_operand(self.ast.expr_data(right)),
+        }
+    }
+
+    // A list can contain `f(a < b, c > (d || e))`. Protect exposed comparisons
+    // before the last possible closing angle. Keep the scan shallow by
+    // treating complex items as potential type argument closers.
+    fn last_ts_close(
+        &self,
+        items: impl DoubleEndedIterator<Item = Option<Expr>> + ExactSizeIterator,
+    ) -> usize {
+        if !self.ast.is_ts() || items.len() < 2 {
+            return 0;
+        }
+        items
+            .enumerate()
+            .skip(1)
+            .rfind(|(_, item)| item.is_some_and(|e| self.may_close_type_arguments(e)))
+            .map_or(0, |(i, _)| i)
+    }
+
+    fn argument_expr(&self, arg: Argument) -> Expr {
+        match self.ast.argument_data(arg) {
+            ArgumentData::Expr(e) => e,
+            ArgumentData::SpreadElement(s) => s.argument(self.ast),
+        }
+    }
+
+    fn print_list_argument(&mut self, arg: Argument, more: bool) {
+        if arg.as_spread_element(self.ast).is_some() {
+            self.print("...");
+        }
+        let expr = self.argument_expr(arg);
+        self.print_expr_with_context(
+            expr,
+            Precedence::Assignment,
+            ExprContext::before_comma(more),
+        );
+    }
+
     fn print_arguments(&mut self, args: SubRange<Argument>, close_offset: u32) {
+        let ast = self.ast;
+        self.print_argument_list(
+            args.iter().map(|id| ast.get_node_in_sub_range(id)),
+            close_offset,
+        );
+    }
+
+    // Calls, constructors and dynamic imports have the same comma and comment boundaries.
+    fn print_argument_list(
+        &mut self,
+        args: impl DoubleEndedIterator<Item = Argument> + ExactSizeIterator + Clone,
+        close_offset: u32,
+    ) {
+        let empty = args.len() == 0;
         let old_forbid_in = self.forbid_in;
         self.forbid_in = false;
         self.print("(");
         let multiline = !self.options.minify
-            && !args.is_empty()
-            && self.has_direct_argument_comments(args, close_offset);
+            && !empty
+            && self.has_direct_argument_comments(args.clone(), close_offset);
         if multiline {
             self.indent += 1;
             self.print_newline();
         }
-        for (i, id) in args.iter().enumerate() {
+        let last_close = self.last_ts_close(args.clone().map(|arg| Some(self.argument_expr(arg))));
+        for (i, argument) in args.enumerate() {
             if i != 0 {
                 self.print(",");
                 if multiline {
@@ -2869,18 +2983,11 @@ impl<'a> Printer<'a> {
                     self.print_space();
                 }
             }
-            let argument = self.ast.get_node_in_sub_range(id);
             if multiline {
                 self.print_comments_before(argument.span(self.ast).start, true, true);
                 self.print_indent();
             }
-            match self.ast.argument_data(argument) {
-                ArgumentData::Expr(e) => self.print_expr(e, Precedence::Assignment),
-                ArgumentData::SpreadElement(s) => {
-                    self.print("...");
-                    self.print_expr(s.argument(self.ast), Precedence::Assignment);
-                }
-            }
+            self.print_list_argument(argument, i < last_close);
         }
         if multiline {
             self.print_newline();
@@ -2888,7 +2995,7 @@ impl<'a> Printer<'a> {
             self.print_comments_before(close_offset, true, true);
             self.indent -= 1;
             self.print_indent();
-        } else if args.is_empty() || self.options.minify {
+        } else if empty || self.options.minify {
             self.print_comments_before(close_offset, false, true);
         }
         self.add_source_mapping(close_offset);
@@ -2902,19 +3009,18 @@ impl<'a> Printer<'a> {
         self.add_source_mapping(e.span(self.ast).start);
         self.print("[");
         let elements = e.elements(self.ast);
+        let last_close = self.last_ts_close(elements.iter().map(|slot| {
+            self.ast
+                .get_node_in_sub_range(slot)
+                .map(|arg| self.argument_expr(arg))
+        }));
         for (i, id) in elements.iter().enumerate() {
             if i != 0 {
                 self.print(",");
                 self.print_space();
             }
             if let Some(arg) = self.ast.get_node_in_sub_range(id) {
-                match self.ast.argument_data(arg) {
-                    ArgumentData::Expr(e) => self.print_expr(e, Precedence::Assignment),
-                    ArgumentData::SpreadElement(s) => {
-                        self.print("...");
-                        self.print_expr(s.argument(self.ast), Precedence::Assignment);
-                    }
-                }
+                self.print_list_argument(arg, i < last_close);
             }
         }
         if !elements.is_empty()
@@ -3179,7 +3285,7 @@ impl<'a> Printer<'a> {
         self.print("`");
     }
 
-    fn print_arrow(&mut self, e: ArrowFunctionExpression, level: Precedence) {
+    fn print_arrow(&mut self, e: ArrowFunctionExpression, level: Precedence, context: ExprContext) {
         let old_forbid_in = self.forbid_in;
         let wrap = level > Precedence::Assignment;
         if wrap {
@@ -3249,7 +3355,11 @@ impl<'a> Printer<'a> {
                 }
                 let old_arrow_expr_start = self.arrow_expr_start;
                 self.arrow_expr_start = self.js.len();
-                self.print_expr(value, Precedence::Assignment);
+                self.print_expr_with_context(
+                    value,
+                    Precedence::Assignment,
+                    context.comparison_tail(wrap),
+                );
                 self.arrow_expr_start = old_arrow_expr_start;
             }
         }
@@ -3262,8 +3372,12 @@ impl<'a> Printer<'a> {
     fn print_class(&mut self, c: Class, declaration: bool) {
         let is_expression = c.class_type(self.ast) == ClassType::ClassExpression;
         let offset = self.js.len();
-        let wrap =
-            is_expression && (offset == self.stmt_start || offset == self.export_default_start);
+        // The class can also start a longer base expression, as in
+        // `extends (@dec class {}).Base`.
+        let wrap = is_expression
+            && (offset == self.stmt_start
+                || offset == self.export_default_start
+                || (offset == self.heritage_start && !c.decorators(self.ast).is_empty()));
         if wrap {
             self.print("(");
         }
@@ -3291,6 +3405,7 @@ impl<'a> Printer<'a> {
             self.print(" extends");
             self.print_space();
             let type_arguments = c.super_type_arguments(self.ast);
+            self.heritage_start = self.js.len();
             self.print_expr_with_context(s, Precedence::Postfix, ExprContext::NO_INSTANTIATION);
             if let Some(t) = type_arguments {
                 self.print_ts_type_args(t);
@@ -4320,112 +4435,6 @@ impl<'a> Printer<'a> {
         self.print_operator(OperatorCode::TsTypeClose, ">");
     }
 
-    fn ts_type_can_precede_left_shift(&self, mut ty: TsType) -> bool {
-        let mut level = TsTypePrecedence::Lowest;
-        let mut context = TsTypeContext::Default;
-        // Follow the printed right edge. Explicit or generated parentheses,
-        // postfix operators, and other closing delimiters end the type instead.
-        loop {
-            ty = match self.ast.ts_type_data(ty) {
-                TsTypeData::TsTypeQuery(query) => {
-                    // TypeScript requires a standalone `<` token to start these
-                    // type arguments, leaving `<<` for expression parsing.
-                    // https://github.com/microsoft/TypeScript/blob/15dee00a1c6549a4953ab17ccac4c56d252ba4cc/tsc/internal/parser/parser.go#L3067-L3072
-                    // `typeof import(...)` takes the separate import-type path.
-                    // https://github.com/microsoft/TypeScript/blob/15dee00a1c6549a4953ab17ccac4c56d252ba4cc/tsc/internal/parser/parser.go#L2846-L2850
-                    return !query.expr_name(self.ast).is_ts_import_type(self.ast);
-                }
-                TsTypeData::TsUnionType(t) if level <= TsTypePrecedence::Union => {
-                    level = if self.options.minify {
-                        TsTypePrecedence::Union
-                    } else {
-                        TsTypePrecedence::Intersection
-                    };
-                    context = TsTypeContext::Default;
-                    let Some(last) = t.types(self.ast).last() else {
-                        return false;
-                    };
-                    self.ast.get_node_in_sub_range(last)
-                }
-                TsTypeData::TsIntersectionType(t) if level <= TsTypePrecedence::Intersection => {
-                    level = if self.options.minify {
-                        TsTypePrecedence::Intersection
-                    } else {
-                        TsTypePrecedence::TypeOperator
-                    };
-                    context = TsTypeContext::Default;
-                    let Some(last) = t.types(self.ast).last() else {
-                        return false;
-                    };
-                    self.ast.get_node_in_sub_range(last)
-                }
-                TsTypeData::TsConditionalType(t)
-                    if level <= TsTypePrecedence::Conditional
-                        && context != TsTypeContext::ExtendsClause =>
-                {
-                    level = TsTypePrecedence::Lowest;
-                    t.false_type(self.ast)
-                }
-                TsTypeData::TsTypeOperator(t) if level <= TsTypePrecedence::TypeOperator => {
-                    level = TsTypePrecedence::TypeOperator;
-                    t.type_annotation(self.ast)
-                }
-                TsTypeData::TsFunctionType(t) if level <= TsTypePrecedence::Function => {
-                    level = TsTypePrecedence::Function;
-                    context = context.function_return(false);
-                    t.return_type(self.ast).type_annotation(self.ast)
-                }
-                TsTypeData::TsConstructorType(t) if level <= TsTypePrecedence::Function => {
-                    level = TsTypePrecedence::Function;
-                    context = context.function_return(false);
-                    t.return_type(self.ast).type_annotation(self.ast)
-                }
-                TsTypeData::TsInferType(t) => {
-                    let Some(constraint) = t.type_parameter(self.ast).constraint(self.ast) else {
-                        return false;
-                    };
-                    let precedence = if context == TsTypeContext::ExtendsClause {
-                        TsTypePrecedence::TypeOperator
-                    } else {
-                        TsTypePrecedence::Conditional
-                    };
-                    if level > precedence || context == TsTypeContext::BeforeConditionalQuestion {
-                        return false;
-                    }
-                    level = TsTypePrecedence::Lowest;
-                    context = TsTypeContext::ExtendsClause;
-                    constraint
-                }
-                TsTypeData::TsTypePredicate(t) => {
-                    let Some(annotation) = t.type_annotation(self.ast) else {
-                        return false;
-                    };
-                    level = TsTypePrecedence::Lowest;
-                    annotation.type_annotation(self.ast)
-                }
-                TsTypeData::TsRestType(t) => {
-                    level = TsTypePrecedence::Lowest;
-                    context = TsTypeContext::Default;
-                    match self.ast.ts_tuple_element_data(t.type_annotation(self.ast)) {
-                        TsTupleElementData::TsType(t) => t,
-                        TsTupleElementData::TsNamedTupleMember(t) => t.element_type(self.ast),
-                    }
-                }
-                TsTypeData::TsJsDocNullableType(t) if !t.postfix(self.ast) => {
-                    level = TsTypePrecedence::TypeOperator;
-                    context = TsTypeContext::Default;
-                    t.type_annotation(self.ast)
-                }
-                TsTypeData::TsJsDocNonNullableType(t) if !t.postfix(self.ast) => {
-                    level = TsTypePrecedence::TypeOperator;
-                    context = TsTypeContext::Default;
-                    t.type_annotation(self.ast)
-                }
-                _ => return false,
-            };
-        }
-    }
-
     fn print_ts_type(&mut self, ty: TsType, level: TsTypePrecedence) {
         self.print_ts_type_with_context(ty, level, TsTypeContext::Default);
     }
@@ -5335,6 +5344,7 @@ impl<'a> Printer<'a> {
 
     fn print_jsx_element(&mut self, e: JsxElement) {
         let o = e.opening_element(self.ast);
+        self.print_space_before_operator(OperatorCode::TsTypeOpen, "<");
         self.add_source_mapping(e.span(self.ast).start);
         self.print("<");
         self.print_jsx_name(o.name(self.ast));
@@ -5395,6 +5405,7 @@ impl<'a> Printer<'a> {
     }
 
     fn print_jsx_fragment(&mut self, e: JsxFragment) {
+        self.print_space_before_operator(OperatorCode::TsTypeOpen, "<");
         self.add_source_mapping(e.span(self.ast).start);
         self.print("<>");
         for id in e.children(self.ast).iter() {
@@ -5533,7 +5544,7 @@ impl<'a> Printer<'a> {
             JsxChildData::JsxExpressionContainer(c) => self.print_jsx_container(c),
             JsxChildData::JsxSpreadChild(s) => {
                 self.print("{...");
-                self.print_expr(s.expression(self.ast), Precedence::Lowest);
+                self.print_expr(s.expression(self.ast), Precedence::Assignment);
                 self.print_comments_before(s.span(self.ast).end.saturating_sub(1), false, true);
                 self.print("}");
             }

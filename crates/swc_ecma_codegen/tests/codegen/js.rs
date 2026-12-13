@@ -340,6 +340,10 @@ fn test_expression_token_boundaries() {
 
 #[test]
 fn test_expression_token_boundary_controls() {
+    expect_generated_minify("f((a < b), c > (d || e));", "f(a<b,c>(d||e));");
+
+    expect_generated_minify("(a < b) > (c || d);", "a<b>(c||d);");
+
     expect_token_boundary("await x", "await x;");
 
     expect_token_boundary("await 42", "await 42;");
@@ -362,6 +366,8 @@ fn test_expression_token_boundary_controls() {
 #[test]
 fn test_expression_token_boundary_mappings() {
     // VLQ segments map each token after its inserted separator.
+    expect_token_boundary_mapping("await value", b"AAAA,MAAMA");
+
     expect_token_boundary_mapping("await true", b"AAAA,MAAM");
 
     expect_token_boundary_mapping("throw await null", b"AAAA,MAAM,MAAM");
@@ -370,7 +376,7 @@ fn test_expression_token_boundary_mappings() {
 
     expect_token_boundary_mapping("await new this", b"AAAA,MAAM,IAAI");
 
-    expect_token_boundary_mapping("await import('x')", b"AAAA,MAAM,OAAO");
+    expect_token_boundary_mapping("await import('x')", b"AAAA,MAAM,OAAO,GAAG");
 }
 
 #[track_caller]
@@ -994,6 +1000,12 @@ fn test_directive_string_value() {
 
     expect_generated_script(r#""\u0061""#, "\"\\u0061\";\n");
 
+    expect_generated_minify(r#"("a\"'");"#, r#"`a"'`;"#);
+
+    expect_generated_minify(r#"function f() { ("a\"'"); }"#, r#"function f(){`a"'`}"#);
+
+    expect_generated_minify(r#"("use strict");"#, r#"("use strict");"#);
+
     // The following statement verifies that the escaped directive stays non-strict.
     expect_generated_script(
         r#"'use\x20strict'; with (x) foo = bar;"#,
@@ -1198,6 +1210,12 @@ fn test_jsx_container_comments() {
 
 #[test]
 fn test_container_comments() {
+    let without_comments = GeneratorOptions {
+        comments: false,
+        ..GeneratorOptions::default()
+    };
+    expect_generated_with_options("f(a, /* c */ b);", "f(a, b);\n", without_comments);
+
     expect_stable("let x /*! license */;", "let x /*! license */ ;\n");
 
     expect_stable("const x = [1 /* keep */];", "const x = [1 /* keep */ ];\n");
@@ -1748,6 +1766,28 @@ fn test_for_initializer_comments() {
 
 #[test]
 fn test_for_initializers() {
+    let pretty = GeneratorOptions::default();
+    let minified = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+
+    expect_stable_with_parens("for ((a in b);;);", "for ((a in b); ; ) ;\n", &pretty);
+
+    expect_stable_with_parens("for ((a in b);;);", "for((a in b);;);", &minified);
+
+    expect_stable_with_parens(
+        "for (var f = function() { return a in b; };;);",
+        "for (var f = function() {\n  return a in b;\n}; ; ) ;\n",
+        &pretty,
+    );
+
+    expect_stable_with_parens(
+        "for (var f = function() { return a in b; };;);",
+        "for(var f=function(){return a in b};;);",
+        &minified,
+    );
+
     expect_stable(
         r#"for (obj = { get ["x" in empty]() {}, value: "x" in empty }; ;);"#,
         "for (obj = { get [\"x\" in empty]() {\n}, value: \"x\" in empty }; ; ) ;\n",
