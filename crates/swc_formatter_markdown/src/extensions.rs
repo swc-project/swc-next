@@ -12,8 +12,33 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         label: Span,
         blocks: &[Block],
+        lines: &[SourceLine],
+        continuation: &'a str,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
+        // Only whitespace left after the enclosing prefixes can be a short
+        // footnote blank. Other renderers may end the definition there.
+        if lines.iter().skip(1).any(|line| {
+            !line.raw_content().is_empty()
+                && self.text(line.content).trim_matches([' ', '\t']).is_empty()
+                && line.indent(self.document.source) < 4
+        }) {
+            for (index, line) in lines.iter().enumerate() {
+                if index != 0 {
+                    writer.literal_line_with_indent();
+                }
+                if line.raw_content().is_empty() {
+                    writer.trim();
+                } else {
+                    writer.text(&"    "[..usize::from(line.virtual_spaces)]);
+                    writer.text(self.text(line.content));
+                }
+            }
+            return Ok(());
+        }
+        // Verbatim lines carry their original indent. A formatted definition
+        // needs the item's continuation indent on its opening line only.
+        writer.text(continuation);
         writer.text("[^");
         writer.text(self.text(label));
         writer.text("]:");
@@ -46,7 +71,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     formatter.inlines(first, nodes, wrap, InlinePlacement::Body, writer);
                 }
             } else {
-                formatter.blocks(blocks, Container::Footnote, writer)?;
+                formatter.blocks(blocks, Container::Footnote(lines), writer)?;
             }
             Ok(())
         })
@@ -129,7 +154,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     if extended {
                         writer.literal_line_with_indent();
                     } else {
-                        writer.hard_line();
+                        self.blank_line(writer);
                     }
                 }
             }

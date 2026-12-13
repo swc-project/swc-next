@@ -883,9 +883,18 @@ fn markdown_template_layout() {
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source}\n"));
 
+    let source = "const doc = md`  ---\n  title: A\n  ---\n  # Title\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
+    let source = "const doc = md`\u{feff}---\ntitle: A\n---\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
     let source = "md`+++\ntitle = \"Home\"\n+++\n\n# Welcome`;";
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source}\n"));
+
+    let source = "const doc = md`\n    \tnpm install\n        npm test\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
 
     let source = "md`\n\tconst input = read();\n    const output = parse(input);\n`;";
     let output = format_checked(source, parser, options);
@@ -2008,6 +2017,44 @@ fn markdown_range_blocks() {
 fn markdown_range_boundaries() {
     use swc_next_formatter::markdown::{self, FormatRangeError};
     let mut options = markdown::FormatOptions::default();
+    let source = "> one   two\n>\nbaz\n";
+    let edit = markdown_edit(source, "one", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "> one two\n>\nbaz\n");
+
+    let source = "- > quoted   words\n  >\noutside\n";
+    let edit = markdown_edit(source, "quoted", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "- > quoted words\n  >\noutside\n");
+
+    let source = "> before   text\n> <!-- prettier-ignore -->\n> ##   ignored   heading\n";
+    let edit = markdown_edit(source, "prettier-ignore -->\n> ##   ignored", options);
+    assert!(edit.is_none());
+
+    let edit = markdown_edit(
+        source,
+        "> <!-- prettier-ignore -->\n> ##   ignored",
+        options,
+    );
+    assert!(edit.is_none());
+
+    let edit = markdown_edit(source, "before   text", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("before   text", "before text")
+    );
+
+    let source = "> - foo   bar\n> - <!-- prettier-ignore -->\n>   #   Title\n";
+    let selected = "> - <!-- prettier-ignore -->\n>   #   Title";
+    assert_eq!(markdown_edit(source, selected, options), None);
+
+    let selected = "- <!-- prettier-ignore -->\n>   #   Title";
+    assert_eq!(markdown_edit(source, selected, options), None);
+
+    let edit = markdown_edit(source, "foo   bar\n> - <!-- prettier-ignore -->", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("foo   bar", "foo bar")
+    );
+
     let source = "+  one  word\n\n  # Heading";
     let edit = markdown_edit(source, "one", options).unwrap();
     assert_eq!(apply_edit(source, edit), "-  one word\n\n  # Heading");
@@ -2122,9 +2169,33 @@ fn markdown_range_dispatcher() {
 
 #[test]
 fn markdown_fence_dispatch() {
-    use swc_next_formatter::markdown::{FormatOptions, format};
+    use swc_next_formatter::markdown::{FormatOptions, ProseWrap, format};
 
     let mut options = FormatOptions::default();
+    let source = "[^demo]:\n    ```js\n    const t=`one\n\n    two`;\n    ```\n";
+    let result = format(source, options).unwrap();
+    assert_eq!(
+        result,
+        "[^demo]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n"
+    );
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "> [^x]:\n>     ```js\n>     const a=1\n>     \n>     const b=2\n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert_eq!(
+        result,
+        "> [^x]:\n>     ```js\n>     const a = 1;\n>     \n>     const b = 2;\n>     ```\n"
+    );
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "> [^x]: first\n>\n>     ```js\n>     const a=1\n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert_eq!(
+        result,
+        "> [^x]: first\n>\n>     ```js\n>     const a = 1;\n>     ```\n"
+    );
+    assert_eq!(format(&result, options).unwrap(), result);
+
     let unknown = "```example extra\n  x    =1\n```\n";
     assert_eq!(format(unknown, options).unwrap(), unknown);
 
@@ -2136,6 +2207,23 @@ fn markdown_fence_dispatch() {
         format(nested, options).unwrap(),
         "````md\n```ts\nconst x = 1;\n```\n````\n"
     );
+
+    let mut wrapped = options;
+    wrapped.syntax.prose_wrap = ProseWrap::Always;
+    let source = "~~~md\n``a`b`` ``c`d``\n~~~\n";
+    let result = format(source, wrapped).unwrap();
+    assert_eq!(result, "```md\n``a`b`` ``c`d``\n```\n");
+    assert_eq!(format(&result, wrapped).unwrap(), result);
+
+    let mut narrow = options;
+    narrow.layout.line_width = 1;
+    let source = "> ```js\n> const a=1\n>\n> const t=`one\n>\n> two`\n> ```\n";
+    let result = format(source, narrow).unwrap();
+    assert_eq!(
+        result,
+        "> ```js\n> const a = 1;\n>\n> const t = `one\n> \n> two`;\n> ```\n"
+    );
+    assert_eq!(format(&result, narrow).unwrap(), result);
 
     options.embedded.max_depth = 1;
     let error = format(nested, options).unwrap_err();
@@ -2229,6 +2317,12 @@ fn markdown_front_matter_dispatch() {
 
     let body = "key: |\n  ---\n  ...\n";
     assert_eq!(body_after_formatting(source, body), body);
+
+    let body = "message: |+\r  value\r\r";
+    assert_eq!(
+        body_after_formatting(source, body),
+        "message: |+\n  value\n\n"
+    );
 
     assert_eq!(body_after_formatting(source, "key: value"), "key: value\n");
 

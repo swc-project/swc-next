@@ -3000,6 +3000,31 @@ fn record<'a>(writer: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) -> s
 }
 
 #[test]
+fn text_queries() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let primary = record(&mut writer, |writer| writer.text("primary"));
+    let fallback = record(&mut writer, |writer| {
+        writer.if_break("broken");
+        writer.if_flat("flat");
+    });
+    writer.write_group_with_states(GroupRequest::Auto, None, primary, fallback, &[]);
+    let doc = writer.finish();
+    assert!(doc.any_text(|s| s == "primary"));
+    assert!(doc.any_text(|s| s == "broken"));
+    assert!(doc.any_text(|s| s == "flat"));
+    assert!(!doc.any_text(|s| s == "missing"));
+
+    let mut writer = Writer::new(&allocator);
+    let shared = record(&mut writer, |w| w.line_suffix(|w| w.text("// suffix")));
+    writer.align_text("> ", |w| w.write_fragment(shared));
+    writer.write_fragment(shared);
+    let doc = writer.finish();
+    assert!(doc.any_text(|s| s.starts_with('>')));
+    assert!(doc.any_text(|s| s.contains("suffix")));
+}
+
+#[test]
 fn fragment_line_breaks() {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);

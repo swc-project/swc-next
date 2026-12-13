@@ -172,6 +172,103 @@ fn list_items() {
     };
     let syntax = SyntaxOptions::default();
 
+    let source = "- <!-- prettier-ignore -->\n  > a\n  >\n  b\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > a\n  >\n  b\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- - > quote\n    >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > quote\n  >\n  # Heading\n";
+    assert_eq!(format(source, layout, syntax), "- > quote\n  # Heading\n");
+
+    let source = "- > # Heading\n  >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), "- > # Heading\n  outside\n");
+
+    let source = "- > quote\n  >\n  Heading\n  ===\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > {% include note.html %}\n  >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- para\n  - a\n\n  1. x\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- para\n\n  - a\n\n  1. x\n";
+    assert_eq!(format(source, layout, syntax), "- para\n\n  - a\n  1. x\n");
+
+    let source = "- para\n  - a\n\n  1. x\n\n  tail\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- para\n  - a\n  1. x\n\n  tail\n"
+    );
+
+    let source = "- first\n\n- para\n  - a\n\n  1. x\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- first\n\n- para\n  - a\n  1. x\n"
+    );
+
+    let source = "- para\n  - a\n\n  1. x\n- next\n";
+    let formatted = format(source, layout, syntax);
+    assert_eq!(formatted, "- para\n  - a\n  1. x\n\n- next\n");
+    assert_eq!(format(&formatted, layout, syntax), formatted);
+
+    let source = "- First\n  <!-- prettier-ignore -->\n\n  Second   paragraph\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "-\n    {% include\n  sidebar.html %}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- {% include\n  sidebar.html %}\n"
+    );
+
+    let source = "-\n   {{ site.title\n    | escape }}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- {{ site.title\n    | escape }}\n"
+    );
+
+    let source = "10)  Read this\n\n     \t{% include note.html %}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "10. Read this\n\n    {% include note.html %}\n"
+    );
+
+    let source = "-\n   > [!NOTE]\n  > Read this.\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
+    let source = "1. - a\n2. - b\n3. done\n";
+    assert_eq!(format(source, wider, syntax), "1.  - a\n2.  - b\n3. done\n");
+
+    let aligned = PrintOptions {
+        indent_width: 5.try_into().unwrap(),
+        ..layout
+    };
+    let source = "1.  - a\n2.  - b\n3.  done\n";
+    assert_eq!(
+        format(source, aligned, syntax),
+        "1.   - a\n2.   - b\n3.   done\n"
+    );
+
+    let narrow = PrintOptions {
+        indent_width: 3.try_into().unwrap(),
+        ..layout
+    };
+    let source = "8.  a\n9. - b\n10. end\n";
+    assert_eq!(format(source, narrow, syntax), "8. a\n9. - b\n10.   end\n");
+
+    let source = "98. a\n99. b\n100. c\n";
+    assert_eq!(format(source, layout, syntax), "98. a\n99. b\n100.  c\n");
+
+    let source = "1.  - a\n2. b\n";
+    assert_eq!(format(source, layout, syntax), "1.  - a\n2.  b\n");
+
+    let source = "1. - a\n2. b\n";
+    assert_eq!(format(source, wider, syntax), "1.  - a\n2. b\n");
+
     let source = "-\n  [ ] Install.\n-\n  [x] Configure.\n";
     assert_eq!(
         format(source, layout, syntax),
@@ -462,6 +559,23 @@ fn footnotes() {
     let source = "- Notes\n\n  [^n]: Read `a\n      b`.\n";
     let result = format(source, wider, preserve);
     assert_eq!(result, "- Notes\n\n    [^n]:\n      Read `a\n      b`.\n");
+
+    let source = "> [^1]: a   b\n>\n>     c    d\n>     \n>     e   f\n";
+    let result = format(source, layout, preserve);
+    assert_eq!(result, "> [^1]: a b\n>\n>     c d\n>     \n>     e f\n");
+
+    let source = "- [^n]: first   paragraph\n  \n      second   paragraph\n";
+    let result = format(source, layout, preserve);
+    assert_eq!(
+        result,
+        "- [^n]: first paragraph\n\n      second paragraph\n"
+    );
+
+    let source = "> - More[^1]\n>\n>     [^1]: first\n>\n>       second\n";
+    assert_eq!(format(source, wider, preserve), source);
+
+    let source = "> - More[^1]\n>\n>     [^1]: first\n>    \n>       second\n";
+    assert_eq!(format(source, wider, preserve), source);
 }
 
 #[test]
@@ -509,6 +623,18 @@ fn footnote_code() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let source = "Note[^x]\n\n[^x]: Example\n\n    ```text\n    one\n  \n    two\n    ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]: One\n  \n    two\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> [^note]: One\n>\n>     two\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]:\n    <pre>\n    first\n  \n    second\n    </pre>\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "[^note]:\n    ```\n      \n    ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
@@ -520,12 +646,27 @@ fn footnote_code() {
     );
 
     let source = "[^note]:\n        code\n      \n        more\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^note]:\n        code\n\n        more\n"
+    );
+
+    let source = "[^note]:\n        code\n          \n        more\n";
     assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]: Note.\n\n    <pre>\n\n    other </pre>\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^note]: Note.\n\n    <pre>\n    \n    other </pre>\n"
+    );
 
     let source = "- [^note]:\n      ```\n        \n      ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "[^note]:\n    - ```\n        \n      ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> [^note]:\n>     ```\n>     one\n>     \n>     two\n>     ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "> [^note]:\n>     ```\n>       \n>     ```\n";
@@ -732,6 +873,24 @@ fn prose_wrap_boundaries() {
         assert_eq!(hard_breaks(&result), hard_breaks(source));
         result
     };
+
+    let source = "a $$b\n$$ cc $e\n";
+    assert_eq!(wrap(source), source);
+
+    let source = "a $$b\n  $$ cc $e\n";
+    assert_eq!(wrap(source), source);
+
+    let narrow = PrintOptions {
+        line_width: 10,
+        ..layout
+    };
+    let source = "- [r]: /x\n  \"Start\" the paragraph here.\n";
+    let result = format(source, narrow, syntax);
+    assert_eq!(result, "- [r]: /x\n  \"Start\" the\n  paragraph\n  here.\n");
+
+    let source = "- [r]: /x\n  (Read on) for details.\n";
+    let result = format(source, narrow, syntax);
+    assert_eq!(result, "- [r]: /x\n  (Read\n  on) for\n  details.\n");
 
     let source = "one alpha\\ beta\n";
     assert_eq!(wrap(source), "one\nalpha\\ beta\n");
@@ -1049,6 +1208,18 @@ fn inline_markers() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let source = "*Tip*💡 use it\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "_Tip_💡 use it\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "💡__Tip__\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*Tip*。Feedback\n";
+    assert_eq!(format(source, layout, syntax), "_Tip_。Feedback\n");
+
     let source = "__https://a.b__\n";
     assert_eq!(format(source, layout, syntax), source);
 
@@ -1220,6 +1391,18 @@ fn tables() {
         format(source, layout, syntax),
         "[a]:\n\n| name | value |\n| ---- | ----- |\n"
     );
+
+    let narrow = PrintOptions {
+        line_width: 8,
+        ..layout
+    };
+    let wrap = SyntaxOptions {
+        prose_wrap: ProseWrap::Always,
+        ..syntax
+    };
+    let source = "1. [r]: /u \"t\"\n   :---:\n";
+    let result = format(source, narrow, wrap);
+    assert_eq!(result, "1. | [r]: /u \"t\" |\n   | :---------: |\n");
 }
 
 #[test]
@@ -1388,6 +1571,29 @@ fn block_quotes() {
         format_extended(source, layout, syntax),
         "> $$\n> x^2\n\nOutside.\n\n> $$\n"
     );
+
+    let source = "- > a\n  $$\n  b\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
+    for prose_wrap in [ProseWrap::Always, ProseWrap::Never] {
+        let reflow = SyntaxOptions {
+            prose_wrap,
+            ..syntax
+        };
+        assert_eq!(
+            format_extended(source, layout, reflow),
+            "- > a\n  >\n  $$ b\n"
+        );
+
+        let nested = "- - > [r]: /u\n  $$\n  b\n";
+        assert_eq!(
+            format_extended(nested, layout, reflow),
+            "- - > [r]: /u\n    >\n  $$ b\n"
+        );
+
+        let math = "- > a\n  $$\n  b\n  $$\n";
+        assert_eq!(format_extended(math, layout, reflow), math);
+    }
 }
 
 #[test]
@@ -1400,6 +1606,25 @@ fn description_lists() {
         prose_wrap: ProseWrap::Always,
         ..SyntaxOptions::default()
     };
+
+    let preserve = SyntaxOptions::default();
+    let source = "Term\n    : Definition\n";
+    assert_eq!(format_extended(source, layout, preserve), source);
+
+    let source = "> Term\n: Definition\n";
+    assert_eq!(
+        format_extended(source, layout, preserve),
+        "> Term\n>     : Definition\n"
+    );
+
+    let source = "Term\n    : Description\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        "Term :\nDescription\n"
+    );
+
+    let source = "Term  \n    : Description\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
 
     let source = "Rapport : valider.\n";
     assert_eq!(
@@ -1593,6 +1818,27 @@ impl EmbeddedDispatcher for TestDispatcher {
             "short" => writer.text("short"),
             "~foo" => writer.text("formatted"),
             "long" => writer.text("line\n````\nline\n"),
+            "plain" => writer.group(false, |writer| {
+                writer.text("before");
+                writer.line();
+                writer.text("after");
+            }),
+            "unbound" => {
+                let id = writer.next_group_id();
+                writer.text("~~");
+                writer.indent_if_break(id, |writer| writer.text("hidden"));
+                writer.text("~~");
+                writer.hard_line();
+                writer.text("after");
+            }
+            "conditional" => writer.group(false, |writer| {
+                writer.text("before");
+                writer.line();
+                writer.if_break("````");
+                writer.if_flat("ok");
+                writer.line();
+                writer.text("after");
+            }),
             "md" => {
                 let doc = context.produce(
                     &MarkdownDocumentProducer,
@@ -1675,6 +1921,52 @@ fn fence_dispatch() {
     let source = "[^n]:\n    > ~~~short\n    > input\n    > ~~~\n";
     let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "[^n]:\n    > ```short\n    > short\n    > ```\n");
+}
+
+#[test]
+fn embedded_fence_layout() {
+    fn print(source: &str, line_width: u16, final_width: u16) -> String {
+        let session = FormatSession::new(PrintOptions {
+            line_width,
+            ..PrintOptions::default()
+        });
+        let dispatcher = TestDispatcher {
+            calls: Cell::new(0),
+        };
+        let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
+        let doc = context
+            .produce(&MarkdownDocumentProducer, source, &SyntaxOptions::default())
+            .unwrap();
+        doc.print(PrintOptions {
+            line_width: final_width,
+            ..session.print_options()
+        })
+    }
+
+    let source = "~~~plain\ninput\n~~~\n";
+    assert_eq!(print(source, 80, 10), "```plain\nbefore\nafter\n```\n");
+
+    let source = "~~~conditional\ninput\n~~~\n";
+    assert_eq!(
+        print(source, 16, 10),
+        "```conditional\nbefore ok after\n```\n"
+    );
+    assert_eq!(
+        print(source, 10, 80),
+        "`````conditional\nbefore\n````\nafter\n`````\n"
+    );
+
+    let source = "> ~~~conditional\n> input\n> ~~~\n";
+    assert_eq!(
+        print(source, 16, 80),
+        "> `````conditional\n> before\n> ````\n> after\n> `````\n"
+    );
+
+    let source = "~~~unbound `flag`\ninput\n~~~\n";
+    assert_eq!(
+        print(source, 80, 80),
+        "~~~~~unbound `flag`\n~~~~\nafter\n~~~~~\n"
+    );
 }
 
 #[test]

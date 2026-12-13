@@ -15,7 +15,7 @@ pub use block::{
     starts_footnote_definition,
 };
 pub use inline::{delimiter_flanking, emphasis_runs_match};
-pub use link::link_suffix_fields;
+pub use link::{link_suffix_fields, link_title_end};
 pub use reference::character_reference;
 mod syntax;
 pub use syntax::{SyntaxCursor, SyntaxKind, SyntaxPart, SyntaxRole, SyntaxView};
@@ -884,6 +884,9 @@ mod tests {
 
             let parsed = links("See [overview][guide](draft link).", options);
             assert_eq!(parsed, [("[overview][guide]", None)]);
+
+            let parsed = links("See [r].\n\n[r]: /u\n:---:\n\n[r]: /later", options);
+            assert_eq!(parsed, [("[r]", Some("/later"))]);
         }
     }
 
@@ -1471,6 +1474,19 @@ mod tests {
         assert_eq!(doc.blocks.len(), 2);
         assert!(matches!(doc.blocks[0].kind, BlockKind::Definition(_)));
         assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+
+        let doc = parse("[r]: /u \"t\"\n:---:");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Table(_)));
+        assert!(doc.definitions.is_empty());
+
+        let doc = parse("[a]: /first\n[b]: /second\n|---|");
+        assert!(doc.definition("a").is_some());
+        assert!(doc.definition("b").is_none());
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+
+        let doc = parse("[r]: /u\n:---: | ---");
+        assert!(doc.definition("r").is_some());
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Paragraph(_)));
     }
 
     #[test]
@@ -1544,6 +1560,15 @@ mod tests {
             let [block] = children else { panic!() };
             &block.kind
         }
+
+        let doc = parse_extended("> Pricing\n$$ per service");
+        assert_eq!(quoted_paragraph(&doc).lines.len(), 2);
+
+        let doc = parse_extended("- Pricing\n$$ per service");
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(list.items[0].blocks[0].lines.len(), 2);
 
         let doc = parse("> $$$\n> x^2\n> $$\nOutside.");
         let BlockKind::Extension(BlockExtension::Math { body, closing, .. }) = leaf(&doc) else {
@@ -1724,6 +1749,20 @@ mod tests {
                 list.items[0].blocks[1].kind,
                 BlockKind::BlockQuote(_)
             ));
+
+            let doc = parse_with_options("[^n]: One\n  \n    two", options);
+            assert_eq!(footnote_blocks(&doc, "n").len(), 3);
+            assert_eq!(doc.blocks.len(), 1);
+
+            let doc = parse_with_options("[^n]: ```\n  \n    \n      \n    ```", options);
+            let [code] = footnote_blocks(&doc, "n") else {
+                panic!();
+            };
+            let BlockKind::Fence(fence) = &code.kind else {
+                panic!();
+            };
+            assert!(fence.closing.is_some());
+            assert_eq!(fence.code.value, "  \n\n  ");
 
             let doc = parse_with_options("[^abc🙂]: -\tItem\n      > Quote", options);
             let [list, quote] = footnote_blocks(&doc, "abc🙂") else {
@@ -1957,6 +1996,16 @@ mod tests {
             assert_eq!(blocks.len(), 1);
             assert!(matches!(blocks[0].kind, BlockKind::Paragraph(_)));
         }
+
+        let doc = parse("Key\n:---:\nValue\n");
+        let BlockKind::Table(table) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(table.alignments.as_slice(), &[Alignment::Center]);
+        assert_eq!(table.rows.len(), 1);
+
+        let doc = parse("Key\n---\n");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Heading(_)));
 
         let doc = parse("> a | b\n> - | -\nc | d");
         let tree = doc.syntax();
