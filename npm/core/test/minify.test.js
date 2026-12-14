@@ -83,12 +83,6 @@ test("minify forwards minifier options", () => {
     });
     assert.equal(topLevel.code, "const o=1;console.log(o);");
 
-    const fixedOrder = minify(source, {
-      ...compact,
-      minifier: { compress: false, mangle: { topLevel: true, charFreq: false } },
-    });
-    assert.equal(fixedOrder.code, "const a=1;console.log(a);");
-
     const reserved = minify(source, {
       ...compact,
       minifier: { compress: false, mangle: { topLevel: true, reserved: ["longName"] } },
@@ -180,8 +174,6 @@ test("minify validates configuration values", () => {
     assert.throws(() => minify("", { minifier: { compress: { defines: { A: {} } } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { compress: { pureFuncs: [1] } } }), TypeError);
-
-    assert.throws(() => minify("", { minifier: { mangle: { charFreq: 1 } } }), TypeError);
 
     assert.throws(() => minify("", { minifier: { mangle: { reserved: "a" } } }), TypeError);
 

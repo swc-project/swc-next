@@ -178,12 +178,6 @@ export type Lang =  'js'|
 /** Mangling options. */
 export interface MangleConfig {
   /**
-   * Order generated names by input character frequency. Set to `false` to
-   * generate names in a fixed order (`a`, `b`, `c`, ...) across inputs.
-   * Defaults to true.
-   */
-  charFreq?: boolean
-  /**
    * Keep class names, also the property keys that `props` would rename and
    * that name anonymous classes. Compression still removes the unused
    * names of class expressions, and moves anonymous classes out of the
