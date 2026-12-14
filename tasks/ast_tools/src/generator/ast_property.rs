@@ -19,17 +19,34 @@ use crate::{
 };
 
 pub fn ast_property(schema: &Schema) -> RawOutput {
-    let impls = schema.types.iter().filter_map(|ty| match ty {
+    let struct_impls = schema.types.iter().filter_map(|ty| match ty {
         AstType::Struct(ast) => Some(generate_property_for_struct(ast, schema)),
+        _ => None,
+    });
+    let enum_impls = schema.types.iter().filter_map(|ty| match ty {
+        AstType::Enum(ast) => Some(generate_property_for_enum(ast, schema)),
         _ => None,
     });
 
     let output = quote! {
-            #![allow(unused, clippy::useless_conversion, clippy::identity_op, clippy::erasing_op, clippy::let_and_return)]
+        #![allow(
+            unused,
+            clippy::useless_conversion,
+            clippy::identity_op,
+            clippy::erasing_op,
+            clippy::let_and_return
+        )]
+        use crate::*;
+
+        #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
+        mod native {
             use crate::*;
             use swc_next_allocator::Idx;
 
-            #(#impls)*
+            #(#struct_impls)*
+        }
+
+        #(#enum_impls)*
     };
 
     RustOutput {

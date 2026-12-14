@@ -12,9 +12,8 @@ use crate::{
     derive::ast_clone_in::ast_clone_in,
     generator::{
         ast_builder::ast_builder, ast_compare::ast_compare, ast_node::ast_node,
-        ast_payload::ast_payload, ast_property::ast_property, ast_variants::ast_variants,
-        ast_visitor::ast_visitor, estree_decoder::estree_decoder, estree_encoder::estree_encoder,
-        estree_types::estree_types,
+        ast_payload::ast_payload, ast_property::ast_property, ast_visitor::ast_visitor,
+        estree_decoder::estree_decoder, estree_encoder::estree_encoder, estree_types::estree_types,
     },
     output::RawOutput,
     parse::parse_files,
@@ -58,7 +57,6 @@ fn main() -> std::io::Result<()> {
 
     ast_visitor(&schema).write_to_file()?;
 
-    ast_variants(&schema).write_to_file()?;
     ast_compare(&schema).write_to_file()?;
     for output in generator::wasm_accessors::wasm_accessors(&schema) {
         output.write_to_file()?;

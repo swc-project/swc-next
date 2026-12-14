@@ -35,9 +35,10 @@ cfg_select! {
 }
 
 mod generated {
+    mod ast_builder;
     mod ast_clone_in;
     pub mod ast_node;
-    mod ast_variants;
+    mod ast_property;
     pub(crate) mod ast_visitor;
 }
 

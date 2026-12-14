@@ -4,12 +4,8 @@ pub mod ffi;
 #[path = "ffi2/mod.rs"]
 pub mod ffi2;
 
-#[path = "generated/ast_builder.rs"]
-mod ast_builder;
 #[path = "generated/ast_payload.rs"]
-mod ast_payload;
-#[path = "generated/ast_property.rs"]
-mod ast_property;
+pub(crate) mod ast_payload;
 
 use std::marker::PhantomData;
 
@@ -145,7 +141,13 @@ impl<'a, B> Ast<'a, B> {
     }
 
     #[inline]
-    fn add_node(&mut self, span: Span, kind: NodeKind, flags: u8, data: NodePayload) -> NodeId<B> {
+    pub(crate) fn add_node(
+        &mut self,
+        span: Span,
+        kind: NodeKind,
+        flags: u8,
+        data: NodePayload,
+    ) -> NodeId<B> {
         let raw = self.nodes.push(span, kind, flags, data);
         NodeId::new(raw.raw())
     }
@@ -606,7 +608,7 @@ impl<B> Ast<'_, B> {
     /// # Safety
     /// `offset` must identify two initialized units assigned to this field.
     #[inline]
-    unsafe fn write_extra_data(&mut self, offset: ExtraDataId, value: ExtraData) {
+    pub(crate) unsafe fn write_extra_data(&mut self, offset: ExtraDataId, value: ExtraData) {
         debug_assert!(offset.index() + 2 <= self.extra_data.len());
         // SAFETY: Both types have four-byte alignment; the caller guarantees two units.
         unsafe {
@@ -620,7 +622,7 @@ impl<B> Ast<'_, B> {
 
     /// Append pre-encoded extra data and return its starting index.
     #[inline]
-    fn add_extra_data_slice(&mut self, data: &[ExtraDataUnit]) -> ExtraDataId {
+    pub(crate) fn add_extra_data_slice(&mut self, data: &[ExtraDataUnit]) -> ExtraDataId {
         let start = self.next_extra_data_id();
         self.extra_data.extend_from_slice_copy(data);
         start

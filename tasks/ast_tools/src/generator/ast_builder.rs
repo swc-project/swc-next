@@ -14,25 +14,35 @@ use crate::{
 };
 
 pub fn ast_builder(schema: &Schema) -> RawOutput {
-    let build_functions = schema.types.iter().filter_map(|ty| match ty {
+    let struct_builders = schema.types.iter().filter_map(|ty| match ty {
         AstType::Struct(ast) => Some(generate_build_function_for_struct(ast, schema)),
         _ => None,
     });
+    let enum_builders = enum_builders(schema);
 
     let output = quote! {
-            #![allow(
-                unused,
-                clippy::useless_conversion,
-                clippy::identity_op,
-                clippy::too_many_arguments
-            )]
+        #![allow(
+            unused,
+            clippy::useless_conversion,
+            clippy::identity_op,
+            clippy::too_many_arguments
+        )]
+        use crate::*;
+
+        #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
+        mod native {
+            use crate::native::ast_payload::*;
             use crate::*;
-            use super::ast_payload::*;
             use swc_next_allocator::Idx;
 
             impl<'a, B> Ast<'a, B> {
-                #(#build_functions)*
+                #(#struct_builders)*
             }
+        }
+
+        impl<B> Ast<'_, B> {
+            #(#enum_builders)*
+        }
     };
 
     RustOutput {
@@ -42,7 +52,7 @@ pub fn ast_builder(schema: &Schema) -> RawOutput {
     .into()
 }
 
-pub(super) fn enum_builders(schema: &Schema) -> impl Iterator<Item = TokenStream> + '_ {
+fn enum_builders(schema: &Schema) -> impl Iterator<Item = TokenStream> + '_ {
     schema.types.iter().filter_map(|ty| {
         let AstType::Enum(ast) = ty else {
             return None;
