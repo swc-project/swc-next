@@ -465,17 +465,9 @@ pub(crate) fn make_chunk_builder<'a>(
     line_offset_tables: LineOffsetTables,
     source_len: usize,
 ) -> ChunkBuilder<'a> {
-    let est_names = if source_len > 0 {
-        (source_len >> 8).min(4096)
-    } else {
-        0
-    };
+    let est_names = ((source_len >> 9) + (source_len >> 10)).min(32768);
     ChunkBuilder {
-        source_map: if source_len > 0 {
-            Vec::with_capacity(source_len / 2)
-        } else {
-            Vec::new()
-        },
+        source_map: Vec::with_capacity(source_len - (source_len >> 2)),
         quoted_names: Vec::with_capacity(est_names),
         names_map: FxHashMap::with_capacity_and_hasher(est_names, Default::default()),
         line_offset_tables,
@@ -535,9 +527,9 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_original_name = original_name;
 
         let original_loc_i32 = original_loc as i32;
-        let original_line =
+        let (original_line, original_line_delta) =
             if original_loc_i32 >= self.prev_line_start && original_loc_i32 < self.prev_line_end {
-                self.prev_state.original_line as usize
+                (self.prev_state.original_line as usize, 0)
             } else {
                 let (line, start, end) = self.line_offset_tables.find_line(
                     original_loc_i32,
@@ -554,7 +546,7 @@ impl<'a> ChunkBuilder<'a> {
                         .get(&(line as u32))
                         .map_or(i32::MAX, |info| info.byte_offset_to_first_non_ascii)
                 };
-                line
+                (line, line as i32 - self.prev_state.original_line)
             };
         let mut original_column = original_loc_i32 - self.prev_line_start;
         if original_column >= self.prev_line_non_ascii_start {
@@ -565,26 +557,24 @@ impl<'a> ChunkBuilder<'a> {
 
         self.update_generated_line_and_column(output);
 
-        let mut current_state = SourceMapState {
-            generated_line: self.prev_state.generated_line,
-            generated_column: self.generated_column,
-            original_line: original_line as i32,
-            original_column,
-            ..SourceMapState::default()
-        };
-        if HAS_NAME {
-            let name_index = *self
+        let name_index = if HAS_NAME {
+            *self
                 .names_map
                 .entry(NameKey(original_name))
                 .or_insert_with(|| {
                     let index = self.quoted_names.len() as u32;
                     self.quoted_names.push(original_name);
                     index
-                });
-            current_state.original_name = name_index as i32;
-            current_state.has_original_name = true;
-        }
-        self.append_mapping_without_remapping(current_state);
+                }) as i32
+        } else {
+            0
+        };
+        self.append_mapping::<HAS_NAME>(
+            original_line as i32,
+            original_line_delta,
+            original_column,
+            name_index,
+        );
     }
 
     pub(crate) fn generate_chunk(mut self, output: &[u8]) -> Chunk<'a> {
@@ -685,81 +675,64 @@ impl<'a> ChunkBuilder<'a> {
         self.last_generated_update = len;
     }
 
-    fn append_mapping_without_remapping(&mut self, current_state: SourceMapState) {
-        let last_byte = self.source_map.last().copied().unwrap_or_default();
-        let name_offset = append_mapping_to_buffer(
-            &mut self.source_map,
-            last_byte,
-            self.prev_state,
-            current_state,
-            false,
-        );
-        let previous_original_name = self.prev_state.original_name;
-        self.prev_state = current_state;
-        if !current_state.has_original_name {
-            self.prev_state.original_name = previous_original_name;
-        } else if self.first_name_offset.is_none() {
-            self.first_name_offset = name_offset;
-        }
-        self.has_prev_state = true;
-    }
-}
+    #[inline(always)]
+    fn append_mapping<const HAS_NAME: bool>(
+        &mut self,
+        original_line: i32,
+        original_line_delta: i32,
+        original_column: i32,
+        name_index: i32,
+    ) {
+        debug_assert_eq!(self.prev_state.source_index, 0);
 
-fn append_mapping_to_buffer(
-    buffer: &mut Vec<u8>,
-    last_byte: u8,
-    previous_state: SourceMapState,
-    current_state: SourceMapState,
-    omit_source: bool,
-) -> Option<u32> {
-    // At most 1 comma + 5 VLQ-encoded i32 values (up to 7 bytes each) = 36 bytes.
-    buffer.reserve(36);
-    let orig_len = buffer.len();
-    // SAFETY: `reserve(36)` guarantees at least 36 bytes of spare capacity at `orig_len`.
-    let base = unsafe { buffer.as_mut_ptr().add(orig_len) };
-    let mut ptr = base;
+        let needs_comma = self.source_map.last().is_some_and(|&b| b != b';');
+        // At most 1 comma + 5 VLQ-encoded i32 values (up to 7 bytes each) = 36 bytes.
+        self.source_map.reserve(36);
+        let orig_len = self.source_map.len();
+        // SAFETY: `reserve(36)` guarantees at least 36 bytes of spare capacity at `orig_len`.
+        let base = unsafe { self.source_map.as_mut_ptr().add(orig_len) };
+        let mut ptr = base;
 
-    unsafe {
-        if last_byte != 0 && last_byte != b';' && last_byte != b'"' {
-            ptr.write(b',');
-            ptr = ptr.add(1);
-        }
+        unsafe {
+            if needs_comma {
+                ptr.write(b',');
+                ptr = ptr.add(1);
+            }
 
-        ptr = encode_vlq_ptr(
-            ptr,
-            current_state.generated_column - previous_state.generated_column,
-        );
-        if !omit_source {
-            let source_delta = current_state.source_index - previous_state.source_index;
-            if source_delta == 0 {
+            ptr = encode_vlq_ptr(
+                ptr,
+                self.generated_column - self.prev_state.generated_column,
+            );
+            if original_line_delta == 0 {
+                // Both `source_delta` and `original_line_delta` are 0 (`"AA"`).
+                ptr.copy_from_nonoverlapping(b"AA".as_ptr(), 2);
+                ptr = ptr.add(2);
+            } else {
+                // `source_delta` is 0 (`'A'`).
                 ptr.write(b'A');
                 ptr = ptr.add(1);
-            } else {
-                ptr = encode_vlq_ptr(ptr, source_delta);
+                ptr = encode_vlq_ptr(ptr, original_line_delta);
             }
-            ptr = encode_vlq_ptr(
-                ptr,
-                current_state.original_line - previous_state.original_line,
-            );
-            ptr = encode_vlq_ptr(
-                ptr,
-                current_state.original_column - previous_state.original_column,
-            );
+            ptr = encode_vlq_ptr(ptr, original_column - self.prev_state.original_column);
+
+            if HAS_NAME {
+                let offset = (orig_len + ptr.offset_from(base) as usize) as u32;
+                ptr = encode_vlq_ptr(ptr, name_index - self.prev_state.original_name);
+                self.prev_state.original_name = name_index;
+                if self.first_name_offset.is_none() {
+                    self.first_name_offset = Some(offset);
+                }
+            }
+
+            self.source_map
+                .set_len(orig_len + ptr.offset_from(base) as usize);
         }
 
-        let name_offset = if current_state.has_original_name {
-            let offset = (orig_len + ptr.offset_from(base) as usize) as u32;
-            ptr = encode_vlq_ptr(
-                ptr,
-                current_state.original_name - previous_state.original_name,
-            );
-            Some(offset)
-        } else {
-            None
-        };
-
-        buffer.set_len(orig_len + ptr.offset_from(base) as usize);
-        name_offset
+        self.prev_state.generated_column = self.generated_column;
+        self.prev_state.original_line = original_line;
+        self.prev_state.original_column = original_column;
+        self.prev_state.has_original_name = HAS_NAME;
+        self.has_prev_state = true;
     }
 }
 
@@ -767,16 +740,17 @@ fn append_mapping_to_buffer(
 /// `ptr` must have at least 7 writable bytes available.
 #[inline(always)]
 unsafe fn encode_vlq_ptr(mut ptr: *mut u8, value: i32) -> *mut u8 {
-    let mut vlq = if value < 0 {
-        ((-(value as i64)) << 1 | 1) as u64
-    } else {
-        (value as u64) << 1
-    };
+    let mut vlq = (u64::from(value.unsigned_abs()) << 1) | u64::from((value as u32) >> 31);
 
     unsafe {
         if vlq < 32 {
             ptr.write(*BASE64.get_unchecked(vlq as usize));
             return ptr.add(1);
+        }
+        if vlq < 1024 {
+            ptr.write(*BASE64.get_unchecked(((vlq & 31) | 32) as usize));
+            ptr.add(1).write(*BASE64.get_unchecked((vlq >> 5) as usize));
+            return ptr.add(2);
         }
 
         loop {
@@ -791,5 +765,47 @@ unsafe fn encode_vlq_ptr(mut ptr: *mut u8, value: i32) -> *mut u8 {
                 return ptr;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::encode_vlq_ptr;
+
+    fn encode_vlq(value: i32) -> String {
+        let mut buf = [0u8; 7];
+        // SAFETY: `buf` has 7 writable bytes.
+        let end = unsafe { encode_vlq_ptr(buf.as_mut_ptr(), value) };
+        let len = unsafe { end.offset_from(buf.as_ptr()) as usize };
+        String::from_utf8(buf[..len].to_vec()).unwrap()
+    }
+
+    #[test]
+    fn encode_vlq_matches_spec() {
+        assert_eq!(encode_vlq(0), "A");
+
+        assert_eq!(encode_vlq(1), "C");
+
+        assert_eq!(encode_vlq(-1), "D");
+
+        assert_eq!(encode_vlq(15), "e");
+
+        assert_eq!(encode_vlq(-15), "f");
+
+        assert_eq!(encode_vlq(16), "gB");
+
+        assert_eq!(encode_vlq(-16), "hB");
+
+        assert_eq!(encode_vlq(511), "+f");
+
+        assert_eq!(encode_vlq(-511), "/f");
+
+        assert_eq!(encode_vlq(512), "ggB");
+
+        assert_eq!(encode_vlq(-512), "hgB");
+
+        assert_eq!(encode_vlq(i32::MAX), "+/////D");
+
+        assert_eq!(encode_vlq(i32::MIN), "hgggggE");
     }
 }

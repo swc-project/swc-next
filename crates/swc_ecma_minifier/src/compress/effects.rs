@@ -1,8 +1,9 @@
 //! Side-effect analysis of expressions.
 
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, Ast, BinaryOperator, Class, ClassElementData, Expr, ExprData, NodeId,
-    ObjectPropertyKindData, PropertyKey, PropertyKeyData, SubRange, UnaryOperator,
+    Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Class, ClassElementData, Expr,
+    ExprData, NodeId, ObjectPropertyKindData, PropertyKey, PropertyKeyData, SubRange,
+    UnaryOperator,
 };
 
 use super::{
@@ -30,12 +31,42 @@ pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
 /// Like `may_have_side_effects`, but reads that `replaced` accepts are
 /// constants: the traversal replaces them, as it does the reads of global
 /// constants and inlined bindings, before it inspects the expression again.
-pub(super) fn may_have_side_effects_with<F: Fn(NodeId) -> bool>(
+pub(super) fn may_have_side_effects_with<R: Fn(NodeId) -> bool + ?Sized>(
     ast: &Ast<'_>,
     expr: Expr,
-    replaced: &F,
+    replaced: &R,
 ) -> bool {
-    let effects = |expr: Expr| may_have_side_effects_with(ast, expr, replaced);
+    may_have_side_effects_impl::<false, _, _>(ast, expr, replaced, &|_| false)
+}
+
+/// Like `may_have_side_effects_with`, and a call that `pure_call` accepts has
+/// the side effects of its arguments only, as an annotated call does; see
+/// `Reduction::is_pure_call`.
+pub(super) fn may_have_side_effects_with_calls<
+    R: Fn(NodeId) -> bool + ?Sized,
+    C: Fn(CallExpression) -> bool + ?Sized,
+>(
+    ast: &Ast<'_>,
+    expr: Expr,
+    replaced: &R,
+    pure_call: &C,
+) -> bool {
+    may_have_side_effects_impl::<true, _, _>(ast, expr, replaced, pure_call)
+}
+
+fn may_have_side_effects_impl<
+    const CHECK_CALLS: bool,
+    R: Fn(NodeId) -> bool + ?Sized,
+    C: Fn(CallExpression) -> bool + ?Sized,
+>(
+    ast: &Ast<'_>,
+    expr: Expr,
+    replaced: &R,
+    pure_call: &C,
+) -> bool {
+    let effects = |expr: Expr| {
+        may_have_side_effects_impl::<CHECK_CALLS, R, C>(ast, expr, replaced, pure_call)
+    };
     let data = ast.expr_data(expr);
     match data {
         ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
@@ -54,8 +85,8 @@ pub(super) fn may_have_side_effects_with<F: Fn(NodeId) -> bool>(
         ExprData::Class(class) => {
             class.super_class(ast).is_some_and(effects) || class_members(ast, class, &effects)
         }
-        ExprData::CallExpression(_) | ExprData::NewExpression(_) => pure_arguments(ast, expr)
-            .is_none_or(|arguments| {
+        ExprData::CallExpression(call) => {
+            if let Some(arguments) = pure_arguments(ast, expr) {
                 arguments.iter().any(|id| {
                     let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id))
                     else {
@@ -63,7 +94,26 @@ pub(super) fn may_have_side_effects_with<F: Fn(NodeId) -> bool>(
                     };
                     effects(e)
                 })
-            }),
+            } else if CHECK_CALLS && pure_call(call) {
+                call.arguments(ast).iter().any(|id| {
+                    match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                        ArgumentData::Expr(argument) => effects(argument),
+                        // Spread runs the iterator protocol.
+                        ArgumentData::SpreadElement(_) => true,
+                    }
+                })
+            } else {
+                true
+            }
+        }
+        ExprData::NewExpression(_) => pure_arguments(ast, expr).is_none_or(|arguments| {
+            arguments.iter().any(|id| {
+                let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+                    unreachable!();
+                };
+                effects(e)
+            })
+        }),
         ExprData::ParenthesizedExpression(parenthesized) => effects(parenthesized.expression(ast)),
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)
