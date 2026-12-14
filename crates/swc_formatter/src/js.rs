@@ -26,6 +26,11 @@ use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_sourc
 fn builtins(options: FormatOptions) -> BuiltinFormatters {
     BuiltinFormatters {
         js: options.into(),
+        json: crate::json::SyntaxOptions {
+            bracket_spacing: options.bracket_spacing,
+            preserve_object_breaks: options.object_wrap == formatter::ObjectWrap::Preserve,
+            trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
+        },
         markdown: crate::markdown::SyntaxOptions {
             single_quote: options.quote_style == formatter::QuoteStyle::Single,
             ..Default::default()
@@ -366,14 +371,13 @@ impl From<JsOperatorPosition> for formatter::OperatorPosition {
 pub mod bridge {
     use std::ops::Range;
 
-    use swc_next_bridge::{BridgeDecodeOptional, BridgeEncode, bridge};
+    use swc_next_bridge::{BridgeDecodeOptional, bridge};
     use swc_next_ecma_ast::Severity;
     use swc_next_ecma_parser::Options as ParserOptions;
     use swc_next_formatter_core::Writer;
     use swc_next_formatter_host::FormatSession;
     use swc_next_formatter_js::{
-        DOCUMENT_FORMAT_VERSION, EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions,
-        FormatRangeError,
+        EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, FormatRangeError,
     };
 
     use super::{
@@ -382,38 +386,7 @@ pub mod bridge {
     };
     use crate::bridge::{decode_layout, field, utf8_range, utf16_range_record};
 
-    /// Internal document result. Syntax failures are transported separately from documents.
-    pub enum FormatDocOutput {
-        Document(Vec<u8>),
-        Error {
-            start: u32,
-            end: u32,
-            message: String,
-        },
-    }
-
-    #[bridge]
-    impl BridgeEncode for FormatDocOutput {
-        type Wire = Vec<u8>;
-
-        fn encode(self) -> Self::Wire {
-            match self {
-                Self::Document(document) => document,
-                Self::Error {
-                    start,
-                    end,
-                    message,
-                } => {
-                    let mut output = b"SWCE".to_vec();
-                    output.extend(DOCUMENT_FORMAT_VERSION.to_le_bytes());
-                    output.extend(start.to_le_bytes());
-                    output.extend(end.to_le_bytes());
-                    output.extend(message.as_bytes());
-                    output
-                }
-            }
-        }
-    }
+    pub use crate::bridge::FormatDocOutput;
 
     /// Parse source and produce a document or a source diagnostic.
     pub fn format_doc(

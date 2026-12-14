@@ -6,7 +6,7 @@
 //! These internal APIs and binary formats do not follow semantic versioning.
 //! Use matching SWC Next JavaScript wrappers and native/Wasm bindings.
 //!
-//! Provides JavaScript, TypeScript and Markdown source formatting and configuration.
+//! Provides JavaScript, TypeScript, JSON, JSONC and Markdown formatting and configuration.
 //! Enable `serde` for camelCase configuration deserialization.
 //! The `bridge` feature enables the internal binary transport helpers.
 
@@ -17,6 +17,7 @@ use swc_next_formatter_host::RangeDocument;
 
 mod builtins;
 pub mod js;
+pub mod json;
 pub mod markdown;
 
 pub use builtins::BuiltinFormatters;
@@ -148,11 +149,44 @@ impl From<LineEnding> for swc_next_formatter_core::LineEnding {
 #[cfg(feature = "bridge")]
 pub mod bridge {
     use std::ops::Range;
-    use swc_next_bridge::{BridgeDecodeOptional, bridge};
-    use swc_next_formatter_core::{Doc, PrintOptions};
+    use swc_next_bridge::{BridgeDecodeOptional, BridgeEncode, bridge};
+    use swc_next_formatter_core::{DOCUMENT_FORMAT_VERSION, Doc, PrintOptions};
     use swc_next_formatter_host::FormatSession;
 
     use super::{IndentStyle, LineEnding, PrintConfig};
+
+    /// Internal document result. Syntax failures are transported separately from documents.
+    pub enum FormatDocOutput {
+        Document(Vec<u8>),
+        Error {
+            start: u32,
+            end: u32,
+            message: String,
+        },
+    }
+
+    #[bridge]
+    impl BridgeEncode for FormatDocOutput {
+        type Wire = Vec<u8>;
+
+        fn encode(self) -> Self::Wire {
+            match self {
+                Self::Document(document) => document,
+                Self::Error {
+                    start,
+                    end,
+                    message,
+                } => {
+                    let mut output = b"SWCE".to_vec();
+                    output.extend(DOCUMENT_FORMAT_VERSION.to_le_bytes());
+                    output.extend(start.to_le_bytes());
+                    output.extend(end.to_le_bytes());
+                    output.extend(message.as_bytes());
+                    output
+                }
+            }
+        }
+    }
 
     /// Convert a JavaScript selection to UTF-8, including any touched surrogate pair.
     pub fn utf8_range(source: &str, range: Range<u32>) -> Result<Range<usize>, String> {

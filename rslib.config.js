@@ -12,6 +12,7 @@ const components = {
   "formatter-prettier-plugin": [
     "javascript/index",
     "javascript/native",
+    "json/index",
     "markdown/index",
     "markdown/native",
   ],

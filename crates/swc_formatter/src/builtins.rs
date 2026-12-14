@@ -10,6 +10,9 @@ use swc_next_formatter_host::{
 use swc_next_formatter_js::{
     EcmaDocumentProducer, FormatError, FormatErrorKind, SyntaxOptions as JsSyntaxOptions,
 };
+use swc_next_formatter_json::{
+    JsonDocumentProducer, SourceKind, SyntaxOptions as JsonSyntaxOptions,
+};
 use swc_next_formatter_markdown::{
     MarkdownDocumentProducer, SyntaxOptions as MarkdownSyntaxOptions,
 };
@@ -19,6 +22,8 @@ use swc_next_formatter_markdown::{
 pub struct BuiltinFormatters {
     /// Options used when the selected producer is JavaScript or TypeScript.
     pub js: JsSyntaxOptions,
+    /// Options used when the selected producer is JSON or JSONC.
+    pub json: JsonSyntaxOptions,
     /// Options used when the selected producer is Markdown.
     pub markdown: MarkdownSyntaxOptions,
 }
@@ -34,6 +39,17 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             return Ok(unsupported);
         }
         let (lang, source_type) = match request.language.to_ascii_lowercase().as_str() {
+            language @ ("json" | "jsonc") => {
+                let kind = if language == "jsonc" {
+                    SourceKind::Jsonc
+                } else {
+                    SourceKind::Json
+                };
+                let producer = JsonDocumentProducer::new(kind);
+                return Ok(context
+                    .produce(&producer, request.source, &self.json)
+                    .map_or(unsupported, DispatchOutcome::Formatted));
+            }
             "md" | "markdown" => {
                 return context
                     .produce(&MarkdownDocumentProducer, request.source, &self.markdown)

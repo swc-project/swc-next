@@ -11,6 +11,10 @@
       "types": "./dist/javascript/native.d.ts",
       "import": "./dist/javascript/native.js"
     },
+    "./json": {
+      "types": "./dist/json/index.d.ts",
+      "import": "./dist/json/index.js"
+    },
     "./markdown": {
       "types": "./dist/markdown/index.d.ts",
       "import": "./dist/markdown/index.js"
@@ -26,6 +30,7 @@
     "dist/javascript/index.d.ts",
     "dist/javascript/index.js",
     "dist/javascript/native.d.ts",
+    "dist/json/index.d.ts",
     "dist/markdown/index.d.ts",
     "dist/markdown/native.d.ts",
     "dist/markdown/index.js"
@@ -39,7 +44,7 @@
       "optional": true
     }
   },
-  "description": "Experimental and unstable JavaScript, TypeScript, and Markdown formatting through SWC and Prettier",
+  "description": "Experimental and unstable JavaScript, TypeScript, JSON, JSONC, and Markdown formatting through SWC and Prettier",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/swc-project/swc-next.git",

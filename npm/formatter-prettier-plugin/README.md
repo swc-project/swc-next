@@ -1,6 +1,6 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, and Markdown formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, and Markdown formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
@@ -34,7 +34,7 @@ Prettier formats these embedded languages. SWC formats the surrounding JavaScrip
 
 Set `embeddedLanguageFormatting: "off"` to preserve template text. If a guest parser fails or its document loses or reorders an interpolation, SWC uses the ordinary JS template layout.
 
-Range formatting in both plugins requires a Prettier host with the proposed `printer.getRangeNodes` hook. Prettier 3.10.1 returns the original source unchanged for a range request. [Prettier proposal](https://github.com/prettier/prettier/pull/20264)
+Range formatting in the JavaScript and Markdown plugins requires a Prettier host with the proposed `printer.getRangeNodes` hook. Prettier 3.10.1 returns the original source unchanged for a range request. [Prettier proposal](https://github.com/prettier/prettier/pull/20264)
 
 On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Selecting a block delimiter or only whitespace between statements normally selects the whole block. For a class static block, selecting a delimiter selects the enclosing statement, while selecting whitespace between statements selects the braced body. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.
 
@@ -50,6 +50,22 @@ const code = await prettier.format("const first=1;\nconst second=2;", {
 ### Native range formatting
 
 For the native or Wasm host, import `formatRange` from `@swc-next/formatter-prettier-plugin/javascript/native`. This entry runs independently of Prettier. It takes the complete source, a single `{ start, end }` selection in UTF-16 code units, and optional SWC parser and formatter settings such as `lang: "ts"` or `semicolons: "as-needed"`. Pass its result to `printRange` in `@swc-next/formatter`. See the [native host example](../formatter/README.md#range-formatting).
+
+### JSON and JSONC
+
+```js
+import * as prettier from "prettier";
+import * as json from "@swc-next/formatter-prettier-plugin/json";
+
+const text = await prettier.format('{"items":[1,2,]}', {
+  plugins: [json],
+  filepath: "settings.jsonc",
+});
+```
+
+The plugin infers `swc-json` from `.json` and `swc-jsonc` from `.jsonc`.
+Both accept comments and trailing commas and support `bracketSpacing` and
+`objectWrap`. JSON omits trailing commas in the output. JSONC follows `trailingComma`.
 
 ### Markdown
 
@@ -75,9 +91,9 @@ For native or Wasm formatting, import `formatRange` from `@swc-next/formatter-pr
 
 Formatting runs in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
 
-With the JavaScript and Markdown plugins, Prettier's `--debug-check` checks formatting idempotence and skips AST equivalence while the plugins expose source wrappers.
+Prettier's `--debug-check` checks formatting idempotence and skips AST equivalence while the plugins expose source wrappers.
 
-Both Prettier entries reject pragma options.
+All three Prettier entries reject pragma options.
 
 ## Testing
 

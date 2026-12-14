@@ -1,6 +1,6 @@
 # swc_formatter
 
-Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript and Markdown formatting APIs.
+Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC and Markdown formatting APIs.
 
 **Experimental and unstable.** APIs, binary formats, and formatting output may change. Use matching SWC Next wrappers and bindings.
 
@@ -27,9 +27,19 @@ Angular templates, or Markdown, use `js::format_with_dispatcher` or
 interpolation slots. The JS formatter fills them with its `${…}` Docs before
 printing. Templates without a guest use ordinary JavaScript formatting.
 
+`json::format` accepts comments and trailing commas in both JSON and JSONC.
+`SourceKind::Json` omits trailing commas in the output.
+`SourceKind::Jsonc` follows the `trailing_commas` option.
+
+```rust
+use swc_next_formatter::json::{self, SourceKind};
+
+let output = json::format(r#"{"a":[1,2]}"#, SourceKind::Json, Default::default())?;
+```
+
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
 document produced by `swc_next_markdown_parser::parse`. JavaScript, JSX,
-TypeScript, TSX and Markdown code fences use the built-in formatters. Unknown
+TypeScript, TSX, JSON, JSONC and Markdown code fences use the built-in formatters. Unknown
 languages and incomplete code examples retain their contents.
 
 Use `markdown::format_with_dispatcher` or `markdown::format_ast_with_dispatcher`
@@ -55,6 +65,7 @@ or `--write` to update them in place.
 
 ```sh
 cargo run -p swc_next_formatter --example format -- index.ts README.md
+cargo run -p swc_next_formatter --example format -- package.json settings.jsonc
 cargo run -p swc_next_formatter --example format -- --check src/*.js
 cargo run -p swc_next_formatter --example format -- --write src/*.tsx README.md
 printf 'const answer:number=42\n' | cargo run -p swc_next_formatter --example format -- --stdin-filepath input.ts

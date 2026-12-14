@@ -1938,6 +1938,313 @@ fn ambient_module_attribute_recovery() {
     }
 }
 
+fn format_json(
+    source: &str,
+    kind: swc_next_formatter::json::SourceKind,
+    layout: PrintOptions,
+) -> String {
+    use swc_next_formatter::json::{JsonDocumentProducer, format};
+
+    let options = swc_next_formatter::json::FormatOptions {
+        layout,
+        ..Default::default()
+    };
+    let output = format(source, kind, options).unwrap();
+    assert_eq!(format(&output, kind, options).unwrap(), output);
+    let producer = JsonDocumentProducer::new(kind);
+    let encode = |layout| {
+        FormatSession::new(layout)
+            .produce(&producer, source, &options.syntax)
+            .unwrap()
+            .encode()
+    };
+    let narrow = PrintOptions {
+        line_width: 1,
+        ..layout
+    };
+    let bytes = encode(narrow);
+    assert_eq!(bytes, encode(layout));
+    let session = FormatSession::new(layout);
+    let printed = session.decode(&bytes).unwrap().print(layout);
+    assert_eq!(printed, output.trim_start_matches('\u{feff}'));
+    output
+}
+
+#[test]
+fn json_documents() {
+    use swc_next_formatter::json::{SourceKind, format};
+
+    let json = SourceKind::Json;
+    let layout = PrintOptions::default();
+    let output = format_json("\u{feff}{\"n\":-0.50E+2,\"n\":\"\\u0061\"}", json, layout);
+    assert_eq!(output, "\u{feff}{ \"n\": -0.5e2, \"n\": \"\\u0061\" }\n");
+
+    let output = format_json("[{}, [],true,null]", json, layout);
+    assert_eq!(output, "[{}, [], true, null]\n");
+
+    let narrow = PrintOptions {
+        line_width: 16,
+        line_ending: LineEnding::CrLf,
+        ..layout
+    };
+    let output = format_json("{\"a\":[1,2],\"b\":{}}", json, narrow);
+    assert_eq!(output, "{\r\n  \"a\": [1, 2],\r\n  \"b\": {}\r\n}\r\n");
+
+    let output = format_json("{\"name\": \"abcdefghij\", \"ok\": true}", json, narrow);
+    assert_eq!(
+        output,
+        "{\r\n  \"name\": \"abcdefghij\",\r\n  \"ok\": true\r\n}\r\n"
+    );
+
+    let output = format_json("// header\n{\n\"a\":1, /* end */\n}", json, layout);
+    assert_eq!(output, "// header\n{\n  \"a\": 1 /* end */\n}\n");
+
+    assert!(format("// header\n{unquoted:1}", json, Default::default()).is_err());
+    assert!(format("{\"a\":", SourceKind::Jsonc, Default::default()).is_err());
+}
+
+#[test]
+fn json_empty_documents() {
+    use swc_next_formatter::json::{SourceKind, format};
+
+    let json = SourceKind::Json;
+    let jsonc = SourceKind::Jsonc;
+    let layout = PrintOptions::default();
+    for kind in [json, jsonc] {
+        let output = format_json("", kind, layout);
+        assert_eq!(output, "");
+
+        let output = format_json(" \t\r\n", kind, layout);
+        assert_eq!(output, "");
+
+        let output = format_json("\u{feff}\n", kind, layout);
+        assert_eq!(output, "\u{feff}");
+    }
+
+    let output = format_json("/* a */ // b", jsonc, layout);
+    assert_eq!(output, "/* a */\n// b\n");
+
+    assert!(format("// only\n", json, Default::default()).is_err());
+    assert!(format("[// unfinished\n", jsonc, Default::default()).is_err());
+    assert!(format("/* unfinished", jsonc, Default::default()).is_err());
+}
+
+#[test]
+fn json_line_breaks() {
+    let json = swc_next_formatter::json::SourceKind::Json;
+    let layout = PrintOptions::default();
+    let output = format_json("{\n\"a\":1}", json, layout);
+    assert_eq!(output, "{\n  \"a\": 1\n}\n");
+
+    let output = format_json("{\"a\":1,\n\"b\":2}", json, layout);
+    assert_eq!(output, "{ \"a\": 1, \"b\": 2 }\n");
+
+    let output = format_json("[\n1,\n2\n]", json, layout);
+    assert_eq!(output, "[1, 2]\n");
+
+    let output = format_json("[1,\r\n\r\n\r\n2]", json, layout);
+    assert_eq!(output, "[\n  1,\n\n  2\n]\n");
+}
+
+#[test]
+fn json_numeric_arrays() {
+    use swc_next_formatter::json::SourceKind;
+
+    let json = SourceKind::Json;
+    let jsonc = SourceKind::Jsonc;
+    let layout = PrintOptions {
+        line_width: 12,
+        ..Default::default()
+    };
+    let source = "[1,2,3,4,5,6,7]";
+    let output = format_json(source, json, layout);
+    assert_eq!(output, "[\n  1, 2, 3,\n  4, 5, 6, 7\n]\n");
+
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(output, "[\n  1, 2, 3,\n  4, 5, 6,\n  7,\n]\n");
+
+    let output = format_json("[1,2,-3.00,4.500E+2,6]", json, layout);
+    assert_eq!(output, "[\n  1, 2,\n  -3.0,\n  4.5e2, 6\n]\n");
+
+    let output = format_json("[1\n,\n2,3]", json, layout);
+    assert_eq!(output, "[1, 2, 3]\n");
+
+    let output = format_json("[1,2,3,true,4]", json, layout);
+    assert_eq!(output, "[\n  1,\n  2,\n  3,\n  true,\n  4\n]\n");
+
+    let wide = PrintOptions::default();
+    let output = format_json("[1,2,\n\n3,false]", json, wide);
+    assert_eq!(output, "[1, 2, 3, false]\n");
+
+    let output = format_json("[[1,2],[3,4]]", jsonc, wide);
+    assert_eq!(output, "[\n  [1, 2],\n  [3, 4],\n]\n");
+
+    let output = format_json("[[1,2],[3]]", jsonc, wide);
+    assert_eq!(output, "[[1, 2], [3]]\n");
+
+    let output = format_json("[1,2,\n// next\n3,4,5,]", jsonc, layout);
+    assert_eq!(output, "[\n  1, 2,\n  // next\n  3, 4, 5,\n]\n");
+
+    let output = format_json("[1,2, // note\n3,4]", jsonc, layout);
+    assert_eq!(output, "[\n  1,\n  2, // note\n  3,\n  4,\n]\n");
+
+    let output = format_json("[1,2,\n/* next */\n3,4]", jsonc, wide);
+    assert_eq!(output, "[\n  1, 2,\n  /* next */\n  3, 4,\n]\n");
+
+    let output = format_json("[1,2,3,4, /* units */]", jsonc, layout);
+    assert_eq!(output, "[\n  1, 2, 3,\n  4 /* units */,\n]\n");
+}
+
+#[test]
+fn json_trailing_commas() {
+    use swc_next_formatter::json::{SourceKind, format};
+
+    let jsonc = SourceKind::Jsonc;
+    let layout = PrintOptions {
+        line_width: 14,
+        ..Default::default()
+    };
+    let source = "[true,[0,1,],]";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(output, "[true, [0, 1]]\n");
+
+    let narrow = PrintOptions {
+        line_width: 13,
+        ..layout
+    };
+    let output = format_json(source, SourceKind::Json, narrow);
+    assert_eq!(output, "[\n  true,\n  [0, 1]\n]\n");
+
+    let output = format_json(source, jsonc, narrow);
+    assert_eq!(output, "[\n  true,\n  [0, 1],\n]\n");
+
+    let output = format_json("[[true,] // last\n]", jsonc, narrow);
+    assert_eq!(output, "[\n  [true], // last\n]\n");
+
+    let output = format_json("[1 // last\n]", SourceKind::Json, layout);
+    assert_eq!(output, "[\n  1 // last\n]\n");
+
+    let mut options = swc_next_formatter::json::FormatOptions::default();
+    options.syntax.trailing_commas = false;
+    let output = format("{\n\"key\":1,}", jsonc, options).unwrap();
+    assert_eq!(output, "{\n  \"key\": 1\n}\n");
+}
+
+#[test]
+fn json_comments() {
+    let jsonc = swc_next_formatter::json::SourceKind::Jsonc;
+    let layout = PrintOptions::default();
+    let output = format_json("{\"url\":\"https://example.com\"}", jsonc, layout);
+    assert_eq!(output, "{ \"url\": \"https://example.com\" }\n");
+
+    let source = "// file\n{\"n\":/* units */1,// n\n\"a\":[true,],}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "// file\n{\n  \"n\": /* units */ 1, // n\n  \"a\": [true],\n}\n"
+    );
+
+    let output = format_json("[// empty\n]", jsonc, layout);
+    assert_eq!(output, "[\n  // empty\n]\n");
+
+    let output = format_json("{\"k\"/* name */:\"//\",/* end */} // done", jsonc, layout);
+    assert_eq!(output, "{ \"k\" /* name */: \"//\" /* end */ } // done\n");
+
+    let output = format_json("{\"a\":[1,2],\"b\":/* note */true}", jsonc, layout);
+    assert_eq!(output, "{ \"a\": [1, 2], \"b\": /* note */ true }\n");
+
+    let output = format_json("{\"a\":1 // last\n}", jsonc, layout);
+    assert_eq!(output, "{\n  \"a\": 1, // last\n}\n");
+
+    let output = format_json("[1, /* units */ // last\n]", jsonc, layout);
+    assert_eq!(output, "[\n  1 /* units */, // last\n]\n");
+
+    let output = format_json("[1, /* units */\n]", jsonc, layout);
+    assert_eq!(output, "[1 /* units */]\n");
+
+    let output = format_json("[1,\n\n/* end */\n]", jsonc, layout);
+    assert_eq!(output, "[\n  1,\n\n  /* end */\n]\n");
+
+    let output = format_json("{\"files\":[\n  /* main */ \"index.ts\"\n]}", jsonc, layout);
+    assert_eq!(output, "{ \"files\": [/* main */ \"index.ts\"] }\n");
+
+    let output = format_json("{\"a\":1 /* c */\n,\"b\":2}", jsonc, layout);
+    assert_eq!(output, "{ \"a\": 1 /* c */, \"b\": 2 }\n");
+
+    let output = format_json("[1 // lc\r\n,\r\n2]", jsonc, layout);
+    assert_eq!(output, "[\n  1, // lc\n  2,\n]\n");
+
+    let output = format_json("{ /* none */ }", jsonc, layout);
+    assert_eq!(output, "{/* none */}\n");
+
+    let output = format_json("{ /* key */ \"a\":1 }", jsonc, layout);
+    assert_eq!(output, "{ /* key */ \"a\": 1 }\n");
+}
+
+#[test]
+fn json_ignore() {
+    use swc_next_formatter::json::{SourceKind, format};
+
+    let json = SourceKind::Json;
+    let jsonc = SourceKind::Jsonc;
+    let layout = PrintOptions::default();
+    let source = "{\n// prettier-ignore\n\"ports\"  :[80,443],\"x\":[1,2]}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  // prettier-ignore\n  \"ports\"  :[80,443],\n  \"x\": [1, 2],\n}\n"
+    );
+
+    let output = format_json("// prettier-ignore\n{\"x\": [1,2,]}", json, layout);
+    assert_eq!(output, "// prettier-ignore\n{\"x\": [1,2,]}\n");
+
+    let output = format_json(
+        "[1, /* prettier-ignore */ {\"n\":[1,2]}, 3.00]",
+        json,
+        layout,
+    );
+    assert_eq!(output, "[1, /* prettier-ignore */ {\"n\":[1,2]}, 3.0]\n");
+
+    let output = format_json("[1, /* prettier-ignore */ 2.00, 3.00]", jsonc, layout);
+    assert_eq!(output, "[1, /* prettier-ignore */ 2.00, 3.0]\n");
+
+    let output = format_json("[// prettier-ignore\n1.00,2.00,3.00]", jsonc, layout);
+    assert_eq!(output, "[\n  // prettier-ignore\n  1.00, 2.0, 3.0,\n]\n");
+
+    let output = format_json("[// prettier-ignore\n[1,2],[3,4]]", jsonc, layout);
+    assert_eq!(output, "[\n  // prettier-ignore\n  [1,2],\n  [3, 4],\n]\n");
+
+    let output = format_json("[1, // prettier-ignore\n [1,2]]", jsonc, layout);
+    assert_eq!(output, "[\n  1, // prettier-ignore\n  [1, 2],\n]\n");
+
+    let output = format_json("[1, /* prettier-ignore */\n [1,2]]", jsonc, layout);
+    assert_eq!(output, "[1 /* prettier-ignore */, [1, 2]]\n");
+
+    let output = format_json("{\"x\": // prettier-ignore\n [1,2]}", jsonc, layout);
+    assert_eq!(output, "{ \"x\": // prettier-ignore\n [1,2] }\n");
+
+    assert!(format("// prettier-ignore\n[", jsonc, Default::default()).is_err());
+    assert!(format("// prettier-ignore\n[1,,2]", jsonc, Default::default()).is_err());
+}
+
+#[test]
+fn markdown_json_fences() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```json\n{\"a\":[1,2]}\n```\n", options).unwrap();
+    assert_eq!(output, "```json\n{ \"a\": [1, 2] }\n```\n");
+
+    let output = format("```jsonc\n{\"a\":1,}\n```\n", options).unwrap();
+    assert_eq!(output, "```jsonc\n{ \"a\": 1 }\n```\n");
+
+    let output = format("```json\n{\"a\":1,}\n```\n", options).unwrap();
+    assert_eq!(output, "```json\n{ \"a\": 1 }\n```\n");
+
+    let source = "```json\n{\"a\":}\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+}
+
 #[test]
 fn markdown_source_and_ast() {
     use swc_next_formatter::markdown::{FormatOptions, format, format_ast};
