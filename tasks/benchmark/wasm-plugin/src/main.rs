@@ -27,11 +27,11 @@ fn main() -> Result<()> {
         Some("react-remove-properties") => remove_react_properties,
         Some(other) => bail!("unknown plugin benchmark: {other}"),
     };
-    let config = env::var_os("WASM_PLUGIN_CACHE_CONFIG").map(PathBuf::from);
+    let cache_dir = env::var_os("WASM_PLUGIN_CACHE_DIR").map(PathBuf::from);
     let files = load_fixtures()?;
     let warmup = iterations("JS_PLUGIN_WARMUP", 3)?;
     let samples = iterations("JS_PLUGIN_SAMPLES", 20)?;
-    let runtime = WasmPluginRuntime::new(config.as_deref())?;
+    let runtime = WasmPluginRuntime::new(cache_dir.as_deref())?;
     let start = Instant::now();
     // SAFETY: The comparison runner passes its locally built Rust fixture.
     let module = unsafe { runtime.compile(&wasm) }?;

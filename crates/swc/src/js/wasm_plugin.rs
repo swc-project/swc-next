@@ -14,27 +14,27 @@
 //! eligible for inlining. Create a worker per concurrent caller with
 //! [`WasmPluginModule::instantiate`].
 
+mod cache;
 mod compose;
 
 use std::{ops::Range, path::Path};
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_ast_provider::abi::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, Sections};
 use wasmtime::{
-    Cache, Config, Engine, Inlining, Instance, Memory, Module, Result, Store, TypedFunc, ensure,
+    Config, Engine, Inlining, Instance, Memory, Module, Result, Store, TypedFunc, ensure,
     error::Context,
 };
 
-/// Compiles plugins with the same AST provider and caches linked modules and
-/// native artifacts.
+/// Compiles plugins with the bundled AST provider and caches the compiled modules.
 pub struct WasmPluginRuntime {
     engine: Engine,
     provider: compose::Prepared,
-    cache: compose::Cache,
+    cache: cache::Cache,
 }
 
 mod provider {
     const PROVIDER_WASM: &[u8] = include_bytes!("wasm_plugin/prebuilt/provider.wasm");
-    const PROVIDER_HASH: [u8; 32] =
+    pub(super) const HASH: [u8; 32] =
         decode_hex(include_bytes!("wasm_plugin/prebuilt/provider.wasm.sha2sum"));
 
     const fn decode_hex(hex: &[u8; 64]) -> [u8; 32] {
@@ -68,7 +68,7 @@ mod provider {
             PROVIDER_HASH_CHECK.call_once(|| {
                 debug_assert_eq!(
                     Sha256::digest(PROVIDER_WASM).as_slice(),
-                    PROVIDER_HASH.as_slice(),
+                    HASH.as_slice(),
                     "bundled AST provider does not match provider.wasm.sha2sum"
                 );
             });
@@ -76,31 +76,37 @@ mod provider {
 
         PROVIDER_WASM
     }
-
-    #[inline]
-    pub(super) fn hash() -> [u8; 32] {
-        PROVIDER_HASH
-    }
 }
 
 impl WasmPluginRuntime {
-    /// Prepare the bundled SWC AST provider and configure Wasmtime's disk cache.
+    /// Prepare the bundled AST provider and SWC's cache of compiled plugins.
     ///
-    /// The linked-module cache is stored next to the Wasmtime cache directory.
-    pub fn new(cache_config: Option<&Path>) -> anyhow::Result<Self> {
-        let provider = compose::prepare_with_hash(provider::get(), provider::hash())
-            .context("preparing the bundled AST provider")?;
-        Self::build(provider, cache_config)
+    /// Writes compiled modules directly to `cache_dir`. With `None`, uses
+    /// the `wasm-plugins` subdirectory of the platform's SWC Next cache directory.
+    pub fn new(cache_dir: Option<&Path>) -> anyhow::Result<Self> {
+        let provider =
+            compose::prepare(provider::get()).context("preparing the bundled AST provider")?;
+        Self::build(provider, provider::HASH, cache_dir)
     }
 
-    fn build(provider: compose::Prepared, cache_config: Option<&Path>) -> anyhow::Result<Self> {
-        let wasmtime_cache = Cache::from_file(cache_config)?;
-        let cache = compose::Cache::new(wasmtime_cache.directory());
+    fn build(
+        provider: compose::Prepared,
+        provider_hash: [u8; 32],
+        cache_dir: Option<&Path>,
+    ) -> anyhow::Result<Self> {
+        let directory = match cache_dir {
+            Some(dir) => dir.to_path_buf(),
+            None => directories::ProjectDirs::from("rs", "SWC", "SWC Next")
+                .context("could not determine the SWC Next cache directory")?
+                .cache_dir()
+                .join("wasm-plugins"),
+        };
         let mut config = Config::new();
-        config.cache(Some(wasmtime_cache));
         config.compiler_inlining(Inlining::Yes);
+        let engine = Engine::new(&config)?;
+        let cache = cache::Cache::new(directory, &engine, &provider_hash);
         Ok(Self {
-            engine: Engine::new(&config)?,
+            engine,
             provider,
             cache,
         })
@@ -108,9 +114,7 @@ impl WasmPluginRuntime {
 
     /// Compose and compile a plugin built with the SWC Next Wasm AST API.
     ///
-    /// The linked module is cached by the provider and plugin contents, so a
-    /// repeated load skips linking and goes straight to Wasmtime's compiled
-    /// module cache.
+    /// The cache can load a compiled module before linking the provider and guest.
     ///
     /// # Safety
     ///
@@ -121,20 +125,18 @@ impl WasmPluginRuntime {
     /// The guest entry point consumes the input AST handle and returns an owned
     /// handle to the resulting AST.
     /// Allocator callbacks must respect any AST borrow active in the provider.
-    /// The linked-module cache directory must be writable only by trusted users.
+    /// Allow only trusted users to write the compiled-module cache. Its files
+    /// contain executable code and must be produced by this runtime.
     pub unsafe fn compile(&self, wasm: &[u8]) -> anyhow::Result<WasmPluginModule> {
-        let key = self.cache.key(&self.provider, wasm);
-        if let Some(bytes) = self.cache.get(&key) {
-            match Module::from_binary(&self.engine, &bytes) {
-                Ok(module) => return Ok(WasmPluginModule { module }),
-                // A damaged entry must not prevent a fresh link.
-                Err(_) => self.cache.remove(&key),
-            }
+        let key = self.cache.key(wasm);
+        // SAFETY: The caller guarantees the cache directory is trusted.
+        if let Some(module) = unsafe { self.cache.load(&key, &self.engine) } {
+            return Ok(WasmPluginModule { module });
         }
         let bytes = compose::compose(&self.provider, wasm)?;
         let module = Module::from_binary(&self.engine, &bytes)
             .context("compiling the linked Wasm plugin")?;
-        self.cache.put(&key, &bytes);
+        self.cache.store(&key, &module);
         Ok(WasmPluginModule { module })
     }
 }

@@ -110,9 +110,9 @@ node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plu
 
 Use `JS_PLUGIN_FILES`, `JS_PLUGIN_WARMUP` and `JS_PLUGIN_SAMPLES` to select the
 corpus and sample counts. Custom corpora can report differences in raw output,
-such as the order of regular expression flags. Use `WASM_PLUGIN_CACHE_CONFIG`
-to specify a Wasmtime cache config when measuring module loading with an empty
-or populated cache.
+such as the order of regular expression flags. Set `WASM_PLUGIN_CACHE_DIR`
+to the directory where SWC should store compiled modules. Use an empty directory
+to measure cold loading or reuse a populated directory to measure cache hits.
 
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
 The formatter receives a parsed document and preserves fenced code as plain text.

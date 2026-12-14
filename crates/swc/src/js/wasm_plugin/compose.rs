@@ -1,16 +1,6 @@
 mod inline;
 
-use std::{
-    collections::HashMap,
-    convert::Infallible,
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
-};
-
-use sha2::{Digest, Sha256};
-use swc_next_ecma_ast_provider::abi::ABI_VERSION;
+use std::{collections::HashMap, convert::Infallible};
 use wasm_encoder::{
     CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, ExportKind,
     ExportSection, FunctionSection, GlobalSection, GlobalType, MemorySection, MemoryType, Module,
@@ -28,95 +18,13 @@ use self::inline::Accessors;
 pub(super) struct Prepared {
     bytes: &'static [u8],
     info: ModuleInfo,
-    hash: [u8; 32],
 }
 
-pub(super) fn prepare_with_hash(bytes: &'static [u8], hash: [u8; 32]) -> Result<Prepared> {
+pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
     Ok(Prepared {
         info: ModuleInfo::read(bytes)?,
-        hash,
         bytes,
     })
-}
-
-/// On-disk cache of linked provider and guest modules.
-///
-/// The key covers the provider module hash, the AST transfer ABI version and the
-/// guest module bytes. A cache hit skips [`compose`] and hands the linked module
-/// directly to Wasmtime. Entries are written atomically and are best-effort:
-/// I/O errors are treated as cache misses.
-pub(super) struct Cache {
-    dir: PathBuf,
-}
-
-impl Cache {
-    pub(super) fn new(wasmtime_cache_dir: &Path) -> Self {
-        // Keep linked modules outside Wasmtime's cache directory, whose cleanup
-        // removes files it does not recognize as compiled artifacts.
-        let parent = wasmtime_cache_dir.parent().unwrap_or(wasmtime_cache_dir);
-        Self {
-            dir: parent.join("swc-plugin-compose"),
-        }
-    }
-
-    pub(super) fn key(&self, provider: &Prepared, guest: &[u8]) -> [u8; 32] {
-        let guest_hash = Sha256::digest(guest);
-        let mut hasher = Sha256::new();
-        hasher.update(provider.hash);
-        hasher.update(ABI_VERSION.to_le_bytes());
-        hasher.update(guest_hash.as_slice());
-        let digest = hasher.finalize();
-        let mut key = [0u8; 32];
-        key.copy_from_slice(&digest);
-        key
-    }
-
-    pub(super) fn get(&self, key: &[u8; 32]) -> Option<Vec<u8>> {
-        fs::read(self.path(key)).ok()
-    }
-
-    pub(super) fn put(&self, key: &[u8; 32], bytes: &[u8]) {
-        let path = self.path(key);
-        let Some(parent) = path.parent() else {
-            return;
-        };
-        if fs::create_dir_all(parent).is_err() {
-            return;
-        }
-        let temp = path.with_extension(format!(
-            "tmp-{}-{}",
-            std::process::id(),
-            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        let Ok(mut file) = fs::File::create_new(&temp) else {
-            return;
-        };
-        let written = file.write_all(bytes);
-        drop(file);
-        if written.is_err() || fs::rename(&temp, &path).is_err() {
-            let _ = fs::remove_file(&temp);
-        }
-    }
-
-    pub(super) fn remove(&self, key: &[u8; 32]) {
-        let _ = fs::remove_file(self.path(key));
-    }
-
-    fn path(&self, key: &[u8; 32]) -> PathBuf {
-        self.dir.join(format!("{}.wasm", hex(key)))
-    }
-}
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
 }
 
 pub(super) fn compose(provider: &Prepared, guest_bytes: &[u8]) -> Result<Vec<u8>> {

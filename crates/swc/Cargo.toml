@@ -22,6 +22,7 @@ js_transformer_v2 = ["js_transformer", "dep:swc_next_ecma_transformer"]
 wasm_plugin       = [
     "js",
     "dep:anyhow",
+    "dep:directories",
     "dep:wasm-encoder",
     "dep:wasmparser",
     "dep:wasmtime",
@@ -31,6 +32,7 @@ wasm_plugin       = [
 
 [target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
 anyhow       = { workspace = true, optional = true }
+directories  = { workspace = true, optional = true }
 sha2         = { workspace = true, optional = true }
 swc_next_ecma_ast_provider = { workspace = true, optional = true }
 wasm-encoder = { workspace = true, optional = true }
