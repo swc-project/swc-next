@@ -16,13 +16,13 @@
 
 use swc_next_ecma_ast::{
     Argument, ArgumentData, AssignmentTarget, AssignmentTargetData, Ast, Expr, ExprData,
-    LabelIdentifier, MemberExpression, NodeId, NodeKindData, ObjectPropertyKindData, PropertyKey,
+    LabelIdentifier, MemberExpression, NodeKindData, ObjectPropertyKindData, PropertyKey,
     PropertyKeyData, SimpleAssignmentTarget, SimpleAssignmentTargetData, Stmt, StmtData, SubRange,
     Visit, VisitWith,
 };
 
 use super::{booleans::RemovedReads, value::skip_parentheses};
-use crate::id_set::IdSet;
+use crate::node_flags::NodeFlags;
 
 /// Maximum AST nodes compared in one equivalence check so comparisons stay O(1).
 pub(super) const MAX_NODES: u32 = 32;
@@ -341,12 +341,12 @@ fn simple_target_eq(
 pub(super) fn record_removed_expr_reads(
     ast: &Ast<'_>,
     expr: Expr,
-    local_references: &IdSet<NodeId>,
+    flags: &NodeFlags,
     removed: &mut RemovedReads,
 ) {
     let mut collector = ReadCollector {
         ast,
-        local_references,
+        flags,
         removed,
     };
     expr.visit_with(&mut collector);
@@ -356,12 +356,12 @@ pub(super) fn record_removed_expr_reads(
 pub(super) fn record_removed_stmt_reads(
     ast: &Ast<'_>,
     stmts: &[Stmt],
-    local_references: &IdSet<NodeId>,
+    flags: &NodeFlags,
     removed: &mut RemovedReads,
 ) {
     let mut collector = ReadCollector {
         ast,
-        local_references,
+        flags,
         removed,
     };
     for &stmt in stmts {
@@ -375,12 +375,12 @@ pub(super) fn record_removed_stmt_range_reads(
     ast: &Ast<'_>,
     stmts: SubRange<Stmt>,
     len: usize,
-    local_references: &IdSet<NodeId>,
+    flags: &NodeFlags,
     removed: &mut RemovedReads,
 ) {
     let mut collector = ReadCollector {
         ast,
-        local_references,
+        flags,
         removed,
     };
     for id in stmts.iter().take(len) {
@@ -390,7 +390,7 @@ pub(super) fn record_removed_stmt_range_reads(
 
 struct ReadCollector<'a, 'b> {
     ast: &'b Ast<'a>,
-    local_references: &'b IdSet<NodeId>,
+    flags: &'b NodeFlags,
     removed: &'b mut RemovedReads,
 }
 
@@ -404,7 +404,7 @@ impl<'a> Visit<'a> for ReadCollector<'a, '_> {
     fn enter_node(&mut self, node: NodeKindData) {
         if let NodeKindData::IdentifierReference(reference) = node {
             let id = reference.node_id();
-            if self.local_references.contains(id) {
+            if self.flags.is_local_ref(id) {
                 self.removed.push(id);
             }
         }

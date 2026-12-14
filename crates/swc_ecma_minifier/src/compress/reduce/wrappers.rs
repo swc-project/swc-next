@@ -537,7 +537,7 @@ impl Reduction {
             ExprData::IdentifierReference(_) => {
                 let node = expr.node_id();
                 self.inlined_set.contains(node)
-                    || context.globals_set.contains(node)
+                    || context.globals_filter.contains(node)
                     || self.may_inline_identifier::<false, true>(context, node)
                     || (IN_CALL
                         && context.semantic.reference_of(node).is_some_and(|id| {
@@ -555,7 +555,7 @@ impl Reduction {
             ExprData::MemberExpression(member) => {
                 let node = expr.node_id();
                 self.inlined_set.contains(node)
-                    || context.globals_set.contains(node)
+                    || context.globals_filter.contains(node)
                     || self.has_record_candidates
                         && !member.optional(ast)
                         && self.may_inline_record_member(ast, member)

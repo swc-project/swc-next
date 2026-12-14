@@ -941,7 +941,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         node: NodeId,
     ) -> bool {
-        if context.globals_set.contains(node) || self.inlined_set.contains(node) {
+        if context.globals_filter.contains(node) || self.inlined_set.contains(node) {
             return true;
         }
         if self.pure_local_read(ast, context, node) {

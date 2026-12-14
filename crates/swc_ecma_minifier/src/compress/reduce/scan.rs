@@ -1211,7 +1211,7 @@ impl Scan<'_, '_> {
         }
         let id = params.node_id();
         if complex {
-            self.declarations.complex_params.insert(id);
+            self.declarations.complex_params.push(id);
         }
         self.order.finish(id, start)
     }

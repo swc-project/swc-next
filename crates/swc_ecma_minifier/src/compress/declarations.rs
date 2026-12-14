@@ -11,13 +11,11 @@
 //! function f() { let a = 1, b = 2; return a + b; }
 //! ```
 
-use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, NodeId, SymbolId, VariableDeclaration, VariableKind,
-};
+use swc_next_ecma_ast::{Ast, BindingIdentifier, SymbolId, VariableDeclaration, VariableKind};
 use swc_next_ecma_semantic::{Declaration, Semantic, SymbolFlags};
 
 use super::{ScopeInfo, dead_code::collect_bindings};
-use crate::id_set::IdSet;
+use crate::{id_set::IdSet, node_flags::NodeFlags};
 
 /// Records a `const` symbol as kept when its flags, dynamic visibility, or
 /// global script declaration require it to stay `const`, or marks it in
@@ -38,7 +36,7 @@ pub(super) fn classify_const(
     first_decl: Option<Declaration>,
     has_multiple_decls: bool,
     has_uses: bool,
-    kept: &mut IdSet<NodeId>,
+    kept: &mut NodeFlags,
     check_refs: &mut IdSet<SymbolId>,
 ) -> bool {
     let keep = flags.contains(SymbolFlags::EXPORTED)
@@ -53,7 +51,7 @@ pub(super) fn classify_const(
             });
     if keep {
         for declaration in semantic.declarations(symbol) {
-            kept.insert(declaration.node);
+            kept.set_kept_const(declaration.node);
         }
         false
     } else if has_uses {
@@ -70,7 +68,7 @@ pub(super) fn classify_const(
 pub(super) fn const_to_let(
     ast: &mut Ast<'_>,
     declaration: VariableDeclaration,
-    kept: &IdSet<NodeId>,
+    flags: &NodeFlags,
     bindings: &mut Vec<BindingIdentifier>,
 ) {
     if declaration.kind(ast) != VariableKind::Const || declaration.declare(ast) {
@@ -83,9 +81,10 @@ pub(super) fn const_to_let(
             return;
         }
     }
-    if bindings
-        .iter()
-        .all(|binding| !kept.contains(binding.node_id()))
+    if !flags.has_kept_consts()
+        || bindings
+            .iter()
+            .all(|binding| !flags.is_kept_const(binding.node_id()))
     {
         declaration.set_kind(ast, VariableKind::Let);
     }

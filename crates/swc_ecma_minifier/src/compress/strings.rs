@@ -805,7 +805,7 @@ impl Compressor {
         }
         matches!(
             ast.expr_data(expr),
-            ExprData::IdentifierReference(_) if self.candidates.collapse.is_stable(expr.node_id())
+            ExprData::IdentifierReference(_) if self.candidates.flags.is_collapse_stable(expr.node_id())
         )
     }
 

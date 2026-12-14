@@ -34,6 +34,7 @@ mod id_set;
 mod mangle;
 mod mangle_private;
 mod mangle_props;
+mod node_flags;
 mod options;
 
 pub use options::{

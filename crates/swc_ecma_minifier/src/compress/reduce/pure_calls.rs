@@ -31,7 +31,10 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_semantic::{NameResolution, SymbolFlags, scope::ScopeKind};
 
 use super::{Context, Declarations, Reduction, in_nested_code};
-use crate::compress::{effects::may_have_side_effects_with, value::skip_parentheses};
+use crate::{
+    compress::{effects::may_have_side_effects_with, value::skip_parentheses},
+    node_flags::NodeFlags,
+};
 
 impl Reduction {
     /// Whether `call` invokes a local function whose body only returns a value
@@ -129,13 +132,7 @@ fn pure_callee(
         let function = declarations.function(symbol, declaration.node)?;
         !function.r#async(ast)
             && !function.generator(ast)
-            && returns_pure_value(
-                ast,
-                context,
-                declarations,
-                function.params(ast),
-                function.body(ast),
-            )
+            && returns_pure_value(ast, context, function.params(ast), function.body(ast))
     } else {
         let declarator = declarations.statement(symbol, declaration.node)?;
         let init = skip_parentheses(ast, declarator.init?);
@@ -143,21 +140,15 @@ fn pure_callee(
             ExprData::Function(function) => {
                 !function.r#async(ast)
                     && !function.generator(ast)
-                    && returns_pure_value(
-                        ast,
-                        context,
-                        declarations,
-                        function.params(ast),
-                        function.body(ast),
-                    )
+                    && returns_pure_value(ast, context, function.params(ast), function.body(ast))
             }
             ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
                 match ast.arrow_function_body_data(arrow.body(ast)) {
                     ArrowFunctionBodyData::Expr(value) => {
-                        pure_value(ast, context, declarations, arrow.params(ast), value)
+                        pure_value(ast, context, arrow.params(ast), value)
                     }
                     ArrowFunctionBodyData::FunctionBody(body) => {
-                        returns_pure_value(ast, context, declarations, arrow.params(ast), body)
+                        returns_pure_value(ast, context, arrow.params(ast), body)
                     }
                 }
             }
@@ -174,17 +165,16 @@ fn pure_callee(
 fn returns_pure_value(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    declarations: &Declarations,
     params: FormalParameters,
     body: FunctionBody,
 ) -> bool {
     let statements = body.body(ast);
     match statements.len() {
-        0 => has_simple_parameters(ast, declarations, params),
+        0 => has_simple_parameters(ast, context.flags, params),
         1 => match ast.kind_data(statements.get_node(ast, 0).unwrap().node_id()) {
             NodeKindData::ReturnStatement(statement) => match statement.argument(ast) {
-                Some(value) => pure_value(ast, context, declarations, params, value),
-                None => has_simple_parameters(ast, declarations, params),
+                Some(value) => pure_value(ast, context, params, value),
+                None => has_simple_parameters(ast, context.flags, params),
             },
             _ => false,
         },
@@ -197,11 +187,10 @@ fn returns_pure_value(
 fn pure_value(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    declarations: &Declarations,
     params: FormalParameters,
     value: Expr,
 ) -> bool {
-    if !has_simple_parameters(ast, declarations, params) {
+    if !has_simple_parameters(ast, context.flags, params) {
         return false;
     }
     let semantic = context.semantic;
@@ -236,10 +225,6 @@ fn pure_value(
 /// Whether `params` has only plain binding-identifier parameters without rest,
 /// defaults, or decorators, so binding arguments cannot run code.
 #[inline]
-fn has_simple_parameters(
-    ast: &Ast<'_>,
-    declarations: &Declarations,
-    params: FormalParameters,
-) -> bool {
-    params.rest(ast).is_none() && !declarations.complex_params.contains(params.node_id())
+fn has_simple_parameters(ast: &Ast<'_>, flags: &NodeFlags, params: FormalParameters) -> bool {
+    params.rest(ast).is_none() && !flags.is_complex_params(params.node_id())
 }

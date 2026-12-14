@@ -38,7 +38,11 @@ use super::{
     undefined,
     value::{Value, skip_parentheses},
 };
-use crate::{dynamic::DynamicScopes, id_set::IdSet};
+use crate::{
+    dynamic::DynamicScopes,
+    id_set::IdSet,
+    node_flags::{EXPR_CLONE_MOVABLE, NodeFlags},
+};
 
 /// The parameters whose reads an inlined call can replace, decided before
 /// the traversal.
@@ -165,7 +169,7 @@ impl Inline {
         not_read_only: &IdSet<SymbolId>,
         declarations: &Declarations,
         reduction: &Reduction,
-        unused: &IdSet<NodeId>,
+        flags: &NodeFlags,
     ) -> Self {
         let mut inline = Self::default();
         let moved_nested = reduction.moved.nested_uses();
@@ -266,7 +270,7 @@ impl Inline {
                 continue;
             }
             if let Some(body) = body_to_check
-                && !may_inline_body(ast, body, reduction, unused)
+                && !may_inline_body(ast, body, reduction, flags)
             {
                 continue;
             }
@@ -569,7 +573,7 @@ fn var_decl_is_kept(
     ast: &Ast<'_>,
     var_decl: VariableDeclaration,
     reduction: &Reduction,
-    unused: &IdSet<NodeId>,
+    flags: &NodeFlags,
 ) -> bool {
     for slot in var_decl.declarators(ast).iter() {
         let declarator = ast.get_node_in_sub_range(slot);
@@ -585,7 +589,7 @@ fn var_decl_is_kept(
             && !reduction.extracted.contains(id)
             && !reduction.moved.is_moved_declarator(id)
             && !reduction.constant_bindings.contains(id)
-            && !unused.contains(id)
+            && !flags.is_unused(id)
             && !reduction.collapse_reads.contains_key(&id)
             && !reduction.collapse_pairs.contains_key(&id)
             && !reduction.single_writes.has_declarator(declarator.node_id())
@@ -604,7 +608,7 @@ fn declaration_is_kept(
     ast: &Ast<'_>,
     decl: Decl,
     reduction: &Reduction,
-    unused: &IdSet<NodeId>,
+    flags: &NodeFlags,
 ) -> bool {
     match ast.decl_data(decl) {
         DeclData::Function(function) => function.id(ast).is_some_and(|binding| {
@@ -613,7 +617,7 @@ fn declaration_is_kept(
                 && !reduction.functions.contains(id)
                 && !reduction.removed.contains(id)
                 && !reduction.extracted.contains(id)
-                && !unused.contains(id)
+                && !flags.is_unused(id)
         }),
         DeclData::Class(class) => class.id(ast).is_some_and(|binding| {
             let id = binding.node_id();
@@ -621,10 +625,10 @@ fn declaration_is_kept(
                 && !reduction.classes.contains(id)
                 && !reduction.removed.contains(id)
                 && !reduction.extracted.contains(id)
-                && !unused.contains(id)
+                && !flags.is_unused(id)
         }),
         DeclData::VariableDeclaration(var_decl) => {
-            var_decl_is_kept(ast, var_decl, reduction, unused)
+            var_decl_is_kept(ast, var_decl, reduction, flags)
         }
         _ => false,
     }
@@ -636,7 +640,7 @@ fn may_inline_body(
     ast: &Ast<'_>,
     body: FunctionBody,
     reduction: &Reduction,
-    unused: &IdSet<NodeId>,
+    flags: &NodeFlags,
 ) -> bool {
     if !body.directives(ast).is_empty() {
         return false;
@@ -653,7 +657,7 @@ fn may_inline_body(
                 | StmtData::BreakStatement(_) => true,
                 StmtData::Declaration(decl) => {
                     reduction.unreachable.contains(stmt.node_id())
-                        || !declaration_is_kept(ast, decl, reduction, unused)
+                        || !declaration_is_kept(ast, decl, reduction, flags)
                 }
                 StmtData::TryStatement(_)
                 | StmtData::ThrowStatement(_)
@@ -667,7 +671,7 @@ fn may_inline_body(
                 }
             }
         }
-        _ => block_may_inline(ast, statements, reduction, unused),
+        _ => block_may_inline(ast, statements, reduction, flags),
     }
 }
 
@@ -678,7 +682,7 @@ fn block_may_inline(
     ast: &Ast<'_>,
     statements: SubRange<Stmt>,
     reduction: &Reduction,
-    unused: &IdSet<NodeId>,
+    flags: &NodeFlags,
 ) -> bool {
     let mut unconditional = true;
     let mut may_void = true;
@@ -689,7 +693,7 @@ fn block_may_inline(
             StmtData::Declaration(decl) => {
                 if unconditional
                     && !reduction.unreachable.contains(stmt.node_id())
-                    && declaration_is_kept(ast, decl, reduction, unused)
+                    && declaration_is_kept(ast, decl, reduction, flags)
                 {
                     return false;
                 }
@@ -1442,15 +1446,9 @@ impl Compressor {
                 self.candidates
                     .inline
                     .record_cloned_blocked(orig_id, new_id);
-                if self.candidates.pure_reads.contains(orig_id) {
-                    self.candidates.pure_reads.insert(new_id);
-                }
-                if self.candidates.local_references.contains(orig_id) {
-                    self.candidates.local_references.insert(new_id);
-                }
-                if self.candidates.collapse.is_stable(orig_id) {
-                    self.candidates.collapse.mark_stable(new_id);
-                }
+                self.candidates
+                    .flags
+                    .copy_expr_flags(orig_id, new_id, EXPR_CLONE_MOVABLE);
                 Expr::IdentifierReference(cloned)
             }
             ExprData::StringLiteral(literal) => {
@@ -1483,7 +1481,7 @@ impl Compressor {
         let argument = skip_parentheses(ast, argument);
         match ast.expr_data(argument) {
             ExprData::IdentifierReference(_) => {
-                self.candidates.collapse.is_stable(argument.node_id())
+                self.candidates.flags.is_collapse_stable(argument.node_id())
             }
             _ => is_constant(ast, argument),
         }

@@ -19,7 +19,7 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Expr, ExprData, GetSpan, LogicalOperator, NodeId, NodeKindData, Span, Stmt, SubRange,
+    Ast, Expr, ExprData, GetSpan, LogicalOperator, NodeKindData, Span, Stmt, SubRange,
     SwitchStatement, UnaryOperator, VariableKind,
 };
 
@@ -32,7 +32,7 @@ use super::{
     equiv, statements, undefined,
     value::skip_parentheses,
 };
-use crate::id_set::IdSet;
+use crate::node_flags::NodeFlags;
 
 /// The jump that a body ends with.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -874,7 +874,7 @@ fn jump_guard(
 pub(super) fn trim_trailing_empty_cases(
     ast: &mut Ast<'_>,
     statement: SwitchStatement,
-    local_references: &IdSet<NodeId>,
+    local_references: &NodeFlags,
     removed_reads: &mut RemovedReads,
 ) -> bool {
     let cases = statement.cases(ast);
@@ -1102,7 +1102,7 @@ pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) -> bool {
 pub(super) fn merge_switch_cases(
     ast: &mut Ast<'_>,
     node: Stmt,
-    local_references: &IdSet<NodeId>,
+    local_references: &NodeFlags,
     removed_reads: &mut RemovedReads,
 ) -> bool {
     let NodeKindData::SwitchStatement(statement) = ast.kind_data(node.node_id()) else {
