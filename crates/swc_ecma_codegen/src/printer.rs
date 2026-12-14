@@ -5797,24 +5797,44 @@ mod tests {
                 pow10 *= 10;
             }
 
-            for value in [
-                0.0,
-                0.5,
-                0.001,
-                0.0001,
-                1.5,
-                123.456,
-                999_999_999_000.0,
-                999_999_999_999.0,
-                999_999_999_999.5,
-                1_000_000_000_000.0,
-                1_000_000_000_001.0,
-                1e-7,
-                1e21,
-            ] {
-                let (fast, slow) = format_fast_and_slow(value, minify);
-                assert_eq!(fast, slow, "mismatch for {value} (minify={minify})");
-            }
+            let (fast, slow) = format_fast_and_slow(0.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(0.5, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(0.001, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(0.0001, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1.5, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(123.456, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(999_999_999_000.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(999_999_999_999.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(999_999_999_999.5, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1_000_000_000_000.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1_000_000_000_001.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1e-7, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1e21, minify);
+            assert_eq!(fast, slow);
         }
     }
 
