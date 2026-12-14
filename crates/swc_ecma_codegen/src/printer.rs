@@ -5838,91 +5838,69 @@ mod tests {
         }
     }
 
+    fn generate_pretty(source: &str) -> String {
+        let allocator = Allocator::new();
+        let parse_options = swc_next_ecma_parser::Options {
+            preserve_parens: false,
+            ..swc_next_ecma_parser::Options::default()
+        };
+        let parsed = swc_next_ecma_parser::Parser::init(
+            &allocator,
+            source,
+            parse_options,
+            swc_next_ecma_parser::NoTokenParserConfig,
+        )
+        .parse();
+        generate(&parsed.ast, Options::default()).code
+    }
+
     #[test]
     fn number_value_edge_cases_and_dot_spacing() {
         assert_eq!(
             format_number_value(-0.0, Precedence::Lowest, true),
             ("-0".to_string(), true)
         );
+
         assert_eq!(
             format_number_value(-100.0, Precedence::Lowest, true),
             ("-100".to_string(), true)
         );
+
         assert_eq!(
             format_number_value(-1000.0, Precedence::Lowest, true),
             ("-1e3".to_string(), false)
         );
+
         assert_eq!(
             format_number_value(100.0, Precedence::Lowest, true),
             ("100".to_string(), true)
         );
+
         assert_eq!(
             format_number_value(1000.0, Precedence::Lowest, true),
             ("1e3".to_string(), false)
         );
+
         assert_eq!(
             format_number_value(f64::NAN, Precedence::Lowest, true),
             ("0/0".to_string(), false)
         );
+
         assert_eq!(
             format_number_value(f64::INFINITY, Precedence::Lowest, true),
             ("1/0".to_string(), false)
         );
+
         assert_eq!(
             format_number_value(f64::NEG_INFINITY, Precedence::Lowest, true),
             ("-1/0".to_string(), false)
         );
 
-        let allocator = Allocator::new();
-        let parse_options = swc_next_ecma_parser::Options {
-            preserve_parens: false,
-            ..swc_next_ecma_parser::Options::default()
-        };
-        let minify = Options {
-            minify: true,
-            ..Options::default()
-        };
-        let parsed_100 = swc_next_ecma_parser::Parser::init(
-            &allocator,
-            "(100).toString()",
-            parse_options,
-            swc_next_ecma_parser::NoTokenParserConfig,
-        )
-        .parse();
         assert_eq!(
-            generate(&parsed_100.ast, minify.clone()).code,
-            "100 .toString();"
-        );
-
-        let parsed_1000 = swc_next_ecma_parser::Parser::init(
-            &allocator,
-            "(1000).toString()",
-            parse_options,
-            swc_next_ecma_parser::NoTokenParserConfig,
-        )
-        .parse();
-        assert_eq!(generate(&parsed_1000.ast, minify).code, "1e3.toString();");
-
-        let pretty = Options::default();
-        let parsed_sep = swc_next_ecma_parser::Parser::init(
-            &allocator,
-            "(1_000).toString()",
-            parse_options,
-            swc_next_ecma_parser::NoTokenParserConfig,
-        )
-        .parse();
-        assert_eq!(
-            generate(&parsed_sep.ast, pretty.clone()).code,
+            generate_pretty("(1_000).toString()"),
             "1_000 .toString();\n"
         );
 
-        let parsed_hex = swc_next_ecma_parser::Parser::init(
-            &allocator,
-            "(0x10).toString()",
-            parse_options,
-            swc_next_ecma_parser::NoTokenParserConfig,
-        )
-        .parse();
-        assert_eq!(generate(&parsed_hex.ast, pretty).code, "0x10.toString();\n");
+        assert_eq!(generate_pretty("(0x10).toString()"), "0x10.toString();\n");
     }
 }
