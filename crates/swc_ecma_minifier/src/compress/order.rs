@@ -149,6 +149,23 @@ impl TreeOrder {
         }
     }
 
+    /// The direct per-node slot slice (`0..node_count`). Entries with
+    /// `CONTAINER_BIT` unset store the leaf pre-order start directly.
+    #[inline]
+    pub(super) fn node_slots(&self) -> &[u32] {
+        &self.data[..self.node_count as usize]
+    }
+
+    /// Resolves a raw entry from [`Self::node_slots`] to its pre-order start.
+    #[inline]
+    pub(super) fn resolve_start(&self, raw: u32) -> u32 {
+        if raw & CONTAINER_BIT == 0 {
+            raw
+        } else {
+            self.container_start(raw)
+        }
+    }
+
     /// The pre-order start number of `node`, or `0` if unvisited.
     #[inline]
     pub(super) fn start(&self, node: NodeId) -> u32 {

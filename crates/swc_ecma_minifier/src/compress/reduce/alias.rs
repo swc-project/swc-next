@@ -586,7 +586,7 @@ impl Reduction {
         fn_idx: usize,
         surviving_uses: &[ReferenceId],
     ) -> bool {
-        let (_, _, params) = declarations.function_list[fn_idx];
+        let (_, _, _, params) = declarations.function_list[fn_idx];
         if params.rest() == Some(None) {
             return false;
         }

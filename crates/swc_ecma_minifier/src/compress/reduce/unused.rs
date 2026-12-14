@@ -953,9 +953,9 @@ pub(super) fn removable_kind(
         ) {
             return None;
         }
-        let function = declarations.function(symbol, declaration.node)?;
+        let (function, extent) = declarations.function_with_extent(symbol, declaration.node)?;
         return (scope.node != function.node_id()).then(|| RemovableKind::Trackable {
-            extent: context.order.extent(function.node_id()),
+            extent: extent.unwrap_or_else(|| context.order.extent(function.node_id())),
         });
     }
     if flags.contains(SymbolFlags::CLASS) {

@@ -463,25 +463,39 @@ impl MovedFunctionsInner {
             (uses[0], false)
         } else {
             let flags = symbol_data.flags;
-            let function = if flags.contains(SymbolFlags::FUNCTION)
+            let function_and_extent = if flags.contains(SymbolFlags::FUNCTION)
                 && !flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
             {
                 match resolved {
-                    KnownDecl::Function(function) => Some(function),
-                    KnownDecl::Lookup => declarations.function(symbol, declaration.node),
+                    KnownDecl::Function(function, extent) => Some((function, extent)),
+                    KnownDecl::Lookup => declarations
+                        .function_with_extent(symbol, declaration.node)
+                        .map(|(function, extent)| {
+                            (
+                                function,
+                                extent.unwrap_or_else(|| context.order.extent(function.node_id())),
+                            )
+                        }),
                     KnownDecl::Declarator(_) => None,
                 }
             } else {
                 None
             };
-            let Some(function) = function else {
+            let Some((function, extent)) = function_and_extent else {
                 moved.may_move.insert(symbol);
                 moved.pending.push((symbol, false));
                 return;
             };
-            match classify_function_uses(ast, context, symbol, declaration, function, uses, &|_| {
-                false
-            }) {
+            match classify_function_uses(
+                ast,
+                context,
+                symbol,
+                declaration,
+                function,
+                extent,
+                uses,
+                &|_| false,
+            ) {
                 LiveUses::One(use_id) => (use_id, false),
                 LiveUses::OneRecursive(use_id) => (use_id, true),
                 LiveUses::None => return,
@@ -696,7 +710,8 @@ impl MovedFunctionsInner {
             let candidates = without_carried_private_names(std::mem::take(&mut self.candidates));
             let candidates =
                 without_moved_await_operators(ast, context, &self.between_scopes, candidates);
-            let candidates = without_deep_moves(semantic, &self.functions, candidates);
+            let candidates =
+                without_deep_moves(semantic, context.scopes, &self.functions, candidates);
             if candidates.len() != prev_len && !self.candidate_functions.is_empty() {
                 self.candidate_functions.clear();
                 for candidate in &candidates {
@@ -795,9 +810,10 @@ impl MovedFunctionsInner {
                         }
                         None => {
                             state.shadow_ctx = Some(Box::new(ShadowContext::new(
-                                context.order,
-                                semantic,
+                                ast,
+                                context,
                                 &candidates,
+                                &self.between_scopes,
                             )));
                         }
                     }
@@ -1228,6 +1244,7 @@ const DEPTH_FINDING: u32 = u32::MAX - 1;
 /// each other's uses, which no code reaches.
 fn without_deep_moves(
     semantic: &Semantic<'_>,
+    scopes: &super::ScopeInfo,
     candidate_functions: &IdSet<NodeId>,
     candidates: Vec<Candidate>,
 ) -> Vec<Candidate> {
@@ -1240,7 +1257,7 @@ fn without_deep_moves(
     let mut fallback_start = None;
     for (index, candidate) in candidates.iter().enumerate() {
         let mut depth = 0u32;
-        let mut scope = Some(semantic.reference(candidate.use_id).scope);
+        let mut scope = scopes.enclosing_function(semantic.reference(candidate.use_id).scope);
         while let Some(id) = scope {
             let data = semantic.scope(id);
             if data.kind == ScopeKind::Function {
@@ -1254,7 +1271,9 @@ fn without_deep_moves(
                     break;
                 }
             }
-            scope = data.parent;
+            scope = data
+                .parent
+                .and_then(|parent| scopes.enclosing_function(parent));
         }
         if fallback_start.is_some() {
             break;
@@ -1285,6 +1304,7 @@ fn without_deep_moves(
         depths[start] = DEPTH_FINDING;
         if let Some(depth) = use_depth(
             semantic,
+            scopes,
             &candidates[start],
             candidate_functions,
             &functions,
@@ -1311,6 +1331,7 @@ fn without_deep_moves(
             depths[index] = DEPTH_FINDING;
             if let Some(depth) = use_depth(
                 semantic,
+                scopes,
                 &candidates[index],
                 candidate_functions,
                 &functions,
@@ -1343,6 +1364,7 @@ fn without_deep_moves(
 /// found does not count.
 fn use_depth(
     semantic: &Semantic<'_>,
+    scopes: &super::ScopeInfo,
     candidate: &Candidate,
     candidate_functions: &IdSet<NodeId>,
     functions: &FxHashMap<NodeId, Holders>,
@@ -1350,7 +1372,7 @@ fn use_depth(
     stack: &mut Vec<usize>,
 ) -> Option<u32> {
     let mut depth = 0;
-    let mut scope = Some(semantic.reference(candidate.use_id).scope);
+    let mut scope = scopes.enclosing_function(semantic.reference(candidate.use_id).scope);
     while let Some(id) = scope {
         let data = semantic.scope(id);
         if data.kind == ScopeKind::Function {
@@ -1378,7 +1400,9 @@ fn use_depth(
             }
             depth += 1;
         }
-        scope = data.parent;
+        scope = data
+            .parent
+            .and_then(|parent| scopes.enclosing_function(parent));
     }
     Some(depth)
 }
@@ -1539,15 +1563,18 @@ fn live_uses_with_count(
         return LiveUses::Many;
     }
     let declaration = semantic.declaration(symbol_data.declaration);
-    let Some(function) = declarations.function(symbol, declaration.node) else {
+    let Some((function, extent)) = declarations.function_with_extent(symbol, declaration.node)
+    else {
         return LiveUses::Many;
     };
+    let extent = extent.unwrap_or_else(|| context.order.extent(function.node_id()));
     classify_function_uses(
         ast,
         context,
         symbol,
         declaration,
         function,
+        extent,
         raw_uses,
         is_removed,
     )
@@ -1555,12 +1582,14 @@ fn live_uses_with_count(
 
 /// Classifies the live uses of a non-Annex-B `FunctionDeclaration` that has at
 /// least two live uses.
+#[expect(clippy::too_many_arguments)]
 fn classify_function_uses(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     symbol: SymbolId,
     declaration: Declaration,
     function: Function,
+    extent: Extent,
     raw_uses: &[ReferenceId],
     is_removed: &impl Fn(ReferenceId) -> bool,
 ) -> LiveUses {
@@ -1569,7 +1598,6 @@ fn classify_function_uses(
     if scope.kind != ScopeKind::Function || scope.node == function.node_id() {
         return LiveUses::Many;
     }
-    let extent = context.order.extent(function.node_id());
     let mut outside = None;
     let mut has_inside = false;
     for &id in raw_uses {
@@ -1577,7 +1605,9 @@ fn classify_function_uses(
             continue;
         }
         let reference = semantic.reference(id);
-        if extent.contains(context.order.extent(reference.node)) {
+        let inside = reference.scope != declaration.scope
+            && extent.contains_start(context.order.start(reference.node));
+        if inside {
             if reference.resolution() != NameResolution::Resolved(symbol)
                 || !reference.flags.is_read_only()
                 || ast.node_kind(reference.node) != NodeKind::IdentifierReference
@@ -1603,7 +1633,7 @@ fn classify_function_uses(
 /// `candidate_with_decl` to avoid redundant table lookups.
 #[derive(Clone, Copy)]
 enum KnownDecl {
-    Function(Function),
+    Function(Function, Extent),
     Declarator(Declarator),
     Lookup,
 }
@@ -1621,8 +1651,9 @@ fn match_function_like_decl(
     decl: FunctionLikeDecl,
 ) -> Option<(Symbol, Declaration, KnownDecl)> {
     let semantic = context.semantic;
+    debug_assert_eq!(semantic.declarations(symbol).len(), 1);
     match decl {
-        FunctionLikeDecl::Function(recorded, function) => {
+        FunctionLikeDecl::Function(recorded, function, extent) => {
             let symbol_data = semantic.symbol(symbol);
             if !symbol_data.flags.contains(SymbolFlags::FUNCTION)
                 || is_special_binding_name(ast, symbol_data)
@@ -1630,10 +1661,10 @@ fn match_function_like_decl(
                 return None;
             }
             let declaration = semantic.declaration(symbol_data.declaration);
-            (declaration.node == recorded && semantic.declarations(symbol).len() == 1).then_some((
+            (declaration.node == recorded).then_some((
                 symbol_data,
                 declaration,
-                KnownDecl::Function(function),
+                KnownDecl::Function(function, extent),
             ))
         }
         FunctionLikeDecl::FuncDeclarator(recorded, declarator) => {
@@ -1658,9 +1689,6 @@ fn match_function_like_decl(
             match_var_declarator(ast, context, symbol, recorded, declarator)
         }
         FunctionLikeDecl::Overflow => {
-            if semantic.declarations(symbol).len() != 1 {
-                return None;
-            }
             let symbol_data = semantic.symbol(symbol);
             may_name_function(ast, context, declarations, symbol, symbol_data).then(|| {
                 let declaration = semantic.declaration(symbol_data.declaration);
@@ -1692,7 +1720,7 @@ fn match_var_declarator(
         return None;
     }
     let declaration = semantic.declaration(symbol_data.declaration);
-    (declaration.node == recorded && semantic.declarations(symbol).len() == 1).then_some((
+    (declaration.node == recorded).then_some((
         symbol_data,
         declaration,
         KnownDecl::Declarator(declarator),
@@ -1806,6 +1834,7 @@ fn candidate_with_decl(
     }
     let ResolvedFunction {
         function,
+        extent,
         declarator,
         source,
         recursive_symbol,
@@ -1824,7 +1853,7 @@ fn candidate_with_decl(
         Ok(found) => found,
         Err(found) => return found,
     };
-    let extent = context.order.extent(function.node_id());
+    let extent = extent.unwrap_or_else(|| context.order.extent(function.node_id()));
     let use_extent = context.order.extent(reference.node);
     // A recursive call keeps the function's name.
     if extent.contains(use_extent) {
@@ -1855,7 +1884,7 @@ fn candidate_with_decl(
     }
     let callee = declarations.callees.contains(reference.node);
     let own_scope = semantic.scope_of(function.node_id());
-    let own_strict = own_scope.is_some_and(|scope| semantic.scope(scope).flags.strict);
+    let own_strict = own_scope.is_some_and(|scope| context.scopes.is_strict(scope));
     let is_recursive = recursive_symbol.is_some();
     // An arrow function shares `this`, `arguments`, and `super` with the
     // enclosing function. A function used as a value must stay in a
@@ -1895,33 +1924,35 @@ fn candidate_with_decl(
         _ => (None, false, Boundary::None),
     };
     let between_start = between_scopes.len();
-    if reference.scope != declaration.scope
-        && !scopes_between(
+    let mut crosses_class = false;
+    if reference.scope != declaration.scope {
+        let Some(crossed_class) = scopes_between(
             ast,
             semantic,
             reference.scope,
             declaration.scope,
             boundary,
             between_scopes,
-        )
-    {
-        between_scopes.truncate(between_start);
-        // `Boundary::Arrow` can cross arrow functions (including regular
-        // functions later rewritten to arrows), so keep it unconditionally
-        // blocked. `Boundary::None` never crosses any function, class, or
-        // static block, so staying nested inside another container preserves
-        // idempotency.
-        let container = (boundary == Boundary::None)
-            .then(|| super::reduce::enclosing_container(semantic, declaration.scope))
-            .flatten();
-        if is_recursive && callee && arrow_params.is_none() && !exposes {
-            return Found::NestedRecursive {
-                use_node: reference.node,
-                container,
-                waits_on_alias: source.is_some(),
-            };
-        }
-        return Found::Nested(reference.node, container);
+        ) else {
+            between_scopes.truncate(between_start);
+            // `Boundary::Arrow` can cross arrow functions (including regular
+            // functions later rewritten to arrows), so keep it unconditionally
+            // blocked. `Boundary::None` never crosses any function, class, or
+            // static block, so staying nested inside another container preserves
+            // idempotency.
+            let container = (boundary == Boundary::None)
+                .then(|| super::reduce::enclosing_container(semantic, declaration.scope))
+                .flatten();
+            if is_recursive && callee && arrow_params.is_none() && !exposes {
+                return Found::NestedRecursive {
+                    use_node: reference.node,
+                    container,
+                    waits_on_alias: source.is_some(),
+                };
+            }
+            return Found::Nested(reference.node, container);
+        };
+        crosses_class = crossed_class;
     }
     // `await` in the parameters of an arrow function is an operator when the
     // enclosing function is async.
@@ -1951,7 +1982,7 @@ fn candidate_with_decl(
         return Found::Never;
     }
     if let Some(own) = own_scope {
-        scopes_left(
+        crosses_class |= scopes_left(
             semantic,
             own,
             reference.scope,
@@ -1961,9 +1992,6 @@ fn candidate_with_decl(
     }
     // A private name resolves to the innermost class that declares it, so
     // the function must not move into another class.
-    let crosses_class = between_scopes[between_start..]
-        .iter()
-        .any(|&scope| semantic.scope(scope).kind == ScopeKind::Class);
     let private = declarations.has_private_name(extent);
     if crosses_class && private {
         between_scopes.truncate(between_start);
@@ -1994,7 +2022,7 @@ fn candidate_with_decl(
         }
     }
     // The function would become strict code.
-    if !own_strict && semantic.scope(reference.scope).flags.strict {
+    if !own_strict && context.scopes.is_strict(reference.scope) {
         between_scopes.truncate(between_start);
         return Found::Never;
     }
@@ -2251,6 +2279,7 @@ fn params_have_await(
 /// The function that a candidate binding resolves to.
 struct ResolvedFunction {
     function: Expr,
+    extent: Option<Extent>,
     declarator: Option<Declarator>,
     source: Option<SymbolId>,
     recursive_symbol: Option<SymbolId>,
@@ -2279,10 +2308,10 @@ fn function_of_resolved(
         if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
             return Err(Found::Never);
         }
-        let function = match known_decl {
-            KnownDecl::Function(function) => function,
+        let (function, extent) = match known_decl {
+            KnownDecl::Function(function, extent) => (function, Some(extent)),
             KnownDecl::Lookup => declarations
-                .function(symbol, declaration.node)
+                .function_with_extent(symbol, declaration.node)
                 .ok_or(Found::Never)?,
             KnownDecl::Declarator(_) => return Err(Found::Never),
         };
@@ -2296,6 +2325,7 @@ fn function_of_resolved(
         }
         return Ok(ResolvedFunction {
             function: Expr::Function(function),
+            extent,
             declarator: None,
             source: None,
             recursive_symbol: recursive.then_some(symbol),
@@ -2306,7 +2336,7 @@ fn function_of_resolved(
         KnownDecl::Lookup => declarations
             .statement(symbol, declaration.node)
             .ok_or(Found::Never)?,
-        KnownDecl::Function(_) => return Err(Found::Never),
+        KnownDecl::Function(_, _) => return Err(Found::Never),
     };
     let init = declarator.init.ok_or(Found::Never)?;
     // An anonymous function takes its name from the binding, which it loses
@@ -2341,6 +2371,7 @@ fn function_of_resolved(
     match ast.expr_data(init) {
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => Ok(ResolvedFunction {
             function: init,
+            extent: None,
             declarator,
             source: None,
             recursive_symbol: None,
@@ -2379,6 +2410,7 @@ fn function_of_resolved(
             )?;
             Ok(ResolvedFunction {
                 function: resolved.function,
+                extent: resolved.extent,
                 declarator,
                 source: Some(source),
                 recursive_symbol: resolved.recursive_symbol,
@@ -2482,8 +2514,8 @@ fn awaits_at(
 }
 
 /// Appends to `scopes` the scopes from `inner` up to `outer`, excluding
-/// `outer`, returning `false` when a scope is a boundary that the move may not
-/// cross.
+/// `outer`, returning `Some(crosses_class)` when every crossed scope is
+/// allowed by `boundary`, or `None` when blocked.
 fn scopes_between(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -2491,8 +2523,9 @@ fn scopes_between(
     outer: ScopeId,
     boundary: Boundary,
     scopes: &mut Vec<ScopeId>,
-) -> bool {
+) -> Option<bool> {
     let mut current = inner;
+    let mut crosses_class = false;
     while current != outer {
         let scope = semantic.scope(current);
         let allowed = match scope.kind {
@@ -2502,9 +2535,7 @@ fn scopes_between(
                 Boundary::Arrow => {
                     let function = match scope.kind {
                         ScopeKind::FunctionBody => {
-                            let Some(parent) = scope.parent else {
-                                return false;
-                            };
+                            let parent = scope.parent?;
                             semantic.scope(parent).node
                         }
                         _ => scope.node,
@@ -2513,37 +2544,39 @@ fn scopes_between(
                 }
                 Boundary::None => false,
             },
-            ScopeKind::Class | ScopeKind::StaticBlock => boundary == Boundary::Any,
+            ScopeKind::Class => {
+                crosses_class = true;
+                boundary == Boundary::Any
+            }
+            ScopeKind::StaticBlock => boundary == Boundary::Any,
             _ => false,
         };
         if !allowed {
-            return false;
+            return None;
         }
         scopes.push(current);
-        let Some(parent) = scope.parent else {
-            return false;
-        };
-        current = parent;
+        current = scope.parent?;
     }
-    true
+    Some(crosses_class)
 }
 
 /// Adds to `scopes` the scopes that hold `own` but not the scope
 /// `use_scope`, innermost first. A function that moves to the use leaves
 /// them, so it can no longer read their bindings. A `var` declarator in a
 /// block that declares `let`, `const`, or `class` holds a function in such
-/// a scope.
+/// a scope. Returns whether any left scope is a class scope.
 fn scopes_left(
     semantic: &Semantic<'_>,
     own: ScopeId,
     use_scope: ScopeId,
     declaration_scope: ScopeId,
     scopes: &mut Vec<ScopeId>,
-) {
+) -> bool {
     let mut current = semantic.scope(own).parent;
+    let mut crosses_class = false;
     while let Some(scope) = current {
         if scope == use_scope || scope == declaration_scope {
-            return;
+            return crosses_class;
         }
         let mut outer = Some(use_scope);
         while let Some(id) = outer
@@ -2552,15 +2585,22 @@ fn scopes_left(
             outer = semantic.scope(id).parent;
         }
         if outer.is_some() {
-            return;
+            return crosses_class;
+        }
+        let data = semantic.scope(scope);
+        if data.kind == ScopeKind::Class {
+            crosses_class = true;
         }
         scopes.push(scope);
-        current = semantic.scope(scope).parent;
+        current = data.parent;
     }
+    crosses_class
 }
 
 const UNBUILT_SCOPE: u32 = u32::MAX - 1;
 const EMPTY_SCOPE: u32 = u32::MAX;
+const UNSET_SYMBOL_SCOPE: u32 = u32::MAX - 1;
+const MULTI_SYMBOL_SCOPE: u32 = u32::MAX;
 const SMALL_SCOPE_LIMIT: usize = 16;
 
 /// Reusable state across repeated `MovedFunctions::decide` calls within one
@@ -2702,6 +2742,33 @@ impl<'a> ScopeEntry<'a> {
             UnslottedBindings::Map(map) => map.get(name)?.find_live(removed),
         }
     }
+
+    fn insert_unslotted(&mut self, name: &'a [u8], symbol: SymbolId) {
+        match &mut self.unslotted {
+            UnslottedBindings::Empty => {
+                self.unslotted = UnslottedBindings::One(name, ScopeBindings::One(symbol));
+            }
+            UnslottedBindings::One(existing_name, existing_bindings) => {
+                if *existing_name == name {
+                    existing_bindings.push(symbol);
+                } else {
+                    let prev = std::mem::replace(&mut self.unslotted, UnslottedBindings::Empty);
+                    let UnslottedBindings::One(existing_name, existing_bindings) = prev else {
+                        unreachable!();
+                    };
+                    let mut names = FxHashMap::default();
+                    names.insert(existing_name, existing_bindings);
+                    names.insert(name, ScopeBindings::One(symbol));
+                    self.unslotted = UnslottedBindings::Map(Box::new(names));
+                }
+            }
+            UnslottedBindings::Map(map) => {
+                map.entry(name)
+                    .and_modify(|bindings| bindings.push(symbol))
+                    .or_insert(ScopeBindings::One(symbol));
+            }
+        }
+    }
 }
 
 /// Lazily built cache of printed-name bindings for scopes traversed during
@@ -2737,6 +2804,151 @@ impl<'a> ScopeCache<'a> {
             slots: Vec::with_capacity(entry_cap * 4),
             name_to_slot: None,
         }
+    }
+
+    /// Batch-populates all unique scopes appearing in `candidates`'s
+    /// `between_scopes` AND builds a compact `SymbolId -> ScopeId::index()`
+    /// table in ONE sequential pass over `semantic.iter_declarations()`,
+    /// avoiding scattered `semantic.scope_maps` hash table chases.
+    #[inline(never)]
+    fn populate_from_declarations<'ast: 'a>(
+        &mut self,
+        ast: &Ast<'ast>,
+        semantic: &Semantic<'_>,
+        renames: &'a Renames,
+        candidates: &[Candidate],
+        between_scopes: &[ScopeId],
+    ) -> Vec<u32> {
+        let symbol_count = semantic.iter_symbols().len();
+        if ast.is_ts() || symbol_count == 0 {
+            return Vec::new();
+        }
+        let mut needed: Vec<ScopeId> = Vec::new();
+        for candidate in candidates {
+            for &scope in candidate.between(between_scopes) {
+                let idx = scope.index();
+                if idx >= self.index.len() {
+                    self.index.resize(idx + 1, UNBUILT_SCOPE);
+                }
+                if self.index[idx] != UNBUILT_SCOPE {
+                    continue;
+                }
+                let entry_idx = needed.len() as u32;
+                self.index[idx] = entry_idx;
+                needed.push(scope);
+            }
+        }
+        let needed_count = needed.len();
+        if needed_count < 128 || needed_count * 256 < symbol_count {
+            for scope in needed {
+                self.index[scope.index()] = UNBUILT_SCOPE;
+            }
+            return Vec::new();
+        }
+        let mut symbol_scope = vec![UNSET_SYMBOL_SCOPE; symbol_count];
+        let mut slot_counts = vec![0u32; needed_count];
+        let mut slotted_tmp: Vec<(u32, u32, SymbolId)> = Vec::with_capacity(needed_count * 4);
+        let mut unslotted_tmp: Vec<(u32, SymbolId)> = Vec::new();
+        let index_slice = &self.index;
+        let index_len = index_slice.len();
+        for entry in semantic.iter_declarations() {
+            let decl = entry.declaration;
+            let sym = decl.symbol;
+            let scope_u32 = decl.scope.index() as u32;
+            let prev = &mut symbol_scope[sym.index()];
+            let is_first = *prev == UNSET_SYMBOL_SCOPE;
+            if is_first {
+                *prev = scope_u32;
+            } else {
+                debug_assert!(*prev == MULTI_SYMBOL_SCOPE || *prev == scope_u32);
+                *prev = MULTI_SYMBOL_SCOPE;
+                // In JS (`!ast.is_ts()`), redeclarations of a symbol share its
+                // scope, so the symbol was already recorded on its first decl.
+                continue;
+            }
+            let s_idx = scope_u32 as usize;
+            if s_idx >= index_len {
+                continue;
+            }
+            let entry_idx = index_slice[s_idx];
+            if entry_idx == UNBUILT_SCOPE {
+                continue;
+            }
+            if let Some(slot) = renames.symbol_slot(sym) {
+                slot_counts[entry_idx as usize] += 1;
+                slotted_tmp.push((entry_idx, slot as u32, sym));
+            } else {
+                unslotted_tmp.push((entry_idx, sym));
+            }
+        }
+        self.entries.reserve(needed_count);
+        for _ in 0..needed_count {
+            self.entries.push(ScopeEntry {
+                slot_mask: [0u64; 2],
+                len_mask: 0,
+                unslotted_len_mask: 0,
+                slot_start: 0,
+                slot_len: 0,
+                has_high_slot: false,
+                sorted: true,
+                unslotted: UnslottedBindings::Empty,
+            });
+        }
+        if !unslotted_tmp.is_empty() {
+            let has_renames = !renames.names.is_empty();
+            for (entry_idx, symbol) in unslotted_tmp {
+                let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
+                let len_bit = 1u64 << original.len().min(63);
+                if has_renames {
+                    let lookup = self
+                        .name_to_slot
+                        .get_or_insert_with(|| Box::new(RenameLookup::new(ast, renames)));
+                    if (lookup.len_mask & len_bit) != 0
+                        && let Some(&slot) = lookup.map.get(original)
+                    {
+                        slot_counts[entry_idx as usize] += 1;
+                        slotted_tmp.push((entry_idx, slot, symbol));
+                        continue;
+                    }
+                }
+                let entry = &mut self.entries[entry_idx as usize];
+                entry.len_mask |= len_bit;
+                entry.unslotted_len_mask |= len_bit;
+                entry.insert_unslotted(original, symbol);
+            }
+        }
+        let mut total_slotted = 0usize;
+        for (i, slot_count) in slot_counts.iter_mut().enumerate() {
+            let count = *slot_count;
+            let entry = &mut self.entries[i];
+            entry.slot_start = total_slotted as u32;
+            entry.slot_len = count;
+            entry.sorted = (count as usize) <= SMALL_SCOPE_LIMIT;
+            *slot_count = total_slotted as u32;
+            total_slotted += count as usize;
+        }
+        let mut write_pos = slot_counts;
+        self.slots
+            .resize(total_slotted, (0, SymbolId::from_usize(0)));
+        for (entry_idx, slot, symbol) in slotted_tmp {
+            let entry = &mut self.entries[entry_idx as usize];
+            if slot < 128 {
+                entry.slot_mask[(slot >> 6) as usize] |= 1u64 << (slot & 63);
+            } else {
+                entry.has_high_slot = true;
+            }
+            entry.len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
+            let pos = write_pos[entry_idx as usize] as usize;
+            write_pos[entry_idx as usize] = (pos + 1) as u32;
+            self.slots[pos] = (slot, symbol);
+        }
+        for (i, scope) in needed.into_iter().enumerate() {
+            let entry = &self.entries[i];
+            if entry.slot_len == 0 && matches!(entry.unslotted, UnslottedBindings::Empty) {
+                self.index[scope.index()] = EMPTY_SCOPE;
+            }
+        }
+        symbol_scope
     }
 
     #[cold]
@@ -2795,7 +3007,26 @@ impl<'a> ScopeCache<'a> {
         }
     }
 
+    #[inline]
     fn get_or_insert<'ast: 'a>(
+        &mut self,
+        ast: &Ast<'ast>,
+        semantic: &Semantic<'_>,
+        renames: &'a Renames,
+        scope: ScopeId,
+    ) -> Option<u32> {
+        let idx = scope.index();
+        if let Some(&slot) = self.index.get(idx)
+            && slot != UNBUILT_SCOPE
+        {
+            return (slot != EMPTY_SCOPE).then_some(slot);
+        }
+        self.build_scope(ast, semantic, renames, scope)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn build_scope<'ast: 'a>(
         &mut self,
         ast: &Ast<'ast>,
         semantic: &Semantic<'_>,
@@ -2805,10 +3036,6 @@ impl<'a> ScopeCache<'a> {
         let idx = scope.index();
         if idx >= self.index.len() {
             self.index.resize(idx + 1, UNBUILT_SCOPE);
-        }
-        let slot = self.index[idx];
-        if slot != UNBUILT_SCOPE {
-            return (slot != EMPTY_SCOPE).then_some(slot);
         }
         let mut slot_mask = [0u64; 2];
         let mut has_high_slot = false;
@@ -2944,21 +3171,40 @@ impl SortedReferences {
     fn new(order: &super::order::TreeOrder, semantic: &Semantic<'_>) -> Self {
         let count = semantic.iter_references().size_hint().1.unwrap_or(0);
         let mut starts = Vec::with_capacity(count);
+        let mut blocks = Vec::with_capacity((count >> REF_BLOCK_SHIFT) + 1);
+        let node_slots = order.node_slots();
         let mut in_order = true;
         let mut prev = 0;
         for entry in semantic.iter_references() {
-            let start = order.start(entry.reference.node);
-            if start < prev || entry.id.index() != starts.len() {
+            let raw = node_slots
+                .get(entry.reference.node.index())
+                .copied()
+                .unwrap_or(0);
+            let start = order.resolve_start(raw);
+            let idx = starts.len();
+            if start < prev || entry.id.index() != idx {
                 in_order = false;
                 break;
+            }
+            if idx & (REF_BLOCK_SIZE - 1) == 0 {
+                blocks.push(start);
             }
             prev = start;
             starts.push(start);
         }
         if in_order {
-            let blocks = starts.iter().step_by(REF_BLOCK_SIZE).copied().collect();
             return Self::InOrder { starts, blocks };
         }
+        Self::build_sorted(order, semantic, count)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn build_sorted(
+        order: &super::order::TreeOrder,
+        semantic: &Semantic<'_>,
+        count: usize,
+    ) -> Self {
         let mut refs = Vec::with_capacity(count);
         for entry in semantic.iter_references() {
             refs.push((order.start(entry.reference.node), entry.id));
@@ -3044,6 +3290,10 @@ impl SortedReferences {
 struct ShadowContext<'a> {
     /// All references, by tree position.
     references: SortedReferences,
+    /// Compact `SymbolId -> ScopeId::index()` for single-declaration symbols
+    /// (or `MULTI_SYMBOL_SCOPE`), populated alongside `ScopeCache` when batch
+    /// scope population runs.
+    symbol_scope: Vec<u32>,
     /// `(use_extent.start, candidate_index)` sorted by `use_extent.start`.
     by_use: Vec<(u32, usize)>,
     /// The `visit_stamp` that last visited each candidate.
@@ -3056,12 +3306,15 @@ struct ShadowContext<'a> {
 }
 
 impl<'a> ShadowContext<'a> {
-    fn new(
-        order: &super::order::TreeOrder,
-        semantic: &Semantic<'_>,
+    #[inline(never)]
+    fn new<'ast: 'a>(
+        ast: &Ast<'ast>,
+        context: &Context<'a, 'ast>,
         candidates: &[Candidate],
+        between_scopes: &[ScopeId],
     ) -> Self {
-        let references = SortedReferences::new(order, semantic);
+        let semantic = context.semantic;
+        let references = SortedReferences::new(context.order, semantic);
         let mut by_use: Vec<(u32, usize)> = candidates
             .iter()
             .enumerate()
@@ -3073,15 +3326,24 @@ impl<'a> ShadowContext<'a> {
         } else {
             0
         };
+        let mut scopes = ScopeCache::new(scope_count, candidates.len());
+        let symbol_scope = scopes.populate_from_declarations(
+            ast,
+            semantic,
+            context.renames,
+            candidates,
+            between_scopes,
+        );
         Self {
             references,
+            symbol_scope,
             by_use,
             visited: vec![0; candidates.len()],
             visit_stamp: 0,
             stack: Vec::new(),
             extents: Vec::new(),
             between_maps: Vec::new(),
-            scopes: ScopeCache::new(scope_count, candidates.len()),
+            scopes,
         }
     }
 
@@ -3240,6 +3502,7 @@ impl<'a> ShadowContext<'a> {
                 self.collect_extents(candidates, candidate.extent, candidate.own_scope, &moves);
             }
             let references = &self.references;
+            let symbol_scope = &self.symbol_scope;
             let extents = &self.extents;
             let between_maps = &self.between_maps;
             let scope_entries = &mut self.scopes.entries;
@@ -3249,6 +3512,8 @@ impl<'a> ShadowContext<'a> {
             // Extents are visited in the same order in each round.
             let first_extent = resume.map_or(0, |shadow| shadow.extent);
             let single_extent = extents.len() == 1;
+            let candidate_scope_u32 = candidate.scope.index() as u32;
+            let root_fn_symbol = candidate.declarator.is_none().then_some(candidate.symbol);
             let found = extents[first_extent..].iter().enumerate().find_map(
                 |(offset, &(extent, extent_scope, _))| {
                     let extent_index = first_extent + offset;
@@ -3256,6 +3521,7 @@ impl<'a> ShadowContext<'a> {
                         Some(shadow) if shadow.extent == extent_index => shadow.reference,
                         _ => references.partition_start(extent.start),
                     };
+                    let extent_scope_u32 = extent_scope.map(|s| s.index() as u32);
                     // Small L1-resident direct-mapped cache of symbols already
                     // proved local to `extent`.
                     let mut local_syms = [u32::MAX; 16];
@@ -3297,30 +3563,42 @@ impl<'a> ShadowContext<'a> {
                         // within `extent`, then `extent` contains both the
                         // declarations and `reference`, so it is never shadowed.
                         if let Some(symbol) = reference.symbol {
-                            let mut decls = semantic.declarations(symbol);
-                            let is_local = if decls.len() == 1 {
-                                let decl = decls.next().unwrap();
-                                if decl.scope == reference.scope || Some(decl.scope) == extent_scope
+                            let sym_u32 = symbol.index() as u32;
+                            let mut resolved_locality = false;
+                            if let Some(&decl_scope) = symbol_scope.get(sym_u32 as usize) {
+                                if decl_scope == reference.scope.index() as u32
+                                    || Some(decl_scope) == extent_scope_u32
                                 {
-                                    debug_assert!(extent.contains(order.extent(decl.node)));
-                                    true
-                                } else {
-                                    extent.contains(order.extent(decl.node))
+                                    debug_assert!(
+                                        semantic
+                                            .declarations(symbol)
+                                            .all(|decl| extent.contains(order.extent(decl.node)))
+                                    );
+                                    local_syms[(sym_u32 & 15) as usize] = sym_u32;
+                                    return None;
                                 }
-                            } else {
-                                decls.all(|decl| {
-                                    if decl.scope == reference.scope
-                                        || Some(decl.scope) == extent_scope
-                                    {
-                                        debug_assert!(extent.contains(order.extent(decl.node)));
-                                        true
-                                    } else {
-                                        extent.contains(order.extent(decl.node))
-                                    }
-                                })
-                            };
-                            if is_local {
-                                let sym_u32 = symbol.index() as u32;
+                                if single_extent
+                                    && decl_scope == candidate_scope_u32
+                                    && Some(symbol) != root_fn_symbol
+                                {
+                                    debug_assert!(
+                                        !semantic
+                                            .declarations(symbol)
+                                            .all(|decl| extent.contains(order.extent(decl.node)))
+                                    );
+                                    resolved_locality = true;
+                                }
+                            }
+                            if !resolved_locality
+                                && is_local_symbol_fallback(
+                                    semantic,
+                                    order,
+                                    symbol,
+                                    reference.scope,
+                                    extent_scope,
+                                    extent,
+                                )
+                            {
                                 local_syms[(sym_u32 & 15) as usize] = sym_u32;
                                 return None;
                             }
@@ -3392,6 +3670,36 @@ impl<'a> ShadowContext<'a> {
             }
         }
         (unshadowed, still_shadowed)
+    }
+}
+
+#[inline(never)]
+fn is_local_symbol_fallback(
+    semantic: &Semantic<'_>,
+    order: &super::order::TreeOrder,
+    symbol: SymbolId,
+    ref_scope: ScopeId,
+    extent_scope: Option<ScopeId>,
+    extent: Extent,
+) -> bool {
+    let mut decls = semantic.declarations(symbol);
+    if decls.len() == 1 {
+        let decl = decls.next().unwrap();
+        if decl.scope == ref_scope || Some(decl.scope) == extent_scope {
+            debug_assert!(extent.contains(order.extent(decl.node)));
+            true
+        } else {
+            extent.contains(order.extent(decl.node))
+        }
+    } else {
+        decls.all(|decl| {
+            if decl.scope == ref_scope || Some(decl.scope) == extent_scope {
+                debug_assert!(extent.contains(order.extent(decl.node)));
+                true
+            } else {
+                extent.contains(order.extent(decl.node))
+            }
+        })
     }
 }
 

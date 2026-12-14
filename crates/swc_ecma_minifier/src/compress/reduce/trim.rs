@@ -138,7 +138,7 @@ impl TrimState {
             declarations
                 .function_list
                 .iter()
-                .map(|&(_, _, params)| TrimFunction {
+                .map(|&(_, _, _, params)| TrimFunction {
                     params,
                     needed: params.len() as u32,
                     // A rest parameter that is not a name takes every argument.
@@ -234,7 +234,7 @@ impl TrimState {
         let mut any_wanted = false;
         let has_seq = !declarations.sequence_callee_calls.is_empty();
         for &(index, _) in decreased {
-            let (name, Some(_), _) = declarations.function_list[index] else {
+            let (name, Some(_), _, _) = declarations.function_list[index] else {
                 continue;
             };
             let Some(symbol) = semantic.symbol_of(name) else {
@@ -304,7 +304,7 @@ impl TrimState {
         index: usize,
     ) -> TrimEligible {
         let semantic = context.semantic;
-        let (name, Some(function), _) = declarations.function_list[index] else {
+        let (name, Some(function), _, _) = declarations.function_list[index] else {
             return TrimEligible::No;
         };
         let Some(symbol) = semantic.symbol_of(name) else {
@@ -382,11 +382,11 @@ impl Reduction {
                 .and_then(|id| semantic.reference(id).symbol)
                 .and_then(|symbol| declarations.function_index(symbol))
                 .map(|index| declarations.function_list[index])
-                .filter(|(_, declared, _)| {
+                .filter(|(_, declared, _, _)| {
                     declared.is_some_and(|declared| declared.node_id() == function.node_id())
                 });
             let recursive = self.moved.is_recursive(function.node_id());
-            if let Some((_, _, params)) = declared {
+            if let Some((_, _, _, params)) = declared {
                 if arguments > 0 || params.len() > 0 || params.has_rest() {
                     moved.declared.push(parameters::Iife::moved(
                         call,

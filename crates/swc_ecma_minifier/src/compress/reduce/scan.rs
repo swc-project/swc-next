@@ -62,6 +62,7 @@ const SCAN_CALLEES: u32 = 1 << 14;
 const SCAN_EQ_BINARIES: u32 = 1 << 15;
 const SCAN_DIRECTIVES: u32 = 1 << 16;
 const SCAN_GENERATORS: u32 = 1 << 17;
+const SCAN_HAS_DEFINES: u32 = 1 << 18;
 
 /// Whether a statement can cause `always_jumps` to return `true`.
 const JUMP_NONE: u8 = 0;
@@ -130,6 +131,89 @@ fn unwrap_parens(ast: &Ast<'_>, expr: Expr) -> Expr {
         skip_parentheses(ast, expr)
     } else {
         expr
+    }
+}
+
+/// Conservative syntactic check for whether `inline::folded` can fold `expr` to
+/// a constant value (either via `Value::of` or `context.globals`).
+fn may_fold_to_constant(ast: &Ast<'_>, expr: Expr, has_defines: bool, depth: u8) -> bool {
+    if depth >= 16 {
+        return true;
+    }
+    let expr = unwrap_parens(ast, expr);
+    match ast.expr_data(expr) {
+        ExprData::StringLiteral(_)
+        | ExprData::NumericLiteral(_)
+        | ExprData::BigIntLiteral(_)
+        | ExprData::BooleanLiteral(_)
+        | ExprData::NullLiteral(_) => true,
+        ExprData::UnaryExpression(_)
+        | ExprData::BinaryExpression(_)
+        | ExprData::TemplateLiteral(_) => Value::of(ast, expr).is_some(),
+        ExprData::IdentifierReference(ident) => {
+            if has_defines {
+                return true;
+            }
+            let name = ident.name(ast);
+            matches!(name.len(), 3 | 8 | 9)
+                && matches!(ast.get_utf8(name), "NaN" | "Infinity" | "undefined")
+        }
+        ExprData::MemberExpression(_) => has_defines,
+        ExprData::LogicalExpression(logical) => {
+            may_fold_to_constant(ast, logical.left(ast), has_defines, depth + 1)
+        }
+        ExprData::ConditionalExpression(conditional) => {
+            may_fold_to_constant(ast, conditional.test(ast), has_defines, depth + 1)
+                && (may_fold_to_constant(ast, conditional.consequent(ast), has_defines, depth + 1)
+                    || may_fold_to_constant(
+                        ast,
+                        conditional.alternate(ast),
+                        has_defines,
+                        depth + 1,
+                    ))
+        }
+        _ => false,
+    }
+}
+
+/// Conservative syntactic check for whether `inline::folded` can fold `expr` to
+/// a `Function`, `ArrowFunctionExpression`, or `IdentifierReference`.
+#[inline(never)]
+fn may_fold_to_function_or_ident(ast: &Ast<'_>, expr: Expr, has_defines: bool, depth: u8) -> bool {
+    if depth >= 16 {
+        return true;
+    }
+    let expr = unwrap_parens(ast, expr);
+    match ast.expr_data(expr) {
+        ExprData::Function(_)
+        | ExprData::ArrowFunctionExpression(_)
+        | ExprData::IdentifierReference(_) => true,
+        ExprData::LogicalExpression(logical) => {
+            let left = logical.left(ast);
+            may_fold_to_constant(ast, left, has_defines, depth + 1)
+                && (may_fold_to_function_or_ident(ast, left, has_defines, depth + 1)
+                    || may_fold_to_function_or_ident(
+                        ast,
+                        logical.right(ast),
+                        has_defines,
+                        depth + 1,
+                    ))
+        }
+        ExprData::ConditionalExpression(conditional) => {
+            may_fold_to_constant(ast, conditional.test(ast), has_defines, depth + 1)
+                && (may_fold_to_function_or_ident(
+                    ast,
+                    conditional.consequent(ast),
+                    has_defines,
+                    depth + 1,
+                ) || may_fold_to_function_or_ident(
+                    ast,
+                    conditional.alternate(ast),
+                    has_defines,
+                    depth + 1,
+                ))
+        }
+        _ => false,
     }
 }
 
@@ -1278,6 +1362,7 @@ impl Scan<'_, '_> {
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
         self.record_parameters_end(function.node_id(), params_extent, false);
+        let extent = self.order.finish(function.node_id(), start);
         if let Some((binding, params)) = declared {
             if self.flag(SCAN_INLINE)
                 && !is_async
@@ -1332,10 +1417,10 @@ impl Scan<'_, '_> {
                 self.semantic.symbol_of(binding),
                 binding,
                 function,
+                extent,
                 params,
             );
         }
-        self.order.finish(function.node_id(), start);
     }
 
     fn walk_arrow_function_expression(&mut self, arrow: ArrowFunctionExpression) {
@@ -1513,9 +1598,19 @@ impl Scan<'_, '_> {
                     ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
                         declarator_tag = DECL_TAG_FUNC_DECLARATOR;
                     }
-                    ExprData::IdentifierReference(_)
-                    | ExprData::LogicalExpression(_)
-                    | ExprData::ConditionalExpression(_) => {
+                    ExprData::IdentifierReference(_) if self.flag(SCAN_REDUCE_FUNCS) => {
+                        declarator_tag = DECL_TAG_MAYBE_FUNC_DECLARATOR;
+                    }
+                    ExprData::LogicalExpression(_) | ExprData::ConditionalExpression(_)
+                        if self.flag(SCAN_REDUCE_FUNCS)
+                            && self.flag(SCAN_BRANCHES)
+                            && may_fold_to_function_or_ident(
+                                ast,
+                                unwrapped,
+                                self.flag(SCAN_HAS_DEFINES),
+                                0,
+                            ) =>
+                    {
                         declarator_tag = DECL_TAG_MAYBE_FUNC_DECLARATOR;
                     }
                     _ => {}
@@ -2228,6 +2323,9 @@ impl Declarations {
         }
         if options.reduce_vars && options.evaluate {
             flags |= SCAN_EQ_BINARIES;
+        }
+        if !options.defines.is_empty() {
+            flags |= SCAN_HAS_DEFINES;
         }
         let mut scan = Scan {
             ast,

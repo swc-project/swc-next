@@ -2005,6 +2005,11 @@ impl ScopeInfo {
     }
 
     #[inline]
+    pub(super) fn is_strict(&self, scope: ScopeId) -> bool {
+        self.entries[scope.index()].flags & SCOPE_STRICT != 0
+    }
+
+    #[inline]
     pub(super) fn is_global(&self, scope: ScopeId) -> bool {
         self.entries[scope.index()].flags & SCOPE_GLOBAL != 0
     }

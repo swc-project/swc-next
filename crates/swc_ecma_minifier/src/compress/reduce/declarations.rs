@@ -42,7 +42,7 @@ pub(super) const DECL_TAG_FUNCTION: u32 = 5 << 29;
 /// Single-symbol declaration entry that may name a movable function.
 #[derive(Clone, Copy)]
 pub(in crate::compress) enum FunctionLikeDecl {
-    Function(NodeId, Function),
+    Function(NodeId, Function, Extent),
     FuncDeclarator(NodeId, Declarator),
     Declarator(NodeId, Declarator),
     Overflow,
@@ -131,10 +131,10 @@ pub(in crate::compress) struct Declarations {
     pub(super) symbol_decls: Vec<u32>,
     /// Single-symbol declarators, referenced by `symbol_decls`.
     pub(super) declarator_list: Vec<(SymbolId, NodeId, Declarator)>,
-    /// Single-symbol function declarations with their parameters, referenced
-    /// by `symbol_decls`. Entries spilled into `overflow_functions` become
-    /// `None`.
-    pub(super) function_list: Vec<(NodeId, Option<Function>, parameters::ParamList)>,
+    /// Single-symbol function declarations with their tree extents and
+    /// parameters, referenced by `symbol_decls`. Entries spilled into
+    /// `overflow_functions` become `None`.
+    pub(super) function_list: Vec<(NodeId, Option<Function>, Extent, parameters::ParamList)>,
     /// Function declarations with simple parameters and an empty or
     /// single-`return` body (without directives, async, or generator),
     /// collected during `scan` for `Reduction::collect_wrapper_candidates`.
@@ -427,7 +427,7 @@ impl Declarations {
                 record(&mut self.overflow_declarators, binding, decl);
             }
             DECL_TAG_FUNCTION => {
-                let (binding, function, _) = &mut self.function_list[idx];
+                let (binding, function, _, _) = &mut self.function_list[idx];
                 if let Some(function) = function.take() {
                     record(&mut self.overflow_functions, *binding, function);
                 }
@@ -476,6 +476,7 @@ impl Declarations {
         symbol: Option<SymbolId>,
         binding: NodeId,
         function: Function,
+        extent: Extent,
         params: parameters::ParamList,
     ) {
         let Some(symbol) = symbol else {
@@ -490,7 +491,8 @@ impl Declarations {
         if slot == DECL_EMPTY {
             let idx = self.function_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
-            self.function_list.push((binding, Some(function), params));
+            self.function_list
+                .push((binding, Some(function), extent, params));
             self.symbol_decls[symbol_idx] = DECL_TAG_FUNCTION | idx;
         } else {
             if slot != DECL_OVERFLOW {
@@ -560,11 +562,44 @@ impl Declarations {
             .copied()
             .unwrap_or(DECL_EMPTY);
         if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
-            let (recorded, function, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
+            let (recorded, function, _, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
             return (recorded == binding).then_some(function).flatten();
         }
         if raw == DECL_OVERFLOW {
             return self.overflow_functions.get(&binding).copied().flatten();
+        }
+        None
+    }
+
+    /// Returns `(function, Some(extent))` for a single-symbol function
+    /// declaration, or `(function, None)` when it spilled into
+    /// `overflow_functions`.
+    #[inline]
+    pub(in crate::compress) fn function_with_extent(
+        &self,
+        symbol: SymbolId,
+        binding: NodeId,
+    ) -> Option<(Function, Option<Extent>)> {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
+            let (recorded, function, extent, _) =
+                self.function_list[(raw & DECL_INDEX_MASK) as usize];
+            return (recorded == binding)
+                .then_some(function)
+                .flatten()
+                .map(|function| (function, Some(extent)));
+        }
+        if raw == DECL_OVERFLOW {
+            return self
+                .overflow_functions
+                .get(&binding)
+                .copied()
+                .flatten()
+                .map(|function| (function, None));
         }
         None
     }
@@ -865,8 +900,9 @@ impl Declarations {
     ) -> Option<FunctionLikeDecl> {
         let decl = match raw & DECL_TAG_MASK {
             DECL_TAG_FUNCTION => {
-                let (binding, function, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
-                FunctionLikeDecl::Function(binding, function?)
+                let (binding, function, extent, _) =
+                    self.function_list[(raw & DECL_INDEX_MASK) as usize];
+                FunctionLikeDecl::Function(binding, function?, extent)
             }
             DECL_TAG_FUNC_DECLARATOR => {
                 let (_, binding, declarator) =
