@@ -12,7 +12,7 @@ use crate::{
     BindingIterator, Declaration, DeclarationId, DeclarationIdIterator, DeclarationIterator,
     NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ScopeIterator, ScopeMap,
     Semantic, Symbol, SymbolFlags, SymbolIterator,
-    binder::SymbolLinks,
+    binder::{ReferenceTable, SymbolLinks},
     scope::{Scope, ScopeFlags, ScopeKind, ScopeTree},
 };
 
@@ -26,7 +26,7 @@ pub struct ScopeModel<'a> {
     scopes: ScopeTree<'a>,
     symbols: ArenaIndexVec<'a, SymbolId, Symbol>,
     symbol_links: SymbolLinks<'a>,
-    references: ArenaIndexVec<'a, ReferenceId, Reference>,
+    references: ReferenceTable<'a>,
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     redeclarations: Redeclarations<'a>,
     redeclared: ArenaVec<'a, u64>,
@@ -87,9 +87,9 @@ impl<'a> ScopeModel<'a> {
     }
 
     /// The reference with the given id.
-    #[inline]
+    #[inline(always)]
     pub fn reference(&self, id: ReferenceId) -> Reference {
-        self.references[id]
+        self.references.get(id)
     }
 
     /// The declaration with the given id.
@@ -220,7 +220,8 @@ impl<'a> ScopeModel<'a> {
     #[inline]
     pub fn iter_references(&self) -> ReferenceIterator<'_> {
         ReferenceIterator {
-            references: &self.references,
+            hot: self.references.hot_slice(),
+            names: self.references.name_slice(),
             node_semantic: Some(&self.node_semantic),
             index: 0,
         }
@@ -339,8 +340,7 @@ impl<'a> ScopeModel<'a> {
             self.reference_of(node).is_none(),
             "reference already registered"
         );
-        let id = self.references.next_idx();
-        self.references.push(reference);
+        let id = self.references.push_reference(reference);
         debug_assert!(self.node_semantic[node].is_none());
         self.node_semantic[node] = NodeSemanticId::from_reference(id);
         if let Some(symbol) = target {
@@ -473,7 +473,7 @@ impl ScopeModel<'_> {
     pub fn move_reference_to_scope(&mut self, reference: ReferenceId, from: ScopeId, to: ScopeId) {
         debug_assert!(self.scope(from).active && self.scope(to).active);
         debug_assert_eq!(self.reference(reference).scope, from);
-        self.references[reference].scope = to;
+        self.references.hot_mut(reference).scope = to;
     }
 
     /// Change an active non-root scope's parent while preserving its owner and internal identities.

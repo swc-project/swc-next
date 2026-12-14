@@ -115,7 +115,7 @@ impl<'a> SymbolTracker<'a> {
                     if entry.type_only {
                         continue;
                     }
-                    let name = self.references[alias.local_reference].name;
+                    let name = *self.references.name(alias.local_reference);
                     issues.push(TsNamespaceExportAliasIssue::Missing {
                         name,
                         node: alias.node,
@@ -123,7 +123,7 @@ impl<'a> SymbolTracker<'a> {
                     continue;
                 }
                 TsExportAliasResolution::NonLocal => {
-                    let name = self.references[alias.local_reference].name;
+                    let name = *self.references.name(alias.local_reference);
                     issues.push(TsNamespaceExportAliasIssue::NonLocal {
                         name,
                         node: alias.node,
@@ -199,7 +199,7 @@ impl<'a> SymbolTracker<'a> {
                         continue;
                     }
                     let alias_name = self.symbols[alias.alias].name;
-                    let alias_scope = self.references[alias.root_reference].scope;
+                    let alias_scope = self.references.hot(alias.root_reference).scope;
                     let body_member = scope_views
                         .as_ref()
                         .and_then(|scope_views| {
@@ -259,7 +259,7 @@ impl<'a> SymbolTracker<'a> {
             }
         }
         for reference in erased_targets {
-            let reference = &mut self.references[reference];
+            let reference = self.references.hot_mut(reference);
             reference.flags = reference.flags.no_access();
         }
         let ts = self.ts_mut();
@@ -341,7 +341,8 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
                                     ref mut public,
                                 } = target.target
                                 {
-                                    let reference = self.tracker.references[alias.local_reference];
+                                    let reference =
+                                        self.tracker.references.get(alias.local_reference);
                                     let name = self.tree.get_utf8(reference.name).as_bytes();
                                     if let Some(exported) =
                                         self.tracker.ts_exported_value(lexical, name)
@@ -371,7 +372,7 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
     ) -> ControlFlow<usize, TsNamespaceExportAliasLookup<'a>> {
         let ts = self.tracker.ts();
         let alias = ts.pending_namespace_export_aliases[index];
-        let reference = self.tracker.references[alias.local_reference];
+        let reference = self.tracker.references.get(alias.local_reference);
         // Export specifiers select a name across all declaration spaces.
         debug_assert_eq!(reference.flags.space, ReferenceSpace::Any);
         let name = self.tree.get_utf8(reference.name).as_bytes();
@@ -882,7 +883,7 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
         else {
             return ControlFlow::Continue(None);
         };
-        let scope = self.tracker.references[target.root_reference].scope;
+        let scope = self.tracker.references.hot(target.root_reference).scope;
         self.resolve_type_name(scope, name)
     }
 
