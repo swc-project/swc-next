@@ -27,7 +27,8 @@ use swc_next_ecma_ast::{
     SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
-    Declaration, NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
+    Declaration, ReferenceId, Semantic, Symbol, SymbolFlags,
+    scope::{ScopeFlags, ScopeKind},
 };
 
 use super::{
@@ -232,7 +233,7 @@ impl Reduction {
                 continue;
             };
             let mut matched_unused = false;
-            for symbol in semantic.reference_candidates(id) {
+            if let Some(symbol) = semantic.reference(id).symbol {
                 if !var_statements.contains(symbol) {
                     continue;
                 }
@@ -267,11 +268,11 @@ impl Reduction {
         for &(node, assignment) in &declarations.property_writes {
             if let Some(id) = semantic.reference_of(node) {
                 let mut matched = false;
-                for symbol in semantic.reference_candidates(id) {
-                    if self.removable.contains(symbol) {
-                        candidates.insert(symbol);
-                        matched = true;
-                    }
+                if let Some(symbol) = semantic.reference(id).symbol
+                    && self.removable.contains(symbol)
+                {
+                    candidates.insert(symbol);
+                    matched = true;
                 }
                 if matched {
                     by_receiver.insert(node, assignment);
@@ -332,7 +333,7 @@ impl Reduction {
             return false;
         };
         let reference = semantic.reference(id);
-        let NameResolution::Resolved(symbol) = reference.resolution() else {
+        let Some(symbol) = reference.symbol else {
             return false;
         };
         let flags = semantic.symbol(symbol).flags;
@@ -529,37 +530,13 @@ impl Reduction {
                 .map(|entry| semantic.uses(entry.id).len() as u32)
                 .collect();
         }
-        match reference.resolution() {
-            NameResolution::Resolved(symbol) => self.live_uses[symbol.index()] -= 1,
-            // The reference is a use of each candidate.
-            NameResolution::Uncertain { .. } => {
-                for symbol in semantic.reference_candidates(id) {
-                    self.live_uses[symbol.index()] -= 1;
-                }
+        if let Some(symbol) = reference.symbol {
+            self.live_uses[symbol.index()] -= 1;
+            if let Some(lost) = &mut self.lost_uses {
+                lost.insert(symbol);
             }
-            NameResolution::Unresolved => {}
-        }
-        if let Some(lost) = &mut self.lost_uses {
-            match reference.resolution() {
-                NameResolution::Resolved(symbol) => {
-                    lost.insert(symbol);
-                }
-                // The reference is a use of each candidate.
-                NameResolution::Uncertain { .. } => self.lost_uses = None,
-                NameResolution::Unresolved => {}
-            }
-        }
-        if !reference.flags.is_read_only() && self.dormant_written.is_some() {
-            match reference.resolution() {
-                NameResolution::Resolved(symbol) => {
-                    self.maybe_queue_written_promotion(semantic, symbol);
-                }
-                NameResolution::Uncertain { .. } => {
-                    for symbol in semantic.reference_candidates(id) {
-                        self.maybe_queue_written_promotion(semantic, symbol);
-                    }
-                }
-                NameResolution::Unresolved => {}
+            if !reference.flags.is_read_only() && self.dormant_written.is_some() {
+                self.maybe_queue_written_promotion(semantic, symbol);
             }
         }
         let Some(target) = reference.symbol else {
@@ -703,7 +680,7 @@ fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
     semantic
         .scope_of(node)
         .and_then(|scope| semantic.scope(scope).parent)
-        .is_none_or(|parent| !semantic.scope(parent).flags.strict)
+        .is_none_or(|parent| !semantic.scope(parent).flags.contains(ScopeFlags::STRICT))
 }
 
 /// Whether the heritage of `class` keeps the class: removing the class
@@ -782,7 +759,7 @@ impl<'a> Visit<'a> for HeritageReads<'a, '_> {
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
         if !self.found
             && let Some(id) = self.semantic.reference_of(node.node_id())
-            && self.semantic.reference(id).resolution() == NameResolution::Resolved(self.symbol)
+            && self.semantic.reference(id).symbol == Some(self.symbol)
         {
             self.found = true;
         }
@@ -792,7 +769,7 @@ impl<'a> Visit<'a> for HeritageReads<'a, '_> {
     fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
         if !self.found
             && let Some(id) = self.semantic.reference_of(node.node_id())
-            && self.semantic.reference(id).resolution() == NameResolution::Resolved(self.symbol)
+            && self.semantic.reference(id).symbol == Some(self.symbol)
         {
             self.found = true;
         }

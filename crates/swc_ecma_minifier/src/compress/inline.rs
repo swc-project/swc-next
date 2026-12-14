@@ -23,7 +23,8 @@ use swc_next_ecma_ast::{
     VisitWith,
 };
 use swc_next_ecma_semantic::{
-    Declaration, NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
+    Declaration, ReferenceId, Semantic, Symbol, SymbolFlags,
+    scope::{ScopeFlags, ScopeKind},
 };
 
 pub(super) use super::annotations::{noinline, pure_annotation};
@@ -1584,7 +1585,7 @@ fn classify_function_uses(
         }
         let reference = semantic.reference(id);
         if extent.contains(context.order.extent(reference.node)) {
-            if reference.resolution() != NameResolution::Resolved(symbol)
+            if reference.symbol != Some(symbol)
                 || !reference.flags.is_read_only()
                 || ast.node_kind(reference.node) != NodeKind::IdentifierReference
             {
@@ -1804,7 +1805,7 @@ fn candidate_with_decl(
 ) -> Found {
     let semantic = context.semantic;
     let reference = semantic.reference(use_id);
-    if reference.resolution() != NameResolution::Resolved(symbol)
+    if reference.symbol != Some(symbol)
         || !reference.flags.is_read_only()
         || ast.node_kind(reference.node) != NodeKind::IdentifierReference
     {
@@ -1861,7 +1862,8 @@ fn candidate_with_decl(
     }
     let callee = declarations.callees.contains(reference.node);
     let own_scope = semantic.scope_of(function.node_id());
-    let own_strict = own_scope.is_some_and(|scope| semantic.scope(scope).flags.strict);
+    let own_strict =
+        own_scope.is_some_and(|scope| semantic.scope(scope).flags.contains(ScopeFlags::STRICT));
     let is_recursive = recursive_symbol.is_some();
     // An arrow function shares `this`, `arguments`, and `super` with the
     // enclosing function. A function used as a value must stay in a
@@ -2000,7 +2002,12 @@ fn candidate_with_decl(
         }
     }
     // The function would become strict code.
-    if !own_strict && semantic.scope(reference.scope).flags.strict {
+    if !own_strict
+        && semantic
+            .scope(reference.scope)
+            .flags
+            .contains(ScopeFlags::STRICT)
+    {
         between_scopes.truncate(between_start);
         return Found::Never;
     }
@@ -2095,17 +2102,16 @@ fn reference_prints_as_await(
     match await_slot {
         None => {
             is_await_name()
-                && match reference.resolution() {
-                    NameResolution::Resolved(symbol) => renames.symbol_slot(symbol).is_none(),
-                    _ => true,
-                }
+                && reference
+                    .symbol
+                    .is_none_or(|symbol| renames.symbol_slot(symbol).is_none())
         }
-        Some(slot) => match reference.resolution() {
-            NameResolution::Resolved(symbol) => match renames.symbol_slot(symbol) {
-                Some(node_slot) => node_slot == slot,
-                None => is_await_name(),
-            },
-            _ => is_await_name(),
+        Some(slot) => match reference
+            .symbol
+            .and_then(|symbol| renames.symbol_slot(symbol))
+        {
+            Some(node_slot) => node_slot == slot,
+            None => is_await_name(),
         },
     }
 }
@@ -2355,8 +2361,7 @@ fn function_of_resolved(
         // An alias of a function whose only use is this initializer.
         ExprData::IdentifierReference(_) if depth < 8 => {
             let reference = semantic.reference_of(init.node_id()).ok_or(Found::Never)?;
-            let NameResolution::Resolved(source) = semantic.reference(reference).resolution()
-            else {
+            let Some(source) = semantic.reference(reference).symbol else {
                 return Err(Found::Never);
             };
             let source_recursive = match live(source) {
@@ -2868,9 +2873,9 @@ impl<'a> ScopeCache<'a> {
                     == FunctionType::FunctionExpression
                     || (!function.generator(ast)
                         && !function.r#async(ast)
-                        && scope_data
-                            .parent
-                            .is_some_and(|parent| !semantic.scope(parent).flags.strict));
+                        && scope_data.parent.is_some_and(|parent| {
+                            !semantic.scope(parent).flags.contains(ScopeFlags::STRICT)
+                        }));
                 if may_bind_in_own_scope
                     && let Some(symbol) = semantic
                         .symbol_of(binding.node_id())
@@ -3276,10 +3281,9 @@ impl<'a> ShadowContext<'a> {
                         }
                         // Only a resolved reference of a renamed symbol is
                         // renamed, so its symbol has its slot.
-                        let slot = match reference.resolution() {
-                            NameResolution::Resolved(symbol) => renames.symbol_slot(symbol),
-                            _ => None,
-                        };
+                        let slot = reference
+                            .symbol
+                            .and_then(|symbol| renames.symbol_slot(symbol));
                         // Cheap pre-filter before inspecting declarations or
                         // scope entries.
                         let len_bit = if let Some(slot) = slot {

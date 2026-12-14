@@ -8,10 +8,10 @@ use swc_next_ecma_ast::{
     Ast, AstWtf8, BinaryOperator, Diagnostic, Expr, ExprData, GetSpan, PropertyKey,
     PropertyKeyData, Span, SymbolId, TsEnumDeclaration, UnaryOperator,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic};
+use swc_next_ecma_semantic::Semantic;
 use zmij_ecma::Buffer;
 
-use crate::surface::unparenthesized;
+use crate::surface::{DeclarationSurface, unparenthesized};
 
 const CONST_ENUM_INITIALIZER_NOT_CONSTANT: &str =
     "const enum member initializers must be constant expressions.";
@@ -76,6 +76,7 @@ pub(super) fn transform_enum(
     ambient: bool,
     diagnostics: &mut Vec<Diagnostic>,
     semantic: &Semantic<'_>,
+    surface: &DeclarationSurface,
     ast: &mut Ast<'_>,
 ) {
     let members = declaration.body(ast).members(ast);
@@ -87,7 +88,7 @@ pub(super) fn transform_enum(
         let member = ast.get_node_in_sub_range(member);
         let value = match member.initializer(ast) {
             Some(initializer) => {
-                let value = evaluate(initializer, semantic, &previous_members, ast);
+                let value = evaluate(initializer, semantic, surface, &previous_members, ast);
                 if is_const && value.is_none() {
                     diagnostics.push(Diagnostic::error(
                         CONST_ENUM_INITIALIZER_NOT_CONSTANT,
@@ -118,6 +119,7 @@ pub(super) fn transform_enum(
 fn evaluate(
     expression: Expr,
     semantic: &Semantic<'_>,
+    surface: &DeclarationSurface,
     previous_members: &FxHashMap<SymbolId, ConstantValue>,
     ast: &Ast<'_>,
 ) -> Option<EvaluatedValue> {
@@ -139,6 +141,7 @@ fn evaluate(
                 evaluate(
                     ast.get_node_in_sub_range(expression),
                     semantic,
+                    surface,
                     previous_members,
                     ast,
                 )?
@@ -153,16 +156,22 @@ fn evaluate(
             Some(EvaluatedValue::ComputedString(value))
         }
         ExprData::UnaryExpression(unary) => {
-            let value = evaluate(unary.argument(ast), semantic, previous_members, ast)?;
+            let value = evaluate(
+                unary.argument(ast),
+                semantic,
+                surface,
+                previous_members,
+                ast,
+            )?;
             evaluate_unary(unary.operator(ast), value)
         }
         ExprData::BinaryExpression(binary) => {
-            let left = evaluate(binary.left(ast), semantic, previous_members, ast)?;
-            let right = evaluate(binary.right(ast), semantic, previous_members, ast)?;
+            let left = evaluate(binary.left(ast), semantic, surface, previous_members, ast)?;
+            let right = evaluate(binary.right(ast), semantic, surface, previous_members, ast)?;
             evaluate_binary(binary.operator(ast), left, right, ast)
         }
         ExprData::IdentifierReference(identifier) => {
-            if let Some(symbol) = resolve_symbol(expression, semantic, ast) {
+            if let Some(symbol) = resolve_symbol(expression, semantic, surface, ast) {
                 return previous_members.get(&symbol).copied().map(Into::into);
             }
             let reference = semantic.reference_of(identifier.node_id())?;
@@ -176,7 +185,7 @@ fn evaluate(
             }
         }
         ExprData::MemberExpression(_) => {
-            let symbol = resolve_symbol(expression, semantic, ast)?;
+            let symbol = resolve_symbol(expression, semantic, surface, ast)?;
             previous_members.get(&symbol).copied().map(Into::into)
         }
         _ => None,
@@ -259,28 +268,26 @@ fn to_int32(value: f64) -> i32 {
     to_uint32(value) as i32
 }
 
-fn resolve_symbol(expression: Expr, semantic: &Semantic<'_>, ast: &Ast<'_>) -> Option<SymbolId> {
+fn resolve_symbol(
+    expression: Expr,
+    semantic: &Semantic<'_>,
+    surface: &DeclarationSurface,
+    ast: &Ast<'_>,
+) -> Option<SymbolId> {
     let expression = unparenthesized(expression, ast);
     match ast.expr_data(expression) {
         ExprData::IdentifierReference(identifier) => {
             let reference = semantic.reference_of(identifier.node_id())?;
-            unique_symbol(semantic.reference_value_targets(ast, reference))
+            semantic.reference_value_target(reference)
         }
         ExprData::MemberExpression(member) if !member.optional(ast) => {
-            let owner = resolve_symbol(member.object(ast), semantic, ast)?;
-            let owner = semantic.ts_import_alias_target(owner).unwrap_or(owner);
+            let owner = resolve_symbol(member.object(ast), semantic, surface, ast)?;
+            let owner = surface.import_alias_target(owner).unwrap_or(owner);
             let name = property_name(member.property(ast), ast)?;
-            unique_symbol(semantic.ts_namespace_value_targets(owner, name.as_ref()))
+            semantic.ts_namespace_value_target(owner, name.as_ref())
         }
         _ => None,
     }
-}
-
-fn unique_symbol(mut targets: impl Iterator<Item = NameResolution>) -> Option<SymbolId> {
-    let symbol = targets.next()?.symbol()?;
-    targets
-        .all(|target| target.symbol() == Some(symbol))
-        .then_some(symbol)
 }
 
 fn property_name<'ast>(key: PropertyKey, ast: &Ast<'ast>) -> Option<Cow<'ast, [u8]>> {

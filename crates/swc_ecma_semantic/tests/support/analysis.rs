@@ -71,8 +71,7 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
             s.parent,
             s.hoist_target,
             s.function_body,
-            s.flags.strict,
-            s.flags.arguments_barrier,
+            s.flags,
         )
     };
     let checked_scopes: Vec<_> = checked
@@ -188,8 +187,7 @@ fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
             s.parent,
             s.hoist_target,
             s.function_body,
-            s.flags.strict,
-            s.flags.arguments_barrier,
+            s.flags,
         )
     };
     for entry in semantic.iter_scopes() {

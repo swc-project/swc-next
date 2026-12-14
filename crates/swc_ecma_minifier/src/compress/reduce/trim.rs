@@ -25,7 +25,7 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, CallExpression, Expr, ExprData, NodeId, NodeKind, SymbolId, VisitWith,
 };
-use swc_next_ecma_semantic::{NameResolution, ReferenceId, SymbolFlags};
+use swc_next_ecma_semantic::{ReferenceId, SymbolFlags};
 
 use super::{Context, Declarations, Reduction, References};
 use crate::{
@@ -223,7 +223,7 @@ impl TrimState {
             if has_removed && reduction.is_removed(ref_id) {
                 continue;
             }
-            let NameResolution::Resolved(symbol) = semantic.reference(ref_id).resolution() else {
+            let Some(symbol) = semantic.reference(ref_id).symbol else {
                 continue;
             };
             let Some(function) = declarations.function_index(symbol) else {
@@ -296,7 +296,7 @@ impl TrimState {
             if has_removed && reduction.is_removed(ref_id) {
                 continue;
             }
-            let NameResolution::Resolved(symbol) = semantic.reference(ref_id).resolution() else {
+            let Some(symbol) = semantic.reference(ref_id).symbol else {
                 continue;
             };
             let Some(function) = declarations.function_index(symbol) else {
@@ -583,34 +583,26 @@ impl Reduction {
             if self.is_removed(id) {
                 continue;
             }
-            match semantic.reference(id).resolution() {
-                NameResolution::Resolved(symbol) => {
-                    if !effects.affects_inline
-                        && (self.inline_candidate_symbols.contains(symbol)
-                            || self.record_candidate_symbols.contains(symbol)
-                            || declarations.may_declare_function_or_alias(symbol))
-                    {
-                        effects.affects_inline = true;
-                    }
-                    self.remove_reference(context, id, &mut ready);
-                    if !effects.param_became_unused
-                        && semantic
-                            .symbol(symbol)
-                            .flags
-                            .contains(SymbolFlags::PARAMETER)
-                        && !self.is_used(semantic, symbol)
-                    {
-                        effects.param_became_unused = true;
-                    }
-                }
-                NameResolution::Uncertain { .. } => {
+            if let Some(symbol) = semantic.reference(id).symbol {
+                if !effects.affects_inline
+                    && (self.inline_candidate_symbols.contains(symbol)
+                        || self.record_candidate_symbols.contains(symbol)
+                        || declarations.may_declare_function_or_alias(symbol))
+                {
                     effects.affects_inline = true;
+                }
+                self.remove_reference(context, id, &mut ready);
+                if !effects.param_became_unused
+                    && semantic
+                        .symbol(symbol)
+                        .flags
+                        .contains(SymbolFlags::PARAMETER)
+                    && !self.is_used(semantic, symbol)
+                {
                     effects.param_became_unused = true;
-                    self.remove_reference(context, id, &mut ready);
                 }
-                NameResolution::Unresolved => {
-                    self.remove_reference(context, id, &mut ready);
-                }
+            } else {
+                self.remove_reference(context, id, &mut ready);
             }
         }
         self.ready = ready;
@@ -955,7 +947,7 @@ impl Reduction {
             return false;
         };
         let reference = semantic.reference(id);
-        let NameResolution::Resolved(symbol) = reference.resolution() else {
+        let Some(symbol) = reference.symbol else {
             return false;
         };
         if !reference.flags.is_read_only() || context.dynamic.contains(semantic, symbol) {

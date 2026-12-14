@@ -200,7 +200,7 @@ impl<'visit, 'ast> TypeUsageAnalyzer<'visit, 'ast> {
             return;
         };
         let reference = semantic.reference(id);
-        let private_name = reference.resolution().symbol().is_some_and(|symbol| {
+        let private_name = reference.symbol.is_some_and(|symbol| {
             self.erased_function_names.contains(&symbol)
                 || self.returns.iter().any(|(body, retained)| {
                     semantic.declarations(symbol).all(|declaration| {
@@ -227,22 +227,13 @@ impl<'visit, 'ast> TypeUsageAnalyzer<'visit, 'ast> {
             ReferenceSpace::Type | ReferenceSpace::Namespace => SymbolUsage::TYPE,
             ReferenceSpace::Any => SymbolUsage::TYPE,
         };
-        // A candidate is a dependency, not proof that this spelling will still
-        // resolve to the same declaration after private declarations are pruned.
-        for symbol in semantic.reference_candidates(id) {
+        if let Some(symbol) = reference.symbol {
             self.add_edge(SymbolKey::new(symbol, usage));
         }
-        if reference.flags.space == ReferenceSpace::Any {
-            for target in semantic.reference_value_targets(self.ast, id) {
-                if let Some(symbol) = target.candidate() {
-                    self.add_edge(SymbolKey::new(symbol, SymbolUsage::VALUE));
-                }
-            }
-        }
-        if reference.flags.is_uncertain()
-            && let Some(source) = self.source
+        if reference.flags.space == ReferenceSpace::Any
+            && let Some(symbol) = semantic.reference_value_target(id)
         {
-            self.diagnostics.push((source, Diagnostic::error("The declaration depends on a reference whose target cannot be determined without type checking.", self.ast.span(node))));
+            self.add_edge(SymbolKey::new(symbol, SymbolUsage::VALUE));
         }
     }
 
@@ -289,11 +280,14 @@ impl<'visit, 'ast> TypeUsageAnalyzer<'visit, 'ast> {
         usage: SymbolUsage,
         visit: impl FnOnce(&mut Self),
     ) {
+        if self.source.is_some() {
+            visit(self);
+            return;
+        }
         let Some(key) = self.declaration_key(binding, usage) else {
             visit(self);
             return;
         };
-        self.add_edge(key);
         self.with_source(Source::Symbol(key), visit);
     }
 
@@ -570,6 +564,14 @@ impl<'ast> Visit<'ast> for TypeUsageAnalyzer<'_, 'ast> {
             DeclData::TsGlobalDeclaration(declaration) => declaration.visit_with(self),
             DeclData::TsImportEqualsDeclaration(declaration) => {
                 let binding = declaration.id(self.ast);
+                if let Some(alias) = self.semantic.symbol_of(binding.node_id()) {
+                    let target = self
+                        .semantic
+                        .import_equals_target_reference(self.ast, declaration)
+                        .and_then(|id| self.semantic.reference(id).symbol);
+                    self.surface
+                        .record_import_alias(alias, target, self.semantic);
+                }
                 self.with_declaration(binding, SymbolUsage::all(), |analyzer| {
                     declaration
                         .module_reference(analyzer.ast)
@@ -618,8 +620,13 @@ impl<'ast> Visit<'ast> for TypeUsageAnalyzer<'_, 'ast> {
         let previous_context = replace(&mut self.context, context);
         let id = declaration.id(self.ast);
         if let Some(binding) = namespace_binding(id, self.ast) {
-            if let Some(key) = self.declaration_key(binding, SymbolUsage::all()) {
-                self.add_edge(key);
+            if let Some(source) = self.source {
+                let previous_scope = replace(&mut self.scope_source, source);
+                let previous = self.source.take();
+                declaration.body(self.ast).visit_with(self);
+                self.source = previous;
+                self.scope_source = previous_scope;
+            } else if let Some(key) = self.declaration_key(binding, SymbolUsage::all()) {
                 let previous_scope = replace(&mut self.scope_source, Source::Symbol(key));
                 let previous = self.source.take();
                 declaration.body(self.ast).visit_with(self);
@@ -893,14 +900,15 @@ mod tests {
             .into_parts()
             .1;
         let scope = ScopeId::MODULE;
-        let local = semantic.lookup(scope, b"X", ReferenceSpace::Type).unwrap();
-        let exported = semantic.lookup(scope, b"X", ReferenceSpace::Value).unwrap();
-        assert_ne!(local, exported);
+        let symbol = semantic.lookup(scope, b"X", ReferenceSpace::Type).unwrap();
+        assert_eq!(
+            semantic.lookup(scope, b"X", ReferenceSpace::Value),
+            Some(symbol)
+        );
         let (used, diagnostics, _) = TypeUsageAnalyzer::analyze(unsafe { ast.ast() }, &semantic);
         assert!(diagnostics.is_empty());
-        assert!(used.contains_type(local));
-        assert!(!used.contains_value(local));
-        assert!(used.contains_value(exported));
+        assert!(used.contains_type(symbol));
+        assert!(used.contains_value(symbol));
     }
 
     #[test]
@@ -974,33 +982,6 @@ mod tests {
         assert!(code.contains("namespace N"));
         assert!(code.contains("namespace Use"));
         assert!(code.contains("export import A = N.T;"));
-    }
-
-    #[test]
-    fn expando_type_dependencies() {
-        let (code, diagnostics) = declaration_output(
-            "type Alias = number; function Root(): void {} namespace Root { export function child(): void {} export namespace child { export interface Marker {} } } Root.child.value = 1; export namespace Use { import Alias = Root.child.value; export type T = Alias; }",
-        );
-        assert_eq!(diagnostics, 0);
-        assert!(code.contains("type Alias = number;"));
-        assert!(!code.contains("import Alias"));
-        assert!(!code.contains("namespace Root"));
-    }
-
-    #[test]
-    fn uncertain_declaration_dependencies() {
-        let (code, diagnostics) = declaration_output(
-            "import * as Holder from 'pkg'; type Alias = number; export namespace Use { import Alias = Holder.Member; export type T = Alias; }",
-        );
-        assert_eq!(diagnostics, 1);
-        assert!(code.contains("type Alias = number;"));
-        assert!(code.contains("import Alias = Holder.Member;"));
-
-        let (code, diagnostics) = declaration_output(
-            "import * as Holder from 'pkg'; type Alias = number; namespace Private { import Alias = Holder.Member; export type T = Alias; } export {};",
-        );
-        assert_eq!(diagnostics, 0);
-        assert!(!code.contains("namespace Private"));
     }
 
     #[test]

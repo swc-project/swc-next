@@ -55,7 +55,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             let reference_names = semantic.reference_names();
             for entry in semantic.iter_references() {
                 let id = interner.intern_utf8(ast, reference_names[entry.id]);
-                record_source_name_owner(&mut owners, id, entry.reference.resolution().symbol());
+                record_source_name_owner(&mut owners, id, entry.reference.symbol);
             }
             owners
         });

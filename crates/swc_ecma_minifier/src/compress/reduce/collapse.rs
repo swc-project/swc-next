@@ -18,7 +18,7 @@
 
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{Ast, ExprData, NodeId, SymbolId, VariableKind};
-use swc_next_ecma_semantic::{NameResolution, Reference, SymbolFlags};
+use swc_next_ecma_semantic::{Reference, SymbolFlags};
 
 #[cfg(debug_assertions)]
 use super::in_nested_code;
@@ -150,13 +150,11 @@ impl Reduction {
                 if nested1 || nested2 {
                     continue;
                 }
-                if (!read_aliased && ref1.resolution() != NameResolution::Resolved(symbol))
-                    || !ref1.flags.is_read_only()
-                {
+                if (!read_aliased && ref1.symbol != Some(symbol)) || !ref1.flags.is_read_only() {
                     continue;
                 }
                 if let (Some(ref2), Some((_, second_aliased))) = (ref2, second)
-                    && ((!second_aliased && ref2.resolution() != NameResolution::Resolved(symbol))
+                    && ((!second_aliased && ref2.symbol != Some(symbol))
                         || !ref2.flags.is_read_only())
                 {
                     continue;
@@ -286,7 +284,7 @@ impl Reduction {
                         nested,
                         in_nested_code(semantic, reference.scope, declaration.scope)
                     );
-                    if reference.resolution() != NameResolution::Resolved(symbol) || nested {
+                    if reference.symbol != Some(symbol) || nested {
                         ok = false;
                         break;
                     }
