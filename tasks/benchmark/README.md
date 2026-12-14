@@ -1,7 +1,7 @@
 # Benchmarks
 
 Performance benchmarks for SWC Next's parser, AST traversal, semantic analysis,
-type stripping, minification, code generation, and compiler pipelines. Run commands from the workspace root.
+type stripping, minification, code generation, formatter, and compiler pipelines. Run commands from the workspace root.
 
 ## Wall time
 
@@ -9,12 +9,13 @@ type stripping, minification, code generation, and compiler pipelines. Run comma
 cargo bench -p benchmark --bench parser
 ```
 
-Select `visit`, `semantic`, `type_strip`, `minifier`, or `codegen` instead of `parser` for
-those components. The `codegen` benchmark measures the default, `minify`, and `sourcemap`
-generator options on a parsed AST.
+Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, or `formatter` instead of
+`parser` for those components. The `codegen` benchmark measures the default, `minify`, and
+`sourcemap` generator options on a parsed AST. The `formatter` target measures JS/TS formatting
+with the Prettier options and Markdown formatting of a parsed AST. Parsing is not measured.
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
-`parser`, `visit`, `semantic`, `minifier`, and `codegen` benchmarks on CodSpeed Macro Runners for every
+`parser`, `visit`, `semantic`, `minifier`, `codegen`, and `formatter` benchmarks on CodSpeed Macro Runners for every
 push to `main`. It runs on an AMD Ryzen 9950X (x86_64) runner and on an Arm
 Cortex-A72 (arm64) runner. A manual dispatch measures the selected branch. Pull
 requests run only when they have the `Codspeed`

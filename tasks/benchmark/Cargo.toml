@@ -60,5 +60,9 @@ name    = "codegen"
 
 [[bench]]
 harness = false
+name    = "formatter"
+
+[[bench]]
+harness = false
 name    = "gungraun_js"
 path    = "js/gungraun_js.rs"
