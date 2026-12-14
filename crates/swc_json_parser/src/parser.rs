@@ -1,0 +1,160 @@
+use smallvec::SmallVec;
+
+use crate::{Error, ErrorKind, Event, EventKind, ParseOptions, Sink, Span};
+
+/// The parent only needs to remember where to resume after a nested value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Root,
+    Done,
+    ObjectFirst,
+    Key,
+    Colon,
+    ObjectValue,
+    ObjectNext,
+    ArrayFirst,
+    ArrayValue,
+    ArrayNext,
+}
+
+impl State {
+    fn expected(self) -> ErrorKind {
+        match self {
+            Self::Root | Self::ArrayFirst | Self::ArrayValue | Self::ObjectValue => {
+                ErrorKind::ExpectedValue
+            }
+            Self::Done => ErrorKind::TrailingContent,
+            Self::ObjectFirst | Self::Key => ErrorKind::ExpectedKey,
+            Self::Colon => ErrorKind::ExpectedColon,
+            Self::ObjectNext | Self::ArrayNext => ErrorKind::ExpectedCommaOrEnd,
+        }
+    }
+}
+
+pub(super) struct Parser<'src, 'sink, S> {
+    pub source: &'src str,
+    pub pos: usize,
+    pub options: ParseOptions,
+    pub sink: &'sink mut S,
+}
+
+impl<'src, 'sink, S: Sink> Parser<'src, 'sink, S> {
+    pub fn new(source: &'src str, options: ParseOptions, sink: &'sink mut S) -> Self {
+        Self {
+            source,
+            pos: if source.starts_with('\u{feff}') { 3 } else { 0 },
+            options,
+            sink,
+        }
+    }
+
+    pub fn run(mut self) -> Result<(), Error> {
+        use EventKind::*;
+        use State as St;
+
+        let mut parents = SmallVec::<[State; 32]>::new();
+        let mut state = St::Root;
+        let mut comma = Span::default();
+        while let Some(mut event) = self.scan()? {
+            let span = event.span;
+            match event.kind {
+                LineComment | BlockComment => {
+                    if !self.options.allow_comments {
+                        self.error(ErrorKind::CommentNotAllowed, span)?;
+                    }
+                }
+                Colon => {
+                    if state != St::Colon {
+                        self.error(ErrorKind::UnexpectedToken, span)?;
+                    }
+                    state = St::ObjectValue;
+                }
+                Comma => {
+                    comma = span;
+                    state = match state {
+                        St::ObjectNext => St::Key,
+                        St::ArrayNext => St::ArrayValue,
+                        _ => {
+                            self.error(state.expected(), span)?;
+                            match state {
+                                St::ObjectFirst | St::Colon | St::ObjectValue => St::Key,
+                                St::ArrayFirst => St::ArrayValue,
+                                _ => state,
+                            }
+                        }
+                    };
+                }
+                ObjectEnd | ArrayEnd => {
+                    match (event.kind, state) {
+                        (ObjectEnd, St::ObjectFirst | St::ObjectNext)
+                        | (ArrayEnd, St::ArrayFirst | St::ArrayNext) => {}
+                        (ObjectEnd, St::Key) | (ArrayEnd, St::ArrayValue) => {
+                            if !self.options.allow_trailing_commas {
+                                self.error(ErrorKind::TrailingComma, comma)?;
+                            }
+                        }
+                        _ => self.error(state.expected(), span)?,
+                    }
+                    state = parents.pop().unwrap_or(St::Done);
+                }
+                String if matches!(state, St::ObjectFirst | St::Key | St::ObjectNext) => {
+                    if state == St::ObjectNext {
+                        self.error(ErrorKind::ExpectedCommaOrEnd, span)?;
+                    }
+                    event.kind = Key;
+                    state = St::Colon;
+                }
+                _ => {
+                    state = match state {
+                        St::Root => St::Done,
+                        St::ObjectValue => St::ObjectNext,
+                        St::ArrayFirst | St::ArrayValue => St::ArrayNext,
+                        St::ObjectFirst | St::Key => {
+                            self.error(ErrorKind::ExpectedKey, span)?;
+                            St::Colon
+                        }
+                        St::Colon => {
+                            self.error(ErrorKind::ExpectedColon, span)?;
+                            St::ObjectNext
+                        }
+                        _ => {
+                            self.error(state.expected(), span)?;
+                            state
+                        }
+                    };
+                    if matches!(event.kind, ObjectStart | ArrayStart) {
+                        parents.push(state);
+                        state = if event.kind == ObjectStart {
+                            St::ObjectFirst
+                        } else {
+                            St::ArrayFirst
+                        };
+                    }
+                }
+            }
+            self.sink.event(event);
+
+            // In dense arrays the comma usually follows the value directly.
+            // Emit it here without dispatching through the scanner again.
+            if state == St::ArrayNext && self.source.as_bytes().get(self.pos) == Some(&b',') {
+                self.pos += 1;
+                comma = self.span_from(self.pos - 1);
+                self.sink.event(Event {
+                    kind: Comma,
+                    span: comma,
+                });
+                state = St::ArrayValue;
+            }
+        }
+
+        if state != St::Done {
+            self.error(state.expected(), self.span_from(self.pos))?;
+        }
+        Ok(())
+    }
+
+    #[cold]
+    pub fn error(&mut self, kind: ErrorKind, span: Span) -> Result<(), Error> {
+        self.sink.error(Error { kind, span })
+    }
+}

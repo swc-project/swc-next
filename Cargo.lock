@@ -4467,6 +4467,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_json_parser"
+version = "0.11.0"
+dependencies = [
+ "smallvec",
+ "swc_next_simd",
+]
+
+[[package]]
 name = "swc_next_markdown_parser"
 version = "0.11.0"
 dependencies = [
