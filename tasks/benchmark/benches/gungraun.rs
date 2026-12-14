@@ -68,42 +68,53 @@ const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN
 const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
 const NIX_CHANGELOG: &str = include_str!("../fixtures/markdown/nix-changelog.md");
 
-#[library_benchmark]
-#[bench::angular(ANGULAR, Lang::Js)]
-#[bench::backbone(BACKBONE, Lang::Js)]
-#[bench::jquery(JQUERY, Lang::Js)]
-#[bench::jquery_mobile(JQUERY_MOBILE, Lang::Js)]
-#[bench::mootools(MOOTOOLS, Lang::Js)]
-#[bench::underscore(UNDERSCORE, Lang::Js)]
-#[bench::three(THREE, Lang::Js)]
-#[bench::yui(YUI, Lang::Js)]
-#[bench::typescript(TYPESCRIPT, Lang::Js)]
-#[bench::cal_com_tsx(CAL_COM_TSX, Lang::Tsx)]
-#[bench::hono_types(HONO_TYPES, Lang::Ts)]
-fn bench_parser(source: &str, lang: Lang) {
-    let source = black_box(source);
-    let allocator = Allocator::new();
-    black_box(
-        Parser::init(
-            &allocator,
-            source,
-            Options {
-                lang,
-                ..Options::default()
-            },
-            NoTokenParserConfig,
-        )
-        .parse(),
+mod parser_benches {
+    use super::*;
+
+    #[library_benchmark]
+    #[bench::angular(ANGULAR, Lang::Js)]
+    #[bench::backbone(BACKBONE, Lang::Js)]
+    #[bench::jquery(JQUERY, Lang::Js)]
+    #[bench::jquery_mobile(JQUERY_MOBILE, Lang::Js)]
+    #[bench::mootools(MOOTOOLS, Lang::Js)]
+    #[bench::underscore(UNDERSCORE, Lang::Js)]
+    #[bench::three(THREE, Lang::Js)]
+    #[bench::yui(YUI, Lang::Js)]
+    #[bench::typescript(TYPESCRIPT, Lang::Js)]
+    #[bench::cal_com_tsx(CAL_COM_TSX, Lang::Tsx)]
+    #[bench::hono_types(HONO_TYPES, Lang::Ts)]
+    pub fn bench_javascript(source: &str, lang: Lang) {
+        let source = black_box(source);
+        let allocator = Allocator::new();
+        black_box(
+            Parser::init(
+                &allocator,
+                source,
+                Options {
+                    lang,
+                    ..Options::default()
+                },
+                NoTokenParserConfig,
+            )
+            .parse(),
+        );
+    }
+
+    #[library_benchmark]
+    #[bench::biome_readme(BIOME_README)]
+    #[bench::prettier_options(PRETTIER_OPTIONS)]
+    #[bench::nix_changelog(NIX_CHANGELOG)]
+    pub fn bench_markdown(source: &'static str) -> Document<'static> {
+        parse_markdown(black_box(source))
+    }
+
+    library_benchmark_group!(
+        name = parser,
+        benchmarks = [bench_javascript, bench_markdown]
     );
 }
 
-#[library_benchmark]
-#[bench::biome_readme(BIOME_README)]
-#[bench::prettier_options(PRETTIER_OPTIONS)]
-#[bench::nix_changelog(NIX_CHANGELOG)]
-fn bench_markdown_parser(source: &'static str) -> Document<'static> {
-    parse_markdown(black_box(source))
-}
+use parser_benches::parser;
 
 fn setup_program(source: &'static str, lang: Lang) -> AstCtx<'static> {
     let allocator = Box::leak(Box::new(Allocator::new()));
@@ -222,33 +233,46 @@ fn setup_formatter_program(source: &'static str, lang: Lang) -> &'static AstCtx<
     Box::leak(Box::new(parsed.ast))
 }
 
-#[library_benchmark]
-#[bench::angular(setup_formatter_program(ANGULAR, Lang::Js))]
-#[bench::backbone(setup_formatter_program(BACKBONE, Lang::Js))]
-#[bench::jquery_mobile(setup_formatter_program(JQUERY_MOBILE, Lang::Js))]
-#[bench::mootools(setup_formatter_program(MOOTOOLS, Lang::Js))]
-#[bench::underscore(setup_formatter_program(UNDERSCORE, Lang::Js))]
-#[bench::three(setup_formatter_program(THREE, Lang::Js))]
-#[bench::yui(setup_formatter_program(YUI, Lang::Js))]
-#[bench::typescript(setup_formatter_program(TYPESCRIPT, Lang::Js))]
-#[bench::astro_config(setup_formatter_program(ASTRO_CONFIG, Lang::Ts))]
-#[bench::effect_schema_ast(setup_formatter_program(EFFECT_SCHEMA_AST, Lang::Ts))]
-#[bench::hono_types(setup_formatter_program(HONO_TYPES, Lang::Ts))]
-fn bench_formatter(ast: &'static AstCtx<'static>) -> String {
-    black_box(format_ast(black_box(ast), FormatOptions::prettier()).unwrap())
+mod formatter_benches {
+    use super::*;
+
+    #[library_benchmark]
+    #[bench::angular(setup_formatter_program(ANGULAR, Lang::Js))]
+    #[bench::backbone(setup_formatter_program(BACKBONE, Lang::Js))]
+    #[bench::jquery_mobile(setup_formatter_program(JQUERY_MOBILE, Lang::Js))]
+    #[bench::mootools(setup_formatter_program(MOOTOOLS, Lang::Js))]
+    #[bench::underscore(setup_formatter_program(UNDERSCORE, Lang::Js))]
+    #[bench::three(setup_formatter_program(THREE, Lang::Js))]
+    #[bench::yui(setup_formatter_program(YUI, Lang::Js))]
+    #[bench::typescript(setup_formatter_program(TYPESCRIPT, Lang::Js))]
+    #[bench::astro_config(setup_formatter_program(ASTRO_CONFIG, Lang::Ts))]
+    #[bench::effect_schema_ast(setup_formatter_program(EFFECT_SCHEMA_AST, Lang::Ts))]
+    #[bench::hono_types(setup_formatter_program(HONO_TYPES, Lang::Ts))]
+    pub fn bench_javascript(ast: &'static AstCtx<'static>) -> String {
+        black_box(format_ast(black_box(ast), FormatOptions::prettier()).unwrap())
+    }
+
+    #[library_benchmark(setup = parse_markdown)]
+    #[bench::biome_readme(BIOME_README)]
+    #[bench::prettier_options(PRETTIER_OPTIONS)]
+    #[bench::nix_changelog(NIX_CHANGELOG)]
+    pub fn bench_markdown(ast: Document<'static>) -> (Document<'static>, String) {
+        let mut options = markdown::FormatOptions::default();
+        options.embedded.enabled = false;
+        let output = markdown::format_ast(black_box(&ast), options).unwrap();
+        // Let the harness drop the parsed document outside the measurement.
+        (ast, output)
+    }
+
+    library_benchmark_group!(
+        name = formatter,
+        config = LibraryBenchmarkConfig::default()
+            .tool(Callgrind::with_args(["--main-stacksize=16777216"])),
+        benchmarks = [bench_javascript, bench_markdown]
+    );
 }
 
-#[library_benchmark(setup = parse_markdown)]
-#[bench::biome_readme(BIOME_README)]
-#[bench::prettier_options(PRETTIER_OPTIONS)]
-#[bench::nix_changelog(NIX_CHANGELOG)]
-fn bench_markdown_formatter(ast: Document<'static>) -> (Document<'static>, String) {
-    let mut options = markdown::FormatOptions::default();
-    options.embedded.enabled = false;
-    let output = markdown::format_ast(black_box(&ast), options).unwrap();
-    // Let the harness drop the parsed document outside the measurement.
-    (ast, output)
-}
+use formatter_benches::formatter;
 
 type TransformInput = (
     SemanticAst<'static, &'static mut AstCtx<'static>>,
@@ -297,7 +321,7 @@ fn setup_transform(source: &'static str, filename: &str) -> TransformInput {
 #[bench::radix_ui_adoption(setup_transform(RADIX_UI_ADOPTION, "RadixUIAdoptionSection.jsx"))]
 #[bench::hono_types(setup_transform(HONO_TYPES, "hono-types.ts"))]
 #[bench::kitchen_sink(setup_transform(KITCHEN_SINK, "kitchen-sink.tsx"))]
-fn bench_transform(input: TransformInput) -> TransformerReturn<'static> {
+fn bench_transform_v2(input: TransformInput) -> TransformerReturn<'static> {
     let (semantic, options) = black_box(input);
     let result = Transformer::transform(semantic, options);
     // Keep result destruction outside the measured function.
@@ -557,29 +581,17 @@ fn bench_traverse(ast: AstCtx<'static>) {
 }
 
 library_benchmark_group!(
-    name = parser,
-    benchmarks = [bench_parser, bench_markdown_parser]
-);
-
-library_benchmark_group!(
     name = semantic,
     benchmarks = [bench_analyze, bench_syntax_check]
 );
 
 library_benchmark_group!(name = generator, benchmarks = bench_generate);
 
-library_benchmark_group!(
-    name = formatter,
-    config =
-        LibraryBenchmarkConfig::default().tool(Callgrind::with_args(["--main-stacksize=16777216"])),
-    benchmarks = [bench_formatter, bench_markdown_formatter]
-);
-
 library_benchmark_group!(name = minifier, benchmarks = bench_minifier);
 
 library_benchmark_group!(
     name = transform,
-    benchmarks = [bench_transform, bench_transform_v1]
+    benchmarks = [bench_transform_v2, bench_transform_v1]
 );
 
 library_benchmark_group!(name = type_strip, benchmarks = bench_type_strip);

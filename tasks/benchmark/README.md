@@ -75,7 +75,7 @@ The Markdown parser and formatter use the same three [documents](fixtures/markdo
 The formatter receives a parsed document and preserves fenced code as plain text.
 
 ```sh
-cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markdown_*'
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markdown::*'
 ```
 
 ## Pipeline simulator
