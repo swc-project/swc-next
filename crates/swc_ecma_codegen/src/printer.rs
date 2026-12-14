@@ -114,7 +114,7 @@ fn parse_small_int(bytes: &[u8]) -> i32 {
     if was_negative { -n } else { n }
 }
 
-struct Printer<'a> {
+struct Printer<'a, const MINIFY: bool, const HAS_SOURCE_MAP: bool> {
     ast: &'a Ast<'a>,
     options: Options,
     js: Vec<u8>,
@@ -123,7 +123,6 @@ struct Printer<'a> {
     builder: ChunkBuilder<'a>,
     next_comment: usize,
     next_comment_end: u32,
-    has_source_map: bool,
     indent: usize,
     print_next_indent_as_space: bool,
     needs_semicolon: bool,
@@ -191,13 +190,20 @@ impl TsTypeContext {
 /// Prints an AST without exposing its unbranded handles.
 pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a> {
     // SAFETY: The printer only reads handles obtained from this AST.
-    Printer::init(unsafe { tree.ast() }, options).generate()
+    let ast = unsafe { tree.ast() };
+    match (options.minify, options.source_map_path.is_some()) {
+        (false, false) => Printer::<false, false>::init(ast, options).generate(),
+        (false, true) => Printer::<false, true>::init(ast, options).generate(),
+        (true, false) => Printer::<true, false>::init(ast, options).generate(),
+        (true, true) => Printer::<true, true>::init(ast, options).generate(),
+    }
 }
 
-impl<'a> Printer<'a> {
+impl<'a, const MINIFY: bool, const HAS_SOURCE_MAP: bool> Printer<'a, MINIFY, HAS_SOURCE_MAP> {
     fn init(ast: &'a Ast<'a>, options: Options) -> Self {
-        let has_source_map = options.source_map_path.is_some();
-        let (line_offset_tables, source_map_hint) = if has_source_map {
+        debug_assert_eq!(options.minify, MINIFY);
+        debug_assert_eq!(options.source_map_path.is_some(), HAS_SOURCE_MAP);
+        let (line_offset_tables, source_map_hint) = if HAS_SOURCE_MAP {
             let source_bytes = ast.source().as_bytes();
             (
                 generate_line_offset_tables(source_bytes),
@@ -223,7 +229,6 @@ impl<'a> Printer<'a> {
             builder: make_chunk_builder(line_offset_tables, source_map_hint),
             next_comment: 0,
             next_comment_end,
-            has_source_map,
             indent: 0,
             print_next_indent_as_space: false,
             needs_semicolon: false,
@@ -251,8 +256,10 @@ impl<'a> Printer<'a> {
             builder,
             ..
         } = self;
-        let map = if let Some(path) = options.source_map_path {
-            let path = path
+        let map = if HAS_SOURCE_MAP {
+            let path = options
+                .source_map_path
+                .expect("source map path must be present")
                 .into_os_string()
                 .into_string()
                 .expect("source map path must be valid UTF-8");
@@ -277,17 +284,17 @@ impl<'a> Printer<'a> {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn add_source_mapping(&mut self, original_offset: u32) {
-        if self.has_source_map {
+        if HAS_SOURCE_MAP {
             self.builder
                 .add_source_mapping(original_offset, self.js.as_slice());
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
-        if self.has_source_map && !span.is_dummy() {
+        if HAS_SOURCE_MAP && !span.is_dummy() {
             self.builder.add_source_mapping_for_name(
                 span.start,
                 original_name.as_bytes(),
@@ -309,7 +316,11 @@ impl<'a> Printer<'a> {
     fn print_program(&mut self, program: Program) {
         if let Some(hashbang) = program.hashbang(self.ast) {
             self.print("#!");
-            self.print_script_text(self.ast.get_utf8(hashbang.value(self.ast)).as_bytes());
+            print_script_text(
+                &mut self.js,
+                self.options.inline_script,
+                self.ast.get_utf8(hashbang.value(self.ast)).as_bytes(),
+            );
             self.print("\n");
         }
         for id in program.directives(self.ast).iter() {
@@ -357,7 +368,7 @@ impl<'a> Printer<'a> {
                     .windows(8)
                     .any(|text| text.eq_ignore_ascii_case(b"</script")));
         let has_escape = raw.as_bytes().contains(&b'\\');
-        let keep_raw = !self.options.minify || has_escape;
+        let keep_raw = !MINIFY || has_escape;
         if keep_raw && raw_is_safe && (!self.options.ascii_only || raw.is_ascii()) {
             self.print_bytes(raw);
             return;
@@ -433,7 +444,7 @@ impl<'a> Printer<'a> {
             } else if self
                 .js
                 .last()
-                .is_some_and(|&c| !c.is_ascii_whitespace() && (!self.options.minify || c == b'/'))
+                .is_some_and(|&c| !c.is_ascii_whitespace() && (!MINIFY || c == b'/'))
             {
                 self.print(" ");
             }
@@ -444,14 +455,21 @@ impl<'a> Printer<'a> {
                         self.print(" ");
                     }
                     self.print("//");
-                    self.print_script_text(value);
+                    print_script_text(&mut self.js, self.options.inline_script, value);
                     self.print("\n");
                     if !statement {
                         self.print_indent();
                     }
                 }
                 CommentKind::Block => {
-                    let has_line_terminator = self.print_indented_block_comment(value);
+                    let has_line_terminator = print_indented_block_comment(
+                        &mut self.js,
+                        self.indent,
+                        &mut self.print_next_indent_as_space,
+                        self.options.inline_script,
+                        MINIFY,
+                        value,
+                    );
                     if statement || has_line_terminator || comment_at_stmt_start {
                         self.print_newline();
                     } else {
@@ -460,90 +478,6 @@ impl<'a> Printer<'a> {
                 }
             }
         }
-    }
-
-    /// Prints a block comment and returns whether its value contains a line
-    /// terminator.
-    fn print_indented_block_comment(&mut self, value: &[u8]) -> bool {
-        // Re-indent multi-line comments to match the surrounding statement.
-        self.print("/*");
-        let mut start = 0;
-        let mut search = 0;
-        while let Some(relative) = memchr3(b'\n', b'\r', 0xe2, &value[search..]) {
-            let end = search + relative;
-            let newline_width = match value[end] {
-                b'\n' => 1,
-                b'\r' => usize::from(value.get(end + 1) == Some(&b'\n')) + 1,
-                0xe2 if value.get(end + 1) == Some(&0x80)
-                    && matches!(value.get(end + 2), Some(0xa8 | 0xa9)) =>
-                {
-                    3
-                }
-                _ => {
-                    search = end + 1;
-                    continue;
-                }
-            };
-            self.print_script_text(&value[start..end]);
-            self.print("\n");
-            self.print_indent();
-            start = end + newline_width;
-            let whitespace_start = start;
-            while value[start..]
-                .first()
-                .is_some_and(|c| c.is_ascii_whitespace())
-            {
-                start += 1;
-            }
-            if !self.options.minify
-                || start != whitespace_start
-                || value[start..].first() == Some(&b'*')
-            {
-                self.print(" ");
-            }
-            search = start;
-        }
-        self.print_script_text(&value[start..]);
-        self.print("*/");
-        // `start` only moves past a line terminator, so it is nonzero iff one was found.
-        start != 0
-    }
-
-    fn print_script_text(&mut self, text: &[u8]) {
-        if !self.options.inline_script {
-            self.print_bytes(text);
-            return;
-        }
-
-        let mut start = 0;
-        for index in 0..text.len().saturating_sub(7) {
-            if text[index] == b'<'
-                && text[index + 1] == b'/'
-                && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
-            {
-                self.print_bytes(&text[start..index + 1]);
-                self.print("\\");
-                start = index + 1;
-            }
-        }
-        self.print_bytes(&text[start..]);
-    }
-
-    fn print_jsx_script_text(&mut self, text: &[u8]) {
-        if !self.options.inline_script {
-            self.print_bytes(text);
-            return;
-        }
-
-        let mut start = 0;
-        for index in 0..text.len().saturating_sub(7) {
-            if text[index..index + 8].eq_ignore_ascii_case(b"</script") {
-                self.print_bytes(&text[start..index]);
-                self.print("&lt;");
-                start = index + 1;
-            }
-        }
-        self.print_bytes(&text[start..]);
     }
 
     fn print_attached_trailing_comments(&mut self, attached_to: u32) {
@@ -555,8 +489,8 @@ impl<'a> Printer<'a> {
                 break;
             }
             self.print_comments_before(comment.span.end, false, true);
-            trim_trailing_space =
-                comment.kind == CommentKind::Block && !self.comment_has_line_terminator(comment);
+            trim_trailing_space = comment.kind == CommentKind::Block
+                && !comment_has_line_terminator(self.ast, comment);
         }
         if trim_trailing_space && self.js.last() == Some(&b' ') {
             self.js.pop();
@@ -591,46 +525,41 @@ impl<'a> Printer<'a> {
             })
     }
 
-    #[inline]
+    #[inline(always)]
     fn print_indent(&mut self) {
-        const SPACES: &[u8; 64] = &[b' '; 64];
-        if self.options.minify {
-            return;
-        }
-        if self.print_next_indent_as_space {
-            self.js.push(b' ');
-            self.print_next_indent_as_space = false;
-            return;
-        }
-        let spaces = self.indent * 2;
-        if let Some(slice) = SPACES.get(..spaces) {
-            self.js.extend_from_slice(slice);
-        } else {
-            self.print_indent_long(spaces);
+        if !MINIFY {
+            print_indent_spaces(
+                &mut self.js,
+                self.indent,
+                &mut self.print_next_indent_as_space,
+            );
         }
     }
 
-    #[cold]
-    fn print_indent_long(&mut self, mut remaining: usize) {
-        const SPACES: &[u8; 64] = &[b' '; 64];
-        self.js.reserve(remaining);
-        while remaining > SPACES.len() {
-            self.js.extend_from_slice(SPACES);
-            remaining -= SPACES.len();
+    #[inline(always)]
+    fn inc_indent(&mut self) {
+        if !MINIFY {
+            self.indent += 1;
         }
-        self.js.extend_from_slice(&SPACES[..remaining]);
     }
 
-    #[inline]
+    #[inline(always)]
+    fn dec_indent(&mut self) {
+        if !MINIFY {
+            self.indent -= 1;
+        }
+    }
+
+    #[inline(always)]
     fn print_space(&mut self) {
-        if !self.options.minify {
+        if !MINIFY {
             self.js.push(b' ');
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn print_newline(&mut self) {
-        if !self.options.minify {
+        if !MINIFY {
             self.js.push(b'\n');
         }
     }
@@ -641,7 +570,7 @@ impl<'a> Printer<'a> {
         self.print_operator_token(next, text);
     }
 
-    #[inline]
+    #[inline(always)]
     fn print_mapped_operator(&mut self, next: OperatorCode, text: &str, source_offset: u32) {
         self.print_space_before_operator(next, text);
         self.add_source_mapping(source_offset);
@@ -667,79 +596,38 @@ impl<'a> Printer<'a> {
         let Some(previous) = self.prev_op else {
             return;
         };
-        let needs_space = match previous {
-            // A prefix or binary sign must not turn into an update token.
-            OperatorCode::Binary(BinaryOperator::Add)
-            | OperatorCode::Unary(UnaryOperator::Positive) => matches!(
-                next,
-                OperatorCode::Binary(BinaryOperator::Add)
-                    | OperatorCode::Unary(UnaryOperator::Positive)
-                    | OperatorCode::Update(UpdateOperator::Increment, true)
-            ),
-            OperatorCode::Binary(BinaryOperator::Subtract)
-            | OperatorCode::Unary(UnaryOperator::Negate) => matches!(
-                next,
-                OperatorCode::Binary(BinaryOperator::Subtract)
-                    | OperatorCode::Unary(UnaryOperator::Negate)
-                    | OperatorCode::Update(UpdateOperator::Decrement, true)
-            ),
-            // Avoid HTML comment delimiters across operator boundaries.
-            OperatorCode::Update(UpdateOperator::Decrement, false) => {
-                next == OperatorCode::Binary(BinaryOperator::GreaterThan)
-            }
-            OperatorCode::Unary(UnaryOperator::LogicalNot) => {
-                next == OperatorCode::Update(UpdateOperator::Decrement, true)
-                    && self.js.len() > 1
-                    && self.js[self.js.len() - 2] == b'<'
-            }
-            // A non-null assertion must not fuse into `!=` or `!==`.
-            OperatorCode::TsNonNull => text.starts_with('='),
-            // A comparison followed by a type assertion must not become `<<`.
-            // The same boundary occurs before a generic function type.
-            OperatorCode::Binary(BinaryOperator::LessThan) | OperatorCode::TsTypeOpen => {
-                next == OperatorCode::TsTypeOpen
-            }
-            // Keep type closers separate from expression operators, while
-            // allowing nested type argument lists to close with `>>`.
-            OperatorCode::TsTypeClose => {
-                matches!(next, OperatorCode::Binary(_) | OperatorCode::Assignment)
-                    && matches!(text.as_bytes()[0], b'>' | b'=')
-            }
-            _ => false,
-        };
-        if needs_space {
+        if operator_needs_space(&self.js, previous, next, text) {
             self.print(" ");
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn print_semicolon_after_statement(&mut self) {
-        if self.options.minify {
+        if MINIFY {
             self.needs_semicolon = true;
         } else {
             self.print(";\n");
+        }
+    }
+
+    #[inline(always)]
+    fn print_semicolon_if_needed(&mut self) {
+        if MINIFY && self.needs_semicolon {
+            self.print(";");
             self.needs_semicolon = false;
         }
     }
 
-    #[inline]
-    fn print_semicolon_if_needed(&mut self) {
-        if self.needs_semicolon {
-            self.print(";");
+    #[inline(always)]
+    fn clear_needs_semicolon(&mut self) {
+        if MINIFY {
             self.needs_semicolon = false;
         }
     }
 
     #[inline]
     fn print_space_before_identifier(&mut self) {
-        if self.prev_token_end_requiring_space == self.js.len()
-            || self
-                .js
-                .last()
-                .is_some_and(|&last| is_ident_continue_ascii(last) || last == b'\\' || last >= 0x80)
-        {
-            self.print(" ");
-        }
+        print_space_before_identifier_into(&mut self.js, self.prev_token_end_requiring_space);
     }
 
     #[inline]
@@ -753,70 +641,16 @@ impl<'a> Printer<'a> {
         if !self.options.ascii_only || name.is_ascii() {
             self.print_bytes(name);
         } else {
-            self.print_identifier_ascii_only(name);
-        }
-    }
-
-    #[cold]
-    fn print_identifier_ascii_only(&mut self, name: &str) {
-        let name = name.as_bytes();
-        let mut i = 0;
-        while i < name.len() {
-            let (cp, size) = next_code_point(name, i);
-            i += size;
-            if cp <= 0x7e {
-                self.js.push(cp as u8);
-            } else if cp <= 0xffff {
-                push_u16_escape(&mut self.js, cp as u16);
-            } else {
-                push_code_point_escape(&mut self.js, cp);
-                self.prev_token_end_requiring_space = self.js.len();
-            }
-        }
-    }
-
-    fn string_quote(&self, value: &Wtf8, allow_backtick: bool) -> u8 {
-        let bytes = value.as_bytes();
-        if allow_backtick && self.options.minify {
-            let mut single_quotes = 0usize;
-            let mut double_quotes = 0usize;
-            let mut newlines = 0usize;
-            let mut backtick_cost = 0usize;
-            let mut prev = 0u8;
-            for &byte in bytes {
-                single_quotes += usize::from(byte == b'\'');
-                double_quotes += usize::from(byte == b'"');
-                newlines += usize::from(byte == b'\n');
-                backtick_cost += usize::from(byte == b'`' || (prev == b'$' && byte == b'{'));
-                prev = byte;
-            }
-            let (quote, quote_cost) = if double_quotes > single_quotes {
-                (b'\'', single_quotes + newlines)
-            } else {
-                (b'"', double_quotes + newlines)
-            };
-            if backtick_cost < quote_cost {
-                b'`'
-            } else {
-                quote
-            }
-        } else {
-            let mut single_quotes = 0usize;
-            let mut double_quotes = 0usize;
-            for &byte in bytes {
-                single_quotes += usize::from(byte == b'\'');
-                double_quotes += usize::from(byte == b'"');
-            }
-            if double_quotes > single_quotes {
-                b'\''
-            } else {
-                b'"'
-            }
+            print_identifier_ascii_only(
+                &mut self.js,
+                &mut self.prev_token_end_requiring_space,
+                name,
+            );
         }
     }
 
     fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
-        let quote = self.string_quote(value, allow_backtick);
+        let quote = string_quote::<MINIFY>(value, allow_backtick);
         self.print_quoted_with(value, quote);
     }
 
@@ -884,15 +718,13 @@ impl<'a> Printer<'a> {
                     self.print_block(block);
                     self.print_space();
                 } else {
-                    if self.options.minify
-                        && !matches!(self.ast.stmt_data(body), StmtData::EmptyStatement(_))
-                    {
+                    if MINIFY && !matches!(self.ast.stmt_data(body), StmtData::EmptyStatement(_)) {
                         self.print(" ");
                     }
                     self.print_newline();
-                    self.indent += 1;
+                    self.inc_indent();
                     self.print_stmt(body);
-                    self.indent -= 1;
+                    self.dec_indent();
                     self.print_indent();
                 }
                 self.print_semicolon_if_needed();
@@ -901,10 +733,10 @@ impl<'a> Printer<'a> {
                 self.print("(");
                 self.print_expr(s.test(self.ast), Precedence::Lowest);
                 self.print(")");
-                if !self.options.minify {
+                if !MINIFY {
                     self.print(";");
                 }
-                self.needs_semicolon = false;
+                self.clear_needs_semicolon();
                 self.print_newline();
             }
             StmtData::EmptyStatement(_) => {
@@ -912,7 +744,7 @@ impl<'a> Printer<'a> {
                 self.add_source_mapping(stmt.span(self.ast).start);
                 // The semicolon is the statement itself, not an optional terminator.
                 self.print(";");
-                self.needs_semicolon = false;
+                self.clear_needs_semicolon();
                 self.print_newline();
             }
             StmtData::ExpressionStatement(s) => {
@@ -922,7 +754,7 @@ impl<'a> Printer<'a> {
                     .get(self.next_comment)
                     .is_some_and(|comment| comment.span.end <= expression.span(self.ast).end)
                 {
-                    let first_token = self.expr_first_token_offset(expression);
+                    let first_token = expr_first_token_offset(self.ast, expression);
                     self.print_comments_before(first_token, true, true);
                 }
                 self.print_indent();
@@ -933,7 +765,7 @@ impl<'a> Printer<'a> {
                     && let ExprData::StringLiteral(literal) = self.ast.expr_data(expression)
                 {
                     let value = self.ast.get_wtf8(literal.value(self.ast));
-                    let quote = self.string_quote(value, true);
+                    let quote = string_quote::<MINIFY>(value, true);
                     wrap = quote != b'`';
                     if wrap {
                         self.print("(");
@@ -956,15 +788,14 @@ impl<'a> Printer<'a> {
                 self.print_space();
                 self.print("(");
                 let left = s.left(self.ast);
-                let leading_comment_end = self.comments[self.next_comment..]
-                    .first()
-                    .filter(|comment| comment.span.end <= left.span(self.ast).end)
-                    .map(|comment| comment.span.end);
-                if !self.options.minify
-                    && let Some(comment_end) = leading_comment_end
+                if !MINIFY
+                    && let Some(comment_end) = self.comments[self.next_comment..]
+                        .first()
+                        .filter(|comment| comment.span.end <= left.span(self.ast).end)
+                        .map(|comment| comment.span.end)
                 {
                     self.print_newline();
-                    self.indent += 1;
+                    self.inc_indent();
                     self.print_comments_before(comment_end, true, true);
                     self.print_indent();
                     self.for_init_start = self.js.len();
@@ -974,12 +805,12 @@ impl<'a> Printer<'a> {
                     self.print_space();
                     self.print_expr(s.right(self.ast), Precedence::Lowest);
                     self.print_newline();
-                    self.indent -= 1;
+                    self.dec_indent();
                     self.print_indent();
                 } else {
                     self.for_init_start = self.js.len();
                     self.print_for_left(left);
-                    if self.options.minify {
+                    if MINIFY {
                         self.print_space_before_identifier();
                     } else {
                         self.print(" ");
@@ -1002,15 +833,14 @@ impl<'a> Printer<'a> {
                 self.print_space();
                 self.print("(");
                 let left = s.left(self.ast);
-                let leading_comment_end = self.comments[self.next_comment..]
-                    .first()
-                    .filter(|comment| comment.span.end <= left.span(self.ast).end)
-                    .map(|comment| comment.span.end);
-                if !self.options.minify
-                    && let Some(comment_end) = leading_comment_end
+                if !MINIFY
+                    && let Some(comment_end) = self.comments[self.next_comment..]
+                        .first()
+                        .filter(|comment| comment.span.end <= left.span(self.ast).end)
+                        .map(|comment| comment.span.end)
                 {
                     self.print_newline();
-                    self.indent += 1;
+                    self.inc_indent();
                     self.print_comments_before(comment_end, true, true);
                     self.print_indent();
                     self.for_of_init_start = self.js.len();
@@ -1021,13 +851,13 @@ impl<'a> Printer<'a> {
                     self.print_space();
                     self.print_expr(s.right(self.ast), Precedence::Assignment);
                     self.print_newline();
-                    self.indent -= 1;
+                    self.dec_indent();
                     self.print_indent();
                 } else {
                     self.for_of_init_start = self.js.len();
                     self.for_init_start = self.js.len();
                     self.print_for_of_left(left, is_await);
-                    if self.options.minify {
+                    if MINIFY {
                         self.print_space_before_identifier();
                     } else {
                         self.print(" ");
@@ -1203,7 +1033,9 @@ impl<'a> Printer<'a> {
             {
                 self.advance_comment();
             }
-            self.print_next_indent_as_space = true;
+            if !MINIFY {
+                self.print_next_indent_as_space = true;
+            }
             self.print_stmt(body);
         }
     }
@@ -1219,11 +1051,11 @@ impl<'a> Printer<'a> {
                 .any(|comment| comment.span.end <= close_offset)
             {
                 self.print_newline();
-                self.indent += 1;
+                self.inc_indent();
                 self.print_comments_before(close_offset, true, true);
-                self.indent -= 1;
+                self.dec_indent();
                 self.print_indent();
-            } else if !self.options.minify {
+            } else if !MINIFY {
                 self.print_newline();
                 self.print_indent();
             }
@@ -1232,14 +1064,14 @@ impl<'a> Printer<'a> {
             return;
         }
         self.print_newline();
-        self.indent += 1;
+        self.inc_indent();
         for id in body.iter() {
             self.print_semicolon_if_needed();
             self.print_stmt(self.ast.get_node_in_sub_range(id));
         }
-        self.needs_semicolon = false;
+        self.clear_needs_semicolon();
         self.print_comments_before(block.span(self.ast).end.saturating_sub(1), true, true);
-        self.indent -= 1;
+        self.dec_indent();
         self.print_indent();
         self.add_source_mapping(block.span(self.ast).end.saturating_sub(1));
         self.print("}");
@@ -1257,11 +1089,11 @@ impl<'a> Printer<'a> {
                 .any(|comment| comment.span.end <= close_offset)
             {
                 self.print_newline();
-                self.indent += 1;
+                self.inc_indent();
                 self.print_comments_before(close_offset, true, true);
-                self.indent -= 1;
+                self.dec_indent();
                 self.print_indent();
-            } else if !self.options.minify {
+            } else if !MINIFY {
                 self.print_newline();
                 self.print_indent();
             }
@@ -1270,7 +1102,7 @@ impl<'a> Printer<'a> {
             return;
         }
         self.print_newline();
-        self.indent += 1;
+        self.inc_indent();
         for id in directives.iter() {
             self.print_semicolon_if_needed();
             let directive = self.ast.get_node_in_sub_range(id);
@@ -1283,30 +1115,12 @@ impl<'a> Printer<'a> {
             let statement = self.ast.get_node_in_sub_range(id);
             self.print_stmt_with_context(statement, index == 0);
         }
-        self.needs_semicolon = false;
+        self.clear_needs_semicolon();
         self.print_comments_before(body.span(self.ast).end.saturating_sub(1), true, true);
-        self.indent -= 1;
+        self.dec_indent();
         self.print_indent();
         self.add_source_mapping(body.span(self.ast).end.saturating_sub(1));
         self.print("}");
-    }
-
-    fn ends_in_open_if(&self, mut statement: Stmt) -> bool {
-        loop {
-            statement = match self.ast.stmt_data(statement) {
-                StmtData::IfStatement(s) => match s.alternate(self.ast) {
-                    Some(alternate) => alternate,
-                    None => return true,
-                },
-                StmtData::LabeledStatement(s) => s.body(self.ast),
-                StmtData::WhileStatement(s) => s.body(self.ast),
-                StmtData::ForStatement(s) => s.body(self.ast),
-                StmtData::ForInStatement(s) => s.body(self.ast),
-                StmtData::ForOfStatement(s) => s.body(self.ast),
-                StmtData::WithStatement(s) => s.body(self.ast),
-                _ => return false,
-            };
-        }
     }
 
     fn print_if(&mut self, s: IfStatement) {
@@ -1318,7 +1132,7 @@ impl<'a> Printer<'a> {
         self.print_expr(s.test(self.ast), Precedence::Lowest);
         self.print(")");
         let consequent = s.consequent(self.ast);
-        let wrap = s.alternate(self.ast).is_some() && self.ends_in_open_if(consequent);
+        let wrap = s.alternate(self.ast).is_some() && ends_in_open_if(self.ast, consequent);
         if let Some(block) = consequent.as_block_statement(self.ast) {
             self.print_space();
             self.print_block(block);
@@ -1326,10 +1140,10 @@ impl<'a> Printer<'a> {
             self.print_space();
             self.print("{");
             self.print_newline();
-            self.indent += 1;
+            self.inc_indent();
             self.print_stmt(consequent);
-            self.needs_semicolon = false;
-            self.indent -= 1;
+            self.clear_needs_semicolon();
+            self.dec_indent();
             self.print_indent();
             self.print("}");
         } else {
@@ -1345,10 +1159,14 @@ impl<'a> Printer<'a> {
             self.print("else");
             if let Some(nested) = alternate.as_if_statement(self.ast) {
                 self.print(" ");
-                let saved = self.indent;
-                self.indent = 0;
-                self.print_if(nested);
-                self.indent = saved;
+                if !MINIFY {
+                    let saved = self.indent;
+                    self.indent = 0;
+                    self.print_if(nested);
+                    self.indent = saved;
+                } else {
+                    self.print_if(nested);
+                }
                 return;
             }
             if let Some(block) = alternate.as_block_statement(self.ast) {
@@ -1356,9 +1174,7 @@ impl<'a> Printer<'a> {
                 self.print_block(block);
                 self.print_newline();
             } else {
-                if self.options.minify
-                    && !matches!(self.ast.stmt_data(alternate), StmtData::EmptyStatement(_))
-                {
+                if MINIFY && !matches!(self.ast.stmt_data(alternate), StmtData::EmptyStatement(_)) {
                     self.print(" ");
                 }
                 self.print_body(alternate);
@@ -1384,7 +1200,7 @@ impl<'a> Printer<'a> {
         if !cases.is_empty() {
             self.print_newline();
         }
-        self.indent += 1;
+        self.inc_indent();
         for id in cases.iter() {
             self.print_semicolon_if_needed();
             let case = self.ast.get_node_in_sub_range(id);
@@ -1410,15 +1226,15 @@ impl<'a> Printer<'a> {
                 }
             }
             self.print_newline();
-            self.indent += 1;
+            self.inc_indent();
             for id in consequent.iter() {
                 self.print_semicolon_if_needed();
                 self.print_stmt(self.ast.get_node_in_sub_range(id));
             }
-            self.indent -= 1;
+            self.dec_indent();
         }
-        self.needs_semicolon = false;
-        self.indent -= 1;
+        self.clear_needs_semicolon();
+        self.dec_indent();
         self.print_indent();
         self.add_source_mapping(s.span(self.ast).end.saturating_sub(1));
         self.print("}");
@@ -1773,11 +1589,11 @@ impl<'a> Printer<'a> {
             }
             let prop = self.ast.get_node_in_sub_range(id);
             let value = prop.value(self.ast);
-            let can_shorthand = self.options.minify
+            let can_shorthand = MINIFY
                 && !prop.computed(self.ast)
                 && match self.ast.property_key_data(prop.key(self.ast)) {
                     PropertyKeyData::IdentifierName(key) => {
-                        self.binding_pattern_identifier_name(value)
+                        binding_pattern_identifier_name(self.ast, value)
                             == Some(self.ast.get_utf8(key.name(self.ast)))
                     }
                     _ => false,
@@ -1838,184 +1654,18 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn comment_has_line_terminator(&self, comment: Comment) -> bool {
-        if comment.kind == CommentKind::Line {
-            return true;
-        }
-        self.ast
-            .get_utf8(comment.value(self.ast.source().as_bytes()))
-            .chars()
-            .any(|c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
-    }
-
     fn has_leading_line_terminator_before(&self, offset: u32) -> bool {
         self.options.comments
             && self.comments[self.next_comment..]
                 .iter()
                 .take_while(|comment| comment.span.end <= offset)
-                .any(|comment| self.comment_has_line_terminator(*comment))
-    }
-
-    fn simple_assignment_target_expression(&self, target: SimpleAssignmentTarget) -> Expr {
-        match self.ast.simple_assignment_target_data(target) {
-            SimpleAssignmentTargetData::IdentifierReference(expression) => {
-                Expr::IdentifierReference(expression)
-            }
-            SimpleAssignmentTargetData::MemberExpression(expression) => {
-                Expr::MemberExpression(expression)
-            }
-            SimpleAssignmentTargetData::TsAsExpression(expression) => {
-                Expr::TsAsExpression(expression)
-            }
-            SimpleAssignmentTargetData::TsSatisfiesExpression(expression) => {
-                Expr::TsSatisfiesExpression(expression)
-            }
-            SimpleAssignmentTargetData::TsTypeAssertion(expression) => {
-                Expr::TsTypeAssertion(expression)
-            }
-            SimpleAssignmentTargetData::TsNonNullExpression(expression) => {
-                Expr::TsNonNullExpression(expression)
-            }
-        }
-    }
-
-    fn expr_first_token_offset(&self, mut expr: Expr) -> u32 {
-        let mut offset = 0;
-        loop {
-            offset = offset.max(expr.span(self.ast).start);
-            expr = match self.ast.expr_data(expr) {
-                ExprData::MemberExpression(expression) => expression.object(self.ast),
-                ExprData::CallExpression(expression) => expression.callee(self.ast),
-                ExprData::ChainExpression(expression) => expression.expression(self.ast),
-                ExprData::TaggedTemplateExpression(expression) => expression.tag(self.ast),
-                ExprData::BinaryExpression(expression) => expression.left(self.ast),
-                ExprData::LogicalExpression(expression) => expression.left(self.ast),
-                ExprData::ConditionalExpression(expression) => expression.test(self.ast),
-                ExprData::SequenceExpression(expression) => {
-                    let Some(first) = expression.expressions(self.ast).get_node(self.ast, 0) else {
-                        break offset;
-                    };
-                    first
-                }
-                ExprData::AssignmentExpression(expression) => {
-                    match self.ast.assignment_target_data(expression.left(self.ast)) {
-                        AssignmentTargetData::SimpleAssignmentTarget(target) => {
-                            self.simple_assignment_target_expression(target)
-                        }
-                        AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
-                            break offset.max(pattern.span(self.ast).start);
-                        }
-                        AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
-                            break offset.max(pattern.span(self.ast).start);
-                        }
-                    }
-                }
-                ExprData::UpdateExpression(expression) if !expression.prefix(self.ast) => {
-                    self.simple_assignment_target_expression(expression.argument(self.ast))
-                }
-                ExprData::TsAsExpression(expression) => expression.expression(self.ast),
-                ExprData::TsSatisfiesExpression(expression) => expression.expression(self.ast),
-                ExprData::TsNonNullExpression(expression) => expression.expression(self.ast),
-                ExprData::TsInstantiationExpression(expression) => expression.expression(self.ast),
-                _ => break offset,
-            };
-        }
-    }
-
-    // Only rightmost binary/logical operands carry the cast grouping context.
-    // Skip consequent lookahead when it cannot affect the test.
-    fn expr_ends_with_ts_cast(&self, mut expr: Expr) -> bool {
-        loop {
-            expr = match self.ast.expr_data(expr) {
-                ExprData::BinaryExpression(expression) => expression.right(self.ast),
-                ExprData::LogicalExpression(expression) => expression.right(self.ast),
-                data => {
-                    break matches!(
-                        data,
-                        ExprData::TsAsExpression(_) | ExprData::TsSatisfiesExpression(_)
-                    );
-                }
-            };
-        }
-    }
-
-    // TS6 and TS7 look at the token after `?` when parsing an `as` or
-    // `satisfies` type. If it can start a type, `?` starts the conditional.
-    // Otherwise, `?` becomes part of a nullable type (`T?`).
-    // `x as T ? true : false` is safe because `true` can start a type.
-    // A regexp cannot, so we need `(x as T) ? /a/ : false`.
-    //
-    // TS also looks inside parentheses, so `(/a/)` still needs a grouped cast.
-    // `-` can start a type only when followed by a numeric or bigint literal.
-    //
-    // TS6 (6.0.3): type lookahead and nullable `?` parsing:
-    // https://github.com/microsoft/TypeScript/blob/050880ce59e30b356b686bd3144efe24f875ebc8/src/compiler/parser.ts#L4659-L4750
-    // TS7 (7.0.2): type lookahead:
-    // https://github.com/microsoft/TypeScript/blob/1e4744d68260a7cb91b62b12edc3f6a2187faaf1/tsc/internal/parser/parser.go#L6210-L6242
-    // TS7: nullable `?` parsing:
-    // https://github.com/microsoft/TypeScript/blob/1e4744d68260a7cb91b62b12edc3f6a2187faaf1/tsc/internal/parser/parser.go#L2719-L2755
-    fn expr_can_start_ts_type(&self, mut expr: Expr) -> bool {
-        loop {
-            expr = match self.ast.expr_data(expr) {
-                ExprData::MemberExpression(expression) => expression.object(self.ast),
-                ExprData::CallExpression(expression) => expression.callee(self.ast),
-                ExprData::ChainExpression(expression) => expression.expression(self.ast),
-                ExprData::TaggedTemplateExpression(expression) => expression.tag(self.ast),
-                ExprData::BinaryExpression(expression) => expression.left(self.ast),
-                ExprData::LogicalExpression(expression) => expression.left(self.ast),
-                ExprData::ConditionalExpression(expression) => expression.test(self.ast),
-                ExprData::SequenceExpression(expression) => {
-                    let Some(first) = expression.expressions(self.ast).get_node(self.ast, 0) else {
-                        break true;
-                    };
-                    first
-                }
-                ExprData::AssignmentExpression(expression) => {
-                    match self.ast.assignment_target_data(expression.left(self.ast)) {
-                        AssignmentTargetData::SimpleAssignmentTarget(target) => {
-                            self.simple_assignment_target_expression(target)
-                        }
-                        AssignmentTargetData::ArrayAssignmentTarget(_)
-                        | AssignmentTargetData::ObjectAssignmentTarget(_) => break true,
-                    }
-                }
-                ExprData::UpdateExpression(expression) if !expression.prefix(self.ast) => {
-                    self.simple_assignment_target_expression(expression.argument(self.ast))
-                }
-                ExprData::TsAsExpression(expression) => expression.expression(self.ast),
-                ExprData::TsSatisfiesExpression(expression) => expression.expression(self.ast),
-                ExprData::TsNonNullExpression(expression) => expression.expression(self.ast),
-                ExprData::TsInstantiationExpression(expression) => expression.expression(self.ast),
-                ExprData::ParenthesizedExpression(expression) => expression.expression(self.ast),
-                ExprData::RegExpLiteral(_)
-                | ExprData::PrivateIdentifier(_)
-                | ExprData::Class(_)
-                | ExprData::Super(_)
-                | ExprData::UpdateExpression(_) => break false,
-                ExprData::UnaryExpression(expression) => {
-                    break match expression.operator(self.ast) {
-                        UnaryOperator::LogicalNot | UnaryOperator::Typeof | UnaryOperator::Void => {
-                            true
-                        }
-                        UnaryOperator::Negate => {
-                            let argument = expression.argument(self.ast);
-                            matches!(
-                                self.ast.expr_data(argument),
-                                ExprData::NumericLiteral(_) | ExprData::BigIntLiteral(_)
-                            )
-                        }
-                        _ => false,
-                    };
-                }
-                _ => break true,
-            };
-        }
+                .any(|comment| comment_has_line_terminator(self.ast, *comment))
     }
 
     fn expr_has_leading_line_terminator(&self, expr: Expr) -> bool {
         // Locate the first token before scanning comments. Scanning at every
         // node on the left spine would make deep expressions quadratic.
-        let offset = self.expr_first_token_offset(expr);
+        let offset = expr_first_token_offset(self.ast, expr);
         self.has_leading_line_terminator_before(offset)
     }
 
@@ -2116,7 +1766,7 @@ impl<'a> Printer<'a> {
             ExprData::BigIntLiteral(e) => {
                 self.print_space_before_identifier();
                 self.add_source_mapping(expr.span(self.ast).start);
-                self.print_bigint_literal(e);
+                print_bigint_literal(self.ast, &mut self.js, e);
             }
             ExprData::BooleanLiteral(e) => {
                 self.print_space_before_identifier();
@@ -2211,8 +1861,8 @@ impl<'a> Printer<'a> {
                 test_context.set(
                     ExprContext::WRAP_TS_CAST,
                     self.ast.is_ts()
-                        && self.expr_ends_with_ts_cast(test)
-                        && !self.expr_can_start_ts_type(consequent),
+                        && expr_ends_with_ts_cast(self.ast, test)
+                        && !expr_can_start_ts_type(self.ast, consequent),
                 );
                 self.print_expr_with_context(test, Precedence::Conditional.next(), test_context);
                 self.print_space();
@@ -2250,7 +1900,7 @@ impl<'a> Printer<'a> {
                         self.print(",");
                         self.print_space();
                     }
-                    let member_level = if self.options.minify {
+                    let member_level = if MINIFY {
                         Precedence::Lowest
                     } else {
                         Precedence::Assignment
@@ -2722,7 +2372,7 @@ impl<'a> Printer<'a> {
         // begin a lexical declaration. A static member such as `let.foo`
         // doesn't have this ambiguity.
         let wrap_object = computed
-            && (!self.options.minify
+            && (!MINIFY
                 || self.js.len() == self.stmt_start
                 || self.js.len() == self.for_init_start)
             && matches!(
@@ -2831,7 +2481,7 @@ impl<'a> Printer<'a> {
         let callee = e.callee(self.ast);
         let type_arguments = e.type_arguments(self.ast);
         let arguments = e.arguments(self.ast);
-        let print_arguments = !self.options.minify
+        let print_arguments = !MINIFY
             || !arguments.is_empty()
             || type_arguments.is_some() && level > Precedence::Assignment
             || level >= Precedence::Postfix && !context.contains(ExprContext::OMIT_NESTED_NEW_ARGS);
@@ -2877,30 +2527,16 @@ impl<'a> Printer<'a> {
             ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_) => true,
             // Strings may print as templates, and regexps start with `/`.
             ExprData::RegExpLiteral(_) | ExprData::StringLiteral(_) => false,
-            _ => Self::simple_ts_operand(data),
+            _ => simple_ts_operand(data),
         }
-    }
-
-    fn simple_ts_operand(data: ExprData) -> bool {
-        matches!(
-            data,
-            ExprData::IdentifierReference(_)
-                | ExprData::NumericLiteral(_)
-                | ExprData::BigIntLiteral(_)
-                | ExprData::BooleanLiteral(_)
-                | ExprData::NullLiteral(_)
-                | ExprData::ThisExpression(_)
-                | ExprData::StringLiteral(_)
-                | ExprData::RegExpLiteral(_)
-        )
     }
 
     fn may_close_type_arguments(&self, expr: Expr) -> bool {
         let data = self.ast.expr_data(expr);
         let ExprData::BinaryExpression(binary) = data else {
-            return !Self::simple_ts_operand(data);
+            return !simple_ts_operand(data);
         };
-        if !Self::simple_ts_operand(self.ast.expr_data(binary.left(self.ast))) {
+        if !simple_ts_operand(self.ast.expr_data(binary.left(self.ast))) {
             return true;
         }
         let right = binary.right(self.ast);
@@ -2908,7 +2544,7 @@ impl<'a> Printer<'a> {
             BinaryOperator::GreaterThan
             | BinaryOperator::RightShift
             | BinaryOperator::UnsignedRightShift => !self.rejects_type_arguments(right),
-            _ => !Self::simple_ts_operand(self.ast.expr_data(right)),
+            _ => !simple_ts_operand(self.ast.expr_data(right)),
         }
     }
 
@@ -2929,18 +2565,11 @@ impl<'a> Printer<'a> {
             .map_or(0, |(i, _)| i)
     }
 
-    fn argument_expr(&self, arg: Argument) -> Expr {
-        match self.ast.argument_data(arg) {
-            ArgumentData::Expr(e) => e,
-            ArgumentData::SpreadElement(s) => s.argument(self.ast),
-        }
-    }
-
     fn print_list_argument(&mut self, arg: Argument, more: bool) {
         if arg.as_spread_element(self.ast).is_some() {
             self.print("...");
         }
-        let expr = self.argument_expr(arg);
+        let expr = argument_expr(self.ast, arg);
         self.print_expr_with_context(
             expr,
             Precedence::Assignment,
@@ -2966,14 +2595,14 @@ impl<'a> Printer<'a> {
         let old_forbid_in = self.forbid_in;
         self.forbid_in = false;
         self.print("(");
-        let multiline = !self.options.minify
-            && !empty
-            && self.has_direct_argument_comments(args.clone(), close_offset);
+        let multiline =
+            !MINIFY && !empty && self.has_direct_argument_comments(args.clone(), close_offset);
         if multiline {
-            self.indent += 1;
+            self.inc_indent();
             self.print_newline();
         }
-        let last_close = self.last_ts_close(args.clone().map(|arg| Some(self.argument_expr(arg))));
+        let last_close =
+            self.last_ts_close(args.clone().map(|arg| Some(argument_expr(self.ast, arg))));
         for (i, argument) in args.enumerate() {
             if i != 0 {
                 self.print(",");
@@ -2993,9 +2622,9 @@ impl<'a> Printer<'a> {
             self.print_newline();
             self.discard_comments_before_trailing_comma(close_offset);
             self.print_comments_before(close_offset, true, true);
-            self.indent -= 1;
+            self.dec_indent();
             self.print_indent();
-        } else if empty || self.options.minify {
+        } else if empty || MINIFY {
             self.print_comments_before(close_offset, false, true);
         }
         self.add_source_mapping(close_offset);
@@ -3012,7 +2641,7 @@ impl<'a> Printer<'a> {
         let last_close = self.last_ts_close(elements.iter().map(|slot| {
             self.ast
                 .get_node_in_sub_range(slot)
-                .map(|arg| self.argument_expr(arg))
+                .map(|arg| argument_expr(self.ast, arg))
         }));
         for (i, id) in elements.iter().enumerate() {
             if i != 0 {
@@ -3171,8 +2800,9 @@ impl<'a> Printer<'a> {
         }
     }
 
+    #[inline]
     fn property_key_needs_modifier_space(&self, key: PropertyKey, computed: bool) -> bool {
-        !self.options.minify
+        !MINIFY
             || !computed
                 && !matches!(
                     self.ast.property_key_data(key),
@@ -3200,7 +2830,7 @@ impl<'a> Printer<'a> {
                     self.print_number_expr(e, Precedence::Lowest);
                 }
                 ExprData::BigIntLiteral(e) => {
-                    self.print_bigint_literal(e);
+                    print_bigint_literal(self.ast, &mut self.js, e);
                 }
                 _ => self.print_expr(expression, level),
             },
@@ -3255,8 +2885,8 @@ impl<'a> Printer<'a> {
             let raw = self.ast.get_utf8(quasi.raw(self.ast));
             if is_tagged {
                 self.print_bytes(raw);
-            } else if !self.options.minify && !self.options.ascii_only && !raw.is_empty() {
-                self.print_script_text(raw.as_bytes());
+            } else if !MINIFY && !self.options.ascii_only && !raw.is_empty() {
+                print_script_text(&mut self.js, self.options.inline_script, raw.as_bytes());
             } else {
                 let cooked = if quasi.is_cooked_undefined(self.ast) {
                     Wtf8::from_str(self.ast.get_utf8(quasi.raw(self.ast)))
@@ -3312,12 +2942,11 @@ impl<'a> Printer<'a> {
         }
         let params = e.params(self.ast);
         let return_type = e.return_type(self.ast);
-        let bare_parameter =
-            if self.options.minify && type_parameters.is_none() && return_type.is_none() {
-                self.bare_arrow_parameter(params)
-            } else {
-                None
-            };
+        let bare_parameter = if MINIFY && type_parameters.is_none() && return_type.is_none() {
+            bare_arrow_parameter(self.ast, params)
+        } else {
+            None
+        };
         if let Some(identifier) = bare_parameter {
             self.print_binding_identifier(identifier);
         } else {
@@ -3349,7 +2978,7 @@ impl<'a> Printer<'a> {
                         .get(self.next_comment)
                         .is_some_and(|comment| comment.span.end <= span.end)
                     {
-                        let first_token_offset = self.expr_first_token_offset(value);
+                        let first_token_offset = expr_first_token_offset(self.ast, value);
                         self.print_comments_before(first_token_offset, false, true);
                     }
                 }
@@ -3432,21 +3061,21 @@ impl<'a> Printer<'a> {
         self.add_source_mapping(c.body(self.ast).span(self.ast).start);
         self.print("{");
         let body = c.body(self.ast).body(self.ast);
-        if !body.is_empty() || !self.options.minify {
+        if !body.is_empty() || !MINIFY {
             self.print_newline();
         }
-        self.indent += 1;
+        self.inc_indent();
         for id in body.iter() {
             self.print_semicolon_if_needed();
             self.print_class_element(self.ast.get_node_in_sub_range(id));
         }
-        self.needs_semicolon = false;
+        self.clear_needs_semicolon();
         self.print_comments_before(
             c.body(self.ast).span(self.ast).end.saturating_sub(1),
             true,
             true,
         );
-        self.indent -= 1;
+        self.dec_indent();
         self.print_indent();
         self.add_source_mapping(c.body(self.ast).span(self.ast).end.saturating_sub(1));
         self.print("}");
@@ -3466,7 +3095,7 @@ impl<'a> Printer<'a> {
                 if m.r#static(self.ast) {
                     self.print("static");
                     let f = m.value(self.ast);
-                    if !self.options.minify
+                    if !MINIFY
                         || m.r#abstract(self.ast)
                         || m.r#override(self.ast)
                         || f.r#async(self.ast)
@@ -3532,7 +3161,7 @@ impl<'a> Printer<'a> {
                 if m.r#static(self.ast) {
                     self.print("static");
                     let f = m.value(self.ast);
-                    if !self.options.minify
+                    if !MINIFY
                         || m.r#abstract(self.ast)
                         || m.r#override(self.ast)
                         || f.r#async(self.ast)
@@ -3610,7 +3239,7 @@ impl<'a> Printer<'a> {
                 }
                 if p.accessor(self.ast) {
                     self.print("accessor");
-                    if !self.options.minify || !p.computed(self.ast) {
+                    if !MINIFY || !p.computed(self.ast) {
                         self.print(" ");
                     }
                 }
@@ -3641,15 +3270,15 @@ impl<'a> Printer<'a> {
                 let body = b.body(self.ast);
                 if !body.is_empty() {
                     self.print_newline();
-                    self.indent += 1;
+                    self.inc_indent();
                     for id in body.iter() {
                         self.print_semicolon_if_needed();
                         self.print_stmt(self.ast.get_node_in_sub_range(id));
                     }
-                    self.needs_semicolon = false;
-                    self.indent -= 1;
+                    self.clear_needs_semicolon();
+                    self.dec_indent();
                     self.print_indent();
-                } else if !self.options.minify {
+                } else if !MINIFY {
                     self.print_newline();
                     self.print_indent();
                 }
@@ -3725,16 +3354,6 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn print_bigint_literal(&mut self, literal: BigIntLiteral) {
-        let raw = self.ast.get_utf8(literal.raw(self.ast));
-        for byte in raw.bytes() {
-            if byte != b'_' {
-                self.js.push(byte);
-            }
-        }
-        self.print("n");
-    }
-
     fn print_number_literal(&mut self, literal: NumericLiteral, level: Precedence) {
         let value = literal.value(self.ast);
         assert!(
@@ -3768,7 +3387,7 @@ impl<'a> Printer<'a> {
 
     #[inline(always)]
     fn try_print_number_raw(&mut self, literal: NumericLiteral) -> bool {
-        if self.options.minify || self.options.number_format != NumberFormat::Preserve {
+        if MINIFY || self.options.number_format != NumberFormat::Preserve {
             return false;
         }
         let Some(raw) = literal.raw(self.ast) else {
@@ -3778,317 +3397,55 @@ impl<'a> Printer<'a> {
 
         self.print_space_before_identifier();
         self.print_bytes(raw);
-        self.mark_raw_number_before_dot(raw);
+        mark_raw_number_before_dot(&self.js, &mut self.need_space_before_dot, raw);
         true
-    }
-
-    fn mark_raw_number_before_dot(&mut self, raw: &str) {
-        let mut bytes = raw.bytes().filter(|&byte| byte != b'_');
-        let Some(first) = bytes.next() else {
-            return;
-        };
-        if first.is_ascii_digit() && bytes.all(|byte| byte.is_ascii_digit()) {
-            self.need_space_before_dot = self.js.len();
-        }
     }
 
     #[inline(always)]
     fn print_number_value(&mut self, value: f64, level: Precedence) {
         let abs_value = value.abs();
         if !value.is_finite() {
-            self.print_non_finite_number_expr(value, level);
+            print_non_finite_number_expr(
+                &mut self.js,
+                &mut self.prev_op,
+                &mut self.prev_op_end,
+                self.prev_token_end_requiring_space,
+                MINIFY,
+                value,
+                level,
+            );
             return;
         }
-        if self.try_print_number_with_format(value, level) {
+        if self.options.number_format != NumberFormat::Preserve
+            && try_print_number_with_format(
+                &mut self.js,
+                &mut self.prev_op,
+                &mut self.prev_op_end,
+                self.prev_token_end_requiring_space,
+                &mut self.need_space_before_dot,
+                self.options.number_format,
+                value,
+                level,
+            )
+        {
             return;
         }
-        self.print_signed_finite_number(value, level, |printer| {
-            printer.print_non_negative_float(abs_value);
-        });
-    }
-
-    fn try_print_number_with_format(&mut self, value: f64, level: Precedence) -> bool {
-        let (prefix, bits_per_digit, alphabet) = match self.options.number_format {
-            NumberFormat::Preserve => return false,
-            NumberFormat::Decimal => {
-                let abs_value = value.abs();
-                self.print_signed_finite_number(value, level, |printer| {
-                    printer.print_non_negative_number_as_decimal(abs_value);
-                });
-                return true;
-            }
-            NumberFormat::Binary => ("0b", 1, b"01".as_slice()),
-            NumberFormat::Octal => ("0o", 3, b"01234567".as_slice()),
-            NumberFormat::Hexadecimal { lowercase: true } => {
-                ("0x", 4, b"0123456789abcdef".as_slice())
-            }
-            NumberFormat::Hexadecimal { lowercase: false } => {
-                ("0x", 4, b"0123456789ABCDEF".as_slice())
-            }
-        };
-
-        let abs_value = value.abs();
-        let Some((mut integer, trailing_zero_digits)) =
-            radix_integer_parts(abs_value, bits_per_digit)
-        else {
-            return false;
-        };
-
-        let digit_mask = (1_u64 << bits_per_digit) - 1;
-        let mut digits = [0u8; 64];
-        let mut start = digits.len();
-        loop {
-            start -= 1;
-            digits[start] = alphabet[(integer & digit_mask) as usize];
-            integer >>= bits_per_digit;
-            if integer == 0 {
-                break;
-            }
-        }
-        self.print_signed_finite_number(value, level, |printer| {
-            printer.print(prefix);
-            printer.print_bytes(&digits[start..]);
-            for _ in 0..trailing_zero_digits {
-                printer.print("0");
-            }
-        });
-        true
-    }
-
-    fn print_signed_finite_number(
-        &mut self,
-        value: f64,
-        level: Precedence,
-        print_absolute_value: impl FnOnce(&mut Self),
-    ) {
-        debug_assert!(value.is_finite());
-        if !value.is_sign_negative() {
-            self.print_space_before_identifier();
-            print_absolute_value(self);
-            return;
-        }
-
-        let wrap = level >= Precedence::Prefix;
-        if wrap {
-            self.print("(");
-        }
-        self.print_operator(OperatorCode::Unary(UnaryOperator::Negate), "-");
-        print_absolute_value(self);
-        if wrap {
-            self.print(")");
-        }
-    }
-
-    fn print_non_negative_number_as_decimal(&mut self, value: f64) {
-        debug_assert!(!value.is_sign_negative());
-
-        let mut buffer = zmij_ecma::Buffer::new();
-        let formatted = buffer.format_finite(value);
-        self.print_bytes(formatted);
-        if formatted.bytes().all(|byte| byte.is_ascii_digit()) {
-            self.need_space_before_dot = self.js.len();
-        }
-    }
-
-    fn print_non_finite_number_expr(&mut self, value: f64, level: Precedence) {
-        let requires_parentheses = level > Precedence::Multiply;
-        if requires_parentheses && value == f64::INFINITY {
-            self.print_space_before_identifier();
-            self.print(INFINITY_LITERAL);
-        } else {
-            if requires_parentheses {
-                self.print("(");
-            }
-            if value.is_nan() {
-                self.print_space_before_identifier();
-                self.print("0");
-            } else {
-                if value.is_sign_negative() {
-                    self.print_operator(OperatorCode::Unary(UnaryOperator::Negate), "-");
-                } else {
-                    self.print_space_before_identifier();
-                }
-                self.print("1");
-            }
-            self.print_space();
-            self.print("/");
-            self.print_space();
-            self.print("0");
-            if requires_parentheses {
-                self.print(")");
-            }
-        }
-    }
-
-    // Convert an integer to bytes without allocating.
-    fn small_int_to_bytes(&mut self, mut n: i32) -> usize {
-        let was_negative = n < 0;
-        if was_negative {
-            // Negating i32::MIN is not a concern because these integers are
-            // floating-point exponents and never get that large.
-            n = -n;
-        }
-        let mut start = self.int_to_bytes_buffer.len();
-
-        // Write the number from the end of the buffer toward the front.
-        loop {
-            start -= 1;
-            self.int_to_bytes_buffer[start] = b'0' + (n % 10) as u8;
-            n /= 10;
-            if n == 0 {
-                break;
-            }
-        }
-        if was_negative {
-            // Put the negative sign immediately before the digits.
-            start -= 1;
-            self.int_to_bytes_buffer[start] = b'-';
-        }
-        start
-    }
-
-    fn print_non_negative_float(&mut self, abs_value: f64) {
-        // Format according to ECMAScript Number::toString, then copy into a
-        // stack-backed mutable buffer so subsequent source-level shortening can
-        // happen in place without allocating for every numeric literal. The
-        // longest finite f64 representation produced by `zmij_ecma` is 24 bytes,
-        // and every rewrite below preserves or reduces that length.
-        let mut buffer = zmij_ecma::Buffer::new();
-        let formatted = buffer.format_finite(abs_value).as_bytes();
-        let mut result = ArrayVec::<u8, 24>::new();
-        result
-            .try_extend_from_slice(formatted)
-            .expect("an ECMAScript f64 representation fits in 24 bytes");
-
-        // The plus sign is optional in a positive JavaScript exponent.
-        if let Some(e) = result.iter().rposition(|&byte| byte == b'e')
-            && result.get(e + 1) == Some(&b'+')
-        {
-            result.remove(e + 1);
-        }
-
-        let dot = result.iter().position(|&byte| byte == b'.');
-        if dot == Some(1) && result[0] == b'0' {
-            // Simplify numbers beginning with "0.".
-            let mut after_dot = 2;
-            if self.options.minify {
-                // "0.5" => ".5"
-                result.remove(0);
-                after_dot -= 1;
-            }
-            if result.get(after_dot) == Some(&b'0') {
-                // Try exponent notation: "0.001" => "1e-3".
-                let mut i = after_dot + 1;
-                while result.get(i) == Some(&b'0') {
-                    i += 1;
-                }
-                let remaining_len = result.len() - i;
-                let start =
-                    self.small_int_to_bytes(after_dot as i32 - i as i32 - remaining_len as i32);
-                let exponent = &self.int_to_bytes_buffer[start..];
-
-                // Only switch representations when it is actually shorter.
-                if result.len() > remaining_len + 1 + exponent.len() {
-                    result.copy_within(i.., 0);
-                    result.truncate(remaining_len);
-                    result.push(b'e');
-                    result
-                        .try_extend_from_slice(exponent)
-                        .expect("the shorter exponent representation fits");
-                }
-            }
-        } else if let Some(dot) = dot {
-            // Try removing the decimal point and, when possible, the exponent.
-            if let Some(e) = result.iter().rposition(|&byte| byte == b'e') {
-                let integer_len = dot;
-                let fraction_len = e - dot - 1;
-                let parsed_exponent = parse_small_int(&result[e + 1..]);
-                let exponent = parsed_exponent - fraction_len as i32;
-                if (0..=2).contains(&exponent) {
-                    // Small exponents can be replaced by appended zeros:
-                    // "1.2e1" => "12", "1.2e2" => "120".
-                    let new_len = integer_len + fraction_len + exponent as usize;
-                    if result.len() >= new_len {
-                        result.copy_within(dot + 1..e, dot);
-                        result.truncate(integer_len + fraction_len);
-                        while result.len() < new_len {
-                            result.push(b'0');
-                        }
-                    }
-                } else {
-                    // "1.2e4" => "12e3"
-                    let start = self.small_int_to_bytes(exponent);
-                    let exponent_bytes = &self.int_to_bytes_buffer[start..];
-                    if result.len() >= integer_len + fraction_len + 1 + exponent_bytes.len() {
-                        result.copy_within(dot + 1..e, dot);
-                        result.truncate(integer_len + fraction_len);
-                        result.push(b'e');
-                        result
-                            .try_extend_from_slice(exponent_bytes)
-                            .expect("the shorter exponent representation fits");
-                    }
-                }
-            }
-        } else if result.last() == Some(&b'0') {
-            // Try exponent notation for trailing zeros: "1000" => "1e3".
-            let mut i = result.len() - 1;
-            while i > 0 && result[i - 1] == b'0' {
-                i -= 1;
-            }
-            let start = self.small_int_to_bytes((result.len() - i) as i32);
-            let exponent = &self.int_to_bytes_buffer[start..];
-
-            // Only switch representations when it is actually shorter.
-            if result.len() > i + 1 + exponent.len() {
-                result.truncate(i);
-                result.push(b'e');
-                result
-                    .try_extend_from_slice(exponent)
-                    .expect("the shorter exponent representation fits");
-            }
-        }
-
-        // Integers in this range may be one byte shorter in hexadecimal. The
-        // upper bound is the largest relevant exactly representable f64 below
-        // the point where conversion can no longer fit in u64.
-        if self.options.minify
-            && (1_000_000_000_000.0..=18_446_744_073_709_549_568.0).contains(&abs_value)
-        {
-            let as_int = abs_value as u64;
-            if abs_value == as_int as f64 {
-                let mut hex_buffer = [0u8; 16];
-                let mut value = as_int;
-                let mut start = hex_buffer.len();
-                loop {
-                    start -= 1;
-                    hex_buffer[start] = b"0123456789abcdef"[(value & 15) as usize];
-                    value >>= 4;
-                    if value == 0 {
-                        break;
-                    }
-                }
-                if 2 + hex_buffer.len() - start < result.len() {
-                    result.clear();
-                    result
-                        .try_extend_from_slice(b"0x")
-                        .expect("the shorter hexadecimal representation fits");
-                    result
-                        .try_extend_from_slice(&hex_buffer[start..])
-                        .expect("the shorter hexadecimal representation fits");
-                }
-            }
-        }
-
-        self.print_bytes(&result);
-
-        // A following "." needs a separator if it could be parsed as a decimal
-        // point.
-        if !result
-            .iter()
-            .any(|&byte| matches!(byte, b'.' | b'e' | b'x'))
-        {
-            self.need_space_before_dot = self.js.len();
-        }
+        print_signed_finite_number_into(
+            &mut self.js,
+            &mut self.prev_op,
+            &mut self.prev_op_end,
+            self.prev_token_end_requiring_space,
+            value,
+            level,
+            |js| {
+                print_non_negative_float::<MINIFY>(
+                    js,
+                    &mut self.int_to_bytes_buffer,
+                    &mut self.need_space_before_dot,
+                    abs_value,
+                );
+            },
+        );
     }
 
     fn print_import(&mut self, d: ImportDeclaration) {
@@ -4156,10 +3513,10 @@ impl<'a> Printer<'a> {
                     }
                     let imported = s.imported(self.ast);
                     self.print_module_name(imported);
-                    let quoted = !self.options.minify
+                    let quoted = !MINIFY
                         && self.ast.node_kind(imported.node_id()) == NodeKind::StringLiteral;
                     let local = self.ast.get_utf8(s.local(self.ast).name(self.ast));
-                    if quoted || self.module_name(imported) != local {
+                    if quoted || module_name(self.ast, imported) != local {
                         self.print_space();
                         self.print_space_before_identifier();
                         self.print("as ");
@@ -4227,7 +3584,7 @@ impl<'a> Printer<'a> {
                 self.add_source_mapping(name.span(self.ast).start);
                 if let Some(text) = text
                     .as_str()
-                    .filter(|text| self.options.minify && is_identifier(text.as_bytes()))
+                    .filter(|text| MINIFY && is_identifier(text.as_bytes()))
                 {
                     self.print_identifier(text)
                 } else {
@@ -4283,9 +3640,9 @@ impl<'a> Printer<'a> {
             let local = s.local(self.ast);
             let exported = s.exported(self.ast);
             self.print_module_name(local);
-            let preserve_kind = !self.options.minify
+            let preserve_kind = !MINIFY
                 && self.ast.node_kind(local.node_id()) != self.ast.node_kind(exported.node_id());
-            if preserve_kind || self.module_name(local) != self.module_name(exported) {
+            if preserve_kind || module_name(self.ast, local) != module_name(self.ast, exported) {
                 self.print_space();
                 self.print_space_before_identifier();
                 self.print("as");
@@ -4481,7 +3838,9 @@ impl<'a> Printer<'a> {
                 let qs = t.quasis(self.ast);
                 let types = t.types(self.ast);
                 for (i, id) in qs.iter().enumerate() {
-                    self.print_script_text(
+                    print_script_text(
+                        &mut self.js,
+                        self.options.inline_script,
                         self.ast
                             .get_utf8(self.ast.get_node_in_sub_range(id).raw(self.ast))
                             .as_bytes(),
@@ -4749,11 +4108,11 @@ impl<'a> Printer<'a> {
         if wrap {
             self.print("(");
         }
-        if types.len() == 1 && !self.options.minify {
+        if types.len() == 1 && !MINIFY {
             self.print(sep.trim());
             self.print_space();
         }
-        let member_precedence = if self.options.minify {
+        let member_precedence = if MINIFY {
             precedence
         } else {
             member_precedence
@@ -4854,7 +4213,7 @@ impl<'a> Printer<'a> {
             TsLiteralData::NumericLiteral(n) => {
                 self.print_number_literal(n, Precedence::Lowest);
             }
-            TsLiteralData::BigIntLiteral(n) => self.print_bigint_literal(n),
+            TsLiteralData::BigIntLiteral(n) => print_bigint_literal(self.ast, &mut self.js, n),
             TsLiteralData::BooleanLiteral(b) => {
                 self.print(if b.value(self.ast) { "true" } else { "false" })
             }
@@ -4910,17 +4269,17 @@ impl<'a> Printer<'a> {
         if !m.is_empty() {
             self.print_newline();
         }
-        self.indent += 1;
+        self.inc_indent();
         for (index, id) in m.iter().enumerate() {
             self.print_indent();
             self.print_ts_type_element(self.ast.get_node_in_sub_range(id));
             // Type member separators must not affect deferred statement semicolons.
-            if !self.options.minify || index + 1 < m.len() {
+            if !MINIFY || index + 1 < m.len() {
                 self.print(";");
             }
             self.print_newline();
         }
-        self.indent -= 1;
+        self.dec_indent();
         self.print_indent();
         self.print("}");
     }
@@ -5004,7 +4363,7 @@ impl<'a> Printer<'a> {
     fn print_ts_mapped(&mut self, t: TsMappedType) {
         self.print("{");
         self.print_newline();
-        self.indent += 1;
+        self.inc_indent();
         self.print_indent();
         match t.readonly(self.ast) {
             TsMappedTypeModifier::True => self.print("readonly "),
@@ -5034,47 +4393,9 @@ impl<'a> Printer<'a> {
         }
         self.print(";");
         self.print_newline();
-        self.indent -= 1;
+        self.dec_indent();
         self.print_indent();
         self.print("}");
-    }
-
-    // TypeScript parses a leading unqualified `intrinsic` in a type alias body as a keyword.
-    // Follow wrappers that print a child type first to find references that need grouping.
-    fn is_leftmost_intrinsic_reference(&self, mut ty: TsType) -> bool {
-        loop {
-            ty = match self.ast.ts_type_data(ty) {
-                TsTypeData::TsTypeReference(reference) => {
-                    return matches!(
-                        self.ast.ts_type_name_data(reference.type_name(self.ast)),
-                        TsTypeNameData::IdentifierReference(identifier)
-                            if self.ast.get_utf8(identifier.name(self.ast)) == "intrinsic"
-                    );
-                }
-                TsTypeData::TsArrayType(array) => array.element_type(self.ast),
-                TsTypeData::TsIndexedAccessType(access) => access.object_type(self.ast),
-                TsTypeData::TsUnionType(union) => {
-                    let Some(first) = union.types(self.ast).get_node(self.ast, 0) else {
-                        return false;
-                    };
-                    first
-                }
-                TsTypeData::TsIntersectionType(intersection) => {
-                    let Some(first) = intersection.types(self.ast).get_node(self.ast, 0) else {
-                        return false;
-                    };
-                    first
-                }
-                TsTypeData::TsConditionalType(conditional) => conditional.check_type(self.ast),
-                TsTypeData::TsJsDocNullableType(t) if t.postfix(self.ast) => {
-                    t.type_annotation(self.ast)
-                }
-                TsTypeData::TsJsDocNonNullableType(t) if t.postfix(self.ast) => {
-                    t.type_annotation(self.ast)
-                }
-                _ => return false,
-            };
-        }
     }
 
     fn print_ts_type_alias(&mut self, d: TsTypeAliasDeclaration) {
@@ -5091,7 +4412,7 @@ impl<'a> Printer<'a> {
         self.print("=");
         self.print_space();
         let annotation = d.type_annotation(self.ast);
-        let wrap = self.is_leftmost_intrinsic_reference(annotation);
+        let wrap = is_leftmost_intrinsic_reference(self.ast, annotation);
         if wrap {
             self.print("(");
         }
@@ -5147,7 +4468,7 @@ impl<'a> Printer<'a> {
         if !m.is_empty() {
             self.print_newline();
         }
-        self.indent += 1;
+        self.inc_indent();
         for (index, id) in m.iter().enumerate() {
             let x = self.ast.get_node_in_sub_range(id);
             self.print_indent();
@@ -5159,12 +4480,12 @@ impl<'a> Printer<'a> {
                 self.print_space();
                 self.print_expr(v, Precedence::Assignment);
             }
-            if !self.options.minify || index + 1 < m.len() {
+            if !MINIFY || index + 1 < m.len() {
                 self.print(",");
             }
             self.print_newline();
         }
-        self.indent -= 1;
+        self.dec_indent();
         self.print_indent();
         self.add_source_mapping(d.body(self.ast).span(self.ast).end.saturating_sub(1));
         self.print("}");
@@ -5235,7 +4556,7 @@ impl<'a> Printer<'a> {
                 if !directives.is_empty() || !statements.is_empty() {
                     self.print_newline();
                 }
-                self.indent += 1;
+                self.inc_indent();
                 for id in directives.iter() {
                     self.print_semicolon_if_needed();
                     let directive = self.ast.get_node_in_sub_range(id);
@@ -5248,8 +4569,8 @@ impl<'a> Printer<'a> {
                     let statement = self.ast.get_node_in_sub_range(id);
                     self.print_stmt_with_context(statement, index == 0);
                 }
-                self.needs_semicolon = false;
-                self.indent -= 1;
+                self.clear_needs_semicolon();
+                self.dec_indent();
                 self.print_indent();
                 self.add_source_mapping(b.span(self.ast).end.saturating_sub(1));
                 self.print("}");
@@ -5285,7 +4606,7 @@ impl<'a> Printer<'a> {
         if !directives.is_empty() || !statements.is_empty() {
             self.print_newline();
         }
-        self.indent += 1;
+        self.inc_indent();
         // Keep the existing TS global behavior: directives participate in
         // statement-list layout but are not emitted.
         for _ in directives.iter() {
@@ -5296,8 +4617,8 @@ impl<'a> Printer<'a> {
             let statement = self.ast.get_node_in_sub_range(id);
             self.print_stmt_with_context(statement, index == 0);
         }
-        self.needs_semicolon = false;
-        self.indent -= 1;
+        self.clear_needs_semicolon();
+        self.dec_indent();
         self.print_indent();
         self.add_source_mapping(b.span(self.ast).end.saturating_sub(1));
         self.print("}");
@@ -5358,7 +4679,7 @@ impl<'a> Printer<'a> {
             self.print_space();
             match data {
                 JsxAttributeItemData::JsxAttribute(a) => {
-                    if self.options.minify && self.js.last() == Some(&b'-') {
+                    if MINIFY && self.js.last() == Some(&b'-') {
                         self.print(" ");
                     }
                     self.print_space_before_identifier();
@@ -5378,7 +4699,7 @@ impl<'a> Printer<'a> {
             }
         }
         self.print_comments_before(o.span(self.ast).end, false, false);
-        if o.self_closing(self.ast) || (self.options.minify && e.children(self.ast).is_empty()) {
+        if o.self_closing(self.ast) || (MINIFY && e.children(self.ast).is_empty()) {
             self.print_space();
             self.add_source_mapping(o.span(self.ast).end.saturating_sub(2));
             self.print("/>");
@@ -5482,7 +4803,7 @@ impl<'a> Printer<'a> {
         self.add_source_mapping(literal.span(self.ast).start);
         let raw = self.ast.get_utf8(literal.raw(self.ast));
         if !raw.is_empty() {
-            self.print_jsx_script_text(raw.as_bytes());
+            print_jsx_script_text(&mut self.js, self.options.inline_script, raw.as_bytes());
             return;
         }
 
@@ -5506,7 +4827,7 @@ impl<'a> Printer<'a> {
         } else {
             let quote = if has_double_quote { "'" } else { "\"" };
             self.print(quote);
-            self.print_jsx_script_text(bytes);
+            print_jsx_script_text(&mut self.js, self.options.inline_script, bytes);
             self.print(quote);
         }
     }
@@ -5518,17 +4839,18 @@ impl<'a> Printer<'a> {
                 self.print_expr(e, Precedence::Assignment);
             }
             JsxExpressionData::JsxEmptyExpression(_) => {
-                let close_offset = c.span(self.ast).end.saturating_sub(1);
-                if !self.options.minify
-                    && self.comments[self.next_comment..]
+                if !MINIFY {
+                    let close_offset = c.span(self.ast).end.saturating_sub(1);
+                    if self.comments[self.next_comment..]
                         .iter()
                         .any(|comment| comment.span.end <= close_offset)
-                {
-                    self.print_newline();
-                    self.indent += 1;
-                    self.print_comments_before(close_offset, true, true);
-                    self.indent -= 1;
-                    self.print_indent();
+                    {
+                        self.print_newline();
+                        self.inc_indent();
+                        self.print_comments_before(close_offset, true, true);
+                        self.dec_indent();
+                        self.print_indent();
+                    }
                 }
             }
         }
@@ -5539,7 +4861,11 @@ impl<'a> Printer<'a> {
     fn print_jsx_child(&mut self, c: JsxChild) {
         match self.ast.jsx_child_data(c) {
             JsxChildData::JsxText(t) => {
-                self.print_jsx_script_text(self.ast.get_utf8(t.value(self.ast)).as_bytes());
+                print_jsx_script_text(
+                    &mut self.js,
+                    self.options.inline_script,
+                    self.ast.get_utf8(t.value(self.ast)).as_bytes(),
+                );
             }
             JsxChildData::JsxExpressionContainer(c) => self.print_jsx_container(c),
             JsxChildData::JsxSpreadChild(s) => {
@@ -5554,49 +4880,902 @@ impl<'a> Printer<'a> {
     }
 }
 
-impl Printer<'_> {
-    fn binding_pattern_identifier_name(&self, binding: BindingPattern) -> Option<&str> {
-        match self.ast.binding_pattern_data(binding) {
-            BindingPatternData::BindingIdentifier(identifier) => {
-                Some(self.ast.get_utf8(identifier.name(self.ast)))
+#[inline]
+fn print_indent_spaces(js: &mut Vec<u8>, indent: usize, print_next_indent_as_space: &mut bool) {
+    const SPACES: &[u8; 64] = &[b' '; 64];
+    if *print_next_indent_as_space {
+        js.push(b' ');
+        *print_next_indent_as_space = false;
+        return;
+    }
+    let spaces = indent * 2;
+    if let Some(slice) = SPACES.get(..spaces) {
+        js.extend_from_slice(slice);
+    } else {
+        print_indent_long(js, spaces);
+    }
+}
+
+#[cold]
+fn print_indent_long(js: &mut Vec<u8>, mut remaining: usize) {
+    const SPACES: &[u8; 64] = &[b' '; 64];
+    js.reserve(remaining);
+    while remaining > SPACES.len() {
+        js.extend_from_slice(SPACES);
+        remaining -= SPACES.len();
+    }
+    js.extend_from_slice(&SPACES[..remaining]);
+}
+
+#[inline]
+fn print_space_before_identifier_into(js: &mut Vec<u8>, prev_token_end_requiring_space: usize) {
+    if prev_token_end_requiring_space == js.len()
+        || js
+            .last()
+            .is_some_and(|&last| is_ident_continue_ascii(last) || last == b'\\' || last >= 0x80)
+    {
+        js.push(b' ');
+    }
+}
+
+fn operator_needs_space(js: &[u8], previous: OperatorCode, next: OperatorCode, text: &str) -> bool {
+    match previous {
+        // A prefix or binary sign must not turn into an update token.
+        OperatorCode::Binary(BinaryOperator::Add)
+        | OperatorCode::Unary(UnaryOperator::Positive) => {
+            matches!(
+                next,
+                OperatorCode::Binary(BinaryOperator::Add)
+                    | OperatorCode::Unary(UnaryOperator::Positive)
+                    | OperatorCode::Update(UpdateOperator::Increment, true)
+            )
+        }
+        OperatorCode::Binary(BinaryOperator::Subtract)
+        | OperatorCode::Unary(UnaryOperator::Negate) => matches!(
+            next,
+            OperatorCode::Binary(BinaryOperator::Subtract)
+                | OperatorCode::Unary(UnaryOperator::Negate)
+                | OperatorCode::Update(UpdateOperator::Decrement, true)
+        ),
+        // Avoid HTML comment delimiters across operator boundaries.
+        OperatorCode::Update(UpdateOperator::Decrement, false) => {
+            next == OperatorCode::Binary(BinaryOperator::GreaterThan)
+        }
+        OperatorCode::Unary(UnaryOperator::LogicalNot) => {
+            next == OperatorCode::Update(UpdateOperator::Decrement, true)
+                && js.len() > 1
+                && js[js.len() - 2] == b'<'
+        }
+        // A non-null assertion must not fuse into `!=` or `!==`.
+        OperatorCode::TsNonNull => text.starts_with('='),
+        // A comparison followed by a type assertion must not become `<<`.
+        // The same boundary occurs before a generic function type.
+        OperatorCode::Binary(BinaryOperator::LessThan) | OperatorCode::TsTypeOpen => {
+            next == OperatorCode::TsTypeOpen
+        }
+        // Keep type closers separate from expression operators, while
+        // allowing nested type argument lists to close with `>>`.
+        OperatorCode::TsTypeClose => {
+            matches!(next, OperatorCode::Binary(_) | OperatorCode::Assignment)
+                && matches!(text.as_bytes()[0], b'>' | b'=')
+        }
+        _ => false,
+    }
+}
+
+#[inline]
+fn print_operator_into(
+    js: &mut Vec<u8>,
+    prev_op: &mut Option<OperatorCode>,
+    prev_op_end: &mut usize,
+    next: OperatorCode,
+    text: &str,
+) {
+    if *prev_op_end == js.len()
+        && let Some(previous) = *prev_op
+        && operator_needs_space(js, previous, next, text)
+    {
+        js.push(b' ');
+    }
+    js.extend_from_slice(text.as_bytes());
+    if !matches!(next, OperatorCode::Assignment) {
+        *prev_op = Some(next);
+        *prev_op_end = js.len();
+    }
+}
+
+#[cold]
+fn print_identifier_ascii_only(
+    js: &mut Vec<u8>,
+    prev_token_end_requiring_space: &mut usize,
+    name: &str,
+) {
+    let name = name.as_bytes();
+    let mut i = 0;
+    while i < name.len() {
+        let (cp, size) = next_code_point(name, i);
+        i += size;
+        if cp <= 0x7e {
+            js.push(cp as u8);
+        } else if cp <= 0xffff {
+            push_u16_escape(js, cp as u16);
+        } else {
+            push_code_point_escape(js, cp);
+            *prev_token_end_requiring_space = js.len();
+        }
+    }
+}
+
+fn string_quote<const MINIFY: bool>(value: &Wtf8, allow_backtick: bool) -> u8 {
+    let bytes = value.as_bytes();
+    if allow_backtick && MINIFY {
+        let mut single_quotes = 0usize;
+        let mut double_quotes = 0usize;
+        let mut newlines = 0usize;
+        let mut backtick_cost = 0usize;
+        let mut prev = 0u8;
+        for &byte in bytes {
+            single_quotes += usize::from(byte == b'\'');
+            double_quotes += usize::from(byte == b'"');
+            newlines += usize::from(byte == b'\n');
+            backtick_cost += usize::from(byte == b'`' || (prev == b'$' && byte == b'{'));
+            prev = byte;
+        }
+        let (quote, quote_cost) = if double_quotes > single_quotes {
+            (b'\'', single_quotes + newlines)
+        } else {
+            (b'"', double_quotes + newlines)
+        };
+        if backtick_cost < quote_cost {
+            b'`'
+        } else {
+            quote
+        }
+    } else {
+        let mut single_quotes = 0usize;
+        let mut double_quotes = 0usize;
+        for &byte in bytes {
+            single_quotes += usize::from(byte == b'\'');
+            double_quotes += usize::from(byte == b'"');
+        }
+        if double_quotes > single_quotes {
+            b'\''
+        } else {
+            b'"'
+        }
+    }
+}
+
+/// Prints a block comment and returns whether its value contains a line
+/// terminator.
+fn print_indented_block_comment(
+    js: &mut Vec<u8>,
+    indent: usize,
+    print_next_indent_as_space: &mut bool,
+    inline_script: bool,
+    minify: bool,
+    value: &[u8],
+) -> bool {
+    // Re-indent multi-line comments to match the surrounding statement.
+    js.extend_from_slice(b"/*");
+    let mut start = 0;
+    let mut search = 0;
+    while let Some(relative) = memchr3(b'\n', b'\r', 0xe2, &value[search..]) {
+        let end = search + relative;
+        let newline_width = match value[end] {
+            b'\n' => 1,
+            b'\r' => usize::from(value.get(end + 1) == Some(&b'\n')) + 1,
+            0xe2 if value.get(end + 1) == Some(&0x80)
+                && matches!(value.get(end + 2), Some(0xa8 | 0xa9)) =>
+            {
+                3
             }
-            BindingPatternData::SimpleAssignmentTarget(target) => {
-                match self.ast.simple_assignment_target_data(target) {
-                    SimpleAssignmentTargetData::IdentifierReference(identifier) => {
-                        Some(self.ast.get_utf8(identifier.name(self.ast)))
+            _ => {
+                search = end + 1;
+                continue;
+            }
+        };
+        print_script_text(js, inline_script, &value[start..end]);
+        js.push(b'\n');
+        if !minify {
+            print_indent_spaces(js, indent, print_next_indent_as_space);
+        }
+        start = end + newline_width;
+        let whitespace_start = start;
+        while value[start..]
+            .first()
+            .is_some_and(|c| c.is_ascii_whitespace())
+        {
+            start += 1;
+        }
+        if !minify || start != whitespace_start || value[start..].first() == Some(&b'*') {
+            js.push(b' ');
+        }
+        search = start;
+    }
+    print_script_text(js, inline_script, &value[start..]);
+    js.extend_from_slice(b"*/");
+    // `start` only moves past a line terminator, so it is nonzero iff one was found.
+    start != 0
+}
+
+fn print_script_text(js: &mut Vec<u8>, inline_script: bool, text: &[u8]) {
+    if !inline_script {
+        js.extend_from_slice(text);
+        return;
+    }
+
+    let mut start = 0;
+    for index in 0..text.len().saturating_sub(7) {
+        if text[index] == b'<'
+            && text[index + 1] == b'/'
+            && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
+        {
+            js.extend_from_slice(&text[start..index + 1]);
+            js.push(b'\\');
+            start = index + 1;
+        }
+    }
+    js.extend_from_slice(&text[start..]);
+}
+
+fn print_jsx_script_text(js: &mut Vec<u8>, inline_script: bool, text: &[u8]) {
+    if !inline_script {
+        js.extend_from_slice(text);
+        return;
+    }
+
+    let mut start = 0;
+    for index in 0..text.len().saturating_sub(7) {
+        if text[index..index + 8].eq_ignore_ascii_case(b"</script") {
+            js.extend_from_slice(&text[start..index]);
+            js.extend_from_slice(b"&lt;");
+            start = index + 1;
+        }
+    }
+    js.extend_from_slice(&text[start..]);
+}
+
+fn print_bigint_literal(ast: &Ast<'_>, js: &mut Vec<u8>, literal: BigIntLiteral) {
+    let raw = ast.get_utf8(literal.raw(ast));
+    for byte in raw.bytes() {
+        if byte != b'_' {
+            js.push(byte);
+        }
+    }
+    js.push(b'n');
+}
+
+fn mark_raw_number_before_dot(js: &[u8], need_space_before_dot: &mut usize, raw: &str) {
+    let mut bytes = raw.bytes().filter(|&byte| byte != b'_');
+    let Some(first) = bytes.next() else {
+        return;
+    };
+    if first.is_ascii_digit() && bytes.all(|byte| byte.is_ascii_digit()) {
+        *need_space_before_dot = js.len();
+    }
+}
+
+#[inline]
+fn print_signed_finite_number_into(
+    js: &mut Vec<u8>,
+    prev_op: &mut Option<OperatorCode>,
+    prev_op_end: &mut usize,
+    prev_token_end_requiring_space: usize,
+    value: f64,
+    level: Precedence,
+    print_absolute_value: impl FnOnce(&mut Vec<u8>),
+) {
+    debug_assert!(value.is_finite());
+    if !value.is_sign_negative() {
+        print_space_before_identifier_into(js, prev_token_end_requiring_space);
+        print_absolute_value(js);
+        return;
+    }
+
+    let wrap = level >= Precedence::Prefix;
+    if wrap {
+        js.push(b'(');
+    }
+    print_operator_into(
+        js,
+        prev_op,
+        prev_op_end,
+        OperatorCode::Unary(UnaryOperator::Negate),
+        "-",
+    );
+    print_absolute_value(js);
+    if wrap {
+        js.push(b')');
+    }
+}
+
+#[cold]
+#[allow(clippy::too_many_arguments)]
+fn try_print_number_with_format(
+    js: &mut Vec<u8>,
+    prev_op: &mut Option<OperatorCode>,
+    prev_op_end: &mut usize,
+    prev_token_end_requiring_space: usize,
+    need_space_before_dot: &mut usize,
+    number_format: NumberFormat,
+    value: f64,
+    level: Precedence,
+) -> bool {
+    let (prefix, bits_per_digit, alphabet) = match number_format {
+        NumberFormat::Preserve => return false,
+        NumberFormat::Decimal => {
+            let abs_value = value.abs();
+            print_signed_finite_number_into(
+                js,
+                prev_op,
+                prev_op_end,
+                prev_token_end_requiring_space,
+                value,
+                level,
+                |js| {
+                    print_non_negative_number_as_decimal(js, need_space_before_dot, abs_value);
+                },
+            );
+            return true;
+        }
+        NumberFormat::Binary => ("0b", 1, b"01".as_slice()),
+        NumberFormat::Octal => ("0o", 3, b"01234567".as_slice()),
+        NumberFormat::Hexadecimal { lowercase: true } => ("0x", 4, b"0123456789abcdef".as_slice()),
+        NumberFormat::Hexadecimal { lowercase: false } => ("0x", 4, b"0123456789ABCDEF".as_slice()),
+    };
+
+    let abs_value = value.abs();
+    let Some((mut integer, trailing_zero_digits)) = radix_integer_parts(abs_value, bits_per_digit)
+    else {
+        return false;
+    };
+
+    let digit_mask = (1_u64 << bits_per_digit) - 1;
+    let mut digits = [0u8; 64];
+    let mut start = digits.len();
+    loop {
+        start -= 1;
+        digits[start] = alphabet[(integer & digit_mask) as usize];
+        integer >>= bits_per_digit;
+        if integer == 0 {
+            break;
+        }
+    }
+    print_signed_finite_number_into(
+        js,
+        prev_op,
+        prev_op_end,
+        prev_token_end_requiring_space,
+        value,
+        level,
+        |js| {
+            js.extend_from_slice(prefix.as_bytes());
+            js.extend_from_slice(&digits[start..]);
+            for _ in 0..trailing_zero_digits {
+                js.push(b'0');
+            }
+        },
+    );
+    true
+}
+
+fn print_non_negative_number_as_decimal(
+    js: &mut Vec<u8>,
+    need_space_before_dot: &mut usize,
+    value: f64,
+) {
+    debug_assert!(!value.is_sign_negative());
+
+    let mut buffer = zmij_ecma::Buffer::new();
+    let formatted = buffer.format_finite(value);
+    js.extend_from_slice(formatted.as_bytes());
+    if formatted.bytes().all(|byte| byte.is_ascii_digit()) {
+        *need_space_before_dot = js.len();
+    }
+}
+
+#[cold]
+fn print_non_finite_number_expr(
+    js: &mut Vec<u8>,
+    prev_op: &mut Option<OperatorCode>,
+    prev_op_end: &mut usize,
+    prev_token_end_requiring_space: usize,
+    minify: bool,
+    value: f64,
+    level: Precedence,
+) {
+    let requires_parentheses = level > Precedence::Multiply;
+    if requires_parentheses && value == f64::INFINITY {
+        print_space_before_identifier_into(js, prev_token_end_requiring_space);
+        js.extend_from_slice(INFINITY_LITERAL.as_bytes());
+    } else {
+        if requires_parentheses {
+            js.push(b'(');
+        }
+        if value.is_nan() {
+            print_space_before_identifier_into(js, prev_token_end_requiring_space);
+            js.push(b'0');
+        } else {
+            if value.is_sign_negative() {
+                print_operator_into(
+                    js,
+                    prev_op,
+                    prev_op_end,
+                    OperatorCode::Unary(UnaryOperator::Negate),
+                    "-",
+                );
+            } else {
+                print_space_before_identifier_into(js, prev_token_end_requiring_space);
+            }
+            js.push(b'1');
+        }
+        if !minify {
+            js.push(b' ');
+        }
+        js.push(b'/');
+        if !minify {
+            js.push(b' ');
+        }
+        js.push(b'0');
+        if requires_parentheses {
+            js.push(b')');
+        }
+    }
+}
+
+// Convert an integer to bytes without allocating.
+fn small_int_to_bytes(buf: &mut [u8; 64], mut n: i32) -> usize {
+    let was_negative = n < 0;
+    if was_negative {
+        // Negating i32::MIN is not a concern because these integers are
+        // floating-point exponents and never get that large.
+        n = -n;
+    }
+    let mut start = buf.len();
+
+    // Write the number from the end of the buffer toward the front.
+    loop {
+        start -= 1;
+        buf[start] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if was_negative {
+        // Put the negative sign immediately before the digits.
+        start -= 1;
+        buf[start] = b'-';
+    }
+    start
+}
+
+fn print_non_negative_float<const MINIFY: bool>(
+    js: &mut Vec<u8>,
+    int_to_bytes_buffer: &mut [u8; 64],
+    need_space_before_dot: &mut usize,
+    abs_value: f64,
+) {
+    // Format according to ECMAScript Number::toString, then copy into a
+    // stack-backed mutable buffer so subsequent source-level shortening can
+    // happen in place without allocating for every numeric literal. The
+    // longest finite f64 representation produced by `zmij_ecma` is 24 bytes,
+    // and every rewrite below preserves or reduces that length.
+    let mut buffer = zmij_ecma::Buffer::new();
+    let formatted = buffer.format_finite(abs_value).as_bytes();
+    let mut result = ArrayVec::<u8, 24>::new();
+    result
+        .try_extend_from_slice(formatted)
+        .expect("an ECMAScript f64 representation fits in 24 bytes");
+
+    // The plus sign is optional in a positive JavaScript exponent.
+    if let Some(e) = result.iter().rposition(|&byte| byte == b'e')
+        && result.get(e + 1) == Some(&b'+')
+    {
+        result.remove(e + 1);
+    }
+
+    let dot = result.iter().position(|&byte| byte == b'.');
+    if dot == Some(1) && result[0] == b'0' {
+        // Simplify numbers beginning with "0.".
+        let mut after_dot = 2;
+        if MINIFY {
+            // "0.5" => ".5"
+            result.remove(0);
+            after_dot -= 1;
+        }
+        if result.get(after_dot) == Some(&b'0') {
+            // Try exponent notation: "0.001" => "1e-3".
+            let mut i = after_dot + 1;
+            while result.get(i) == Some(&b'0') {
+                i += 1;
+            }
+            let remaining_len = result.len() - i;
+            let start = small_int_to_bytes(
+                int_to_bytes_buffer,
+                after_dot as i32 - i as i32 - remaining_len as i32,
+            );
+            let exponent = &int_to_bytes_buffer[start..];
+
+            // Only switch representations when it is actually shorter.
+            if result.len() > remaining_len + 1 + exponent.len() {
+                result.copy_within(i.., 0);
+                result.truncate(remaining_len);
+                result.push(b'e');
+                result
+                    .try_extend_from_slice(exponent)
+                    .expect("the shorter exponent representation fits");
+            }
+        }
+    } else if let Some(dot) = dot {
+        // Try removing the decimal point and, when possible, the exponent.
+        if let Some(e) = result.iter().rposition(|&byte| byte == b'e') {
+            let integer_len = dot;
+            let fraction_len = e - dot - 1;
+            let parsed_exponent = parse_small_int(&result[e + 1..]);
+            let exponent = parsed_exponent - fraction_len as i32;
+            if (0..=2).contains(&exponent) {
+                // Small exponents can be replaced by appended zeros:
+                // "1.2e1" => "12", "1.2e2" => "120".
+                let new_len = integer_len + fraction_len + exponent as usize;
+                if result.len() >= new_len {
+                    result.copy_within(dot + 1..e, dot);
+                    result.truncate(integer_len + fraction_len);
+                    while result.len() < new_len {
+                        result.push(b'0');
                     }
-                    _ => None,
+                }
+            } else {
+                // "1.2e4" => "12e3"
+                let start = small_int_to_bytes(int_to_bytes_buffer, exponent);
+                let exponent_bytes = &int_to_bytes_buffer[start..];
+                if result.len() >= integer_len + fraction_len + 1 + exponent_bytes.len() {
+                    result.copy_within(dot + 1..e, dot);
+                    result.truncate(integer_len + fraction_len);
+                    result.push(b'e');
+                    result
+                        .try_extend_from_slice(exponent_bytes)
+                        .expect("the shorter exponent representation fits");
                 }
             }
-            _ => None,
+        }
+    } else if result.last() == Some(&b'0') {
+        // Try exponent notation for trailing zeros: "1000" => "1e3".
+        let mut i = result.len() - 1;
+        while i > 0 && result[i - 1] == b'0' {
+            i -= 1;
+        }
+        let start = small_int_to_bytes(int_to_bytes_buffer, (result.len() - i) as i32);
+        let exponent = &int_to_bytes_buffer[start..];
+
+        // Only switch representations when it is actually shorter.
+        if result.len() > i + 1 + exponent.len() {
+            result.truncate(i);
+            result.push(b'e');
+            result
+                .try_extend_from_slice(exponent)
+                .expect("the shorter exponent representation fits");
         }
     }
 
-    fn bare_arrow_parameter(&self, params: FormalParameters) -> Option<BindingIdentifier> {
-        let ast = self.ast;
-        let items = params.items(ast);
-        if items.len() != 1 || params.rest(ast).is_some() {
-            return None;
+    // Integers in this range may be one byte shorter in hexadecimal. The
+    // upper bound is the largest relevant exactly representable f64 below
+    // the point where conversion can no longer fit in u64.
+    if MINIFY && (1_000_000_000_000.0..=18_446_744_073_709_549_568.0).contains(&abs_value) {
+        let as_int = abs_value as u64;
+        if abs_value == as_int as f64 {
+            let mut hex_buffer = [0u8; 16];
+            let mut value = as_int;
+            let mut start = hex_buffer.len();
+            loop {
+                start -= 1;
+                hex_buffer[start] = b"0123456789abcdef"[(value & 15) as usize];
+                value >>= 4;
+                if value == 0 {
+                    break;
+                }
+            }
+            if 2 + hex_buffer.len() - start < result.len() {
+                result.clear();
+                result
+                    .try_extend_from_slice(b"0x")
+                    .expect("the shorter hexadecimal representation fits");
+                result
+                    .try_extend_from_slice(&hex_buffer[start..])
+                    .expect("the shorter hexadecimal representation fits");
+            }
         }
-        let item = items.get_node(ast, 0)?;
-        let param = item.as_formal_parameter(ast)?;
-        let identifier = param.pattern(ast).as_binding_identifier(ast)?;
-        if !param.decorators(ast).is_empty()
-            || param.type_annotation(ast).is_some()
-            || param.initializer(ast).is_some()
-            || param.optional(ast)
-        {
-            return None;
-        }
-        Some(identifier)
     }
 
-    fn module_name(&self, n: ModuleExportName) -> &Wtf8 {
-        let ast = self.ast;
-        match ast.module_export_name_data(n) {
-            ModuleExportNameData::IdentifierName(i) => Wtf8::from_str(ast.get_utf8(i.name(ast))),
-            ModuleExportNameData::StringLiteral(s) => ast.get_wtf8(s.value(ast)),
+    js.extend_from_slice(&result);
+
+    // A following "." needs a separator if it could be parsed as a decimal
+    // point.
+    if !result
+        .iter()
+        .any(|&byte| matches!(byte, b'.' | b'e' | b'x'))
+    {
+        *need_space_before_dot = js.len();
+    }
+}
+
+fn ends_in_open_if(ast: &Ast<'_>, mut statement: Stmt) -> bool {
+    loop {
+        statement = match ast.stmt_data(statement) {
+            StmtData::IfStatement(s) => match s.alternate(ast) {
+                Some(alternate) => alternate,
+                None => return true,
+            },
+            StmtData::LabeledStatement(s) => s.body(ast),
+            StmtData::WhileStatement(s) => s.body(ast),
+            StmtData::ForStatement(s) => s.body(ast),
+            StmtData::ForInStatement(s) => s.body(ast),
+            StmtData::ForOfStatement(s) => s.body(ast),
+            StmtData::WithStatement(s) => s.body(ast),
+            _ => return false,
+        };
+    }
+}
+
+fn comment_has_line_terminator(ast: &Ast<'_>, comment: Comment) -> bool {
+    if comment.kind == CommentKind::Line {
+        return true;
+    }
+    ast.get_utf8(comment.value(ast.source().as_bytes()))
+        .chars()
+        .any(|c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+}
+
+fn simple_assignment_target_expression(ast: &Ast<'_>, target: SimpleAssignmentTarget) -> Expr {
+    match ast.simple_assignment_target_data(target) {
+        SimpleAssignmentTargetData::IdentifierReference(expression) => {
+            Expr::IdentifierReference(expression)
         }
+        SimpleAssignmentTargetData::MemberExpression(expression) => {
+            Expr::MemberExpression(expression)
+        }
+        SimpleAssignmentTargetData::TsAsExpression(expression) => Expr::TsAsExpression(expression),
+        SimpleAssignmentTargetData::TsSatisfiesExpression(expression) => {
+            Expr::TsSatisfiesExpression(expression)
+        }
+        SimpleAssignmentTargetData::TsTypeAssertion(expression) => {
+            Expr::TsTypeAssertion(expression)
+        }
+        SimpleAssignmentTargetData::TsNonNullExpression(expression) => {
+            Expr::TsNonNullExpression(expression)
+        }
+    }
+}
+
+fn expr_first_token_offset(ast: &Ast<'_>, mut expr: Expr) -> u32 {
+    let mut offset = 0;
+    loop {
+        offset = offset.max(expr.span(ast).start);
+        expr = match ast.expr_data(expr) {
+            ExprData::MemberExpression(expression) => expression.object(ast),
+            ExprData::CallExpression(expression) => expression.callee(ast),
+            ExprData::ChainExpression(expression) => expression.expression(ast),
+            ExprData::TaggedTemplateExpression(expression) => expression.tag(ast),
+            ExprData::BinaryExpression(expression) => expression.left(ast),
+            ExprData::LogicalExpression(expression) => expression.left(ast),
+            ExprData::ConditionalExpression(expression) => expression.test(ast),
+            ExprData::SequenceExpression(expression) => {
+                let Some(first) = expression.expressions(ast).get_node(ast, 0) else {
+                    break offset;
+                };
+                first
+            }
+            ExprData::AssignmentExpression(expression) => {
+                match ast.assignment_target_data(expression.left(ast)) {
+                    AssignmentTargetData::SimpleAssignmentTarget(target) => {
+                        simple_assignment_target_expression(ast, target)
+                    }
+                    AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+                        break offset.max(pattern.span(ast).start);
+                    }
+                    AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+                        break offset.max(pattern.span(ast).start);
+                    }
+                }
+            }
+            ExprData::UpdateExpression(expression) if !expression.prefix(ast) => {
+                simple_assignment_target_expression(ast, expression.argument(ast))
+            }
+            ExprData::TsAsExpression(expression) => expression.expression(ast),
+            ExprData::TsSatisfiesExpression(expression) => expression.expression(ast),
+            ExprData::TsNonNullExpression(expression) => expression.expression(ast),
+            ExprData::TsInstantiationExpression(expression) => expression.expression(ast),
+            _ => break offset,
+        };
+    }
+}
+
+// Only rightmost binary/logical operands carry the cast grouping context.
+// Skip consequent lookahead when it cannot affect the test.
+fn expr_ends_with_ts_cast(ast: &Ast<'_>, mut expr: Expr) -> bool {
+    loop {
+        expr = match ast.expr_data(expr) {
+            ExprData::BinaryExpression(expression) => expression.right(ast),
+            ExprData::LogicalExpression(expression) => expression.right(ast),
+            data => {
+                break matches!(
+                    data,
+                    ExprData::TsAsExpression(_) | ExprData::TsSatisfiesExpression(_)
+                );
+            }
+        };
+    }
+}
+
+// TS6 and TS7 look at the token after `?` when parsing an `as` or
+// `satisfies` type. If it can start a type, `?` starts the conditional.
+// Otherwise, `?` becomes part of a nullable type (`T?`).
+// `x as T ? true : false` is safe because `true` can start a type.
+// A regexp cannot, so we need `(x as T) ? /a/ : false`.
+//
+// TS also looks inside parentheses, so `(/a/)` still needs a grouped cast.
+// `-` can start a type only when followed by a numeric or bigint literal.
+//
+// TS6 (6.0.3): type lookahead and nullable `?` parsing:
+// https://github.com/microsoft/TypeScript/blob/050880ce59e30b356b686bd3144efe24f875ebc8/src/compiler/parser.ts#L4659-L4750
+// TS7 (7.0.2): type lookahead:
+// https://github.com/microsoft/TypeScript/blob/1e4744d68260a7cb91b62b12edc3f6a2187faaf1/tsc/internal/parser/parser.go#L6210-L6242
+// TS7: nullable `?` parsing:
+// https://github.com/microsoft/TypeScript/blob/1e4744d68260a7cb91b62b12edc3f6a2187faaf1/tsc/internal/parser/parser.go#L2719-L2755
+fn expr_can_start_ts_type(ast: &Ast<'_>, mut expr: Expr) -> bool {
+    loop {
+        expr = match ast.expr_data(expr) {
+            ExprData::MemberExpression(expression) => expression.object(ast),
+            ExprData::CallExpression(expression) => expression.callee(ast),
+            ExprData::ChainExpression(expression) => expression.expression(ast),
+            ExprData::TaggedTemplateExpression(expression) => expression.tag(ast),
+            ExprData::BinaryExpression(expression) => expression.left(ast),
+            ExprData::LogicalExpression(expression) => expression.left(ast),
+            ExprData::ConditionalExpression(expression) => expression.test(ast),
+            ExprData::SequenceExpression(expression) => {
+                let Some(first) = expression.expressions(ast).get_node(ast, 0) else {
+                    break true;
+                };
+                first
+            }
+            ExprData::AssignmentExpression(expression) => {
+                match ast.assignment_target_data(expression.left(ast)) {
+                    AssignmentTargetData::SimpleAssignmentTarget(target) => {
+                        simple_assignment_target_expression(ast, target)
+                    }
+                    AssignmentTargetData::ArrayAssignmentTarget(_)
+                    | AssignmentTargetData::ObjectAssignmentTarget(_) => break true,
+                }
+            }
+            ExprData::UpdateExpression(expression) if !expression.prefix(ast) => {
+                simple_assignment_target_expression(ast, expression.argument(ast))
+            }
+            ExprData::TsAsExpression(expression) => expression.expression(ast),
+            ExprData::TsSatisfiesExpression(expression) => expression.expression(ast),
+            ExprData::TsNonNullExpression(expression) => expression.expression(ast),
+            ExprData::TsInstantiationExpression(expression) => expression.expression(ast),
+            ExprData::ParenthesizedExpression(expression) => expression.expression(ast),
+            ExprData::RegExpLiteral(_)
+            | ExprData::PrivateIdentifier(_)
+            | ExprData::Class(_)
+            | ExprData::Super(_)
+            | ExprData::UpdateExpression(_) => break false,
+            ExprData::UnaryExpression(expression) => {
+                break match expression.operator(ast) {
+                    UnaryOperator::LogicalNot | UnaryOperator::Typeof | UnaryOperator::Void => true,
+                    UnaryOperator::Negate => {
+                        let argument = expression.argument(ast);
+                        matches!(
+                            ast.expr_data(argument),
+                            ExprData::NumericLiteral(_) | ExprData::BigIntLiteral(_)
+                        )
+                    }
+                    _ => false,
+                };
+            }
+            _ => break true,
+        };
+    }
+}
+
+fn simple_ts_operand(data: ExprData) -> bool {
+    matches!(
+        data,
+        ExprData::IdentifierReference(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::StringLiteral(_)
+            | ExprData::RegExpLiteral(_)
+    )
+}
+
+fn argument_expr(ast: &Ast<'_>, arg: Argument) -> Expr {
+    match ast.argument_data(arg) {
+        ArgumentData::Expr(e) => e,
+        ArgumentData::SpreadElement(s) => s.argument(ast),
+    }
+}
+
+// TypeScript parses a leading unqualified `intrinsic` in a type alias body as a keyword.
+// Follow wrappers that print a child type first to find references that need grouping.
+fn is_leftmost_intrinsic_reference(ast: &Ast<'_>, mut ty: TsType) -> bool {
+    loop {
+        ty = match ast.ts_type_data(ty) {
+            TsTypeData::TsTypeReference(reference) => {
+                return matches!(
+                    ast.ts_type_name_data(reference.type_name(ast)),
+                    TsTypeNameData::IdentifierReference(identifier)
+                        if ast.get_utf8(identifier.name(ast)) == "intrinsic"
+                );
+            }
+            TsTypeData::TsArrayType(array) => array.element_type(ast),
+            TsTypeData::TsIndexedAccessType(access) => access.object_type(ast),
+            TsTypeData::TsUnionType(union) => {
+                let Some(first) = union.types(ast).get_node(ast, 0) else {
+                    return false;
+                };
+                first
+            }
+            TsTypeData::TsIntersectionType(intersection) => {
+                let Some(first) = intersection.types(ast).get_node(ast, 0) else {
+                    return false;
+                };
+                first
+            }
+            TsTypeData::TsConditionalType(conditional) => conditional.check_type(ast),
+            TsTypeData::TsJsDocNullableType(t) if t.postfix(ast) => t.type_annotation(ast),
+            TsTypeData::TsJsDocNonNullableType(t) if t.postfix(ast) => t.type_annotation(ast),
+            _ => return false,
+        };
+    }
+}
+
+fn binding_pattern_identifier_name<'a>(
+    ast: &'a Ast<'a>,
+    binding: BindingPattern,
+) -> Option<&'a str> {
+    match ast.binding_pattern_data(binding) {
+        BindingPatternData::BindingIdentifier(identifier) => {
+            Some(ast.get_utf8(identifier.name(ast)))
+        }
+        BindingPatternData::SimpleAssignmentTarget(target) => {
+            match ast.simple_assignment_target_data(target) {
+                SimpleAssignmentTargetData::IdentifierReference(identifier) => {
+                    Some(ast.get_utf8(identifier.name(ast)))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn bare_arrow_parameter(ast: &Ast<'_>, params: FormalParameters) -> Option<BindingIdentifier> {
+    let items = params.items(ast);
+    if items.len() != 1 || params.rest(ast).is_some() {
+        return None;
+    }
+    let item = items.get_node(ast, 0)?;
+    let param = item.as_formal_parameter(ast)?;
+    let identifier = param.pattern(ast).as_binding_identifier(ast)?;
+    if !param.decorators(ast).is_empty()
+        || param.type_annotation(ast).is_some()
+        || param.initializer(ast).is_some()
+        || param.optional(ast)
+    {
+        return None;
+    }
+    Some(identifier)
+}
+
+fn module_name<'a>(ast: &'a Ast<'a>, n: ModuleExportName) -> &'a Wtf8 {
+    match ast.module_export_name_data(n) {
+        ModuleExportNameData::IdentifierName(i) => Wtf8::from_str(ast.get_utf8(i.name(ast))),
+        ModuleExportNameData::StringLiteral(s) => ast.get_wtf8(s.value(ast)),
     }
 }
 
