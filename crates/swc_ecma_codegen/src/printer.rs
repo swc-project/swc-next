@@ -288,11 +288,8 @@ impl<'a> Printer<'a> {
     #[inline]
     fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
         if self.has_source_map && !span.is_dummy() {
-            self.builder.add_source_mapping_for_name(
-                span.start,
-                original_name.as_bytes(),
-                self.js.as_slice(),
-            );
+            self.builder
+                .add_source_mapping_for_name(span.start, original_name, self.js.as_slice());
         }
     }
 
