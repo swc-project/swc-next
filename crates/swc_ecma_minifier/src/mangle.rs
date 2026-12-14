@@ -23,8 +23,8 @@ use std::cmp::Reverse;
 use rustc_hash::FxHashSet;
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
-    AssignmentOperator, Ast, AstUtf8, AstWtf8, ClassType, Expr, ExprData, FunctionType, NodeId,
-    NodeKind, NodeKindData, ScopeId, SymbolId,
+    AssignmentOperator, Ast, AstNode, AstUtf8, AstWtf8, BindingIdentifier, ClassType, Expr,
+    ExprData, FunctionType, IdentifierReference, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, ReferenceSpace, Semantic, SymbolFlags, scope::ScopeKind,
@@ -34,14 +34,29 @@ use crate::{MangleOptions, compress::skip_parentheses, dynamic::DynamicScopes};
 
 /// Sentinel for a node or symbol that keeps its name, and for an empty list.
 const KEPT: u32 = u32::MAX;
-/// Temporary slot marker for a renamable symbol before slot assignment.
-const PENDING: u32 = u32::MAX - 1;
 /// High-bit tag on `OwnSymbol::tagged_id` for `SymbolFlags::FUNCTION_EXPRESSION`.
 const LAST_FLAG: u32 = 1 << 31;
 /// Tag on `OwnSymbol::tagged_id` for functions that may have an Annex B target.
 const ANNEX_B_FLAG: u32 = 1 << 30;
 /// Bitmask for the raw `SymbolId` index in `OwnSymbol::tagged_id`.
 const ID_MASK: u32 = ANNEX_B_FLAG - 1;
+
+/// Bitmask for the `own_symbols` list head stored in `RawScope::head_and_flags`.
+const SYM_HEAD_MASK: u32 = (1 << 28) - 1;
+/// Sentinel head meaning a scope has no own symbols and is inactive.
+const NO_SYM: u32 = SYM_HEAD_MASK;
+/// Sentinel head meaning a scope has no own symbols, but is an active Annex B
+/// hoist target whose enclosing references must still be tracked.
+const ANNEX_B_EMPTY: u32 = SYM_HEAD_MASK - 1;
+
+/// Per-scope flags packed into the high 4 bits of `scope_meta`.
+const SCOPE_HOIST_TARGET: u32 = 1 << 28;
+/// Before the shortcut pass, marks `ScopeKind::FunctionBody`; after the
+/// shortcut pass, marks scopes that must not shadow their parent's parameters.
+const SCOPE_FUNCTION_BODY: u32 = 1 << 29;
+const SCOPE_SEPARATES_PARAMS: u32 = 1 << 29;
+const SCOPE_BLOCK: u32 = 1 << 30;
+const SCOPE_HAS_CATCH_VAR: u32 = 1 << 31;
 
 /// New names for the binding and reference nodes of mangled symbols.
 #[derive(Default)]
@@ -82,15 +97,37 @@ impl Alphabet {
     /// Orders the characters by `scores` (aligned with `REST`), most frequent
     /// first. Ties keep the default order.
     fn from_rest_scores(scores: &[i64; 64]) -> Self {
-        let mut order: [u8; 64] = std::array::from_fn(|index| index as u8);
-        order.sort_by_key(|&index| Reverse(scores[usize::from(index)]));
-        let mut rest = [0u8; 64];
-        for (dst, index) in rest.iter_mut().zip(order) {
-            *dst = REST[usize::from(index)];
+        const SCORE_LIMIT: u64 = 1u64 << 56;
+        let mut order = [0u8; 64];
+        if scores.iter().all(|&s| s.unsigned_abs() < SCORE_LIMIT) {
+            // Pack `(descending score, ascending index)` into a single `u64`
+            // for a zero-allocation unstable sort with single-word comparisons.
+            let mut keys: [u64; 64] = std::array::from_fn(|index| {
+                let biased = ((SCORE_LIMIT as i64) - scores[index]) as u64;
+                (biased << 6) | (index as u64)
+            });
+            keys.sort_unstable();
+            for (dst, key) in order.iter_mut().zip(keys) {
+                *dst = (key & 63) as u8;
+            }
+        } else {
+            for (index, dst) in order.iter_mut().enumerate() {
+                *dst = index as u8;
+            }
+            order.sort_unstable_by_key(|&index| (Reverse(scores[usize::from(index)]), index));
         }
+        let mut rest = [0u8; 64];
         let mut first = [0u8; 54];
-        let mut chars = rest.iter().filter(|char| !char.is_ascii_digit());
-        first.fill_with(|| *chars.next().unwrap());
+        let mut first_len = 0usize;
+        for (dst, index) in rest.iter_mut().zip(order) {
+            let byte = REST[usize::from(index)];
+            *dst = byte;
+            if index < 54 {
+                first[first_len] = byte;
+                first_len += 1;
+            }
+        }
+        debug_assert_eq!(first_len, 54);
         Self { first, rest }
     }
 
@@ -102,6 +139,113 @@ impl Alphabet {
         Self::from_rest_scores(&scores)
     }
 
+    /// Computes character frequency scores for small sources (`len < SAMPLE_BLOCK`).
+    #[inline]
+    fn rest_scores_small(source: &[u8], renamed_chars: &[i64; 256]) -> [i64; 64] {
+        debug_assert!(source.len() < SAMPLE_BLOCK);
+        let mut table = [0u16; 256];
+        let (chunks, remainder) = source.as_chunks::<8>();
+        for &chunk in chunks {
+            let w = u64::from_le_bytes(chunk);
+            table[(w as u8) as usize] += 1;
+            table[((w >> 8) as u8) as usize] += 1;
+            table[((w >> 16) as u8) as usize] += 1;
+            table[((w >> 24) as u8) as usize] += 1;
+            table[((w >> 32) as u8) as usize] += 1;
+            table[((w >> 40) as u8) as usize] += 1;
+            table[((w >> 48) as u8) as usize] += 1;
+            table[((w >> 56) as u8) as usize] += 1;
+        }
+        for &byte in remainder {
+            table[usize::from(byte)] += 1;
+        }
+        let mut scores = [0i64; 64];
+        for (score, &byte) in scores.iter_mut().zip(REST) {
+            let index = usize::from(byte);
+            *score = i64::from(table[index]) - renamed_chars[index];
+        }
+        scores
+    }
+
+    /// Computes character frequency scores for medium sources
+    /// (`SAMPLE_BLOCK <= len < 256 KiB`), where `stride == 1`.
+    #[inline(never)]
+    fn rest_scores_medium(source: &[u8], renamed_chars: &[i64; 256]) -> [i64; 64] {
+        // Four independent tables unrolled 8-way stay within 4 KB while
+        // avoiding repeated-byte store-to-load stalls on medium inputs.
+        let mut t0 = [0u32; 256];
+        let mut t1 = [0u32; 256];
+        let mut t2 = [0u32; 256];
+        let mut t3 = [0u32; 256];
+        let (chunks, remainder) = source.as_chunks::<8>();
+        for &chunk in chunks {
+            let w = u64::from_le_bytes(chunk);
+            t0[(w as u8) as usize] += 1;
+            t1[((w >> 8) as u8) as usize] += 1;
+            t2[((w >> 16) as u8) as usize] += 1;
+            t3[((w >> 24) as u8) as usize] += 1;
+            t0[((w >> 32) as u8) as usize] += 1;
+            t1[((w >> 40) as u8) as usize] += 1;
+            t2[((w >> 48) as u8) as usize] += 1;
+            t3[((w >> 56) as u8) as usize] += 1;
+        }
+        for &byte in remainder {
+            t0[usize::from(byte)] += 1;
+        }
+        let mut scores = [0i64; 64];
+        for (score, &byte) in scores.iter_mut().zip(REST) {
+            let index = usize::from(byte);
+            let count = i64::from(t0[index])
+                + i64::from(t1[index])
+                + i64::from(t2[index])
+                + i64::from(t3[index]);
+            *score = count - renamed_chars[index];
+        }
+        scores
+    }
+
+    /// Computes character frequency scores for large sources (`len >= 256 KiB`).
+    #[inline(never)]
+    fn rest_scores_large(source: &[u8], renamed_chars: &[i64; 256]) -> [i64; 64] {
+        let blocks = source.len().div_ceil(SAMPLE_BLOCK);
+        let stride = blocks.div_ceil(SAMPLE_BLOCKS).max(1);
+        let stride_i64 = stride as i64;
+        // Eight padded tables eliminate both 4-byte repeated-byte forwarding
+        // stalls (e.g. indentation) and 4K cache aliasing on large inputs.
+        let mut tables = [[0u32; 272]; 8];
+        for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
+            let (chunks, remainder) = block.as_chunks::<8>();
+            for &chunk in chunks {
+                let w = u64::from_le_bytes(chunk);
+                tables[0][(w as u8) as usize] += 1;
+                tables[1][((w >> 8) as u8) as usize] += 1;
+                tables[2][((w >> 16) as u8) as usize] += 1;
+                tables[3][((w >> 24) as u8) as usize] += 1;
+                tables[4][((w >> 32) as u8) as usize] += 1;
+                tables[5][((w >> 40) as u8) as usize] += 1;
+                tables[6][((w >> 48) as u8) as usize] += 1;
+                tables[7][((w >> 56) as u8) as usize] += 1;
+            }
+            for &byte in remainder {
+                tables[0][usize::from(byte)] += 1;
+            }
+        }
+        let mut scores = [0i64; 64];
+        for (score, &byte) in scores.iter_mut().zip(REST) {
+            let index = usize::from(byte);
+            let count = i64::from(tables[0][index])
+                + i64::from(tables[1][index])
+                + i64::from(tables[2][index])
+                + i64::from(tables[3][index])
+                + i64::from(tables[4][index])
+                + i64::from(tables[5][index])
+                + i64::from(tables[6][index])
+                + i64::from(tables[7][index]);
+            *score = count * stride_i64 - renamed_chars[index];
+        }
+        scores
+    }
+
     /// Estimates how often each name character occurs in the output from the
     /// source text without the names of mangled symbols (`renamed_chars`), and
     /// builds the alphabet ordered by frequency.
@@ -110,88 +254,13 @@ impl Alphabet {
     }
 
     fn from_bytes(source: &[u8], renamed_chars: &[i64; 256]) -> Self {
-        let mut scores = [0i64; 64];
-        if source.len() < SAMPLE_BLOCK {
-            let mut table = [0u32; 256];
-            for &byte in source {
-                table[usize::from(byte)] += 1;
-            }
-            for (score, &byte) in scores.iter_mut().zip(REST) {
-                let index = usize::from(byte);
-                *score = i64::from(table[index]) - renamed_chars[index];
-            }
+        let scores = if source.len() < SAMPLE_BLOCK {
+            Self::rest_scores_small(source, renamed_chars)
+        } else if source.len() < 256 * 1024 {
+            Self::rest_scores_medium(source, renamed_chars)
         } else {
-            // Only the order matters, so a large source is sampled: one block
-            // of every `stride`, scaled back up.
-            let blocks = source.len().div_ceil(SAMPLE_BLOCK);
-            let stride = blocks.div_ceil(SAMPLE_BLOCKS).max(1);
-            let stride_i64 = stride as i64;
-            if source.len() < 256 * 1024 {
-                // Four independent tables unrolled 8-way stay within 4 KB while
-                // avoiding repeated-byte store-to-load stalls on medium inputs.
-                let mut t0 = [0u32; 256];
-                let mut t1 = [0u32; 256];
-                let mut t2 = [0u32; 256];
-                let mut t3 = [0u32; 256];
-                for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
-                    let (chunks, remainder) = block.as_chunks::<8>();
-                    for &chunk in chunks {
-                        t0[usize::from(chunk[0])] += 1;
-                        t1[usize::from(chunk[1])] += 1;
-                        t2[usize::from(chunk[2])] += 1;
-                        t3[usize::from(chunk[3])] += 1;
-                        t0[usize::from(chunk[4])] += 1;
-                        t1[usize::from(chunk[5])] += 1;
-                        t2[usize::from(chunk[6])] += 1;
-                        t3[usize::from(chunk[7])] += 1;
-                    }
-                    for &byte in remainder {
-                        t0[usize::from(byte)] += 1;
-                    }
-                }
-                for (score, &byte) in scores.iter_mut().zip(REST) {
-                    let index = usize::from(byte);
-                    let count = i64::from(t0[index])
-                        + i64::from(t1[index])
-                        + i64::from(t2[index])
-                        + i64::from(t3[index]);
-                    *score = count * stride_i64 - renamed_chars[index];
-                }
-            } else {
-                // Eight padded tables eliminate both 4-byte repeated-byte
-                // forwarding stalls (e.g. indentation) and 4K cache aliasing on
-                // large inputs.
-                let mut tables = [[0u32; 272]; 8];
-                for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
-                    let (chunks, remainder) = block.as_chunks::<8>();
-                    for &chunk in chunks {
-                        tables[0][usize::from(chunk[0])] += 1;
-                        tables[1][usize::from(chunk[1])] += 1;
-                        tables[2][usize::from(chunk[2])] += 1;
-                        tables[3][usize::from(chunk[3])] += 1;
-                        tables[4][usize::from(chunk[4])] += 1;
-                        tables[5][usize::from(chunk[5])] += 1;
-                        tables[6][usize::from(chunk[6])] += 1;
-                        tables[7][usize::from(chunk[7])] += 1;
-                    }
-                    for &byte in remainder {
-                        tables[0][usize::from(byte)] += 1;
-                    }
-                }
-                for (score, &byte) in scores.iter_mut().zip(REST) {
-                    let index = usize::from(byte);
-                    let count = i64::from(tables[0][index])
-                        + i64::from(tables[1][index])
-                        + i64::from(tables[2][index])
-                        + i64::from(tables[3][index])
-                        + i64::from(tables[4][index])
-                        + i64::from(tables[5][index])
-                        + i64::from(tables[6][index])
-                        + i64::from(tables[7][index]);
-                    *score = count * stride_i64 - renamed_chars[index];
-                }
-            }
-        }
+            Self::rest_scores_large(source, renamed_chars)
+        };
         Self::from_rest_scores(&scores)
     }
 
@@ -233,25 +302,88 @@ const SAMPLE_BLOCK: usize = 4096;
 /// The number of sampled blocks above which blocks are skipped.
 const SAMPLE_BLOCKS: usize = 256;
 
+/// Number of packed 2- and 3-byte reserved names stored inline before spilling
+/// to a hash set.
+const RESERVED_INLINE_CAP: usize = 8;
+
 /// Reserved names that mangling must not generate.
 ///
 /// Generated names are ASCII and almost always 1..=3 bytes long (there are
 /// 54 + 54*64 + 54*64*64 = 224,694 names of length <= 3), so names longer
 /// than 3 bytes are only collected lazily if generation ever reaches length 4.
-#[derive(Default)]
 struct Reserved<'a> {
     /// Bit `b` is set when the 1-byte ASCII name `[b]` is reserved.
     one_byte: u128,
-    /// Packed 2-byte (`b0 | (b1 << 8)`) and 3-byte
-    /// (`(1 << 24) | b0 | (b1 << 8) | (b2 << 16)`) ASCII names. Static JS
-    /// keywords of length 2 and 3 are checked inline so small inputs avoid
-    /// allocating a hash set.
-    short: FxHashSet<u32>,
+    /// Small inline set of packed 2- and 3-byte ASCII names.
+    short_inline: [u32; RESERVED_INLINE_CAP],
+    /// Number of valid entries in `short_inline`, or `u8::MAX` once spilled to
+    /// `short_overflow`.
+    short_len: u8,
+    /// Spillover set for packed 2-byte (`b0 | (b1 << 8)`) and 3-byte
+    /// (`(1 << 24) | b0 | (b1 << 8) | (b2 << 16)`) ASCII names when more than
+    /// `RESERVED_INLINE_CAP` distinct short names are reserved.
+    short_overflow: FxHashSet<u32>,
     /// Names of length >= 4, populated lazily on first query of length >= 4.
     long: Option<FxHashSet<&'a [u8]>>,
 }
 
+impl Default for Reserved<'_> {
+    #[inline]
+    fn default() -> Self {
+        Self {
+            one_byte: 0,
+            short_inline: [0; RESERVED_INLINE_CAP],
+            short_len: 0,
+            short_overflow: FxHashSet::default(),
+            long: None,
+        }
+    }
+}
+
 impl<'a> Reserved<'a> {
+    #[inline]
+    fn insert_packed(&mut self, packed: u32) {
+        let len = self.short_len as usize;
+        if len <= RESERVED_INLINE_CAP {
+            let slice = &self.short_inline[..len];
+            if slice.contains(&packed) {
+                return;
+            }
+            if len < RESERVED_INLINE_CAP {
+                self.short_inline[len] = packed;
+                self.short_len = (len + 1) as u8;
+                return;
+            }
+            self.spill_short(packed);
+        } else {
+            self.short_overflow.insert(packed);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn spill_short(&mut self, packed: u32) {
+        self.short_overflow.reserve(RESERVED_INLINE_CAP + 1);
+        for &entry in &self.short_inline {
+            self.short_overflow.insert(entry);
+        }
+        self.short_overflow.insert(packed);
+        self.short_len = u8::MAX;
+    }
+
+    #[inline]
+    fn contains_packed(&self, packed: u32) -> bool {
+        let len = self.short_len as usize;
+        if len == 0 {
+            return false;
+        }
+        if len <= RESERVED_INLINE_CAP {
+            self.short_inline[..len].contains(&packed)
+        } else {
+            self.short_overflow.contains(&packed)
+        }
+    }
+
     #[inline]
     fn insert_short(&mut self, name: &[u8]) {
         match *name {
@@ -259,10 +391,10 @@ impl<'a> Reserved<'a> {
                 self.one_byte |= 1u128 << b0;
             }
             [b0, b1] if (b0 | b1) < 128 => {
-                self.short.insert(u32::from(b0) | (u32::from(b1) << 8));
+                self.insert_packed(u32::from(b0) | (u32::from(b1) << 8));
             }
             [b0, b1, b2] if (b0 | b1 | b2) < 128 => {
-                self.short.insert(
+                self.insert_packed(
                     (1u32 << 24) | u32::from(b0) | (u32::from(b1) << 8) | (u32::from(b2) << 16),
                 );
             }
@@ -271,39 +403,28 @@ impl<'a> Reserved<'a> {
     }
 
     #[inline]
-    fn contains(
-        &mut self,
-        name: &[u8],
-        ast: &'a Ast<'_>,
-        semantic: &Semantic<'_>,
-        options: &'a MangleOptions,
-        slots: &[u32],
-    ) -> bool {
-        match *name {
-            [b0] => (self.one_byte & (1u128 << b0)) != 0,
-            [b0, b1] => {
-                matches!([b0, b1], [b'd', b'o'] | [b'i', b'f'] | [b'i', b'n'])
-                    || (!self.short.is_empty()
-                        && self.short.contains(&(u32::from(b0) | (u32::from(b1) << 8))))
-            }
-            [b0, b1, b2] => {
-                matches!(
-                    [b0, b1, b2],
-                    [b'f', b'o', b'r']
-                        | [b'l', b'e', b't']
-                        | [b'n', b'e', b'w']
-                        | [b't', b'r', b'y']
-                        | [b'v', b'a', b'r']
-                ) || (!self.short.is_empty()
-                    && self.short.contains(
-                        &((1u32 << 24)
-                            | u32::from(b0)
-                            | (u32::from(b1) << 8)
-                            | (u32::from(b2) << 16)),
-                    ))
-            }
-            _ => self.contains_long(name, ast, semantic, options, slots),
-        }
+    fn contains_1(&self, b0: u8) -> bool {
+        (self.one_byte & (1u128 << b0)) != 0
+    }
+
+    #[inline]
+    fn contains_2(&self, b0: u8, b1: u8) -> bool {
+        matches!([b0, b1], [b'd', b'o'] | [b'i', b'f'] | [b'i', b'n'])
+            || self.contains_packed(u32::from(b0) | (u32::from(b1) << 8))
+    }
+
+    #[inline]
+    fn contains_3(&self, b0: u8, b1: u8, b2: u8) -> bool {
+        matches!(
+            [b0, b1, b2],
+            [b'f', b'o', b'r']
+                | [b'l', b'e', b't']
+                | [b'n', b'e', b'w']
+                | [b't', b'r', b'y']
+                | [b'v', b'a', b'r']
+        ) || self.contains_packed(
+            (1u32 << 24) | u32::from(b0) | (u32::from(b1) << 8) | (u32::from(b2) << 16),
+        )
     }
 
     #[cold]
@@ -339,27 +460,63 @@ impl<'a> Reserved<'a> {
     }
 }
 
-/// Per-scope state packed together so ancestor checks, parent walks, and slot
-/// assignment touch one cache line per scope.
-#[derive(Clone, Copy)]
-struct ScopeState {
-    parent: Option<ScopeId>,
-    /// Exclusive DFS subtree end when the scope tree is in DFS pre-order.
-    end: u32,
-    /// Head of the enclosing-symbol list for this scope, or `KEPT`.
-    enclosing_head: u32,
-    /// Head of the own-mangled-symbol list for this scope, or `KEPT`.
-    symbol_head: u32,
+/// Compact 1-based scope index (`0` is `NONE`, `1..=scope_count` map to
+/// `ScopeId(0..scope_count)`). Uses `u16` when `< u16::MAX` scopes exist,
+/// falling back to `u32` for giant files.
+trait ScopeIdx: Copy + Eq + Ord {
+    const NONE: Self;
+    fn from_usize(v: usize) -> Self;
+    fn to_usize(self) -> usize;
+    fn wrapping_sub(self, other: Self) -> Self;
 }
 
-/// Per-symbol occurrence tracking packed into 8 bytes so sequential reference
-/// scans stay cache-hot.
+impl ScopeIdx for u16 {
+    const NONE: Self = 0;
+    #[inline(always)]
+    fn from_usize(v: usize) -> Self {
+        v as u16
+    }
+    #[inline(always)]
+    fn to_usize(self) -> usize {
+        self as usize
+    }
+    #[inline(always)]
+    fn wrapping_sub(self, other: Self) -> Self {
+        u16::wrapping_sub(self, other)
+    }
+}
+
+impl ScopeIdx for u32 {
+    const NONE: Self = 0;
+    #[inline(always)]
+    fn from_usize(v: usize) -> Self {
+        v as u32
+    }
+    #[inline(always)]
+    fn to_usize(self) -> usize {
+        self as usize
+    }
+    #[inline(always)]
+    fn wrapping_sub(self, other: Self) -> Self {
+        u32::wrapping_sub(self, other)
+    }
+}
+
+/// Hot per-scope state touched during the reference pass (`8` bytes for `u16`
+/// scope indices, fitting 8 scopes per cache line).
 #[derive(Clone, Copy)]
-struct SymMark {
-    /// Last verified and marked scope for this symbol (initially `home`), or
-    /// `KEPT` if kept/demoted.
+struct ScopeHot<I: ScopeIdx> {
+    parent: I,
+    /// `end - id` in DFS pre-order so `cur <= last && last < end` compiles to
+    /// a single unsigned comparison `last.wrapping_sub(cur) < subtree_len`.
+    subtree_len: I,
+    enclosing_head: u32,
+}
+
+/// Per-symbol occurrence tracking for the `u32` giant-file fallback.
+#[derive(Clone, Copy)]
+struct SymMark32 {
     last_scope: u32,
-    /// Home scope index of the symbol.
     home: u32,
 }
 
@@ -373,7 +530,7 @@ struct OwnSymbol {
 
 #[derive(Clone, Copy)]
 struct EnclosingEntry {
-    symbol: SymbolId,
+    symbol_idx: u32,
     prev: u32,
 }
 
@@ -394,475 +551,86 @@ impl Renames {
         }
 
         let scope_cap = semantic.iter_scopes().size_hint().1.unwrap_or(0);
-        let mut scopes: Vec<ScopeState> = Vec::with_capacity(scope_cap);
-        let mut program_scope_0 = None;
-        let mut program_scope_1 = None;
-        let mut extra_program_scopes = false;
-        let mut is_dfs_preorder = true;
-        let mut open_scope = 0u32;
-        for entry in semantic.iter_scopes() {
-            let idx = entry.id.index();
-            debug_assert_eq!(scopes.len(), idx);
-            if entry.scope.node == program {
-                if program_scope_0.is_none() {
-                    program_scope_0 = Some(entry.id);
-                } else if program_scope_1.is_none() {
-                    program_scope_1 = Some(entry.id);
-                } else {
-                    extra_program_scopes = true;
-                }
-            }
-            let parent = entry.scope.parent;
-            if is_dfs_preorder {
-                if idx == 0 {
-                    if parent.is_some() {
-                        is_dfs_preorder = false;
-                    } else {
-                        open_scope = 0;
-                    }
-                } else if let Some(parent_id) = parent {
-                    let parent_idx = parent_id.index() as u32;
-                    debug_assert!((parent_idx as usize) < idx);
-                    let mut cur = open_scope;
-                    while cur != parent_idx {
-                        if cur < parent_idx {
-                            is_dfs_preorder = false;
-                            break;
-                        }
-                        scopes[cur as usize].end = idx as u32;
-                        let Some(next) = scopes[cur as usize].parent else {
-                            is_dfs_preorder = false;
-                            break;
-                        };
-                        cur = next.index() as u32;
-                    }
-                    open_scope = idx as u32;
-                } else {
-                    is_dfs_preorder = false;
-                }
-            }
-            scopes.push(ScopeState {
-                parent,
-                end: 0,
-                enclosing_head: KEPT,
-                symbol_head: KEPT,
-            });
-        }
-        if is_dfs_preorder && !scopes.is_empty() {
-            let total = scopes.len() as u32;
-            let mut cur = Some(ScopeId::from_usize(open_scope as usize));
-            while let Some(id) = cur {
-                scopes[id.index()].end = total;
-                cur = scopes[id.index()].parent;
-            }
-        }
-        let mut named = named_bindings(ast, semantic, options);
-        if !options.top_level {
-            keep_blocked_global_annex_b(ast, semantic, &mut named);
-        }
-
-        let sym_count = semantic.iter_symbols().len();
-        let mut own_symbols: Vec<OwnSymbol> = Vec::with_capacity(sym_count);
-        let mut slots: Vec<u32> = Vec::with_capacity(sym_count);
-        let mut sym_marks: Vec<SymMark> = Vec::with_capacity(sym_count);
-        let mut extra_decl_sites: Vec<(u32, SymbolId)> = Vec::new();
-        let mut has_annex_b_targets = false;
-        let has_reserved_opts = !options.reserved.is_empty();
         let char_freq = options.char_freq;
-        // The characters of the mangled names in the source text.
+        let is_ts = ast.is_ts();
         let mut renamed_chars = [0i64; 256];
 
-        for entry in semantic.iter_symbols() {
-            let id = entry.id;
-            let sym_idx = id.index();
-            debug_assert_eq!(slots.len(), sym_idx);
-            let first_decl = semantic.declaration(entry.symbol.declaration);
-            let home = first_decl.scope;
-            let home_idx = home.index() as u32;
-            let flags = entry.symbol.flags;
-            let name_id = entry.symbol.name;
-            let is_program = Some(home) == program_scope_0
-                || Some(home) == program_scope_1
-                || (extra_program_scopes && semantic.scope(home).node == program);
-            let is_kept = keeps_name(
+        let (slots, frequencies) = if scope_cap < u16::MAX as usize {
+            collect_and_assign_u16(
                 ast,
                 semantic,
                 dynamic,
                 options,
-                &named,
-                id,
-                home,
-                flags,
-                name_id,
-                is_program,
-                has_reserved_opts,
-            ) || ast.node_kind(first_decl.node) != NodeKind::BindingIdentifier;
-            if is_kept {
-                if name_id.len() <= 3 {
-                    reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
-                }
-                slots.push(KEPT);
-                sym_marks.push(SymMark {
-                    last_scope: KEPT,
-                    home: home_idx,
-                });
-                continue;
-            }
-            let mut decl_count = 1u32;
-            let mut declarations = semantic.declarations(id);
-            if declarations.len() > 1 {
-                declarations.next();
-                let mut decl_kept = false;
-                for declaration in declarations {
-                    let decl_scope = declaration.scope;
-                    let decl_scope_idx = decl_scope.index() as u32;
-                    if dynamic.is_visible(decl_scope)
-                        || ast.node_kind(declaration.node) != NodeKind::BindingIdentifier
-                    {
-                        decl_kept = true;
-                        break;
-                    }
-                    if decl_scope_idx != home_idx {
-                        if !is_ancestor(home_idx, decl_scope_idx, is_dfs_preorder, &scopes) {
-                            decl_kept = true;
-                            break;
-                        }
-                        extra_decl_sites.push((decl_scope_idx, id));
-                    }
-                    decl_count += 1;
-                }
-                if decl_kept {
-                    if name_id.len() <= 3 {
-                        reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
-                    }
-                    slots.push(KEPT);
-                    sym_marks.push(SymMark {
-                        last_scope: KEPT,
-                        home: home_idx,
-                    });
-                    continue;
-                }
-            }
-            let count = decl_count + semantic.uses(id).len() as u32;
-            slots.push(PENDING);
-            sym_marks.push(SymMark {
-                last_scope: home_idx,
-                home: home_idx,
-            });
-            if char_freq {
-                for &byte in ast.get_wtf8(name_id).as_bytes() {
-                    renamed_chars[usize::from(byte)] += i64::from(count);
-                }
-            }
-            // The name of a function expression is declared first but takes a
-            // slot last, so that it does not shift the parameters.
-            let last = flags.contains(SymbolFlags::FUNCTION_EXPRESSION);
-            let maybe_annex_b = flags.contains(SymbolFlags::FUNCTION)
-                && !flags.intersects(
-                    SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::NON_ANNEX_B_FUNCTION,
-                );
-            let has_annex_b =
-                if maybe_annex_b && annex_b_target_for(semantic, flags, home).is_some() {
-                    has_annex_b_targets = true;
-                    true
-                } else {
-                    false
-                };
-            debug_assert!(sym_idx <= ID_MASK as usize);
-            let tagged_id = (sym_idx as u32)
-                | if last { LAST_FLAG } else { 0 }
-                | if has_annex_b { ANNEX_B_FLAG } else { 0 };
-            let head = &mut scopes[home.index()].symbol_head;
-            own_symbols.push(OwnSymbol {
-                tagged_id,
-                count,
-                prev: *head,
-            });
-            *head = (own_symbols.len() - 1) as u32;
-        }
-        if own_symbols.is_empty() {
-            return Self::default();
-        }
-
-        // The mangled symbols that occur in each scope or its descendants but
-        // belong to an ancestor. A symbol of the scope must not take their
-        // slots, or it would capture their references.
-        let mut enclosing_values: Vec<EnclosingEntry> = Vec::new();
-        for (decl_scope, id) in extra_decl_sites {
-            let mark = &mut sym_marks[id.index()];
-            if mark.last_scope == KEPT {
-                continue;
-            }
-            mark_enclosing_path(
-                decl_scope,
-                mark,
-                id,
-                is_dfs_preorder,
-                has_annex_b_targets,
-                &mut scopes,
-                &mut enclosing_values,
-            );
-        }
-
-        // Single sequential pass over all references: collects short unresolved
-        // reserved names, validates references of renamable symbols, and marks
-        // enclosing scopes in source order (stopping at the LCA with the last
-        // marked scope for each symbol).
-        let all_value_refs_are_ident = !ast.is_ts() && semantic.jsx_usages().is_empty();
-        for entry in semantic.iter_references() {
-            let reference = entry.reference;
-            let Some(symbol) = reference.symbol else {
-                if reference.name.len() <= 3 {
-                    reserved.insert_short(ast.get_utf8(reference.name).as_bytes());
-                }
-                continue;
-            };
-            if reference.flags.is_uncertain() {
-                demote_uncertain_candidates(
-                    ast,
-                    semantic,
-                    entry.id,
-                    &mut sym_marks,
-                    &mut slots,
-                    &mut reserved,
-                    char_freq.then_some(&mut renamed_chars),
-                );
-                continue;
-            }
-            let mark = &mut sym_marks[symbol.index()];
-            let last_scope = mark.last_scope;
-            if last_scope == KEPT {
-                continue;
-            }
-            if all_value_refs_are_ident && reference.flags.space == ReferenceSpace::Value {
-                debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
-            } else if ast.node_kind(reference.node) != NodeKind::IdentifierReference {
-                demote_symbol(
-                    ast,
-                    semantic,
-                    symbol,
-                    mark,
-                    &mut slots,
-                    &mut reserved,
-                    char_freq.then_some(&mut renamed_chars),
-                );
-                continue;
-            }
-            let ref_scope = reference.scope.index() as u32;
-            if ref_scope == last_scope {
-                continue;
-            }
-            let home = mark.home;
-            if ref_scope == home {
-                mark.last_scope = home;
-                continue;
-            }
-            if !is_ancestor(home, ref_scope, is_dfs_preorder, &scopes) {
-                demote_symbol(
-                    ast,
-                    semantic,
-                    symbol,
-                    mark,
-                    &mut slots,
-                    &mut reserved,
-                    char_freq.then_some(&mut renamed_chars),
-                );
-                continue;
-            }
-            mark_enclosing_path(
-                ref_scope,
-                mark,
-                symbol,
-                is_dfs_preorder,
-                has_annex_b_targets,
-                &mut scopes,
-                &mut enclosing_values,
-            );
-        }
-        drop(sym_marks);
-
-        // Each symbol takes the lowest slot that no symbol of its scope and no
-        // enclosed symbol uses. Scopes are created before their descendants,
-        // in id order, so ancestor symbols have slots already.
-        let mut blocked: Vec<u32> = Vec::new();
-        let mut frequencies: Vec<u32> = Vec::new();
-        let mut own: Vec<(u32, u32)> = Vec::new();
-        // The slots that the names visible in an Annex B hoist target use.
-        let mut hoisted: Option<(ScopeId, Vec<u32>)> = None;
-        for scope in 0..scopes.len() {
-            let state = scopes[scope];
-            if state.symbol_head == KEPT {
-                continue;
-            }
-            let scope_id = ScopeId::from_usize(scope);
-            let semantic_scope = semantic.scope(scope_id);
-            let stamp = scope as u32;
-            let mut has_blocked = false;
-            if state.enclosing_head != KEPT {
-                if blocked.len() < frequencies.len() {
-                    blocked.resize(frequencies.len(), KEPT);
-                }
-                let mut next = state.enclosing_head;
-                while next != KEPT {
-                    let enclosing_entry = enclosing_values[next as usize];
-                    let slot = slots[enclosing_entry.symbol.index()];
-                    if slot != KEPT {
-                        debug_assert_ne!(slot, PENDING);
-                        blocked[slot as usize] = stamp;
-                        has_blocked = true;
-                    }
-                    next = enclosing_entry.prev;
-                }
-            }
-            // A `var` declaration in a block also occurs in the blocks it
-            // hoists through, where it conflicts with their bindings, as in
-            // `{ let a; var a }`. Its home scope is an ancestor hoist target,
-            // so its slot is already assigned.
-            if !semantic_scope.kind.is_hoist_target() {
-                for declaration in semantic.hoisting_declarations(scope_id) {
-                    let slot = slots[semantic.declaration(declaration).symbol.index()];
-                    if slot != KEPT {
-                        debug_assert_ne!(slot, PENDING);
-                        if blocked.len() < frequencies.len() {
-                            blocked.resize(frequencies.len(), KEPT);
-                        }
-                        blocked[slot as usize] = stamp;
-                        has_blocked = true;
-                    }
-                }
-            }
-            // A lexical declaration of a function body or a `catch` block
-            // cannot redeclare a parameter even in a separate scope, and the
-            // `var` declarations of a separate function body start with the
-            // value of the parameter of the same name.
-            if let Some(parent) = state.parent {
-                let parent_head = scopes[parent.index()].symbol_head;
-                if parent_head != KEPT
-                    && separates_parameters(
-                        ast,
-                        semantic,
-                        semantic_scope.kind,
-                        semantic_scope.node,
-                        parent,
-                    )
-                {
-                    if blocked.len() < frequencies.len() {
-                        blocked.resize(frequencies.len(), KEPT);
-                    }
-                    let mut next = parent_head;
-                    while next != KEPT {
-                        let item = own_symbols[next as usize];
-                        let id = (item.tagged_id & ID_MASK) as usize;
-                        let slot = slots[id];
-                        if slot != KEPT {
-                            debug_assert_ne!(slot, PENDING);
-                            blocked[slot as usize] = stamp;
-                            has_blocked = true;
-                        }
-                        next = item.prev;
-                    }
-                }
-            }
-            // Symbols take slots in declaration order, so the parameters of
-            // different functions get the same names, which compresses better.
-            let single;
-            let scope_symbols: &[(u32, u32)] = if own_symbols[state.symbol_head as usize].prev
-                == KEPT
-            {
-                let item = own_symbols[state.symbol_head as usize];
-                single = [(item.tagged_id, item.count)];
-                &single
-            } else {
-                own.clear();
-                let mut next = state.symbol_head;
-                let mut has_last = false;
-                while next != KEPT {
-                    let item = own_symbols[next as usize];
-                    has_last |= (item.tagged_id & LAST_FLAG) != 0;
-                    own.push((item.tagged_id, item.count));
-                    next = item.prev;
-                }
-                if has_last {
-                    own.sort_unstable_by_key(|&(tagged_id, _)| tagged_id & (LAST_FLAG | ID_MASK));
-                } else {
-                    own.reverse();
-                }
-                &own
-            };
-            let mut slot = 0;
-            for &(tagged_id, count) in scope_symbols {
-                let id_idx = (tagged_id & ID_MASK) as usize;
-                if slots[id_idx] == KEPT {
-                    continue;
-                }
-                let id = SymbolId::from_usize(id_idx);
-                if has_blocked {
-                    while blocked.get(slot) == Some(&stamp) {
-                        slot += 1;
-                    }
-                }
-                let mut chosen = slot;
-                // A sloppy block function that a lexical name keeps from
-                // Annex B hoisting can lose that name. Its new name must then
-                // be unused where it would hoist to, or the hoisted `var`
-                // would overwrite or shadow a binding there.
-                if (tagged_id & ANNEX_B_FLAG) != 0
-                    && let Some(target) =
-                        annex_b_target_for(semantic, semantic.symbol(id).flags, scope_id)
-                {
-                    let avoided = match &mut hoisted {
-                        Some((scope, avoided)) if *scope == target => avoided,
-                        hoisted => {
-                            let target_state = scopes[target.index()];
-                            let mut avoided = Vec::new();
-                            let mut next = target_state.symbol_head;
-                            while next != KEPT {
-                                let item = own_symbols[next as usize];
-                                let s = slots[(item.tagged_id & ID_MASK) as usize];
-                                if s != KEPT {
-                                    avoided.push(s);
-                                }
-                                next = item.prev;
-                            }
-                            let mut next = target_state.enclosing_head;
-                            while next != KEPT {
-                                let item = enclosing_values[next as usize];
-                                let s = slots[item.symbol.index()];
-                                if s != KEPT {
-                                    avoided.push(s);
-                                }
-                                next = item.prev;
-                            }
-                            avoided.sort_unstable();
-                            &mut hoisted.insert((target, avoided)).1
-                        }
-                    };
-                    while (has_blocked && blocked.get(chosen) == Some(&stamp))
-                        || avoided.binary_search(&(chosen as u32)).is_ok()
-                    {
-                        chosen += 1;
-                    }
-                }
-                if frequencies.len() <= chosen {
-                    frequencies.resize(chosen + 1, 0);
-                }
-                frequencies[chosen] += count;
-                slots[id_idx] = chosen as u32;
-                if chosen == slot {
-                    slot += 1;
-                } else {
-                    if blocked.len() <= chosen {
-                        blocked.resize(chosen + 1, KEPT);
-                    }
-                    blocked[chosen] = stamp;
-                    has_blocked = true;
-                }
-            }
-        }
+                program,
+                scope_cap,
+                is_ts,
+                char_freq,
+                &mut reserved,
+                &mut renamed_chars,
+            )
+        } else {
+            collect_and_assign_u32(
+                ast,
+                semantic,
+                dynamic,
+                options,
+                program,
+                scope_cap,
+                &mut reserved,
+                &mut renamed_chars,
+            )
+        };
 
         let slot_count = frequencies.len();
         if slot_count == 0 {
             return Self::default();
+        }
+
+        // Fast path for tiny inputs that only need a handful of 1-byte names
+        // and have a small source: avoid sorting all 64 characters of `Alphabet`.
+        let one_byte_reserved = reserved.one_byte.count_ones() as usize;
+        let source_bytes = ast.source().as_bytes();
+        if slot_count <= 8
+            && slot_count + one_byte_reserved <= FIRST.len()
+            && (!char_freq || source_bytes.len() < SAMPLE_BLOCK)
+        {
+            let mut generated = Vec::with_capacity(slot_count);
+            if char_freq {
+                let scores = Alphabet::rest_scores_small(source_bytes, &renamed_chars);
+                let mut used_mask = 0u64;
+                while generated.len() < slot_count {
+                    let mut best_idx = 0usize;
+                    let mut best_score = i64::MIN;
+                    for (i, &score) in scores[..54].iter().enumerate() {
+                        if (used_mask & (1u64 << i)) == 0 && score > best_score {
+                            best_score = score;
+                            best_idx = i;
+                        }
+                    }
+                    used_mask |= 1u64 << best_idx;
+                    let b0 = FIRST[best_idx];
+                    if !reserved.contains_1(b0) {
+                        let buf = [b0];
+                        let name = std::str::from_utf8(&buf).expect("generated names are ASCII");
+                        generated.push(ast.add_utf8(name));
+                    }
+                }
+            } else {
+                for &b0 in FIRST {
+                    if !reserved.contains_1(b0) {
+                        let buf = [b0];
+                        let name = std::str::from_utf8(&buf).expect("generated names are ASCII");
+                        generated.push(ast.add_utf8(name));
+                        if generated.len() == slot_count {
+                            break;
+                        }
+                    }
+                }
+            }
+            return Self {
+                slots,
+                names: generated,
+            };
         }
 
         let alphabet = if char_freq {
@@ -870,34 +638,138 @@ impl Renames {
         } else {
             Alphabet::DEFAULT
         };
-        let mut generated_bytes = Vec::with_capacity(slot_count * 2);
-        let mut generated_ends = Vec::with_capacity(slot_count);
-        let mut buf = [0u8; 16];
-        let mut index = 0;
-        while generated_ends.len() < slot_count {
-            let candidate = alphabet.write_name(index, &mut buf);
-            index += 1;
-            if !reserved.contains(candidate, ast, semantic, options, &slots) {
-                generated_bytes.extend_from_slice(candidate);
-                generated_ends.push(generated_bytes.len() as u32);
+
+        // Generate and intern 1..=3-byte names directly without borrowing `ast`
+        // into `reserved`, tracking exact length-group boundaries along the way.
+        let mut generated = Vec::with_capacity(slot_count);
+        let mut group_ends = [0usize; 4];
+        let mut group_count = 0usize;
+        'gen_short: {
+            for &b0 in &alphabet.first {
+                if !reserved.contains_1(b0) {
+                    let buf = [b0];
+                    let name = std::str::from_utf8(&buf).expect("generated names are ASCII");
+                    generated.push(ast.add_utf8(name));
+                    if generated.len() == slot_count {
+                        group_ends[group_count] = generated.len();
+                        group_count += 1;
+                        break 'gen_short;
+                    }
+                }
+            }
+            if !generated.is_empty() {
+                group_ends[group_count] = generated.len();
+                group_count += 1;
+            }
+
+            let len2_start = generated.len();
+            for &b1 in &alphabet.rest {
+                for &b0 in &alphabet.first {
+                    if !reserved.contains_2(b0, b1) {
+                        let buf = [b0, b1];
+                        let name = std::str::from_utf8(&buf).expect("generated names are ASCII");
+                        generated.push(ast.add_utf8(name));
+                        if generated.len() == slot_count {
+                            group_ends[group_count] = generated.len();
+                            group_count += 1;
+                            break 'gen_short;
+                        }
+                    }
+                }
+            }
+            if generated.len() > len2_start {
+                group_ends[group_count] = generated.len();
+                group_count += 1;
+            }
+
+            let len3_start = generated.len();
+            for &b2 in &alphabet.rest {
+                for &b1 in &alphabet.rest {
+                    for &b0 in &alphabet.first {
+                        if !reserved.contains_3(b0, b1, b2) {
+                            let buf = [b0, b1, b2];
+                            let name =
+                                std::str::from_utf8(&buf).expect("generated names are ASCII");
+                            generated.push(ast.add_utf8(name));
+                            if generated.len() == slot_count {
+                                group_ends[group_count] = generated.len();
+                                group_count += 1;
+                                break 'gen_short;
+                            }
+                        }
+                    }
+                }
+            }
+            if generated.len() > len3_start {
+                group_ends[group_count] = generated.len();
+                group_count += 1;
             }
         }
-        drop(reserved);
-        let mut generated = Vec::with_capacity(slot_count);
-        let mut offset = 0usize;
-        for end in generated_ends {
-            let end = end as usize;
-            let name = std::str::from_utf8(&generated_bytes[offset..end])
-                .expect("generated names are ASCII");
-            generated.push(ast.add_utf8(name));
-            offset = end;
+
+        if generated.len() < slot_count {
+            let remaining = slot_count - generated.len();
+            let mut generated_bytes = Vec::with_capacity(remaining * 4);
+            let mut generated_ends = Vec::with_capacity(remaining);
+            let mut buf = [0u8; 16];
+            let mut index = 54 + 54 * 64 + 54 * 64 * 64;
+            while generated_ends.len() < remaining {
+                let candidate = alphabet.write_name(index, &mut buf);
+                index += 1;
+                if !reserved.contains_long(candidate, ast, semantic, options, &slots) {
+                    generated_bytes.extend_from_slice(candidate);
+                    generated_ends.push(generated_bytes.len() as u32);
+                }
+            }
+            drop(reserved);
+            let mut offset = 0usize;
+            for end in generated_ends {
+                let end = end as usize;
+                let name = std::str::from_utf8(&generated_bytes[offset..end])
+                    .expect("generated names are ASCII");
+                generated.push(ast.add_utf8(name));
+                offset = end;
+            }
+        } else {
+            drop(reserved);
         }
+
         // The most frequently used slots get the shortest names. Names of the
         // same length go to slots in slot order, so that the symbols at the
         // same position in different scopes, such as the first parameters,
         // share a name, which compresses better.
         let names = if generated[0].len() == generated[slot_count - 1].len() {
             generated
+        } else if group_count <= 3 && group_ends[group_count - 1] == slot_count {
+            // O(N) selection into the 2 or 3 length groups, then one linear
+            // pass over `0..slot_count` to assign names in ascending slot order
+            // without sorting any group.
+            let mut order: Vec<u32> = (0..slot_count as u32).collect();
+            let cmp = |&a: &u32, &b: &u32| {
+                frequencies[b as usize]
+                    .cmp(&frequencies[a as usize])
+                    .then_with(|| a.cmp(&b))
+            };
+            let mut group_of = vec![(group_count - 1) as u8; slot_count];
+            let mut cursors = [0usize; 3];
+            let mut start = 0usize;
+            for g in 0..group_count - 1 {
+                let end = group_ends[g];
+                cursors[g] = start;
+                let k = end - start;
+                order[start..].select_nth_unstable_by(k - 1, cmp);
+                for &slot in &order[start..end] {
+                    group_of[slot as usize] = g as u8;
+                }
+                start = end;
+            }
+            cursors[group_count - 1] = start;
+            let mut names = vec![generated[0]; slot_count];
+            for (slot, &g) in group_of.iter().enumerate() {
+                let cursor = &mut cursors[g as usize];
+                names[slot] = generated[*cursor];
+                *cursor += 1;
+            }
+            names
         } else {
             let mut order: Vec<u32> = (0..slot_count as u32).collect();
             order.sort_by_key(|&slot| Reverse(frequencies[slot as usize]));
@@ -934,56 +806,38 @@ impl Renames {
         if self.names.is_empty() {
             return;
         }
+        let slots = self.slots.as_slice();
+        let names = self.names.as_slice();
         for entry in semantic.iter_declarations() {
-            let slot = self.slots[entry.declaration.symbol.index()];
+            let slot = slots[entry.declaration.symbol.index()];
             if slot != KEPT {
-                match ast.kind_data(entry.declaration.node) {
-                    NodeKindData::BindingIdentifier(binding) => {
-                        binding.set_name(ast, self.names[slot as usize]);
-                    }
-                    _ => debug_assert!(false, "renamed declaration must be a BindingIdentifier"),
-                }
+                let node = entry.declaration.node;
+                debug_assert_eq!(ast.node_kind(node), NodeKind::BindingIdentifier);
+                // SAFETY: `Renames::build` keeps every symbol with a non-
+                // `BindingIdentifier` declaration, and no AST node kinds change
+                // before `Renames::apply`.
+                let binding = unsafe { BindingIdentifier::from_node_id_unchecked(node) };
+                binding.set_name(ast, names[slot as usize]);
             }
         }
         for entry in semantic.iter_references() {
             if let Some(symbol) = entry.reference.symbol {
-                let slot = self.slots[symbol.index()];
+                let slot = slots[symbol.index()];
                 if slot != KEPT {
                     debug_assert!(matches!(
                         entry.reference.resolution(),
                         NameResolution::Resolved(_)
                     ));
-                    match ast.kind_data(entry.reference.node) {
-                        NodeKindData::IdentifierReference(ident) => {
-                            ident.set_name(ast, self.names[slot as usize]);
-                        }
-                        _ => {
-                            debug_assert!(false, "renamed reference must be an IdentifierReference")
-                        }
-                    }
+                    let node = entry.reference.node;
+                    debug_assert_eq!(ast.node_kind(node), NodeKind::IdentifierReference);
+                    // SAFETY: `Renames::build` demotes every symbol with a non-
+                    // `IdentifierReference` reference, and no AST node kinds
+                    // change before `Renames::apply`.
+                    let ident = unsafe { IdentifierReference::from_node_id_unchecked(node) };
+                    ident.set_name(ast, names[slot as usize]);
                 }
             }
         }
-    }
-}
-
-/// Whether the bindings of a scope must not reuse the slots of the
-/// parameters in its parent: the separate body of a function with parameter
-/// expressions, and the block of a `catch` clause whose parameter has them.
-fn separates_parameters(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    kind: ScopeKind,
-    node: NodeId,
-    parent: ScopeId,
-) -> bool {
-    match kind {
-        ScopeKind::FunctionBody => true,
-        ScopeKind::Block => match ast.kind_data(semantic.scope(parent).node) {
-            NodeKindData::CatchClause(catch) => catch.body(ast).node_id() == node,
-            _ => false,
-        },
-        _ => false,
     }
 }
 
@@ -1013,91 +867,1784 @@ fn annex_b_target_for(
     Some(block.hoist_target)
 }
 
-#[inline]
-fn is_ancestor(home: u32, scope: u32, is_dfs_preorder: bool, scopes: &[ScopeState]) -> bool {
-    if is_dfs_preorder {
-        let result = home <= scope && scope < scopes[home as usize].end;
-        debug_assert_eq!(result, is_ancestor_slow(home, scope, scopes));
-        result
-    } else {
-        is_ancestor_slow(home, scope, scopes)
-    }
+enum AnnexBResult {
+    None,
+    HoistTarget,
+    BlockedGlobal,
 }
 
 #[cold]
 #[inline(never)]
-fn is_ancestor_slow(home: u32, mut scope: u32, scopes: &[ScopeState]) -> bool {
-    while scope > home {
-        let Some(parent) = scopes[scope as usize].parent else {
-            return false;
-        };
-        debug_assert!((parent.index() as u32) < scope);
-        scope = parent.index() as u32;
-    }
-    scope == home
-}
-
-/// Marks the ancestor scopes from `scope` up to `mark.home` (excluding `home`),
-/// stopping as soon as an ancestor of `mark.last_scope` is reached when the
-/// scope tree is in DFS pre-order.
-#[inline(never)]
-fn mark_enclosing_path(
-    scope: u32,
-    mark: &mut SymMark,
-    symbol: SymbolId,
-    is_dfs_preorder: bool,
-    has_annex_b_targets: bool,
-    scopes: &mut [ScopeState],
-    enclosing_values: &mut Vec<EnclosingEntry>,
+#[expect(clippy::too_many_arguments)]
+fn collect_blocked_global_annex_b<I: ScopeIdx>(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    id: SymbolId,
+    home: ScopeId,
+    home1: I,
+    flags: SymbolFlags,
+    name_id: AstWtf8,
+    scopes: &[ScopeHot<I>],
+    deferred_demotions: &mut Vec<SymbolId>,
 ) {
-    let home = mark.home;
-    let last_scope = mark.last_scope;
-    mark.last_scope = scope;
-    let mut cur = scope;
-    if is_dfs_preorder {
-        while cur != home {
-            let state = &mut scopes[cur as usize];
-            if cur <= last_scope && last_scope < state.end {
+    let Some(target) = annex_b_target_for(semantic, flags, home) else {
+        return;
+    };
+    if semantic.scope(target).kind == ScopeKind::Global
+        && semantic.linked_symbols(id).nth(1).is_none()
+    {
+        let name = ast.get_wtf8(name_id).as_bytes();
+        let mut cur = scopes[home1.to_usize()].parent;
+        while cur != I::NONE {
+            let current = ScopeId::from_usize(cur.to_usize() - 1);
+            if let Some(blocker) = semantic.binding(current, name) {
+                deferred_demotions.push(blocker);
+            }
+            if current == target {
                 break;
             }
-            if state.symbol_head != KEPT || has_annex_b_targets {
-                let prev = state.enclosing_head;
-                state.enclosing_head = enclosing_values.len() as u32;
-                enclosing_values.push(EnclosingEntry { symbol, prev });
-            }
-            let Some(parent) = state.parent else {
-                unreachable!("verified ancestor home must be reached");
-            };
-            cur = parent.index() as u32;
-        }
-    } else {
-        while cur != home {
-            let state = &mut scopes[cur as usize];
-            if state.symbol_head != KEPT || has_annex_b_targets {
-                let prev = state.enclosing_head;
-                state.enclosing_head = enclosing_values.len() as u32;
-                enclosing_values.push(EnclosingEntry { symbol, prev });
-            }
-            let Some(parent) = state.parent else {
-                unreachable!("verified ancestor home must be reached");
-            };
-            cur = parent.index() as u32;
+            cur = scopes[cur.to_usize()].parent;
         }
     }
 }
 
 #[cold]
 #[inline(never)]
-fn demote_symbol(
+#[expect(clippy::too_many_arguments)]
+fn handle_mangled_annex_b<I: ScopeIdx>(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    top_level: bool,
+    id: SymbolId,
+    home: ScopeId,
+    home1: I,
+    flags: SymbolFlags,
+    name_id: AstWtf8,
+    scopes: &[ScopeHot<I>],
+    scope_meta: &mut [u32],
+    active_scope_count: &mut usize,
+    deferred_demotions: &mut Vec<SymbolId>,
+) -> AnnexBResult {
+    let Some(target) = annex_b_target_for(semantic, flags, home) else {
+        return AnnexBResult::None;
+    };
+    if !top_level
+        && semantic.scope(target).kind == ScopeKind::Global
+        && semantic.linked_symbols(id).nth(1).is_none()
+    {
+        let name = ast.get_wtf8(name_id).as_bytes();
+        let mut cur = scopes[home1.to_usize()].parent;
+        while cur != I::NONE {
+            let current = ScopeId::from_usize(cur.to_usize() - 1);
+            if let Some(blocker) = semantic.binding(current, name) {
+                deferred_demotions.push(blocker);
+            }
+            if current == target {
+                break;
+            }
+            cur = scopes[cur.to_usize()].parent;
+        }
+        return AnnexBResult::BlockedGlobal;
+    }
+    let target_hf = &mut scope_meta[target.index() + 1];
+    if (*target_hf & SYM_HEAD_MASK) == NO_SYM {
+        *target_hf = (*target_hf & !SYM_HEAD_MASK) | ANNEX_B_EMPTY;
+        *active_scope_count += 1;
+    }
+    AnnexBResult::HoistTarget
+}
+
+#[inline(never)]
+#[expect(clippy::too_many_arguments)]
+fn collect_and_assign_u16(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
+    options: &MangleOptions,
+    program: NodeId,
+    scope_cap: usize,
+    is_ts: bool,
+    char_freq: bool,
+    reserved: &mut Reserved<'_>,
+    renamed_chars: &mut [i64; 256],
+) -> (Vec<u32>, Vec<u32>) {
+    let mut scopes: Vec<ScopeHot<u16>> = Vec::with_capacity(scope_cap + 1);
+    let mut scope_meta: Vec<u32> = Vec::with_capacity(scope_cap + 1);
+    // 1-based sentinel at index 0 (`NONE`): `head == NO_SYM`, flags == 0.
+    scopes.push(ScopeHot {
+        parent: 0,
+        subtree_len: 0,
+        enclosing_head: KEPT,
+    });
+    scope_meta.push(NO_SYM);
+    let mut program_scope_0 = None;
+    let mut program_scope_1 = None;
+    let mut extra_program_scopes = false;
+    let mut is_dfs_preorder = true;
+    let mut open_scope = 0u16;
+    let mut has_fn_body_scope = false;
+    for entry in semantic.iter_scopes() {
+        let idx = entry.id.index();
+        let id1 = (idx + 1) as u16;
+        debug_assert_eq!(scopes.len(), id1 as usize);
+        if entry.scope.node == program {
+            if program_scope_0.is_none() {
+                program_scope_0 = Some(entry.id);
+            } else if program_scope_1.is_none() {
+                program_scope_1 = Some(entry.id);
+            } else {
+                extra_program_scopes = true;
+            }
+        }
+        let parent1 = entry
+            .scope
+            .parent
+            .map_or(0u16, |id| (id.index() + 1) as u16);
+        if is_dfs_preorder {
+            if id1 == 1 {
+                if parent1 != 0 {
+                    is_dfs_preorder = false;
+                } else {
+                    open_scope = 1;
+                }
+            } else if parent1 != 0 {
+                debug_assert!(parent1 < id1);
+                let mut cur = open_scope;
+                while cur != parent1 {
+                    if cur < parent1 {
+                        is_dfs_preorder = false;
+                        break;
+                    }
+                    scopes[cur as usize].subtree_len = id1 - cur;
+                    let next = scopes[cur as usize].parent;
+                    if next == 0 {
+                        is_dfs_preorder = false;
+                        break;
+                    }
+                    cur = next;
+                }
+                open_scope = id1;
+            } else {
+                is_dfs_preorder = false;
+            }
+        }
+        let flags = match entry.scope.kind {
+            ScopeKind::Global
+            | ScopeKind::Module
+            | ScopeKind::Function
+            | ScopeKind::StaticBlock
+            | ScopeKind::TsModule => NO_SYM | SCOPE_HOIST_TARGET,
+            ScopeKind::FunctionBody => {
+                has_fn_body_scope = true;
+                NO_SYM | SCOPE_HOIST_TARGET | SCOPE_FUNCTION_BODY
+            }
+            ScopeKind::Block => NO_SYM | SCOPE_BLOCK,
+            _ => NO_SYM,
+        };
+        scopes.push(ScopeHot {
+            parent: parent1,
+            subtree_len: 0,
+            enclosing_head: KEPT,
+        });
+        scope_meta.push(flags);
+    }
+    if is_dfs_preorder && scopes.len() > 1 {
+        let total = scopes.len() as u16;
+        let mut cur = open_scope;
+        while cur != 0 {
+            scopes[cur as usize].subtree_len = total - cur;
+            cur = scopes[cur as usize].parent;
+        }
+    }
+    let named = named_bindings(ast, semantic, options);
+    let has_named = !named.is_empty();
+
+    let sym_count = semantic.iter_symbols().len();
+    let mut own_symbols: Vec<OwnSymbol> = Vec::with_capacity(sym_count);
+    // Stores `(last_scope: u16, home: u16)` in place (both 1-based,
+    // `1..=65534`, so never colliding with `KEPT = u32::MAX`) until
+    // slot assignment overwrites each entry with the assigned slot.
+    let mut slots: Vec<u32> = Vec::with_capacity(sym_count);
+    let mut extra_decl_sites: Vec<(u16, SymbolId)> = Vec::new();
+    let top_level = options.top_level;
+    let has_reserved_opts = !options.reserved.is_empty();
+    let mut kept_flags = SymbolFlags::empty();
+    if options.keep_fn_names {
+        kept_flags |= SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_EXPRESSION;
+    }
+    if options.keep_class_names {
+        kept_flags |= SymbolFlags::CLASS | SymbolFlags::CLASS_EXPRESSION;
+    }
+    let has_dynamic = !dynamic.is_empty();
+    let mut deferred_demotions: Vec<SymbolId> = Vec::new();
+    let mut active_scope_count = 0usize;
+    let mut has_annex_b_any = false;
+    let mut all_mangled_flags = SymbolFlags::empty();
+    const ANNEX_B_FUNC_MASK: u32 = SymbolFlags::FUNCTION.bits()
+        | SymbolFlags::FUNCTION_EXPRESSION.bits()
+        | SymbolFlags::NON_ANNEX_B_FUNCTION.bits();
+
+    for entry in semantic.iter_symbols() {
+        let id = entry.id;
+        let sym_idx = id.index();
+        debug_assert_eq!(slots.len(), sym_idx);
+        let first_decl = semantic.declaration(entry.symbol.declaration);
+        let home = first_decl.scope;
+        let home1 = (home.index() + 1) as u16;
+        let flags = entry.symbol.flags;
+        let name_id = entry.symbol.name;
+
+        let is_program = Some(home) == program_scope_0
+            || Some(home) == program_scope_1
+            || (extra_program_scopes && semantic.scope(home).node == program);
+        let non_ident_decl = if is_ts {
+            ast.node_kind(first_decl.node) != NodeKind::BindingIdentifier
+        } else {
+            debug_assert_eq!(ast.node_kind(first_decl.node), NodeKind::BindingIdentifier);
+            false
+        };
+        let is_kept = non_ident_decl
+            || keeps_name(
+                ast,
+                semantic,
+                dynamic,
+                options,
+                &named,
+                has_named,
+                top_level,
+                id,
+                home,
+                flags,
+                kept_flags,
+                has_dynamic,
+                name_id,
+                is_program,
+                has_reserved_opts,
+            );
+        if is_kept {
+            if !top_level
+                && (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
+                && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                    || (scope_meta[home1 as usize] & SCOPE_HOIST_TARGET) == 0)
+            {
+                collect_blocked_global_annex_b(
+                    ast,
+                    semantic,
+                    id,
+                    home,
+                    home1,
+                    flags,
+                    name_id,
+                    &scopes,
+                    &mut deferred_demotions,
+                );
+            }
+            if name_id.len() <= 3 {
+                reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
+            }
+            slots.push(KEPT);
+            continue;
+        }
+        let mut decl_count = 1u32;
+        let mut declarations = semantic.declarations(id);
+        if declarations.len() > 1 {
+            declarations.next();
+            let mut decl_kept = false;
+            for declaration in declarations {
+                let decl_scope = declaration.scope;
+                let decl1 = (decl_scope.index() + 1) as u16;
+                let decl_non_ident = if is_ts {
+                    ast.node_kind(declaration.node) != NodeKind::BindingIdentifier
+                } else {
+                    debug_assert_eq!(ast.node_kind(declaration.node), NodeKind::BindingIdentifier);
+                    false
+                };
+                if dynamic.is_visible(decl_scope) || decl_non_ident {
+                    decl_kept = true;
+                    break;
+                }
+                if decl1 != home1 {
+                    if !is_ancestor(home1, decl1, is_dfs_preorder, &scopes) {
+                        decl_kept = true;
+                        break;
+                    }
+                    extra_decl_sites.push((decl1, id));
+                }
+                decl_count += 1;
+            }
+            if decl_kept {
+                if !top_level
+                    && (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
+                    && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                        || (scope_meta[home1 as usize] & SCOPE_HOIST_TARGET) == 0)
+                {
+                    collect_blocked_global_annex_b(
+                        ast,
+                        semantic,
+                        id,
+                        home,
+                        home1,
+                        flags,
+                        name_id,
+                        &scopes,
+                        &mut deferred_demotions,
+                    );
+                }
+                if name_id.len() <= 3 {
+                    reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
+                }
+                slots.push(KEPT);
+                continue;
+            }
+        }
+        let count = decl_count + semantic.uses(id).len() as u32;
+        let home_hf_val = scope_meta[home1 as usize];
+        let has_annex_b = if (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
+            && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                || (home_hf_val & SCOPE_HOIST_TARGET) == 0)
+        {
+            match handle_mangled_annex_b(
+                ast,
+                semantic,
+                top_level,
+                id,
+                home,
+                home1,
+                flags,
+                name_id,
+                &scopes,
+                &mut scope_meta,
+                &mut active_scope_count,
+                &mut deferred_demotions,
+            ) {
+                AnnexBResult::None => false,
+                AnnexBResult::HoistTarget => {
+                    has_annex_b_any = true;
+                    true
+                }
+                AnnexBResult::BlockedGlobal => {
+                    if name_id.len() <= 3 {
+                        reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
+                    }
+                    slots.push(KEPT);
+                    continue;
+                }
+            }
+        } else {
+            false
+        };
+        let h32 = u32::from(home1);
+        slots.push(h32 | (h32 << 16));
+        if char_freq {
+            let c = i64::from(count);
+            for &byte in ast.get_wtf8(name_id).as_bytes() {
+                renamed_chars[usize::from(byte)] += c;
+            }
+        }
+        all_mangled_flags |= flags;
+        // The name of a function expression is declared first but takes a
+        // slot last, so that it does not shift the parameters.
+        let last = flags.contains(SymbolFlags::FUNCTION_EXPRESSION);
+        debug_assert!(sym_idx <= ID_MASK as usize);
+        let tagged_id = (sym_idx as u32)
+            | if last { LAST_FLAG } else { 0 }
+            | if has_annex_b { ANNEX_B_FLAG } else { 0 };
+        let old_head = home_hf_val & SYM_HEAD_MASK;
+        active_scope_count += usize::from(old_head == NO_SYM);
+        let extra_flags = if flags.contains(SymbolFlags::CATCH_VAR) {
+            SCOPE_HAS_CATCH_VAR
+        } else {
+            0
+        };
+        let own_idx = own_symbols.len() as u32;
+        own_symbols.push(OwnSymbol {
+            tagged_id,
+            count,
+            prev: old_head,
+        });
+        scope_meta[home1 as usize] = ((home_hf_val & !SYM_HEAD_MASK) | extra_flags) | own_idx;
+    }
+    if own_symbols.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+
+    let mut any_demoted = false;
+    if !deferred_demotions.is_empty() {
+        for blocker in deferred_demotions {
+            if slots[blocker.index()] != KEPT {
+                any_demoted = true;
+                slots[blocker.index()] = KEPT;
+                let name = ast.get_wtf8(semantic.symbol(blocker).name).as_bytes();
+                if char_freq {
+                    let count = (semantic.declarations(blocker).len()
+                        + semantic.uses(blocker).len()) as i64;
+                    for &byte in name {
+                        renamed_chars[usize::from(byte)] -= count;
+                    }
+                }
+                reserved.insert_short(name);
+            }
+        }
+    }
+
+    let has_mangled_var = all_mangled_flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR);
+    let has_catch_var = all_mangled_flags.contains(SymbolFlags::CATCH_VAR);
+    let frequencies = if active_scope_count == 1 && extra_decl_sites.is_empty() {
+        assign_single_scope_slots_u16(
+            ast,
+            semantic,
+            is_ts,
+            is_dfs_preorder,
+            &scopes,
+            &own_symbols,
+            &mut slots,
+            reserved,
+            char_freq.then_some(renamed_chars),
+        )
+    } else {
+        mark_and_assign_slots_u16(
+            ast,
+            semantic,
+            is_ts,
+            is_dfs_preorder,
+            active_scope_count,
+            any_demoted,
+            has_annex_b_any,
+            has_mangled_var,
+            has_fn_body_scope || has_catch_var,
+            &mut scopes,
+            &mut scope_meta,
+            &own_symbols,
+            &mut slots,
+            extra_decl_sites,
+            reserved,
+            char_freq.then_some(renamed_chars),
+        )
+    };
+    (slots, frequencies)
+}
+
+/// Fast path when only a single scope owns mangled symbols: no other active
+/// scope exists, so no enclosing-scope conflicts, parameter separation, or
+/// Annex B target collisions are possible.
+#[inline(never)]
+#[expect(clippy::too_many_arguments)]
+fn assign_single_scope_slots_u16(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    is_ts: bool,
+    is_dfs_preorder: bool,
+    scopes: &[ScopeHot<u16>],
+    own_symbols: &[OwnSymbol],
+    slots: &mut [u32],
+    reserved: &mut Reserved<'_>,
+    mut renamed_chars: Option<&mut [i64; 256]>,
+) -> Vec<u32> {
+    let all_value_refs_are_ident = !is_ts && semantic.jsx_usages().is_empty();
+    let demote_raw = |symbol: SymbolId,
+                      slots: &mut [u32],
+                      reserved: &mut Reserved<'_>,
+                      renamed_chars: Option<&mut [i64; 256]>| {
+        if slots[symbol.index()] == KEPT {
+            return;
+        }
+        slots[symbol.index()] = KEPT;
+        let name = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
+        if let Some(renamed_chars) = renamed_chars {
+            let count = (semantic.declarations(symbol).len() + semantic.uses(symbol).len()) as i64;
+            for &byte in name {
+                renamed_chars[usize::from(byte)] -= count;
+            }
+        }
+        reserved.insert_short(name);
+    };
+    for entry in semantic.iter_references() {
+        let reference = entry.reference;
+        let Some(symbol) = reference.symbol else {
+            if reference.name.len() <= 3 {
+                reserved.insert_short(ast.get_utf8(reference.name).as_bytes());
+            }
+            continue;
+        };
+        if reference.flags.is_uncertain() {
+            for candidate in semantic.reference_candidates(entry.id) {
+                demote_raw(candidate, slots, reserved, renamed_chars.as_deref_mut());
+            }
+            continue;
+        }
+        let packed = slots[symbol.index()];
+        if packed == KEPT {
+            continue;
+        }
+        if all_value_refs_are_ident && reference.flags.space == ReferenceSpace::Value {
+            debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
+        } else if ast.node_kind(reference.node) != NodeKind::IdentifierReference {
+            demote_raw(symbol, slots, reserved, renamed_chars.as_deref_mut());
+            continue;
+        }
+        let home1 = (packed >> 16) as u16;
+        let ref1 = (reference.scope.index() + 1) as u16;
+        if ref1 != home1 && !is_ancestor(home1, ref1, is_dfs_preorder, scopes) {
+            demote_raw(symbol, slots, reserved, renamed_chars.as_deref_mut());
+        }
+    }
+
+    // `own_symbols` is already in ascending `SymbolId` order since all mangled
+    // symbols belong to the single active scope. Move any `FUNCTION_EXPRESSION`
+    // name to the end while assigning slots `0, 1, ...`.
+    let mut frequencies = Vec::with_capacity(own_symbols.len());
+    let mut deferred_last: Option<(usize, u32)> = None;
+    for item in own_symbols {
+        let id_idx = (item.tagged_id & ID_MASK) as usize;
+        if slots[id_idx] == KEPT {
+            continue;
+        }
+        if (item.tagged_id & LAST_FLAG) != 0 {
+            debug_assert!(deferred_last.is_none());
+            deferred_last = Some((id_idx, item.count));
+            continue;
+        }
+        slots[id_idx] = frequencies.len() as u32;
+        frequencies.push(item.count);
+    }
+    if let Some((id_idx, count)) = deferred_last {
+        slots[id_idx] = frequencies.len() as u32;
+        frequencies.push(count);
+    }
+    frequencies
+}
+
+/// Rewrites `scopes[i].parent` to skip empty scopes in place, builds
+/// `nearest_active` (1-based) and `active_scopes` (scopes with own symbols),
+/// and finalizes `SCOPE_SEPARATES_PARAMS` in `scope_meta`.
+fn shortcut_empty_scopes<I: ScopeIdx>(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    active_scope_count: usize,
+    check_separates_params: bool,
+    scopes: &mut [ScopeHot<I>],
+    scope_meta: &mut [u32],
+) -> (Vec<I>, Vec<I>) {
+    let scope_count = scopes.len() - 1;
+    let mut nearest_active: Vec<I> = Vec::with_capacity(scopes.len());
+    nearest_active.push(I::NONE);
+    let mut active_scopes: Vec<I> = vec![I::NONE; active_scope_count + 1];
+    let mut active_len = 0usize;
+    if !check_separates_params {
+        for i in 1..=scope_count {
+            let idx = I::from_usize(i);
+            let head = scope_meta[i] & SYM_HEAD_MASK;
+            let is_active = head != NO_SYM;
+            let has_own = head < ANNEX_B_EMPTY;
+            let old_p = scopes[i].parent;
+            let active_p = nearest_active[old_p.to_usize()];
+            nearest_active.push(if is_active { idx } else { active_p });
+            scopes[i].parent = active_p;
+            active_scopes[active_len] = idx;
+            active_len += usize::from(has_own);
+        }
+    } else {
+        for i in 1..=scope_count {
+            let idx = I::from_usize(i);
+            let hf = scope_meta[i];
+            let head = hf & SYM_HEAD_MASK;
+            let is_active = head != NO_SYM;
+            let has_own = head < ANNEX_B_EMPTY;
+            let old_p = scopes[i].parent;
+            let active_p = nearest_active[old_p.to_usize()];
+            nearest_active.push(if is_active { idx } else { active_p });
+            scopes[i].parent = active_p;
+            active_scopes[active_len] = idx;
+            active_len += usize::from(has_own);
+            let p_hf = scope_meta[old_p.to_usize()];
+            // Combine `SCOPE_FUNCTION_BODY` and `(SCOPE_BLOCK && parent CATCH_VAR)`
+            // into a single rarely-taken branch (avoiding a 50/50 branch on
+            // `SCOPE_BLOCK`).
+            if ((hf & SCOPE_FUNCTION_BODY) | (((hf & SCOPE_BLOCK) << 1) & p_hf)) != 0 {
+                let separates = has_own
+                    && (p_hf & SYM_HEAD_MASK) < ANNEX_B_EMPTY
+                    && ((hf & SCOPE_FUNCTION_BODY) != 0
+                        || matches!(
+                            ast.kind_data(
+                                semantic.scope(ScopeId::from_usize(old_p.to_usize() - 1)).node
+                            ),
+                            NodeKindData::CatchClause(catch)
+                                if catch.body(ast).node_id()
+                                    == semantic.scope(ScopeId::from_usize(i - 1)).node
+                        ));
+                scope_meta[i] = (hf & !SCOPE_FUNCTION_BODY)
+                    | if separates { SCOPE_SEPARATES_PARAMS } else { 0 };
+            }
+        }
+    }
+    active_scopes.truncate(active_len);
+    (nearest_active, active_scopes)
+}
+
+/// Fast path when `< u16::MAX` scopes exist: shortcuts empty scopes in place
+/// and packs `(last_scope: u16, home: u16)` inside `slots`.
+#[inline(never)]
+#[expect(clippy::too_many_arguments)]
+fn mark_and_assign_slots_u16(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    is_ts: bool,
+    is_dfs_preorder: bool,
+    active_scope_count: usize,
+    mut any_demoted: bool,
+    has_annex_b_any: bool,
+    has_mangled_var: bool,
+    check_separates_params: bool,
+    scopes: &mut [ScopeHot<u16>],
+    scope_meta: &mut [u32],
+    own_symbols: &[OwnSymbol],
+    slots: &mut [u32],
+    extra_decl_sites: Vec<(u16, SymbolId)>,
+    reserved: &mut Reserved<'_>,
+    mut renamed_chars: Option<&mut [i64; 256]>,
+) -> Vec<u32> {
+    let (nearest_active, active_scopes) = shortcut_empty_scopes(
+        ast,
+        semantic,
+        active_scope_count,
+        check_separates_params,
+        scopes,
+        scope_meta,
+    );
+    // 0-based slice mapping `ScopeId::index() -> nearest active 1-based scope`.
+    let raw_to_act = &nearest_active[1..];
+
+    let mut enclosing_values: Vec<EnclosingEntry> = if own_symbols.len() >= 64 {
+        Vec::with_capacity(own_symbols.len() * 2)
+    } else {
+        Vec::new()
+    };
+    for (decl1, id) in extra_decl_sites {
+        let packed = slots[id.index()];
+        if packed == KEPT {
+            continue;
+        }
+        let act = nearest_active[decl1 as usize];
+        let last = packed as u16;
+        let home = (packed >> 16) as u16;
+        if act == home || act == last {
+            continue;
+        }
+        let ok = mark_enclosing_path(
+            act,
+            home,
+            last,
+            id.index() as u32,
+            is_dfs_preorder,
+            scopes,
+            &mut enclosing_values,
+        );
+        debug_assert!(ok);
+        slots[id.index()] = (packed & 0xFFFF_0000) | u32::from(act);
+    }
+
+    let all_value_refs_are_ident = !is_ts && semantic.jsx_usages().is_empty();
+    if own_symbols.len() >= 64 && all_value_refs_are_ident {
+        scan_references_chunked_u16(
+            ast,
+            semantic,
+            is_dfs_preorder,
+            raw_to_act,
+            scopes,
+            slots,
+            &mut enclosing_values,
+            reserved,
+            renamed_chars.as_deref_mut(),
+            &mut any_demoted,
+        );
+    } else {
+        for entry in semantic.iter_references() {
+            let reference = entry.reference;
+            let Some(symbol) = reference.symbol else {
+                if reference.name.len() <= 3 {
+                    reserved.insert_short(ast.get_utf8(reference.name).as_bytes());
+                }
+                continue;
+            };
+            if reference.flags.is_uncertain() {
+                any_demoted = true;
+                demote_uncertain_in_slots(
+                    ast,
+                    semantic,
+                    entry.id,
+                    slots,
+                    reserved,
+                    renamed_chars.as_deref_mut(),
+                );
+                continue;
+            }
+            let packed = slots[symbol.index()];
+            if packed == KEPT {
+                continue;
+            }
+            if all_value_refs_are_ident && reference.flags.space == ReferenceSpace::Value {
+                debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
+            } else if ast.node_kind(reference.node) != NodeKind::IdentifierReference {
+                any_demoted = true;
+                demote_symbol_in_slots(
+                    ast,
+                    semantic,
+                    symbol,
+                    slots,
+                    reserved,
+                    renamed_chars.as_deref_mut(),
+                );
+                continue;
+            }
+            let act = raw_to_act[reference.scope.index()];
+            let last = packed as u16;
+            let home = (packed >> 16) as u16;
+            if act == home || act == last {
+                continue;
+            }
+            if mark_enclosing_path(
+                act,
+                home,
+                last,
+                symbol.index() as u32,
+                is_dfs_preorder,
+                scopes,
+                &mut enclosing_values,
+            ) {
+                slots[symbol.index()] = (packed & 0xFFFF_0000) | u32::from(act);
+            } else {
+                any_demoted = true;
+                demote_symbol_in_slots(
+                    ast,
+                    semantic,
+                    symbol,
+                    slots,
+                    reserved,
+                    renamed_chars.as_deref_mut(),
+                );
+            }
+        }
+    }
+    assign_slots(
+        semantic,
+        any_demoted,
+        has_annex_b_any,
+        has_mangled_var,
+        &active_scopes,
+        scopes,
+        scope_meta,
+        own_symbols,
+        &enclosing_values,
+        slots,
+    )
+}
+
+#[cold]
+#[inline(never)]
+#[expect(clippy::too_many_arguments)]
+fn collect_and_assign_u32(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
+    options: &MangleOptions,
+    program: NodeId,
+    scope_cap: usize,
+    reserved: &mut Reserved<'_>,
+    renamed_chars: &mut [i64; 256],
+) -> (Vec<u32>, Vec<u32>) {
+    let mut scopes: Vec<ScopeHot<u32>> = Vec::with_capacity(scope_cap + 1);
+    let mut scope_meta: Vec<u32> = Vec::with_capacity(scope_cap + 1);
+    scopes.push(ScopeHot {
+        parent: 0,
+        subtree_len: 0,
+        enclosing_head: KEPT,
+    });
+    scope_meta.push(NO_SYM);
+    let mut program_scope_0 = None;
+    let mut program_scope_1 = None;
+    let mut extra_program_scopes = false;
+    let mut is_dfs_preorder = true;
+    let mut open_scope = 0u32;
+    for entry in semantic.iter_scopes() {
+        let idx = entry.id.index();
+        let id1 = (idx + 1) as u32;
+        debug_assert_eq!(scopes.len(), id1 as usize);
+        if entry.scope.node == program {
+            if program_scope_0.is_none() {
+                program_scope_0 = Some(entry.id);
+            } else if program_scope_1.is_none() {
+                program_scope_1 = Some(entry.id);
+            } else {
+                extra_program_scopes = true;
+            }
+        }
+        let parent1 = entry
+            .scope
+            .parent
+            .map_or(0u32, |id| (id.index() + 1) as u32);
+        if is_dfs_preorder {
+            if id1 == 1 {
+                if parent1 != 0 {
+                    is_dfs_preorder = false;
+                } else {
+                    open_scope = 1;
+                }
+            } else if parent1 != 0 {
+                debug_assert!(parent1 < id1);
+                let mut cur = open_scope;
+                while cur != parent1 {
+                    if cur < parent1 {
+                        is_dfs_preorder = false;
+                        break;
+                    }
+                    scopes[cur as usize].subtree_len = id1 - cur;
+                    let next = scopes[cur as usize].parent;
+                    if next == 0 {
+                        is_dfs_preorder = false;
+                        break;
+                    }
+                    cur = next;
+                }
+                open_scope = id1;
+            } else {
+                is_dfs_preorder = false;
+            }
+        }
+        let flags = match entry.scope.kind {
+            ScopeKind::Global
+            | ScopeKind::Module
+            | ScopeKind::Function
+            | ScopeKind::StaticBlock
+            | ScopeKind::TsModule => NO_SYM | SCOPE_HOIST_TARGET,
+            ScopeKind::FunctionBody => NO_SYM | SCOPE_HOIST_TARGET | SCOPE_FUNCTION_BODY,
+            ScopeKind::Block => NO_SYM | SCOPE_BLOCK,
+            _ => NO_SYM,
+        };
+        scopes.push(ScopeHot {
+            parent: parent1,
+            subtree_len: 0,
+            enclosing_head: KEPT,
+        });
+        scope_meta.push(flags);
+    }
+    if is_dfs_preorder && scopes.len() > 1 {
+        let total = scopes.len() as u32;
+        let mut cur = open_scope;
+        while cur != 0 {
+            scopes[cur as usize].subtree_len = total - cur;
+            cur = scopes[cur as usize].parent;
+        }
+    }
+    let named = named_bindings(ast, semantic, options);
+    let has_named = !named.is_empty();
+    let sym_count = semantic.iter_symbols().len();
+    let mut own_symbols: Vec<OwnSymbol> = Vec::with_capacity(sym_count);
+    let mut slots: Vec<u32> = Vec::with_capacity(sym_count);
+    let mut sym_marks: Vec<SymMark32> = Vec::with_capacity(sym_count);
+    let mut extra_decl_sites: Vec<(u32, SymbolId)> = Vec::new();
+    let top_level = options.top_level;
+    let has_reserved_opts = !options.reserved.is_empty();
+    let char_freq = options.char_freq;
+    let is_ts = ast.is_ts();
+    let mut kept_flags = SymbolFlags::empty();
+    if options.keep_fn_names {
+        kept_flags |= SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_EXPRESSION;
+    }
+    if options.keep_class_names {
+        kept_flags |= SymbolFlags::CLASS | SymbolFlags::CLASS_EXPRESSION;
+    }
+    let has_dynamic = !dynamic.is_empty();
+    let mut deferred_demotions: Vec<SymbolId> = Vec::new();
+    let mut active_scope_count = 0usize;
+    let mut has_annex_b_any = false;
+    let mut has_mangled_var = false;
+    const ANNEX_B_FUNC_MASK: u32 = SymbolFlags::FUNCTION.bits()
+        | SymbolFlags::FUNCTION_EXPRESSION.bits()
+        | SymbolFlags::NON_ANNEX_B_FUNCTION.bits();
+
+    for entry in semantic.iter_symbols() {
+        let id = entry.id;
+        let sym_idx = id.index();
+        let first_decl = semantic.declaration(entry.symbol.declaration);
+        let home = first_decl.scope;
+        let home1 = (home.index() + 1) as u32;
+        let flags = entry.symbol.flags;
+        let name_id = entry.symbol.name;
+        let is_program = Some(home) == program_scope_0
+            || Some(home) == program_scope_1
+            || (extra_program_scopes && semantic.scope(home).node == program);
+        let non_ident_decl = is_ts && ast.node_kind(first_decl.node) != NodeKind::BindingIdentifier;
+        let is_kept = non_ident_decl
+            || keeps_name(
+                ast,
+                semantic,
+                dynamic,
+                options,
+                &named,
+                has_named,
+                top_level,
+                id,
+                home,
+                flags,
+                kept_flags,
+                has_dynamic,
+                name_id,
+                is_program,
+                has_reserved_opts,
+            );
+        if is_kept {
+            if !top_level
+                && (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
+                && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                    || (scope_meta[home1 as usize] & SCOPE_HOIST_TARGET) == 0)
+            {
+                collect_blocked_global_annex_b(
+                    ast,
+                    semantic,
+                    id,
+                    home,
+                    home1,
+                    flags,
+                    name_id,
+                    &scopes,
+                    &mut deferred_demotions,
+                );
+            }
+            if name_id.len() <= 3 {
+                reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
+            }
+            slots.push(KEPT);
+            sym_marks.push(SymMark32 {
+                last_scope: 0,
+                home: 0,
+            });
+            continue;
+        }
+        let mut decl_count = 1u32;
+        let mut declarations = semantic.declarations(id);
+        if declarations.len() > 1 {
+            declarations.next();
+            let mut decl_kept = false;
+            for declaration in declarations {
+                let decl_scope = declaration.scope;
+                let decl1 = (decl_scope.index() + 1) as u32;
+                let decl_non_ident =
+                    is_ts && ast.node_kind(declaration.node) != NodeKind::BindingIdentifier;
+                if dynamic.is_visible(decl_scope) || decl_non_ident {
+                    decl_kept = true;
+                    break;
+                }
+                if decl1 != home1 {
+                    if !is_ancestor(home1, decl1, is_dfs_preorder, &scopes) {
+                        decl_kept = true;
+                        break;
+                    }
+                    extra_decl_sites.push((decl1, id));
+                }
+                decl_count += 1;
+            }
+            if decl_kept {
+                if !top_level
+                    && (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
+                    && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                        || (scope_meta[home1 as usize] & SCOPE_HOIST_TARGET) == 0)
+                {
+                    collect_blocked_global_annex_b(
+                        ast,
+                        semantic,
+                        id,
+                        home,
+                        home1,
+                        flags,
+                        name_id,
+                        &scopes,
+                        &mut deferred_demotions,
+                    );
+                }
+                if name_id.len() <= 3 {
+                    reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
+                }
+                slots.push(KEPT);
+                sym_marks.push(SymMark32 {
+                    last_scope: 0,
+                    home: 0,
+                });
+                continue;
+            }
+        }
+        let count = decl_count + semantic.uses(id).len() as u32;
+        let home_hf_val = scope_meta[home1 as usize];
+        let has_annex_b = if (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
+            && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                || (home_hf_val & SCOPE_HOIST_TARGET) == 0)
+        {
+            match handle_mangled_annex_b(
+                ast,
+                semantic,
+                top_level,
+                id,
+                home,
+                home1,
+                flags,
+                name_id,
+                &scopes,
+                &mut scope_meta,
+                &mut active_scope_count,
+                &mut deferred_demotions,
+            ) {
+                AnnexBResult::None => false,
+                AnnexBResult::HoistTarget => {
+                    has_annex_b_any = true;
+                    true
+                }
+                AnnexBResult::BlockedGlobal => {
+                    if name_id.len() <= 3 {
+                        reserved.insert_short(ast.get_wtf8(name_id).as_bytes());
+                    }
+                    slots.push(KEPT);
+                    sym_marks.push(SymMark32 {
+                        last_scope: 0,
+                        home: 0,
+                    });
+                    continue;
+                }
+            }
+        } else {
+            false
+        };
+        slots.push(0);
+        sym_marks.push(SymMark32 {
+            last_scope: home1,
+            home: home1,
+        });
+        if char_freq {
+            let c = i64::from(count);
+            for &byte in ast.get_wtf8(name_id).as_bytes() {
+                renamed_chars[usize::from(byte)] += c;
+            }
+        }
+        let last = flags.contains(SymbolFlags::FUNCTION_EXPRESSION);
+        has_mangled_var |= flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR);
+        let tagged_id = (sym_idx as u32)
+            | if last { LAST_FLAG } else { 0 }
+            | if has_annex_b { ANNEX_B_FLAG } else { 0 };
+        let old_head = home_hf_val & SYM_HEAD_MASK;
+        active_scope_count += usize::from(old_head == NO_SYM);
+        let extra_flags = if flags.contains(SymbolFlags::CATCH_VAR) {
+            SCOPE_HAS_CATCH_VAR
+        } else {
+            0
+        };
+        let own_idx = own_symbols.len() as u32;
+        own_symbols.push(OwnSymbol {
+            tagged_id,
+            count,
+            prev: old_head,
+        });
+        scope_meta[home1 as usize] = ((home_hf_val & !SYM_HEAD_MASK) | extra_flags) | own_idx;
+    }
+    if own_symbols.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let mut any_demoted = false;
+    for blocker in deferred_demotions {
+        if slots[blocker.index()] != KEPT {
+            any_demoted = true;
+            slots[blocker.index()] = KEPT;
+            sym_marks[blocker.index()].last_scope = 0;
+            let name = ast.get_wtf8(semantic.symbol(blocker).name).as_bytes();
+            if char_freq {
+                let count =
+                    (semantic.declarations(blocker).len() + semantic.uses(blocker).len()) as i64;
+                for &byte in name {
+                    renamed_chars[usize::from(byte)] -= count;
+                }
+            }
+            reserved.insert_short(name);
+        }
+    }
+
+    let (nearest_active, active_scopes) = shortcut_empty_scopes(
+        ast,
+        semantic,
+        active_scope_count,
+        true,
+        &mut scopes,
+        &mut scope_meta,
+    );
+    let raw_to_act = &nearest_active[1..];
+    let mut enclosing_values: Vec<EnclosingEntry> = Vec::with_capacity(own_symbols.len() * 2);
+    for (decl1, id) in extra_decl_sites {
+        let mark = &mut sym_marks[id.index()];
+        if mark.last_scope == 0 {
+            continue;
+        }
+        let act = nearest_active[decl1 as usize];
+        if act == mark.home || act == mark.last_scope {
+            continue;
+        }
+        let ok = mark_enclosing_path(
+            act,
+            mark.home,
+            mark.last_scope,
+            id.index() as u32,
+            is_dfs_preorder,
+            &mut scopes,
+            &mut enclosing_values,
+        );
+        debug_assert!(ok);
+        mark.last_scope = act;
+    }
+
+    let all_value_refs_are_ident = !is_ts && semantic.jsx_usages().is_empty();
+    let mut renamed_chars = char_freq.then_some(renamed_chars);
+    for entry in semantic.iter_references() {
+        let reference = entry.reference;
+        let Some(symbol) = reference.symbol else {
+            if reference.name.len() <= 3 {
+                reserved.insert_short(ast.get_utf8(reference.name).as_bytes());
+            }
+            continue;
+        };
+        if reference.flags.is_uncertain() {
+            any_demoted = true;
+            for candidate in semantic.reference_candidates(entry.id) {
+                let mark = &mut sym_marks[candidate.index()];
+                if mark.last_scope != 0 {
+                    mark.last_scope = 0;
+                    demote_symbol_in_slots(
+                        ast,
+                        semantic,
+                        candidate,
+                        &mut slots,
+                        reserved,
+                        renamed_chars.as_deref_mut(),
+                    );
+                }
+            }
+            continue;
+        }
+        let mark = &mut sym_marks[symbol.index()];
+        let last_scope = mark.last_scope;
+        if last_scope == 0 {
+            continue;
+        }
+        if all_value_refs_are_ident && reference.flags.space == ReferenceSpace::Value {
+            debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
+        } else if ast.node_kind(reference.node) != NodeKind::IdentifierReference {
+            any_demoted = true;
+            mark.last_scope = 0;
+            demote_symbol_in_slots(
+                ast,
+                semantic,
+                symbol,
+                &mut slots,
+                reserved,
+                renamed_chars.as_deref_mut(),
+            );
+            continue;
+        }
+        let act = raw_to_act[reference.scope.index()];
+        let home = mark.home;
+        if act == home || act == last_scope {
+            continue;
+        }
+        if mark_enclosing_path(
+            act,
+            home,
+            last_scope,
+            symbol.index() as u32,
+            is_dfs_preorder,
+            &mut scopes,
+            &mut enclosing_values,
+        ) {
+            mark.last_scope = act;
+        } else {
+            any_demoted = true;
+            mark.last_scope = 0;
+            demote_symbol_in_slots(
+                ast,
+                semantic,
+                symbol,
+                &mut slots,
+                reserved,
+                renamed_chars.as_deref_mut(),
+            );
+        }
+    }
+    drop(sym_marks);
+    let frequencies = assign_slots(
+        semantic,
+        any_demoted,
+        has_annex_b_any,
+        has_mangled_var,
+        &active_scopes,
+        &scopes,
+        &scope_meta,
+        &own_symbols,
+        &enclosing_values,
+        &mut slots,
+    );
+    (slots, frequencies)
+}
+
+#[inline(never)]
+fn block_hoisting_declarations(
+    semantic: &Semantic<'_>,
+    scope_idx: usize,
+    stamp: u32,
+    freq_len: usize,
+    slots: &[u32],
+    blocked: &mut Vec<u32>,
+    has_blocked: &mut bool,
+) {
+    let scope_id = ScopeId::from_usize(scope_idx - 1);
+    for declaration in semantic.hoisting_declarations(scope_id) {
+        let slot = slots[semantic.declaration(declaration).symbol.index()];
+        if slot != KEPT {
+            if blocked.len() < freq_len {
+                blocked.resize(freq_len, KEPT);
+            }
+            blocked[slot as usize] = stamp;
+            *has_blocked = true;
+        }
+    }
+}
+
+#[inline(never)]
+#[expect(clippy::too_many_arguments)]
+fn assign_slots<I: ScopeIdx>(
+    semantic: &Semantic<'_>,
+    any_demoted: bool,
+    has_annex_b_any: bool,
+    has_mangled_var: bool,
+    active_scopes: &[I],
+    scopes: &[ScopeHot<I>],
+    scope_meta: &[u32],
+    own_symbols: &[OwnSymbol],
+    enclosing_values: &[EnclosingEntry],
+    slots: &mut [u32],
+) -> Vec<u32> {
+    // Each symbol takes the lowest slot that no symbol of its scope and no
+    // enclosed symbol uses. Active scopes are in topological id order, so
+    // ancestor symbols have slots already.
+    let mut blocked: Vec<u32> = Vec::new();
+    let mut frequencies: Vec<u32> = Vec::new();
+    let mut own: Vec<(u32, u32)> = Vec::new();
+    // The slots that the names visible in an Annex B hoist target use.
+    let mut hoisted: Option<(ScopeId, Vec<u32>)> = None;
+    for &scope_idx in active_scopes {
+        let scope = scope_idx.to_usize();
+        let hf = scope_meta[scope];
+        let symbol_head = hf & SYM_HEAD_MASK;
+        debug_assert!(symbol_head < ANNEX_B_EMPTY);
+        let state = scopes[scope];
+        let stamp = scope as u32;
+        let mut has_blocked = false;
+        if state.enclosing_head != KEPT {
+            if blocked.len() < frequencies.len() {
+                blocked.resize(frequencies.len(), KEPT);
+            }
+            let blocked_slice = blocked.as_mut_slice();
+            let mut next = state.enclosing_head;
+            if !any_demoted {
+                while next != KEPT {
+                    let enclosing_entry = enclosing_values[next as usize];
+                    let slot = slots[enclosing_entry.symbol_idx as usize];
+                    debug_assert_ne!(slot, KEPT);
+                    blocked_slice[slot as usize] = stamp;
+                    next = enclosing_entry.prev;
+                }
+                has_blocked = true;
+            } else {
+                while next != KEPT {
+                    let enclosing_entry = enclosing_values[next as usize];
+                    let slot = slots[enclosing_entry.symbol_idx as usize];
+                    if slot != KEPT {
+                        blocked_slice[slot as usize] = stamp;
+                        has_blocked = true;
+                    }
+                    next = enclosing_entry.prev;
+                }
+            }
+        }
+        // A `var` declaration in a block also occurs in the blocks it hoists
+        // through, where it conflicts with their bindings, as in
+        // `{ let a; var a }`. Its home scope is an ancestor hoist target, so
+        // its slot is already assigned.
+        if has_mangled_var && (hf & SCOPE_HOIST_TARGET) == 0 {
+            block_hoisting_declarations(
+                semantic,
+                scope,
+                stamp,
+                frequencies.len(),
+                slots,
+                &mut blocked,
+                &mut has_blocked,
+            );
+        }
+        // A lexical declaration of a function body or a `catch` block cannot
+        // redeclare a parameter even in a separate scope, and the `var`
+        // declarations of a separate function body start with the value of the
+        // parameter of the same name.
+        if (hf & SCOPE_SEPARATES_PARAMS) != 0 {
+            let parent_head = scope_meta[state.parent.to_usize()] & SYM_HEAD_MASK;
+            if parent_head < ANNEX_B_EMPTY {
+                if blocked.len() < frequencies.len() {
+                    blocked.resize(frequencies.len(), KEPT);
+                }
+                let mut next = parent_head;
+                while next < ANNEX_B_EMPTY {
+                    let item = own_symbols[next as usize];
+                    let id = (item.tagged_id & ID_MASK) as usize;
+                    let slot = slots[id];
+                    if slot != KEPT {
+                        blocked[slot as usize] = stamp;
+                        has_blocked = true;
+                    }
+                    next = item.prev;
+                }
+            }
+        }
+        // Symbols take slots in declaration order, so the parameters of
+        // different functions get the same names, which compresses better.
+        let small: [(u32, u32); 2];
+        let first_item = own_symbols[symbol_head as usize];
+        let scope_symbols: &[(u32, u32)] = if first_item.prev >= ANNEX_B_EMPTY {
+            small = [(first_item.tagged_id, first_item.count), (0, 0)];
+            &small[..1]
+        } else {
+            let second_item = own_symbols[first_item.prev as usize];
+            if second_item.prev >= ANNEX_B_EMPTY {
+                // Two symbols in reverse declaration order: `(second_item, first_item)`.
+                if (second_item.tagged_id & LAST_FLAG) != 0
+                    && (first_item.tagged_id & LAST_FLAG) == 0
+                {
+                    small = [
+                        (first_item.tagged_id, first_item.count),
+                        (second_item.tagged_id, second_item.count),
+                    ];
+                } else {
+                    small = [
+                        (second_item.tagged_id, second_item.count),
+                        (first_item.tagged_id, first_item.count),
+                    ];
+                }
+                &small[..2]
+            } else {
+                own.clear();
+                own.push((first_item.tagged_id, first_item.count));
+                own.push((second_item.tagged_id, second_item.count));
+                let mut has_last =
+                    ((first_item.tagged_id | second_item.tagged_id) & LAST_FLAG) != 0;
+                let mut next = second_item.prev;
+                while next < ANNEX_B_EMPTY {
+                    let item = own_symbols[next as usize];
+                    has_last |= (item.tagged_id & LAST_FLAG) != 0;
+                    own.push((item.tagged_id, item.count));
+                    next = item.prev;
+                }
+                own.reverse();
+                if has_last {
+                    // Usually only one `FUNCTION_EXPRESSION` name is present;
+                    // rotate it to the end in O(N), falling back to sort if
+                    // multiple exist.
+                    if let Some(first_last) =
+                        own.iter().position(|&(tid, _)| (tid & LAST_FLAG) != 0)
+                    {
+                        if own[first_last + 1..]
+                            .iter()
+                            .all(|&(tid, _)| (tid & LAST_FLAG) == 0)
+                        {
+                            own[first_last..].rotate_left(1);
+                        } else {
+                            own.sort_unstable_by_key(|&(tagged_id, _)| {
+                                tagged_id & (LAST_FLAG | ID_MASK)
+                            });
+                        }
+                    }
+                }
+                &own
+            }
+        };
+        if !has_annex_b_any && !any_demoted {
+            if !has_blocked {
+                for (slot, &(tagged_id, count)) in scope_symbols.iter().enumerate() {
+                    if slot == frequencies.len() {
+                        frequencies.push(count);
+                    } else {
+                        frequencies[slot] += count;
+                    }
+                    slots[(tagged_id & ID_MASK) as usize] = slot as u32;
+                }
+            } else {
+                let blocked_slice = blocked.as_slice();
+                let mut slot = 0;
+                for &(tagged_id, count) in scope_symbols {
+                    while blocked_slice.get(slot) == Some(&stamp) {
+                        slot += 1;
+                    }
+                    if slot == frequencies.len() {
+                        frequencies.push(count);
+                    } else {
+                        frequencies[slot] += count;
+                    }
+                    slots[(tagged_id & ID_MASK) as usize] = slot as u32;
+                    slot += 1;
+                }
+            }
+            continue;
+        }
+        let mut slot = 0;
+        for &(tagged_id, count) in scope_symbols {
+            let id_idx = (tagged_id & ID_MASK) as usize;
+            if any_demoted && slots[id_idx] == KEPT {
+                continue;
+            }
+            if has_blocked {
+                while blocked.get(slot) == Some(&stamp) {
+                    slot += 1;
+                }
+            }
+            let mut chosen = slot;
+            // A sloppy block function that a lexical name keeps from Annex B
+            // hoisting can lose that name. Its new name must then be unused
+            // where it would hoist to, or the hoisted `var` would overwrite or
+            // shadow a binding there.
+            if (tagged_id & ANNEX_B_FLAG) != 0 {
+                let id = SymbolId::from_usize(id_idx);
+                if let Some(target) = annex_b_target_for(
+                    semantic,
+                    semantic.symbol(id).flags,
+                    ScopeId::from_usize(scope - 1),
+                ) {
+                    let avoided = match &mut hoisted {
+                        Some((scope, avoided)) if *scope == target => avoided,
+                        hoisted => {
+                            let target_idx = target.index() + 1;
+                            let mut avoided = Vec::new();
+                            let mut next = scope_meta[target_idx] & SYM_HEAD_MASK;
+                            while next < ANNEX_B_EMPTY {
+                                let item = own_symbols[next as usize];
+                                let s = slots[(item.tagged_id & ID_MASK) as usize];
+                                if s != KEPT {
+                                    avoided.push(s);
+                                }
+                                next = item.prev;
+                            }
+                            let mut next = scopes[target_idx].enclosing_head;
+                            while next != KEPT {
+                                let item = enclosing_values[next as usize];
+                                let s = slots[item.symbol_idx as usize];
+                                if s != KEPT {
+                                    avoided.push(s);
+                                }
+                                next = item.prev;
+                            }
+                            avoided.sort_unstable();
+                            &mut hoisted.insert((target, avoided)).1
+                        }
+                    };
+                    while (has_blocked && blocked.get(chosen) == Some(&stamp))
+                        || avoided.binary_search(&(chosen as u32)).is_ok()
+                    {
+                        chosen += 1;
+                    }
+                }
+            }
+            if frequencies.len() <= chosen {
+                frequencies.resize(chosen + 1, 0);
+            }
+            frequencies[chosen] += count;
+            slots[id_idx] = chosen as u32;
+            if chosen == slot {
+                slot += 1;
+            } else {
+                if blocked.len() <= chosen {
+                    blocked.resize(chosen + 1, KEPT);
+                }
+                blocked[chosen] = stamp;
+                has_blocked = true;
+            }
+        }
+    }
+
+    frequencies
+}
+
+/// Chunked, branchless-filtered reference scanner for the `u16` in-place
+/// `slots` path (all value references are guaranteed `IdentifierReference`).
+#[inline(never)]
+#[expect(clippy::too_many_arguments)]
+fn scan_references_chunked_u16(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    is_dfs_preorder: bool,
+    raw_to_act: &[u16],
+    scopes: &mut [ScopeHot<u16>],
+    slots: &mut [u32],
+    enclosing_values: &mut Vec<EnclosingEntry>,
+    reserved: &mut Reserved<'_>,
+    mut renamed_chars: Option<&mut [i64; 256]>,
+    any_demoted: &mut bool,
+) {
+    const CHUNK: usize = 64;
+    let mut buf = [(0u32, 0u16); CHUNK];
+    let mut buf_len = 0usize;
+
+    let flush = |slice: &[(u32, u16)],
+                 scopes: &mut [ScopeHot<u16>],
+                 enclosing_values: &mut Vec<EnclosingEntry>,
+                 slots: &mut [u32],
+                 reserved: &mut Reserved<'_>,
+                 renamed_chars: &mut Option<&mut [i64; 256]>,
+                 any_demoted: &mut bool| {
+        if is_dfs_preorder {
+            for &(sym_idx, act) in slice {
+                let packed = slots[sym_idx as usize];
+                if packed == KEPT {
+                    continue;
+                }
+                let last = packed as u16;
+                if act == last {
+                    continue;
+                }
+                let home = (packed >> 16) as u16;
+                if mark_enclosing_path(act, home, last, sym_idx, true, scopes, enclosing_values) {
+                    slots[sym_idx as usize] = (packed & 0xFFFF_0000) | u32::from(act);
+                } else {
+                    *any_demoted = true;
+                    demote_symbol_in_slots(
+                        ast,
+                        semantic,
+                        SymbolId::from_usize(sym_idx as usize),
+                        slots,
+                        reserved,
+                        renamed_chars.as_deref_mut(),
+                    );
+                }
+            }
+        } else {
+            for &(sym_idx, act) in slice {
+                let packed = slots[sym_idx as usize];
+                if packed == KEPT {
+                    continue;
+                }
+                let last = packed as u16;
+                if act == last {
+                    continue;
+                }
+                let home = (packed >> 16) as u16;
+                if mark_enclosing_path(act, home, last, sym_idx, false, scopes, enclosing_values) {
+                    slots[sym_idx as usize] = (packed & 0xFFFF_0000) | u32::from(act);
+                } else {
+                    *any_demoted = true;
+                    demote_symbol_in_slots(
+                        ast,
+                        semantic,
+                        SymbolId::from_usize(sym_idx as usize),
+                        slots,
+                        reserved,
+                        renamed_chars.as_deref_mut(),
+                    );
+                }
+            }
+        }
+    };
+
+    for entry in semantic.iter_references() {
+        let reference = entry.reference;
+        let Some(symbol) = reference.symbol else {
+            if reference.name.len() <= 3 {
+                insert_short_utf8_cold(ast, reference.name, reserved);
+            }
+            continue;
+        };
+        if reference.flags.is_uncertain() {
+            if buf_len > 0 {
+                flush(
+                    &buf[..buf_len],
+                    scopes,
+                    enclosing_values,
+                    slots,
+                    reserved,
+                    &mut renamed_chars,
+                    any_demoted,
+                );
+                buf_len = 0;
+            }
+            *any_demoted = true;
+            demote_uncertain_in_slots(
+                ast,
+                semantic,
+                entry.id,
+                slots,
+                reserved,
+                renamed_chars.as_deref_mut(),
+            );
+            continue;
+        }
+        if reference.flags.space != ReferenceSpace::Value
+            && is_non_ident_ref_cold(ast, reference.node)
+        {
+            if buf_len > 0 {
+                flush(
+                    &buf[..buf_len],
+                    scopes,
+                    enclosing_values,
+                    slots,
+                    reserved,
+                    &mut renamed_chars,
+                    any_demoted,
+                );
+                buf_len = 0;
+            }
+            if slots[symbol.index()] != KEPT {
+                *any_demoted = true;
+                demote_symbol_in_slots(
+                    ast,
+                    semantic,
+                    symbol,
+                    slots,
+                    reserved,
+                    renamed_chars.as_deref_mut(),
+                );
+            }
+            continue;
+        }
+        debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
+        let sym_idx = symbol.index();
+        let packed = slots[sym_idx];
+        let act = raw_to_act[reference.scope.index()];
+        let last = packed as u16;
+        let home = (packed >> 16) as u16;
+        let keep = (packed != KEPT) & (act != home) & (act != last);
+        buf[buf_len & (CHUNK - 1)] = (sym_idx as u32, act);
+        buf_len += keep as usize;
+        if buf_len == CHUNK {
+            flush(
+                &buf,
+                scopes,
+                enclosing_values,
+                slots,
+                reserved,
+                &mut renamed_chars,
+                any_demoted,
+            );
+            buf_len = 0;
+        }
+    }
+    if buf_len > 0 {
+        flush(
+            &buf[..buf_len],
+            scopes,
+            enclosing_values,
+            slots,
+            reserved,
+            &mut renamed_chars,
+            any_demoted,
+        );
+    }
+}
+
+#[inline]
+fn is_ancestor<I: ScopeIdx>(
+    home: I,
+    scope: I,
+    is_dfs_preorder: bool,
+    scopes: &[ScopeHot<I>],
+) -> bool {
+    if is_dfs_preorder {
+        scope.wrapping_sub(home) < scopes[home.to_usize()].subtree_len
+    } else {
+        let mut cur = scope;
+        while cur > home {
+            let parent = scopes[cur.to_usize()].parent;
+            if parent == I::NONE {
+                return false;
+            }
+            debug_assert!(parent < cur);
+            cur = parent;
+        }
+        cur == home
+    }
+}
+
+/// Marks the active ancestor scopes from `scope` up to `home` (excluding
+/// `home`), stopping as soon as an ancestor of `last_scope` is reached when the
+/// scope tree is in DFS pre-order. Returns `false` if `home` is not an ancestor
+/// of `scope`.
+#[inline]
+fn mark_enclosing_path<I: ScopeIdx>(
+    scope: I,
+    home: I,
+    last_scope: I,
+    symbol_idx: u32,
+    is_dfs_preorder: bool,
+    scopes: &mut [ScopeHot<I>],
+    enclosing_values: &mut Vec<EnclosingEntry>,
+) -> bool {
+    let mut cur = scope;
+    if is_dfs_preorder {
+        if cur > home {
+            // Peel the first iteration so common 1-step walks finish without
+            // entering the loop.
+            let state = &mut scopes[cur.to_usize()];
+            if last_scope.wrapping_sub(cur) < state.subtree_len {
+                return true;
+            }
+            let prev = state.enclosing_head;
+            state.enclosing_head = enclosing_values.len() as u32;
+            enclosing_values.push(EnclosingEntry { symbol_idx, prev });
+            cur = state.parent;
+            if cur == home {
+                return true;
+            }
+            while cur > home {
+                let state = &mut scopes[cur.to_usize()];
+                if last_scope.wrapping_sub(cur) < state.subtree_len {
+                    return true;
+                }
+                let prev = state.enclosing_head;
+                state.enclosing_head = enclosing_values.len() as u32;
+                enclosing_values.push(EnclosingEntry { symbol_idx, prev });
+                cur = state.parent;
+            }
+        }
+    } else {
+        while cur > home {
+            let state = &mut scopes[cur.to_usize()];
+            let prev = state.enclosing_head;
+            state.enclosing_head = enclosing_values.len() as u32;
+            enclosing_values.push(EnclosingEntry { symbol_idx, prev });
+            cur = state.parent;
+        }
+    }
+    cur == home
+}
+
+#[cold]
+#[inline(never)]
+fn insert_short_utf8_cold(ast: &Ast<'_>, name: AstUtf8, reserved: &mut Reserved<'_>) {
+    reserved.insert_short(ast.get_utf8(name).as_bytes());
+}
+
+#[cold]
+#[inline(never)]
+fn is_non_ident_ref_cold(ast: &Ast<'_>, node: NodeId) -> bool {
+    ast.node_kind(node) != NodeKind::IdentifierReference
+}
+
+#[cold]
+#[inline(never)]
+fn demote_symbol_in_slots(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     symbol: SymbolId,
-    mark: &mut SymMark,
     slots: &mut [u32],
     reserved: &mut Reserved<'_>,
     renamed_chars: Option<&mut [i64; 256]>,
 ) {
-    mark.last_scope = KEPT;
     slots[symbol.index()] = KEPT;
     let name = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
     if let Some(renamed_chars) = renamed_chars {
@@ -1111,23 +2658,20 @@ fn demote_symbol(
 
 #[cold]
 #[inline(never)]
-fn demote_uncertain_candidates(
+fn demote_uncertain_in_slots(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     reference_id: ReferenceId,
-    sym_marks: &mut [SymMark],
     slots: &mut [u32],
     reserved: &mut Reserved<'_>,
     mut renamed_chars: Option<&mut [i64; 256]>,
 ) {
     for candidate in semantic.reference_candidates(reference_id) {
-        let mark = &mut sym_marks[candidate.index()];
-        if mark.last_scope != KEPT {
-            demote_symbol(
+        if slots[candidate.index()] != KEPT {
+            demote_symbol_in_slots(
                 ast,
                 semantic,
                 candidate,
-                mark,
                 slots,
                 reserved,
                 renamed_chars.as_deref_mut(),
@@ -1139,28 +2683,30 @@ fn demote_uncertain_candidates(
 /// Whether a symbol must keep its name for a reason other than its
 /// occurrences.
 #[expect(clippy::too_many_arguments)]
+#[inline(always)]
 fn keeps_name(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     options: &MangleOptions,
     named: &FxHashSet<SymbolId>,
+    has_named: bool,
+    top_level: bool,
     id: SymbolId,
     home: ScopeId,
     flags: SymbolFlags,
+    kept_flags: SymbolFlags,
+    has_dynamic: bool,
     name_id: AstWtf8,
     is_program: bool,
     has_reserved_opts: bool,
 ) -> bool {
     // Top-level names are visible to other scripts and modules.
-    if (is_program && (!options.top_level || flags.contains(SymbolFlags::EXPORTED)))
+    if (is_program && (!top_level || flags.contains(SymbolFlags::EXPORTED)))
         // The `name` property of a function or class reads its name.
-        || (options.keep_fn_names
-            && flags.intersects(SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_EXPRESSION))
-        || (options.keep_class_names
-            && flags.intersects(SymbolFlags::CLASS | SymbolFlags::CLASS_EXPRESSION))
+        || flags.intersects(kept_flags)
         // `eval` and `with` look names up at run time.
-        || dynamic.is_visible(home)
+        || (has_dynamic && dynamic.is_visible(home))
     {
         return true;
     }
@@ -1179,7 +2725,7 @@ fn keeps_name(
             return true;
         }
     }
-    (!named.is_empty() && named.contains(&id))
+    (has_named && named.contains(&id))
         // Linked symbols share one name across scopes.
         || semantic.linked_symbols(id).nth(1).is_some()
 }
@@ -1239,47 +2785,6 @@ fn named_bindings(
         named.extend(symbol);
     }
     named
-}
-
-/// Keeps sloppy block functions whose Annex B hoisting to the global scope is
-/// blocked by an enclosing lexical binding, along with those blocking bindings,
-/// so mangling does not assign them distinct names and leak a new global.
-fn keep_blocked_global_annex_b(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    kept: &mut FxHashSet<SymbolId>,
-) {
-    for entry in semantic.iter_symbols() {
-        let flags = entry.symbol.flags;
-        if !flags.contains(SymbolFlags::FUNCTION)
-            || flags
-                .intersects(SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::NON_ANNEX_B_FUNCTION)
-        {
-            continue;
-        }
-        let id = entry.id;
-        let home = semantic.scope_of_symbol(id);
-        let Some(target) = annex_b_target_for(semantic, flags, home) else {
-            continue;
-        };
-        if semantic.scope(target).kind != ScopeKind::Global
-            || semantic.linked_symbols(id).nth(1).is_some()
-        {
-            continue;
-        }
-        let name = ast.get_wtf8(entry.symbol.name).as_bytes();
-        kept.insert(id);
-        let mut scope = semantic.scope(home).parent;
-        while let Some(current) = scope {
-            if let Some(blocker) = semantic.binding(current, name) {
-                kept.insert(blocker);
-            }
-            if current == target {
-                break;
-            }
-            scope = semantic.scope(current).parent;
-        }
-    }
 }
 
 /// Whether `value` takes its name from the binding that it is assigned to:
