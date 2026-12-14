@@ -305,11 +305,7 @@ impl<'a> Printer<'a> {
         if let Some(builder) = self.builder.as_deref_mut()
             && !span.is_dummy()
         {
-            builder.add_source_mapping_for_name(
-                span.start,
-                original_name.as_bytes(),
-                self.js.as_slice(),
-            );
+            builder.add_source_mapping_for_name(span.start, original_name, self.js.as_slice());
         }
     }
 
