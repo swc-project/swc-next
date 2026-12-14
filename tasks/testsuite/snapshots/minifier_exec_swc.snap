@@ -1,6 +1,6 @@
 minifier_exec * swc
 ========================
-Positive Passed: 212/242 (87.60%)
+Positive Passed: 218/248 (87.90%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/242 (0.00%)
-Skipped: 30/242 (12.40%)
+Panicked: 0/248 (0.00%)
+Skipped: 30/248 (12.10%)
