@@ -45,6 +45,7 @@ pub(super) enum Jump {
 
 impl Jump {
     /// Whether `statement` is this jump.
+    #[inline]
     fn is(self, ast: &Ast<'_>, statement: Stmt) -> bool {
         match (self, ast.kind_data(statement.node_id())) {
             (Self::Return, NodeKindData::ReturnStatement(statement)) => {
@@ -86,10 +87,20 @@ impl Compressor {
     }
 
     /// Read-only pre-scan for `compress_tail`: returns `false` when `list`
-    /// has no tail jump, jump guard, splittable `if`/`else`, merged block, or
-    /// uninitialized `var` that `compress_tail` needs to process before
-    /// `StatementList::compress`.
+    /// has no tail jump, jump guard, splittable `if`/`else`, or merged block
+    /// that `compress_tail` needs to process before `StatementList::compress`.
     fn list_may_have_tail_work(&self, ast: &Ast<'_>, list: SubRange<Stmt>, jump: Jump) -> bool {
+        self.list_may_have_tail_work_inner(ast, list, jump, false)
+    }
+
+    #[inline(never)]
+    fn list_may_have_tail_work_inner(
+        &self,
+        ast: &Ast<'_>,
+        list: SubRange<Stmt>,
+        jump: Jump,
+        check_return_chain: bool,
+    ) -> bool {
         let allow_return_void = jump == Jump::Return && !self.async_generator();
         let blocks = self.options.blocks;
         let conditionals = self.options.conditionals;
@@ -101,75 +112,195 @@ impl Compressor {
         } else {
             None
         };
-        let len = list.len();
-        let mut last_may_change = false;
-        for (index, id) in list.iter().enumerate() {
+        let mut seen_tail_stmt = false;
+        let mut has_lexical_after = false;
+        let mut return_chain_count: u8 = if check_return_chain && jump == Jump::Return {
+            0
+        } else {
+            u8::MAX
+        };
+        for id in list.iter().rev() {
             let stmt = ast.get_node_in_sub_range(id);
             match ast.kind_data(stmt.node_id()) {
-                NodeKindData::BlockStatement(_) => {
-                    if blocks || index + 1 == len {
-                        return true;
-                    }
-                    last_may_change = true;
-                }
                 NodeKindData::EmptyStatement(_) if blocks => {}
-                NodeKindData::IfStatement(branch) => {
-                    if index + 1 == len {
-                        return true;
-                    }
-                    if let Some(alt) = branch.alternate(ast) {
-                        if conditionals
-                            && (statements::always_jumps(ast, branch.consequent(ast))
-                                || statements::always_jumps(ast, alt))
+                NodeKindData::VariableDeclaration(vd) => {
+                    let kind = vd.kind(ast);
+                    if kind == VariableKind::Var {
+                        if let Some(target) = var_target
+                            && !vd.declare(ast)
+                            && target != Some(vd)
+                            && vd
+                                .declarators(ast)
+                                .iter()
+                                .all(|id| ast.get_node_in_sub_range(id).init(ast).is_none())
                         {
-                            return true;
+                            continue;
                         }
                     } else {
-                        let consequent = branch.consequent(ast);
-                        let guard_stmt = match ast.kind_data(consequent.node_id()) {
-                            NodeKindData::BlockStatement(block) => block
-                                .body(ast)
-                                .iter()
-                                .next_back()
-                                .map(|id| ast.get_node_in_sub_range(id)),
-                            _ => Some(consequent),
-                        };
-                        if guard_stmt
-                            .is_some_and(|s| may_be_tail_jump(ast, s, jump, allow_return_void))
-                        {
-                            return true;
-                        }
+                        has_lexical_after = true;
                     }
-                    last_may_change = true;
+                    seen_tail_stmt = true;
+                    return_chain_count = u8::MAX;
                 }
-                NodeKindData::VariableDeclaration(vd) if let Some(target) = var_target => {
-                    if vd.kind(ast) == VariableKind::Var
-                        && !vd.declare(ast)
-                        && target != Some(vd)
-                        && vd
-                            .declarators(ast)
-                            .iter()
-                            .all(|id| ast.get_node_in_sub_range(id).init(ast).is_none())
+                NodeKindData::Function(_)
+                | NodeKindData::Class(_)
+                | NodeKindData::TsFunction(_)
+                | NodeKindData::TsTypeAliasDeclaration(_)
+                | NodeKindData::TsInterfaceDeclaration(_)
+                | NodeKindData::TsEnumDeclaration(_)
+                | NodeKindData::TsModuleDeclaration(_)
+                | NodeKindData::TsGlobalDeclaration(_)
+                | NodeKindData::TsImportEqualsDeclaration(_)
+                | NodeKindData::ImportDeclaration(_)
+                | NodeKindData::ExportNamedDeclaration(_)
+                | NodeKindData::ExportDefaultDeclaration(_)
+                | NodeKindData::ExportAllDeclaration(_) => {
+                    seen_tail_stmt = true;
+                    return_chain_count = u8::MAX;
+                    has_lexical_after = true;
+                }
+                NodeKindData::BlockStatement(block) => {
+                    if blocks && !statements::declares_lexical(ast, block) {
+                        return true;
+                    }
+                    if !seen_tail_stmt
+                        && !block.body(ast).is_empty()
+                        && self.list_may_have_tail_work_inner(ast, block.body(ast), jump, true)
                     {
                         return true;
                     }
-                    last_may_change = false;
+                    seen_tail_stmt = true;
+                    return_chain_count = u8::MAX;
+                }
+                NodeKindData::IfStatement(branch) => {
+                    let consequent = branch.consequent(ast);
+                    if let Some(alternate) = branch.alternate(ast) {
+                        if conditionals
+                            && (statements::always_jumps(ast, consequent)
+                                || statements::always_jumps(ast, alternate))
+                        {
+                            return true;
+                        }
+                        if !seen_tail_stmt
+                            && (self.stmt_may_have_tail_of(
+                                ast,
+                                consequent,
+                                jump,
+                                allow_return_void,
+                            ) || self.stmt_may_have_tail_of(
+                                ast,
+                                alternate,
+                                jump,
+                                allow_return_void,
+                            ))
+                        {
+                            return true;
+                        }
+                        seen_tail_stmt = true;
+                        return_chain_count = u8::MAX;
+                    } else {
+                        if !seen_tail_stmt {
+                            if self.stmt_may_have_tail_of(ast, consequent, jump, allow_return_void)
+                            {
+                                return true;
+                            }
+                        } else if !has_lexical_after
+                            && may_be_jump_guard_consequent(
+                                ast,
+                                consequent,
+                                jump,
+                                allow_return_void,
+                            )
+                        {
+                            return true;
+                        }
+                        seen_tail_stmt = true;
+                        if return_chain_count != u8::MAX {
+                            if matches!(
+                                ast.kind_data(consequent.node_id()),
+                                NodeKindData::ReturnStatement(ret) if ret.argument(ast).is_some()
+                            ) {
+                                return_chain_count += 1;
+                                if return_chain_count >= 2 {
+                                    return true;
+                                }
+                            } else {
+                                return_chain_count = u8::MAX;
+                            }
+                        }
+                    }
                 }
                 NodeKindData::ReturnStatement(ret) => {
-                    last_may_change = jump == Jump::Return
+                    if !seen_tail_stmt
+                        && jump == Jump::Return
                         && ret
                             .argument(ast)
-                            .is_none_or(|arg| allow_return_void && expr_may_return_void(ast, arg));
+                            .is_none_or(|arg| allow_return_void && expr_may_return_void(ast, arg))
+                    {
+                        return true;
+                    }
+                    seen_tail_stmt = true;
+                    return_chain_count = u8::MAX;
                 }
                 NodeKindData::ContinueStatement(cont) => {
-                    last_may_change = jump == Jump::Continue && cont.label(ast).is_none();
+                    if !seen_tail_stmt && jump == Jump::Continue && cont.label(ast).is_none() {
+                        return true;
+                    }
+                    seen_tail_stmt = true;
+                    return_chain_count = u8::MAX;
+                }
+                NodeKindData::ExpressionStatement(_) => {
+                    seen_tail_stmt = true;
+                    if return_chain_count != 0 {
+                        return_chain_count = u8::MAX;
+                    }
+                }
+                NodeKindData::LabeledStatement(_) => {
+                    seen_tail_stmt = true;
+                    return_chain_count = u8::MAX;
+                    if is_lexical(ast, stmt) {
+                        has_lexical_after = true;
+                    }
                 }
                 _ => {
-                    last_may_change = false;
+                    seen_tail_stmt = true;
+                    return_chain_count = u8::MAX;
                 }
             }
         }
-        last_may_change
+        false
+    }
+
+    /// Read-only pre-check for `tail_of(ast, stmt, jump)`.
+    fn stmt_may_have_tail_of(
+        &self,
+        ast: &Ast<'_>,
+        stmt: Stmt,
+        jump: Jump,
+        allow_return_void: bool,
+    ) -> bool {
+        match ast.kind_data(stmt.node_id()) {
+            NodeKindData::ReturnStatement(ret) => {
+                jump == Jump::Return
+                    && ret
+                        .argument(ast)
+                        .is_none_or(|arg| allow_return_void && expr_may_return_void(ast, arg))
+            }
+            NodeKindData::ContinueStatement(cont) => {
+                jump == Jump::Continue && cont.label(ast).is_none()
+            }
+            NodeKindData::BlockStatement(block) => {
+                let body = block.body(ast);
+                !body.is_empty() && self.list_may_have_tail_work_inner(ast, body, jump, true)
+            }
+            NodeKindData::IfStatement(branch) => {
+                self.stmt_may_have_tail_of(ast, branch.consequent(ast), jump, allow_return_void)
+                    || branch.alternate(ast).is_some_and(|alt| {
+                        self.stmt_may_have_tail_of(ast, alt, jump, allow_return_void)
+                    })
+            }
+            _ => false,
+        }
     }
 
     /// Rewrites the body of a loop that `exit_stmt` leaves; see
@@ -252,21 +383,27 @@ impl Compressor {
             let replacement = if body.is_empty() {
                 // Consecutive guards join their tests, so the tail is
                 // rebuilt once for all of them.
-                let mut tests = vec![test];
-                while index > 0
-                    && let Some((test, body)) =
-                        jump_guard(ast, statements[index - 1], jump, allow_return_void)
-                    && body.is_empty()
+                let (span, test) = if index > 0
+                    && let Some(prev_test) = empty_jump_guard(ast, statements[index - 1], jump)
                 {
-                    tests.push(test);
+                    let mut tests = vec![test, prev_test];
                     index -= 1;
-                }
-                let span = Span::new(statements[index].span(ast).start, end);
-                let test = tests
-                    .into_iter()
-                    .rev()
-                    .reduce(|left, right| chain(ast, span, left, right, LogicalOperator::Or))
-                    .unwrap_or(test);
+                    while index > 0
+                        && let Some(prev_test) = empty_jump_guard(ast, statements[index - 1], jump)
+                    {
+                        tests.push(prev_test);
+                        index -= 1;
+                    }
+                    let span = Span::new(statements[index].span(ast).start, end);
+                    let test = tests
+                        .into_iter()
+                        .rev()
+                        .reduce(|left, right| chain(ast, span, left, right, LogicalOperator::Or))
+                        .unwrap();
+                    (span, test)
+                } else {
+                    (Span::new(statements[index].span(ast).start, end), test)
+                };
                 match tail {
                     None => {
                         let body = ast.stmt_empty_statement(span);
@@ -320,8 +457,12 @@ impl Compressor {
                 })
             }
             NodeKindData::BlockStatement(block) => {
+                let body = block.body(ast);
+                if body.is_empty() || !self.list_may_have_tail_work_inner(ast, body, jump, true) {
+                    return None;
+                }
                 let mut statements = Vec::new();
-                self.flatten_held_blocks(ast, block.body(ast), &mut statements);
+                self.flatten_held_blocks(ast, body, &mut statements);
                 if !self.compress_tail_statements(ast, &mut statements, jump, true) {
                     return None;
                 }
@@ -456,7 +597,7 @@ impl Compressor {
     /// Appends the statements of `list` to `statements`, with the
     /// statements of blocks that the list would merge in their place. An
     /// `if` statement with a branch that always jumps is split in two; see
-    /// `statements::split_jump_else`.
+    /// `statements::split_jump_else_if`.
     ///
     /// Empty statements, such as removed declarations, and `var` statements
     /// without initializers that the list would remove are removed here, so
@@ -490,6 +631,7 @@ impl Compressor {
             }
             NodeKindData::IfStatement(branch)
                 if self.options.conditionals
+                    && branch.alternate(ast).is_some()
                     && let Some((first, rest)) =
                         statements::split_jump_else_if(ast, statement, branch) =>
             {
@@ -521,6 +663,49 @@ fn expr_may_return_void(ast: &Ast<'_>, arg: Expr) -> bool {
         ast.expr_data(arg),
         ExprData::UnaryExpression(unary) if unary.operator(ast) == UnaryOperator::Void
     )
+}
+
+/// Whether `consequent` of an `if` without `else` can match `jump_guard`.
+#[inline]
+fn may_be_jump_guard_consequent(
+    ast: &Ast<'_>,
+    consequent: Stmt,
+    jump: Jump,
+    allow_return_void: bool,
+) -> bool {
+    let guard_stmt = match ast.kind_data(consequent.node_id()) {
+        NodeKindData::BlockStatement(block) => block
+            .body(ast)
+            .iter()
+            .next_back()
+            .map(|id| ast.get_node_in_sub_range(id)),
+        _ => Some(consequent),
+    };
+    guard_stmt.is_some_and(|s| may_be_tail_jump(ast, s, jump, allow_return_void))
+}
+
+/// Returns the test of `if (test) jump;` or `if (test) { jump; }` (empty
+/// guard body) without allocating a `Vec`.
+#[inline]
+fn empty_jump_guard(ast: &Ast<'_>, statement: Stmt, jump: Jump) -> Option<Expr> {
+    let NodeKindData::IfStatement(branch) = ast.kind_data(statement.node_id()) else {
+        return None;
+    };
+    if branch.alternate(ast).is_some() {
+        return None;
+    }
+    let consequent = branch.consequent(ast);
+    if jump.is(ast, consequent) {
+        return Some(branch.test(ast));
+    }
+    let NodeKindData::BlockStatement(block) = ast.kind_data(consequent.node_id()) else {
+        return None;
+    };
+    let list = block.body(ast);
+    if list.len() == 1 && jump.is(ast, ast.get_node_in_sub_range(list.first().unwrap())) {
+        return Some(branch.test(ast));
+    }
+    None
 }
 
 /// Whether `stmt` can be removed or rewritten as a tail jump (`return;`,
@@ -637,6 +822,7 @@ fn strip_trailing_void(ast: &mut Ast<'_>, expr: Expr) -> Option<Expr> {
 
 /// The test of `if (test) jump;`, `if (test) return void expr;`, or
 /// `if (test) { a(); jump; }` with the statements before the jump.
+#[inline(never)]
 fn jump_guard(
     ast: &mut Ast<'_>,
     statement: Stmt,

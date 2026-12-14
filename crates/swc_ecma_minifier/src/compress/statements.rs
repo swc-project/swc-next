@@ -21,7 +21,7 @@
 
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BlockStatement, Expr, ExprData, ForInStatement, ForStatement,
-    ForStatementInit, ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement,
+    ForStatementInit, ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, NodeKind,
     NodeKindData, SetSpan, Span, Stmt, SubRange, VariableDeclaration, VariableDeclarator,
     VariableKind,
 };
@@ -40,6 +40,15 @@ use crate::CompressOptions;
 #[derive(Default)]
 pub(super) struct StatementList {
     statements: Vec<Stmt>,
+    /// Current input list being compressed.
+    list: Option<SubRange<Stmt>>,
+    /// Number of leading statements of the current `list` committed unchanged
+    /// while `!self.changed`. Avoids writing to and clearing `self.statements`
+    /// for unchanged lists and unchanged prefixes.
+    prefix_len: usize,
+    /// Most recently committed statement, for O(1) adjacency checks in
+    /// `merge_if_returns` and `join_returns`.
+    last_stmt: Option<Stmt>,
     /// Expressions of the open run of expression statements.
     expressions: Vec<Expr>,
     /// The first statement of the open run of expression statements.
@@ -66,9 +75,13 @@ pub(super) struct StatementList {
     /// function declaration and can all join a run, so the next function
     /// declaration moves before them without scanning them again.
     joined: Option<(usize, usize)>,
-    /// Whether `var` declarations of the list become assignments; see
-    /// `compress`.
+    /// Whether `var` declarations of the list may be hoisted (`join_vars` in a
+    /// function scope).
     hoist_vars: bool,
+    /// Whether initialized `var` runs may turn into assignments
+    /// (`self.hoist_vars && options.hoist_vars`), which requires deferring
+    /// expression-run flushes until the `var` run is decided.
+    defer_var_hoist: bool,
     /// The first `var` declaration of the enclosing function, which keeps
     /// its names and declares the names of the others. A run that joins it
     /// into a `for` initializer updates it.
@@ -112,7 +125,7 @@ impl StatementList {
         &mut self,
         ast: &mut Ast<'_>,
         options: &CompressOptions,
-        branches: Branches<'_>,
+        branches: &Branches<'_>,
         async_generator: bool,
         list: SubRange<Stmt>,
         hoist_functions: bool,
@@ -145,9 +158,13 @@ impl StatementList {
                 return None;
             }
         }
+        self.list = Some(list);
+        self.prefix_len = 0;
+        self.last_stmt = None;
         self.hoist_functions = hoist_functions;
         self.joined = None;
         self.hoist_vars = hoist_vars;
+        self.defer_var_hoist = hoist_vars && options.hoist_vars;
         self.exposed_sequence_candidate = false;
         debug_assert!(self.statements.is_empty() && !self.changed);
         self.async_generator = async_generator;
@@ -155,187 +172,92 @@ impl StatementList {
             let statement = ast.get_node_in_sub_range(id);
             self.push(ast, options, branches, statement);
         }
-        self.resolve_declarations(ast, options);
+        if self.defer_var_hoist {
+            self.resolve_declarations(ast, options);
+        }
         self.flush_expressions(ast, options);
         self.flush_declarations(ast);
         let changed = std::mem::take(&mut self.changed);
-        let list = changed.then(|| replace_list(ast, list, &self.statements));
+        if !changed {
+            debug_assert!(self.statements.is_empty());
+            return None;
+        }
+        let list = replace_list(ast, list, &self.statements);
         self.statements.clear();
-        list
+        Some(list)
     }
 
-    fn push(
-        &mut self,
-        ast: &mut Ast<'_>,
-        options: &CompressOptions,
-        branches: Branches<'_>,
-        statement: Stmt,
-    ) {
-        let data = ast.kind_data(statement.node_id());
-        match data {
-            NodeKindData::Function(_) if self.hoist_functions => {
-                let mut index = self.statements.len();
-                loop {
-                    if let Some((start, end)) = self.joined
-                        && index == end
-                    {
-                        index = start;
-                        break;
-                    }
-                    if index == 0 || !joins(ast, options, self.statements[index - 1]) {
-                        break;
-                    }
-                    index -= 1;
-                }
-                if index != self.statements.len()
-                    || self.expression_run.is_some()
-                    || self.declaration_run.is_some()
-                {
-                    self.changed = true;
-                }
-                self.statements.insert(index, statement);
-                self.joined = Some((index + 1, self.statements.len()));
-            }
-            NodeKindData::EmptyStatement(_) if options.blocks => {
-                self.changed = true;
-            }
-            // A merged block has not been compressed: the list that holds it
-            // compresses its statements here, once. Blocks made by dead-code
-            // removal can contain more blocks.
-            NodeKindData::BlockStatement(block)
-                if options.blocks && !declares_lexical(ast, block) =>
-            {
-                self.changed = true;
-                for id in block.body(ast).iter() {
-                    let statement = ast.get_node_in_sub_range(id);
-                    self.push(ast, options, branches, statement);
-                }
-            }
-            NodeKindData::ExpressionStatement(expression) if options.sequences => {
-                self.resolve_declarations(ast, options);
-                self.flush_declarations(ast);
-                if self.expression_run.is_none() {
-                    self.expression_run = Some(statement);
-                    self.expression_count = 1;
-                } else {
-                    self.materialize_expression_run(ast);
-                    self.expression_count += 1;
-                    push_expressions(ast, expression.expression(ast), &mut self.expressions);
-                }
-            }
-            NodeKindData::VariableDeclaration(declaration) if options.join_vars => {
-                if self.hoist_uninitialized(ast, declaration) {
-                    return;
-                }
-                let kind = declaration.kind(ast);
-                let is_joinable = matches!(
-                    kind,
-                    VariableKind::Var | VariableKind::Let | VariableKind::Const
-                ) && !declaration.declare(ast);
-                if self.hoist_vars
-                    && options.hoist_vars
-                    && kind == VariableKind::Var
-                    && is_joinable
-                    && self
-                        .declaration_run
-                        .is_none_or(|(_, first)| first.kind(ast) == VariableKind::Var)
-                {
-                    // The open expression run waits for this run's decision.
-                    self.push_declaration_run(ast, statement, declaration);
-                    return;
-                }
-                self.resolve_declarations(ast, options);
-                self.flush_expressions(ast, options);
-                if !is_joinable {
-                    self.flush_declarations(ast);
-                    self.statements.push(statement);
-                    return;
-                }
-                if let Some((_, first)) = self.declaration_run
-                    && first.kind(ast) != kind
-                {
-                    self.flush_declarations(ast);
-                }
-                self.push_declaration_run(ast, statement, declaration);
-            }
-            // `if (a) return; else b();` is `if (a) return; b();`.
-            NodeKindData::IfStatement(branch)
-                if options.conditionals
-                    && let Some((first, rest)) = split_jump_else_if(ast, statement, branch) =>
-            {
-                self.changed = true;
-                self.exposed_sequence_candidate = true;
-                self.push(ast, options, branches, first);
-                self.push(ast, options, branches, rest);
-            }
-            _ => {
-                self.resolve_declarations(ast, options);
-                if self.declaration_run.is_none()
-                    && let NodeKindData::ForStatement(for_statement) = data
-                {
-                    self.hoist_for_declaration(ast, options, for_statement);
-                }
-                if self.expression_run.is_some() {
-                    self.absorb_expressions(ast, options, data);
-                }
-                if self.declaration_run.is_some() {
-                    self.absorb_declarations(ast, data);
-                }
-                let mut statement = statement;
-                if options.if_return {
-                    match data {
-                        // Adjacent `if (a) return X; if (b) return X;` with the
-                        // same constant return value combine before joining a
-                        // trailing return.
-                        NodeKindData::IfStatement(_) if options.conditionals => {
-                            while let Some(&previous) = self.statements.last()
-                                && let Some(merged) = merge_if_returns(ast, previous, statement)
-                            {
-                                self.changed = true;
-                                self.statements.pop();
-                                self.joined = None;
-                                statement = merged;
-                            }
-                        }
-                        // Each join makes a return that can join the `if` before it.
-                        NodeKindData::ReturnStatement(_) | NodeKindData::ThrowStatement(_) => {
-                            while let Some(&previous) = self.statements.last()
-                                && let Some(joined) = join_returns(
-                                    ast,
-                                    branches,
-                                    self.async_generator,
-                                    previous,
-                                    statement,
-                                )
-                            {
-                                self.changed = true;
-                                self.statements.pop();
-                                self.joined = None;
-                                statement = joined;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                self.statements.push(statement);
+    #[inline]
+    fn emit_unchanged(&mut self, ast: &Ast<'_>, statement: Stmt) {
+        if self.changed {
+            self.statements.push(statement);
+        } else {
+            debug_assert_eq!(
+                self.list.unwrap().get_node(ast, self.prefix_len),
+                Some(statement)
+            );
+            self.prefix_len += 1;
+        }
+        self.last_stmt = Some(statement);
+    }
+
+    #[inline]
+    fn materialize(&mut self, ast: &Ast<'_>) {
+        if !self.changed {
+            self.materialize_slow(ast);
+        }
+    }
+
+    #[inline(never)]
+    fn materialize_slow(&mut self, ast: &Ast<'_>) {
+        self.changed = true;
+        if self.prefix_len > 0 {
+            let list = self.list.unwrap();
+            self.statements.reserve(list.len());
+            for id in list.iter().take(self.prefix_len) {
+                self.statements.push(ast.get_node_in_sub_range(id));
             }
         }
     }
 
     #[inline]
-    fn materialize_expression_run(&mut self, ast: &Ast<'_>) {
-        if self.expression_count == 1 && self.expressions.is_empty() {
-            let first = self.expression_run.unwrap();
-            if let NodeKindData::ExpressionStatement(expression) = ast.kind_data(first.node_id()) {
-                push_expressions(ast, expression.expression(ast), &mut self.expressions);
-            }
+    fn pop_last(&mut self, ast: &Ast<'_>) {
+        self.materialize(ast);
+        self.statements.pop();
+        self.last_stmt = self.statements.last().copied();
+    }
+
+    #[inline]
+    fn output_len(&self) -> usize {
+        if self.changed {
+            self.statements.len()
+        } else {
+            self.prefix_len
         }
     }
 
     #[inline]
-    fn materialize_declaration_run(&mut self, ast: &Ast<'_>) {
-        if self.declaration_count == 1 && self.declarators.is_empty() {
-            let (_, first) = self.declaration_run.unwrap();
+    fn output_at(&self, ast: &Ast<'_>, index: usize) -> Stmt {
+        if self.changed {
+            self.statements[index]
+        } else {
+            self.list.unwrap().get_node(ast, index).unwrap()
+        }
+    }
+
+    #[inline]
+    fn materialize_expressions(&mut self, ast: &Ast<'_>) {
+        if self.expressions.is_empty()
+            && let Some(first) = self.expression_run
+            && let NodeKindData::ExpressionStatement(expression) = ast.kind_data(first.node_id())
+        {
+            push_expressions(ast, expression.expression(ast), &mut self.expressions);
+        }
+    }
+
+    #[inline]
+    fn materialize_declarators(&mut self, ast: &Ast<'_>, first: VariableDeclaration) {
+        if self.declarators.is_empty() {
             self.declarators.extend(
                 first
                     .declarators(ast)
@@ -345,32 +267,240 @@ impl StatementList {
         }
     }
 
-    /// Adds a declaration to the open run, or opens a run with it. A joined
-    /// run keeps the node of its first declaration, so that node becomes
-    /// `var_target` when a later declaration of the run was the target.
     #[inline]
-    fn push_declaration_run(
+    fn push_declaration(
         &mut self,
         ast: &Ast<'_>,
         statement: Stmt,
         declaration: VariableDeclaration,
     ) {
-        if let Some((_, first)) = self.declaration_run {
-            self.materialize_declaration_run(ast);
-            if self.var_target == Some(declaration) {
-                self.var_target = Some(first);
+        match self.declaration_run {
+            None => {
+                self.declaration_run = Some((statement, declaration));
+                self.declaration_count = 1;
             }
-            self.declaration_count += 1;
-            self.declarators.extend(
-                declaration
-                    .declarators(ast)
-                    .iter()
-                    .map(|id| ast.get_node_in_sub_range(id)),
-            );
-        } else {
-            self.declaration_run = Some((statement, declaration));
-            self.declaration_count = 1;
+            Some((_, first)) => {
+                self.materialize_declarators(ast, first);
+                if self.var_target == Some(declaration) {
+                    self.var_target = Some(first);
+                }
+                self.declaration_count += 1;
+                self.declarators.extend(
+                    declaration
+                        .declarators(ast)
+                        .iter()
+                        .map(|id| ast.get_node_in_sub_range(id)),
+                );
+            }
         }
+    }
+
+    #[inline]
+    fn push(
+        &mut self,
+        ast: &mut Ast<'_>,
+        options: &CompressOptions,
+        branches: &Branches<'_>,
+        statement: Stmt,
+    ) {
+        let data = ast.kind_data(statement.node_id());
+        match data {
+            NodeKindData::ExpressionStatement(expression) if options.sequences => {
+                if self.defer_var_hoist {
+                    self.resolve_declarations(ast, options);
+                }
+                self.flush_declarations(ast);
+                if self.expression_run.is_none() {
+                    self.expression_run = Some(statement);
+                    self.expression_count = 1;
+                } else {
+                    self.materialize_expressions(ast);
+                    self.expression_count += 1;
+                    push_expressions(ast, expression.expression(ast), &mut self.expressions);
+                }
+            }
+            NodeKindData::VariableDeclaration(declaration) if options.join_vars => {
+                let kind = declaration.kind(ast);
+                if self.hoist_vars
+                    && kind == VariableKind::Var
+                    && self.var_target != Some(declaration)
+                    && self.hoist_uninitialized(ast, declaration)
+                {
+                    return;
+                }
+                let is_joinable = matches!(
+                    kind,
+                    VariableKind::Var | VariableKind::Let | VariableKind::Const
+                ) && !declaration.declare(ast);
+                if self.defer_var_hoist
+                    && kind == VariableKind::Var
+                    && is_joinable
+                    && self
+                        .declaration_run
+                        .is_none_or(|(_, first)| first.kind(ast) == VariableKind::Var)
+                {
+                    // The open expression run waits for this run's decision.
+                    self.push_declaration(ast, statement, declaration);
+                    return;
+                }
+                if self.defer_var_hoist {
+                    self.resolve_declarations(ast, options);
+                }
+                self.flush_expressions(ast, options);
+                if !is_joinable {
+                    self.flush_declarations(ast);
+                    self.emit_unchanged(ast, statement);
+                    return;
+                }
+                if let Some((_, first)) = self.declaration_run
+                    && first.kind(ast) != kind
+                {
+                    self.flush_declarations(ast);
+                }
+                self.push_declaration(ast, statement, declaration);
+            }
+            NodeKindData::Function(_) if self.hoist_functions => {
+                self.push_hoisted_function(ast, options, statement);
+            }
+            NodeKindData::EmptyStatement(_) if options.blocks => {
+                self.materialize(ast);
+            }
+            // A merged block has not been compressed: the list that holds it
+            // compresses its statements here, once. Blocks made by dead-code
+            // removal can contain more blocks.
+            NodeKindData::BlockStatement(block)
+                if options.blocks && !declares_lexical(ast, block) =>
+            {
+                self.push_merged_block(ast, options, branches, block);
+            }
+            // `if (a) return; else b();` is `if (a) return; b();`.
+            NodeKindData::IfStatement(branch)
+                if options.conditionals
+                    && branch.alternate(ast).is_some()
+                    && let Some((first, rest)) = split_jump_else_if(ast, statement, branch) =>
+            {
+                self.push_split_if(ast, options, branches, first, rest);
+            }
+            _ => {
+                if self.defer_var_hoist {
+                    self.resolve_declarations(ast, options);
+                }
+                if self.hoist_vars
+                    && self.declaration_run.is_none()
+                    && let NodeKindData::ForStatement(for_statement) = data
+                {
+                    self.hoist_for_declaration(ast, options, for_statement);
+                }
+                if self.expression_run.is_some() {
+                    self.absorb_expressions(ast, options, data);
+                }
+                if self.declaration_run.is_some() {
+                    if let NodeKindData::ForStatement(for_statement) = data {
+                        self.absorb_declarations(ast, for_statement);
+                    } else {
+                        self.flush_declarations(ast);
+                    }
+                }
+                let mut statement = statement;
+                if options.if_return {
+                    match data {
+                        // Adjacent `if (a) return X; if (b) return X;` with the
+                        // same constant return value combine before joining a
+                        // trailing return.
+                        NodeKindData::IfStatement(branch)
+                            if options.conditionals && branch.alternate(ast).is_none() =>
+                        {
+                            while let Some(previous) = self.last_stmt
+                                && ast.node_kind(previous.node_id()) == NodeKind::IfStatement
+                                && let Some(merged) = merge_if_returns(ast, previous, statement)
+                            {
+                                self.pop_last(ast);
+                                self.joined = None;
+                                statement = merged;
+                            }
+                        }
+                        // Each join makes a return that can join the `if` before it.
+                        NodeKindData::ReturnStatement(_) | NodeKindData::ThrowStatement(_) => {
+                            while let Some(previous) = self.last_stmt
+                                && ast.node_kind(previous.node_id()) == NodeKind::IfStatement
+                                && let Some(joined) = join_returns(
+                                    ast,
+                                    *branches,
+                                    self.async_generator,
+                                    previous,
+                                    statement,
+                                )
+                            {
+                                self.pop_last(ast);
+                                self.joined = None;
+                                statement = joined;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                self.emit_unchanged(ast, statement);
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn push_hoisted_function(&mut self, ast: &Ast<'_>, options: &CompressOptions, statement: Stmt) {
+        let len = self.output_len();
+        let mut index = len;
+        loop {
+            if let Some((start, end)) = self.joined
+                && index == end
+            {
+                index = start;
+                break;
+            }
+            if index == 0 || !joins(ast, options, self.output_at(ast, index - 1)) {
+                break;
+            }
+            index -= 1;
+        }
+        if index != len || self.expression_run.is_some() || self.declaration_run.is_some() {
+            self.materialize(ast);
+            self.statements.insert(index, statement);
+            self.last_stmt = self.statements.last().copied();
+            self.joined = Some((index + 1, self.statements.len()));
+        } else {
+            self.emit_unchanged(ast, statement);
+            self.joined = Some((index + 1, len + 1));
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn push_merged_block(
+        &mut self,
+        ast: &mut Ast<'_>,
+        options: &CompressOptions,
+        branches: &Branches<'_>,
+        block: BlockStatement,
+    ) {
+        self.materialize(ast);
+        for id in block.body(ast).iter() {
+            let statement = ast.get_node_in_sub_range(id);
+            self.push(ast, options, branches, statement);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn push_split_if(
+        &mut self,
+        ast: &mut Ast<'_>,
+        options: &CompressOptions,
+        branches: &Branches<'_>,
+        first: Stmt,
+        rest: Stmt,
+    ) {
+        self.materialize(ast);
+        self.exposed_sequence_candidate = true;
+        self.push(ast, options, branches, first);
+        self.push(ast, options, branches, rest);
     }
 
     /// Removes a `var` statement without initializers, other than
@@ -380,13 +510,17 @@ impl StatementList {
     fn hoist_uninitialized(&mut self, ast: &Ast<'_>, declaration: VariableDeclaration) -> bool {
         let removed = self.hoist_vars
             && vars::uninitialized(ast, declaration, self.var_target, &mut self.hoisted_names);
-        self.changed |= removed;
+        if removed {
+            self.materialize(ast);
+        }
         removed
     }
 
     /// Decides the open `var` run of a list in a function. A run that
     /// becomes assignments joins the open expression run. Otherwise the
     /// expression run is closed before it, and the run stays open.
+    #[cold]
+    #[inline(never)]
     fn resolve_declarations(&mut self, ast: &mut Ast<'_>, options: &CompressOptions) {
         if !self.hoist_vars || !options.hoist_vars {
             return;
@@ -401,15 +535,15 @@ impl StatementList {
             self.flush_expressions(ast, options);
             return;
         }
-        self.materialize_declaration_run(ast);
+        self.materialize_declarators(ast, declaration);
         if !vars::hoistable(ast, &self.declarators, options.hoist_vars) {
             self.flush_expressions(ast, options);
             return;
         }
         self.declaration_run = None;
-        self.changed = true;
+        self.materialize(ast);
         let count = std::mem::take(&mut self.declaration_count);
-        self.materialize_expression_run(ast);
+        self.materialize_expressions(ast);
         let start = self.expressions.len();
         let declarators = std::mem::take(&mut self.declarators);
         vars::assignments(
@@ -426,8 +560,9 @@ impl StatementList {
         if !options.sequences {
             let expression = self.take_sequence(ast);
             let span = expression.span(ast);
-            self.statements
-                .push(ast.stmt_expression_statement(span, expression));
+            let stmt = ast.stmt_expression_statement(span, expression);
+            self.statements.push(stmt);
+            self.last_stmt = Some(stmt);
             return;
         }
         if self.expression_run.is_none() {
@@ -439,30 +574,36 @@ impl StatementList {
 
     /// Replaces the `var` initializer of a `for` loop with assignments when
     /// that is shorter, unless it is `var_target`.
+    #[cold]
+    #[inline(never)]
     fn hoist_for_declaration(
         &mut self,
         ast: &mut Ast<'_>,
         options: &CompressOptions,
         for_statement: ForStatement,
     ) {
-        if !self.hoist_vars {
-            return;
-        }
         let Some(Some(declaration)) = for_init_declaration(ast, for_statement) else {
             return;
         };
         if self.var_target == Some(declaration) {
             return;
         }
-        let declarators: Vec<_> = declaration
-            .declarators(ast)
+        let decl_range = declaration.declarators(ast);
+        if !options.hoist_vars
+            && decl_range
+                .iter()
+                .any(|id| ast.get_node_in_sub_range(id).init(ast).is_some())
+        {
+            return;
+        }
+        let declarators: Vec<_> = decl_range
             .iter()
             .map(|id| ast.get_node_in_sub_range(id))
             .collect();
         if !vars::hoistable(ast, &declarators, options.hoist_vars) {
             return;
         }
-        self.changed = true;
+        self.materialize(ast);
         let mut expressions = Vec::new();
         vars::assignments(ast, &declarators, &mut self.hoisted_names, &mut expressions);
         let init =
@@ -471,24 +612,29 @@ impl StatementList {
     }
 
     /// Closes the open expression run as one expression statement.
+    #[inline]
     fn flush_expressions(&mut self, ast: &mut Ast<'_>, options: &CompressOptions) {
         let Some(first) = self.expression_run.take() else {
             return;
         };
         let count = std::mem::take(&mut self.expression_count);
         if count == 1 {
-            if !self.expressions.is_empty() {
-                self.expressions.clear();
-            }
-            self.statements.push(first);
+            debug_assert!(self.expressions.is_empty());
+            self.emit_unchanged(ast, first);
             return;
         }
-        self.changed = true;
+        self.flush_expressions_multi(ast, options);
+    }
+
+    #[inline(never)]
+    fn flush_expressions_multi(&mut self, ast: &mut Ast<'_>, options: &CompressOptions) {
+        self.materialize(ast);
         iife_forms(ast, options, &mut self.expressions, true);
         let expression = self.take_sequence(ast);
         let span = expression.span(ast);
-        self.statements
-            .push(ast.stmt_expression_statement(span, expression));
+        let stmt = ast.stmt_expression_statement(span, expression);
+        self.statements.push(stmt);
+        self.last_stmt = Some(stmt);
     }
 
     /// Builds one expression from the open expression run.
@@ -500,6 +646,7 @@ impl StatementList {
 
     /// Moves the open expression run into the leading expression of
     /// `statement`, which runs right after it.
+    #[inline(never)]
     fn absorb_expressions(
         &mut self,
         ast: &mut Ast<'_>,
@@ -518,18 +665,22 @@ impl StatementList {
             // The object of a `for...in` loop is evaluated before its left
             // side binds or assigns anything.
             NodeKindData::ForInStatement(statement) => {
-                self.materialize_expression_run(ast);
-                if !for_in_can_absorb(ast, statement, &self.expressions) {
+                self.materialize_expressions(ast);
+                if for_in_can_absorb(ast, statement, &self.expressions) {
+                    if let ForStatementLeftData::VariableDeclaration(decl) =
+                        ast.for_statement_left_data(statement.left(ast))
+                        && matches!(decl.kind(ast), VariableKind::Let | VariableKind::Const)
+                    {
+                        self.exposed_sequence_candidate = true;
+                    }
+                    Some(statement.right(ast))
+                } else {
+                    if self.expression_count == 1 {
+                        self.expressions.clear();
+                    }
                     self.flush_expressions(ast, options);
                     return;
                 }
-                if let ForStatementLeftData::VariableDeclaration(decl) =
-                    ast.for_statement_left_data(statement.left(ast))
-                    && matches!(decl.kind(ast), VariableKind::Let | VariableKind::Const)
-                {
-                    self.exposed_sequence_candidate = true;
-                }
-                Some(statement.right(ast))
             }
             NodeKindData::ForStatement(statement) => match statement
                 .init(ast)
@@ -548,10 +699,10 @@ impl StatementList {
                 return;
             }
         };
-        self.materialize_expression_run(ast);
+        self.materialize_expressions(ast);
         self.expression_run = None;
         self.expression_count = 0;
-        self.changed = true;
+        self.materialize(ast);
         if let Some(target) = target {
             push_expressions(ast, target, &mut self.expressions);
         }
@@ -573,30 +724,41 @@ impl StatementList {
     }
 
     /// Closes the open declaration run as one declaration.
+    #[inline]
     fn flush_declarations(&mut self, ast: &mut Ast<'_>) {
         let Some((statement, declaration)) = self.declaration_run.take() else {
             return;
         };
         let count = std::mem::take(&mut self.declaration_count);
-        if count > 1 {
-            self.changed = true;
-            // The first declaration keeps its node, so hoisting records of
-            // removed branches still find every name it now declares.
-            set_declarators(ast, declaration, &self.declarators);
+        if count == 1 {
             self.declarators.clear();
-        } else if !self.declarators.is_empty() {
-            self.declarators.clear();
+            self.emit_unchanged(ast, statement);
+            return;
         }
+        self.flush_declarations_multi(ast, statement, declaration);
+    }
+
+    #[inline(never)]
+    fn flush_declarations_multi(
+        &mut self,
+        ast: &mut Ast<'_>,
+        statement: Stmt,
+        declaration: VariableDeclaration,
+    ) {
+        self.materialize(ast);
+        // The first declaration keeps its node, so hoisting records of
+        // removed branches still find every name it now declares.
+        set_declarators(ast, declaration, &self.declarators);
+        self.declarators.clear();
         self.statements.push(statement);
+        self.last_stmt = Some(statement);
     }
 
     /// Moves an open `var` run into the initializer of a following `for`.
-    fn absorb_declarations(&mut self, ast: &mut Ast<'_>, data: NodeKindData) {
+    #[cold]
+    #[inline(never)]
+    fn absorb_declarations(&mut self, ast: &mut Ast<'_>, for_statement: ForStatement) {
         let Some((_, first)) = self.declaration_run else {
-            return;
-        };
-        let NodeKindData::ForStatement(for_statement) = data else {
-            self.flush_declarations(ast);
             return;
         };
         if first.kind(ast) != VariableKind::Var {
@@ -606,10 +768,10 @@ impl StatementList {
         }
         match for_init_declaration(ast, for_statement) {
             Some(Some(declaration)) => {
-                self.materialize_declaration_run(ast);
                 if self.var_target == Some(first) {
                     self.var_target = Some(declaration);
                 }
+                self.materialize_declarators(ast, first);
                 self.declarators.extend(
                     declaration
                         .declarators(ast)
@@ -631,10 +793,8 @@ impl StatementList {
         }
         self.declaration_run = None;
         self.declaration_count = 0;
-        if !self.declarators.is_empty() {
-            self.declarators.clear();
-        }
-        self.changed = true;
+        self.declarators.clear();
+        self.materialize(ast);
     }
 }
 
