@@ -30,13 +30,14 @@ pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
 /// Like `may_have_side_effects`, but reads that `replaced` accepts are
 /// constants: the traversal replaces them, as it does the reads of global
 /// constants and inlined bindings, before it inspects the expression again.
-pub(super) fn may_have_side_effects_with(
+pub(super) fn may_have_side_effects_with<F: Fn(NodeId) -> bool>(
     ast: &Ast<'_>,
     expr: Expr,
-    replaced: &dyn Fn(NodeId) -> bool,
+    replaced: &F,
 ) -> bool {
     let effects = |expr: Expr| may_have_side_effects_with(ast, expr, replaced);
-    match ast.expr_data(expr) {
+    let data = ast.expr_data(expr);
+    match data {
         ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
             if replaced(expr.node_id()) =>
         {
@@ -79,7 +80,7 @@ pub(super) fn may_have_side_effects_with(
             }
             // Numeric conversion can call `valueOf` or throw.
             UnaryOperator::Negate | UnaryOperator::Positive | UnaryOperator::BitwiseNot => {
-                Value::of(ast, expr).is_none()
+                Value::of_data(ast, data).is_none()
             }
             UnaryOperator::Delete => true,
         },
@@ -88,7 +89,7 @@ pub(super) fn may_have_side_effects_with(
                 effects(binary.left(ast)) || effects(binary.right(ast))
             }
             // Other operators convert their operands.
-            _ => Value::of(ast, expr).is_none(),
+            _ => Value::of_data(ast, data).is_none(),
         },
         ExprData::LogicalExpression(logical) => {
             effects(logical.left(ast)) || effects(logical.right(ast))
@@ -129,7 +130,11 @@ pub(super) fn may_have_side_effects_with(
 /// evaluated when its value is unused. `None` for other expressions, and
 /// for an annotated expression with a spread argument, which runs the
 /// iterator protocol.
+#[inline]
 pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<SubRange<Argument>> {
+    if ast.comments().is_empty() {
+        return None;
+    }
     let arguments = match ast.expr_data(expr) {
         ExprData::CallExpression(call) if !call.optional(ast) => call.arguments(ast),
         ExprData::NewExpression(new) => new.arguments(ast),

@@ -47,6 +47,7 @@ impl Compressor {
     /// already in a form `Value::of` reads. The result replaces the
     /// expression only if it prints shorter, which also stops canonical
     /// forms such as `!0`, `-1`, and `void 0` from being rebuilt.
+    #[inline]
     pub(super) fn fold_unary(
         &self,
         ast: &mut Ast<'_>,
@@ -55,7 +56,35 @@ impl Compressor {
         operator: UnaryOperator,
     ) -> Option<Expr> {
         let arg = unary.argument(ast);
-        if let Some(argument) = Value::of(ast, arg) {
+        let arg_data = ast.expr_data(arg);
+        self.fold_unary_arg(ast, node, arg, arg_data, operator)
+    }
+
+    pub(super) fn fold_unary_arg(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        arg: Expr,
+        arg_data: ExprData,
+        operator: UnaryOperator,
+    ) -> Option<Expr> {
+        // Canonical forms (`!0`, `!1`, `-1`, `void 0`) can never fold shorter.
+        if let ExprData::NumericLiteral(literal) = arg_data {
+            let v = literal.value(ast);
+            match operator {
+                UnaryOperator::LogicalNot if self.options.booleans && (v == 0.0 || v == 1.0) => {
+                    return None;
+                }
+                UnaryOperator::Negate if v.is_finite() && !v.is_sign_negative() => {
+                    return None;
+                }
+                UnaryOperator::Void if v == 0.0 && !v.is_sign_negative() => {
+                    return None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(argument) = Value::of_data(ast, arg_data) {
             // A non-finite argument prints as a parenthesized division.
             let parentheses = match argument {
                 Value::Number(value) if !value.is_finite() => 2,
@@ -70,7 +99,7 @@ impl Compressor {
             }
         }
         if operator == UnaryOperator::Positive
-            && types::primitive_type(ast, arg) == Some(types::PrimitiveType::Number)
+            && types::primitive_type_data(ast, arg_data) == Some(types::PrimitiveType::Number)
         {
             return Some(arg);
         }

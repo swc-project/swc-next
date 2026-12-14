@@ -27,14 +27,14 @@ use swc_next_ecma_ast::{
 use super::{
     Compressor,
     booleans::{
-        Branches, Context, guard, negate, negate_in, negation_cost_in, negation_shortens,
+        Branches, Context, LazySpan, guard, negate, negate_in, negation_cost_in, negation_shortens,
         parenthesized_in, same_read, test_parenthesized, to_boolean, value_length,
     },
     effects::may_have_side_effects,
     equiv, statements,
     types::primitive_type,
     undefined,
-    value::{Value, is_logical_assign, skip_parentheses},
+    value::{Value, is_logical_assign, skip_parentheses, skip_parentheses_data},
 };
 
 impl Compressor {
@@ -59,17 +59,31 @@ impl Compressor {
         node: Stmt,
         statement: IfStatement,
     ) -> Option<Stmt> {
-        let mut test = statement.test(ast);
-        let mut consequent = statement.consequent(ast);
-        let mut alternate = statement
-            .alternate(ast)
-            .filter(|alternate| !is_empty(ast, *alternate));
-        if is_empty(ast, consequent) {
+        let orig_test = statement.test(ast);
+        let orig_consequent = statement.consequent(ast);
+        let orig_alternate = statement.alternate(ast);
+        let mut test = orig_test;
+        let mut consequent = orig_consequent;
+        let mut cons_data = ast.kind_data(consequent.node_id());
+        let mut alternate = orig_alternate;
+        let mut alt_data = if let Some(alt) = alternate {
+            let data = ast.kind_data(alt.node_id());
+            if is_empty_data(ast, data) {
+                alternate = None;
+                None
+            } else {
+                Some(data)
+            }
+        } else {
+            None
+        };
+        if is_empty_data(ast, cons_data) {
             let Some(kept) = alternate.take() else {
                 let span = node.span(ast);
                 return Some(ast.stmt_expression_statement(span, test));
             };
-            if let NodeKindData::ExpressionStatement(kept) = ast.kind_data(kept.node_id()) {
+            let kept_data = alt_data.take().unwrap();
+            if let NodeKindData::ExpressionStatement(kept) = kept_data {
                 let span = node.span(ast);
                 let expression = guard(ast, span, test, kept.expression(ast), false);
                 let expression = self.shorten_guard(ast, expression);
@@ -77,6 +91,7 @@ impl Compressor {
             }
             test = negate(ast, test, true);
             consequent = kept;
+            cons_data = kept_data;
         }
         if let Some(kept) = alternate
             && negation_shortens(ast, test)
@@ -85,27 +100,33 @@ impl Compressor {
             test = negate(ast, test, true);
             // A block kept around an `if` without `else` is not needed in
             // the alternate. With `blocks` off, the block stays.
-            alternate = Some(if self.options.blocks {
+            let new_alt = if self.options.blocks {
                 statements::unwrap_block(ast, consequent)
             } else {
                 consequent
-            });
+            };
+            let new_alt_data = if new_alt == consequent {
+                cons_data
+            } else {
+                ast.kind_data(new_alt.node_id())
+            };
             consequent = kept;
+            cons_data = alt_data.unwrap();
+            alternate = Some(new_alt);
+            alt_data = Some(new_alt_data);
         }
         if alternate.is_none() {
-            while let NodeKindData::IfStatement(inner) = ast.kind_data(consequent.node_id())
+            while let NodeKindData::IfStatement(inner) = cons_data
                 && inner.alternate(ast).is_none()
             {
                 let inner_test = inner.test(ast);
                 let span = node.span(ast);
                 test = chain(ast, span, test, inner_test, LogicalOperator::And);
                 consequent = inner.consequent(ast);
+                cons_data = ast.kind_data(consequent.node_id());
             }
         }
-        match (
-            ast.kind_data(consequent.node_id()),
-            alternate.map(|kept| ast.kind_data(kept.node_id())),
-        ) {
+        match (cons_data, alt_data) {
             (NodeKindData::ExpressionStatement(kept), None) => {
                 let span = node.span(ast);
                 let expression = guard(ast, span, test, kept.expression(ast), true);
@@ -118,7 +139,8 @@ impl Compressor {
             ) => {
                 let span = node.span(ast);
                 let (left, right) = (left.expression(ast), right.expression(ast));
-                let expression = conditional(ast, self.branches(), span, test, left, right, true);
+                let branches = self.branches();
+                let expression = conditional_ref(ast, &branches, span, test, left, right, true);
                 return Some(ast.stmt_expression_statement(span, expression));
             }
             (NodeKindData::ReturnStatement(left), Some(NodeKindData::ReturnStatement(right)))
@@ -133,7 +155,7 @@ impl Compressor {
                 let left = left.argument(ast).unwrap_or_else(|| undefined(ast, span));
                 let right = right.argument(ast).unwrap_or_else(|| undefined(ast, span));
                 let branches = self.branches();
-                let expression = conditional(ast, branches, span, test, left, right, false);
+                let expression = conditional_ref(ast, &branches, span, test, left, right, false);
                 return Some(ast.stmt_return_statement(span, Some(expression)));
             }
             (NodeKindData::ThrowStatement(left), Some(NodeKindData::ThrowStatement(right))) => {
@@ -141,7 +163,7 @@ impl Compressor {
                 let left = left.argument(ast);
                 let right = right.argument(ast);
                 let branches = self.branches();
-                let expression = conditional(ast, branches, span, test, left, right, false);
+                let expression = conditional_ref(ast, &branches, span, test, left, right, false);
                 return Some(ast.stmt_throw_statement(span, expression));
             }
             _ => {}
@@ -153,13 +175,13 @@ impl Compressor {
             let body = ast.add_sub_range([consequent]);
             consequent = ast.stmt_block_statement(span, body);
         }
-        if test != statement.test(ast) {
+        if test != orig_test {
             statement.set_test(ast, test);
         }
-        if consequent != statement.consequent(ast) {
+        if consequent != orig_consequent {
             statement.set_consequent(ast, consequent);
         }
-        if alternate != statement.alternate(ast) {
+        if alternate != orig_alternate {
             statement.set_alternate(ast, alternate);
         }
         None
@@ -180,9 +202,16 @@ impl Compressor {
         let test = conditional.test(ast);
         let consequent = conditional.consequent(ast);
         let alternate = conditional.alternate(ast);
-        let span = node.span(ast);
-        let values = [Value::of(ast, consequent), Value::of(ast, alternate)];
-        if let Some(choice) = boolean_choice(ast, test, values, context.truthy) {
+        let (cons_inner, cons_data) = skip_parentheses_data(ast, consequent);
+        let (alt_inner, alt_data) = skip_parentheses_data(ast, alternate);
+        let values = [
+            Value::of_data(ast, cons_data),
+            Value::of_data(ast, alt_data),
+        ];
+        if values[0].is_some()
+            && values[1].is_some()
+            && let Some(choice) = boolean_choice(ast, test, values, context.truthy)
+        {
             // Without dead-code removal, the test can be a constant.
             if let ExprData::UnaryExpression(unary) = ast.expr_data(choice) {
                 let argument = self.fold_built(ast, unary.argument(ast));
@@ -190,11 +219,14 @@ impl Compressor {
             }
             return Some(self.fold_built(ast, choice));
         }
+        let branches = self.branches();
         simplify_after_choice(
             ast,
-            self.branches(),
-            span,
+            &branches,
+            LazySpan::Node(node.node_id()),
             [test, consequent, alternate],
+            (cons_inner, cons_data),
+            (alt_inner, alt_data),
             values,
             context.truthy,
             // `drop_value` removes a constant branch whose value is unused.
@@ -425,10 +457,22 @@ pub(super) fn conditional(
     alternate: Expr,
     truthy: bool,
 ) -> Expr {
+    conditional_ref(ast, &branches, span, test, consequent, alternate, truthy)
+}
+
+fn conditional_ref(
+    ast: &mut Ast<'_>,
+    branches: &Branches<'_>,
+    span: Span,
+    test: Expr,
+    consequent: Expr,
+    alternate: Expr,
+    truthy: bool,
+) -> Expr {
     simplify(
         ast,
         branches,
-        span,
+        LazySpan::Known(span),
         [test, consequent, alternate],
         truthy,
         false,
@@ -447,15 +491,23 @@ pub(super) fn conditional(
 /// `delete`, or tagged-template position.
 fn simplify(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     [test, consequent, alternate]: [Expr; 3],
     truthy: bool,
     keep_constant: bool,
     can_make_reference: bool,
 ) -> Option<Expr> {
-    let values = [Value::of(ast, consequent), Value::of(ast, alternate)];
-    if let Some(choice) = boolean_choice(ast, test, values, truthy) {
+    let (cons_inner, cons_data) = skip_parentheses_data(ast, consequent);
+    let (alt_inner, alt_data) = skip_parentheses_data(ast, alternate);
+    let values = [
+        Value::of_data(ast, cons_data),
+        Value::of_data(ast, alt_data),
+    ];
+    if values[0].is_some()
+        && values[1].is_some()
+        && let Some(choice) = boolean_choice(ast, test, values, truthy)
+    {
         return Some(choice);
     }
     simplify_after_choice(
@@ -463,6 +515,8 @@ fn simplify(
         branches,
         span,
         [test, consequent, alternate],
+        (cons_inner, cons_data),
+        (alt_inner, alt_data),
         values,
         truthy,
         keep_constant,
@@ -473,33 +527,31 @@ fn simplify(
 #[allow(clippy::too_many_arguments)]
 fn simplify_after_choice(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     [test, consequent, alternate]: [Expr; 3],
+    (cons_inner, cons_data): (Expr, ExprData),
+    (alt_inner, alt_data): (Expr, ExprData),
     [cons_val, alt_val]: [Option<Value<'_>>; 2],
     truthy: bool,
     keep_constant: bool,
     can_make_reference: bool,
 ) -> Option<Expr> {
     // The value that `hoist_assignment` builds is used, so it keeps
-    // `branches`.
-    let outer = Branches {
-        booleans: branches.booleans && !keep_constant,
-        ..branches
-    };
-    if let Some(expr) = outer.rewrite(
+    // `branches.booleans`.
+    let outer_booleans = branches.booleans && !keep_constant;
+    if let Some(expr) = branches.rewrite_parts(
         ast,
         span,
         [test, consequent, alternate],
+        (cons_inner, cons_data),
+        (alt_inner, alt_data),
         [cons_val, alt_val],
+        outer_booleans,
         truthy,
     ) {
         return Some(expr);
     }
-    let cons_inner = skip_parentheses(ast, consequent);
-    let alt_inner = skip_parentheses(ast, alternate);
-    let cons_data = ast.expr_data(cons_inner);
-    let alt_data = ast.expr_data(alt_inner);
     match (cons_data, alt_data) {
         (ExprData::AssignmentExpression(left), ExprData::AssignmentExpression(right)) => {
             if let Some(expr) = hoist_assignment(ast, branches, span, test, left, right) {
@@ -576,11 +628,14 @@ fn simplify_after_choice(
     let test = negate(ast, test, true);
     // The negated test can make a constant branch removable or expose a
     // mergeable nested conditional.
-    if let Some(expr) = outer.rewrite(
+    if let Some(expr) = branches.rewrite_parts(
         ast,
         span,
         [test, alternate, consequent],
+        (alt_inner, alt_data),
+        (cons_inner, cons_data),
         [alt_val, cons_val],
+        outer_booleans,
         truthy,
     ) {
         return Some(expr);
@@ -601,9 +656,12 @@ fn simplify_after_choice(
     {
         return Some(expr);
     }
-    Some(Expr::ConditionalExpression(
-        ast.conditional_expression(span, test, alternate, consequent),
-    ))
+    Some(Expr::ConditionalExpression(ast.conditional_expression(
+        span.get(ast),
+        test,
+        alternate,
+        consequent,
+    )))
 }
 
 /// Whether `left` and `right` evaluate to the same primitive constant (by
@@ -637,8 +695,8 @@ fn same_value(left: Value<'_>, right: Value<'_>) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn merge_conditional(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     [test, consequent, alternate]: [Expr; 3],
     (cons_data, alt_data): (ExprData, ExprData),
     [cons_val, alt_val]: [Option<Value<'_>>; 2],
@@ -738,7 +796,7 @@ fn merge_conditional(
         )
         .unwrap_or_else(|| {
             Expr::ConditionalExpression(ast.conditional_expression(
-                span,
+                span.get(ast),
                 new_test,
                 new_consequent,
                 new_alternate,
@@ -752,8 +810,8 @@ fn merge_conditional(
 /// across conditional member accesses.
 fn factor_member(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     test: Expr,
     left: MemberExpression,
     right: MemberExpression,
@@ -765,8 +823,8 @@ fn factor_member(
     if left_computed != right.computed(ast) {
         return None;
     }
-    let left_obj = skip_parentheses(ast, left.object(ast));
-    let right_obj = skip_parentheses(ast, right.object(ast));
+    let (left_obj, left_obj_data) = skip_parentheses_data(ast, left.object(ast));
+    let (right_obj, right_obj_data) = skip_parentheses_data(ast, right.object(ast));
     if left_computed {
         let (PropertyKeyData::Expr(left_key), PropertyKeyData::Expr(right_key)) = (
             ast.property_key_data(left.property(ast)),
@@ -775,7 +833,7 @@ fn factor_member(
             return None;
         };
         // First try `c ? x[i] : x[j]` -> `x[c ? i : j]`.
-        let same_stable_base = match (ast.expr_data(left_obj), ast.expr_data(right_obj)) {
+        let same_stable_base = match (left_obj_data, right_obj_data) {
             (ExprData::ThisExpression(_), ExprData::ThisExpression(_)) if branches.this_stable => {
                 Some(None)
             }
@@ -791,7 +849,8 @@ fn factor_member(
             if let Some(removed) = removed_base {
                 branches.removed_reads.borrow_mut().push(removed);
             }
-            let index = conditional(ast, branches, span, test, left_key, right_key, false);
+            let span = span.get(ast);
+            let index = conditional_ref(ast, branches, span, test, left_key, right_key, false);
             return Some(Expr::MemberExpression(ast.member_expression(
                 span,
                 left_obj,
@@ -801,13 +860,14 @@ fn factor_member(
             )));
         }
         // Otherwise try `c ? a[k] : b[k]` -> `(c ? a : b)[k]` for identical constants `k`.
-        if matches!(ast.expr_data(left_obj), ExprData::Super(_))
-            || matches!(ast.expr_data(right_obj), ExprData::Super(_))
+        if matches!(left_obj_data, ExprData::Super(_))
+            || matches!(right_obj_data, ExprData::Super(_))
         {
             return None;
         }
         if same_constant(ast, left_key, right_key) {
-            let object = conditional(ast, branches, span, test, left_obj, right_obj, false);
+            let span = span.get(ast);
+            let object = conditional_ref(ast, branches, span, test, left_obj, right_obj, false);
             return Some(Expr::MemberExpression(ast.member_expression(
                 span,
                 object,
@@ -820,9 +880,7 @@ fn factor_member(
     }
 
     // Non-computed: `c ? a.prop : b.prop` -> `(c ? a : b).prop` when `prop.len() >= 2`.
-    if matches!(ast.expr_data(left_obj), ExprData::Super(_))
-        || matches!(ast.expr_data(right_obj), ExprData::Super(_))
-    {
+    if matches!(left_obj_data, ExprData::Super(_)) || matches!(right_obj_data, ExprData::Super(_)) {
         return None;
     }
     let (PropertyKeyData::IdentifierName(left_name), PropertyKeyData::IdentifierName(right_name)) = (
@@ -835,7 +893,8 @@ fn factor_member(
     if name.len() < 2 || name != ast.get_utf8(right_name.name(ast)) {
         return None;
     }
-    let object = conditional(ast, branches, span, test, left_obj, right_obj, false);
+    let span = span.get(ast);
+    let object = conditional_ref(ast, branches, span, test, left_obj, right_obj, false);
     Some(Expr::MemberExpression(ast.member_expression(
         span,
         object,
@@ -847,12 +906,12 @@ fn factor_member(
 
 /// Whether `expr` can be evaluated before `test` without throwing, running
 /// user code, or observing mutations made by `test`.
-fn is_reorder_safe_before_test(ast: &Ast<'_>, branches: Branches<'_>, expr: Expr) -> bool {
-    let expr = skip_parentheses(ast, expr);
-    if Value::of(ast, expr).is_some() {
+fn is_reorder_safe_before_test(ast: &Ast<'_>, branches: &Branches<'_>, expr: Expr) -> bool {
+    let (expr, data) = skip_parentheses_data(ast, expr);
+    if Value::of_data(ast, data).is_some() {
         return true;
     }
-    match ast.expr_data(expr) {
+    match data {
         ExprData::ThisExpression(_) => branches.this_stable,
         ExprData::IdentifierReference(_) => branches.stable_bases.contains(expr.node_id()),
         _ => false,
@@ -864,7 +923,7 @@ fn is_reorder_safe_before_test(ast: &Ast<'_>, branches: Branches<'_>, expr: Expr
 /// and structurally equivalent remaining arguments.
 fn single_diff_arg(
     ast: &Ast<'_>,
-    branches: Branches<'_>,
+    branches: &Branches<'_>,
     left_args: SubRange<Argument>,
     right_args: SubRange<Argument>,
 ) -> Option<(usize, Expr, Expr)> {
@@ -900,8 +959,8 @@ fn single_diff_arg(
 ///   match structurally.
 fn factor_call(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     test: Expr,
     left: CallExpression,
     right: CallExpression,
@@ -913,9 +972,9 @@ fn factor_call(
     {
         return None;
     }
-    let left_callee = skip_parentheses(ast, left.callee(ast));
-    let right_callee = skip_parentheses(ast, right.callee(ast));
-    match (ast.expr_data(left_callee), ast.expr_data(right_callee)) {
+    let (left_callee, left_callee_data) = skip_parentheses_data(ast, left.callee(ast));
+    let (right_callee, right_callee_data) = skip_parentheses_data(ast, right.callee(ast));
+    match (left_callee_data, right_callee_data) {
         (ExprData::IdentifierReference(ident), ExprData::IdentifierReference(_))
             if branches.stable_bases.contains(left_callee.node_id())
                 && !branches.two_use_functions.contains(left_callee.node_id())
@@ -943,7 +1002,8 @@ fn factor_call(
                     }
                 }
             }
-            let merged = conditional(ast, branches, span, test, left_diff, right_diff, false);
+            let span = span.get(ast);
+            let merged = conditional_ref(ast, branches, span, test, left_diff, right_diff, false);
             let mut new_args = Vec::with_capacity(left_args.len());
             for (i, l_id) in left_args.iter().enumerate() {
                 if i == diff_idx {
@@ -970,10 +1030,10 @@ fn factor_call(
             if ast.get_utf8(ln.name(ast)) != ast.get_utf8(rn.name(ast)) {
                 return None;
             }
-            let left_obj = skip_parentheses(ast, lm.object(ast));
-            let right_obj = skip_parentheses(ast, rm.object(ast));
-            if matches!(ast.expr_data(left_obj), ExprData::Super(_))
-                || matches!(ast.expr_data(right_obj), ExprData::Super(_))
+            let (left_obj, left_obj_data) = skip_parentheses_data(ast, lm.object(ast));
+            let (right_obj, right_obj_data) = skip_parentheses_data(ast, rm.object(ast));
+            if matches!(left_obj_data, ExprData::Super(_))
+                || matches!(right_obj_data, ExprData::Super(_))
             {
                 return None;
             }
@@ -1009,7 +1069,8 @@ fn factor_call(
                     }
                 }
             }
-            let object = conditional(ast, branches, span, test, left_obj, right_obj, false);
+            let span = span.get(ast);
+            let object = conditional_ref(ast, branches, span, test, left_obj, right_obj, false);
             lm.set_object(ast, object);
             left.set_span(ast, span);
             Some(Expr::CallExpression(left))
@@ -1022,8 +1083,8 @@ fn factor_call(
 /// branches: `c ? new F(a) : new F(b)` -> `new F(c ? a : b)`.
 fn factor_new(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     test: Expr,
     left: NewExpression,
     right: NewExpression,
@@ -1053,7 +1114,8 @@ fn factor_new(
             }
         }
     }
-    let merged = conditional(ast, branches, span, test, left_diff, right_diff, false);
+    let span = span.get(ast);
+    let merged = conditional_ref(ast, branches, span, test, left_diff, right_diff, false);
     let mut new_args = Vec::with_capacity(left_args.len());
     for (i, l_id) in left_args.iter().enumerate() {
         if i == diff_idx {
@@ -1074,8 +1136,8 @@ fn factor_new(
 /// - `test ? tail : (b, tail)` -> `(test || b, tail)`
 fn factor_trailing_effect(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     test: Expr,
     (cons_inner, cons_data): (Expr, ExprData),
     (alt_inner, alt_data): (Expr, ExprData),
@@ -1130,11 +1192,12 @@ fn factor_trailing_effect(
         }
     }
 
+    let span = span.get(ast);
     let head = match (left_prefix.is_empty(), right_prefix.is_empty()) {
         (false, false) => {
             let left = statements::sequence(ast, left_prefix);
             let right = statements::sequence(ast, right_prefix);
-            conditional(ast, branches, span, test, left, right, true)
+            conditional_ref(ast, branches, span, test, left, right, true)
         }
         (false, true) => {
             let left = statements::sequence(ast, left_prefix);
@@ -1166,8 +1229,8 @@ fn factor_trailing_effect(
 /// `keep_fn_names` or `keep_class_names`.
 fn hoist_assignment(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     test: Expr,
     left: AssignmentExpression,
     right: AssignmentExpression,
@@ -1219,7 +1282,8 @@ fn hoist_assignment(
             .borrow_mut()
             .merge(left_ref, right_ref);
     }
-    let value = conditional(ast, branches, span, test, first, second, false);
+    let span = span.get(ast);
+    let value = conditional_ref(ast, branches, span, test, first, second, false);
     Some(Expr::AssignmentExpression(ast.assignment_expression(
         span,
         left_target,
@@ -1247,7 +1311,7 @@ enum StaticKey<'a> {
 /// `NodeId` when it is an identifier reference.
 fn stable_member_target<'a>(
     ast: &Ast<'a>,
-    branches: Branches<'_>,
+    branches: &Branches<'_>,
     target: AssignmentTarget,
 ) -> Option<((StableBase<'a>, StaticKey<'a>), Option<NodeId>)> {
     let AssignmentTargetData::SimpleAssignmentTarget(target) = ast.assignment_target_data(target)
@@ -1269,11 +1333,11 @@ fn stable_member_target<'a>(
 
 fn stable_member_base<'a>(
     ast: &Ast<'a>,
-    branches: Branches<'_>,
+    branches: &Branches<'_>,
     member: MemberExpression,
 ) -> Option<(StableBase<'a>, Option<NodeId>)> {
-    let object = skip_parentheses(ast, member.object(ast));
-    match ast.expr_data(object) {
+    let (_, data) = skip_parentheses_data(ast, member.object(ast));
+    match data {
         ExprData::ThisExpression(_) if branches.this_stable => Some((StableBase::This, None)),
         ExprData::IdentifierReference(reference)
             if branches.stable_bases.contains(reference.node_id()) =>
@@ -1298,7 +1362,7 @@ fn static_member_key<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option<Stat
     let PropertyKeyData::Expr(expr) = ast.property_key_data(member.property(ast)) else {
         return None;
     };
-    match ast.expr_data(skip_parentheses(ast, expr)) {
+    match skip_parentheses_data(ast, expr).1 {
         ExprData::StringLiteral(literal) => {
             Some(StaticKey::String(ast.get_wtf8(literal.value(ast))))
         }
@@ -1309,15 +1373,15 @@ fn static_member_key<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option<Stat
 
 /// Whether `test` cannot mutate local bindings or invoke user code while
 /// evaluating, so reading a compound assignment target before `test` is sound.
-fn is_effect_free_test(ast: &Ast<'_>, branches: Branches<'_>, expr: Expr, depth: u32) -> bool {
+fn is_effect_free_test(ast: &Ast<'_>, branches: &Branches<'_>, expr: Expr, depth: u32) -> bool {
     if depth >= 16 {
         return false;
     }
-    let expr = skip_parentheses(ast, expr);
-    if Value::of(ast, expr).is_some() {
+    let (expr, data) = skip_parentheses_data(ast, expr);
+    if Value::of_data(ast, data).is_some() {
         return true;
     }
-    match ast.expr_data(expr) {
+    match data {
         ExprData::ThisExpression(_) => branches.this_stable,
         ExprData::IdentifierReference(_) => branches.local_references.contains(expr.node_id()),
         ExprData::UnaryExpression(unary) => match unary.operator(ast) {
@@ -1359,7 +1423,7 @@ fn is_effect_free_test(ast: &Ast<'_>, branches: Branches<'_>, expr: Expr, depth:
 /// The name and reference node that an assignment to a local binding assigns.
 fn assigned_target<'a>(
     ast: &Ast<'a>,
-    branches: Branches<'_>,
+    branches: &Branches<'_>,
     target: AssignmentTarget,
 ) -> Option<(&'a str, NodeId)> {
     let AssignmentTargetData::SimpleAssignmentTarget(target) = ast.assignment_target_data(target)
@@ -1414,8 +1478,8 @@ pub(super) fn not(ast: &mut Ast<'_>, span: Span, expr: Expr) -> Expr {
 
 /// Whether a statement does nothing.
 #[inline]
-fn is_empty(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.kind_data(statement.node_id()) {
+fn is_empty_data(ast: &Ast<'_>, data: NodeKindData) -> bool {
+    match data {
         NodeKindData::EmptyStatement(_) => true,
         NodeKindData::BlockStatement(block) => block.body(ast).is_empty(),
         _ => false,

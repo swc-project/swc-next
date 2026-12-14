@@ -2,7 +2,7 @@
 
 use swc_next_ecma_ast::{AssignmentOperator, Ast, BinaryOperator, Expr, ExprData, UnaryOperator};
 
-use super::value::skip_parentheses;
+use super::value::skip_parentheses_data;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum PrimitiveType {
@@ -20,7 +20,12 @@ const MAX_DEPTH: u32 = 16;
 /// or throw, such as `+a`, has that type too.
 #[inline]
 pub(super) fn primitive_type(ast: &Ast<'_>, expr: Expr) -> Option<PrimitiveType> {
-    match ast.expr_data(expr) {
+    primitive_type_data(ast, ast.expr_data(expr))
+}
+
+#[inline]
+pub(super) fn primitive_type_data(ast: &Ast<'_>, data: ExprData) -> Option<PrimitiveType> {
+    match data {
         ExprData::StringLiteral(_) | ExprData::TemplateLiteral(_) => Some(PrimitiveType::String),
         ExprData::BooleanLiteral(_) => Some(PrimitiveType::Boolean),
         ExprData::NumericLiteral(_) => Some(PrimitiveType::Number),
@@ -30,18 +35,29 @@ pub(super) fn primitive_type(ast: &Ast<'_>, expr: Expr) -> Option<PrimitiveType>
         | ExprData::ConditionalExpression(_)
         | ExprData::SequenceExpression(_)
         | ExprData::AssignmentExpression(_)
-        | ExprData::ParenthesizedExpression(_) => infer(ast, expr, 0),
+        | ExprData::ParenthesizedExpression(_) => infer_data(ast, data, 0),
         _ => None,
     }
 }
 
-#[inline(never)]
+#[inline]
 fn infer(ast: &Ast<'_>, expr: Expr, depth: u32) -> Option<PrimitiveType> {
+    infer_data(ast, ast.expr_data(expr), depth)
+}
+
+#[inline(never)]
+fn infer_data(ast: &Ast<'_>, data: ExprData, depth: u32) -> Option<PrimitiveType> {
     if depth > MAX_DEPTH {
         return None;
     }
     let depth = depth + 1;
-    match ast.expr_data(skip_parentheses(ast, expr)) {
+    let data = match data {
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            skip_parentheses_data(ast, parenthesized.expression(ast)).1
+        }
+        other => other,
+    };
+    match data {
         ExprData::StringLiteral(_) | ExprData::TemplateLiteral(_) => Some(PrimitiveType::String),
         ExprData::BooleanLiteral(_) => Some(PrimitiveType::Boolean),
         ExprData::NumericLiteral(_) => Some(PrimitiveType::Number),
@@ -147,15 +163,22 @@ fn addition(ast: &Ast<'_>, mut left: Expr, right: Expr, depth: u32) -> Option<Pr
         return Some(PrimitiveType::String);
     }
     loop {
-        match ast.expr_data(skip_parentheses(ast, left)) {
+        match skip_parentheses_data(ast, left).1 {
             ExprData::BinaryExpression(binary) if binary.operator(ast) == BinaryOperator::Add => {
                 if operand(binary.right(ast)) {
                     return Some(PrimitiveType::String);
                 }
                 left = binary.left(ast);
             }
-            _ => {
-                if operand(left) {
+            data => {
+                if match infer_data(ast, data, depth) {
+                    Some(PrimitiveType::String) => true,
+                    Some(_) => false,
+                    None => {
+                        numeric = false;
+                        false
+                    }
+                } {
                     return Some(PrimitiveType::String);
                 }
                 break;

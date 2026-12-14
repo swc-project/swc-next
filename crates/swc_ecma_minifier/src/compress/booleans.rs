@@ -18,17 +18,17 @@
 use std::cell::RefCell;
 
 use swc_next_ecma_ast::{
-    Ast, BinaryOperator, Expr, ExprData, GetSpan, LogicalExpression, LogicalOperator, Span,
-    UnaryExpression, UnaryOperator,
+    Ast, BinaryOperator, Expr, ExprData, GetSpan, IdentifierReference, LogicalExpression,
+    LogicalOperator, Span, UnaryExpression, UnaryOperator,
 };
 
 use super::{
     Compressor, IdSet, NodeId,
-    comparisons::negated_comparison,
+    comparisons::{is_typeof_undefined, negated_comparison},
     conditionals::{chain, not},
     reduce, statements,
     types::{PrimitiveType, primitive_type},
-    value::{Value, skip_parentheses},
+    value::{Value, skip_parentheses, skip_parentheses_data},
 };
 
 /// Context and position flags passed through `Compressor::traverse_expr`,
@@ -199,6 +199,7 @@ impl Compressor {
     ///
     /// The operand of `!` is not rewritten as `!a || !b`, so `!!(a && b)`
     /// is seen as a whole.
+    #[inline]
     pub(super) fn compress_not(
         &self,
         ast: &mut Ast<'_>,
@@ -206,49 +207,67 @@ impl Compressor {
         unary: UnaryExpression,
         context: Context,
     ) -> Option<Expr> {
+        let (_, arg_data) = skip_parentheses_data(ast, unary.argument(ast));
+        self.compress_not_arg(ast, node, arg_data, context)
+    }
+
+    pub(super) fn compress_not_arg(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        arg_data: ExprData,
+        context: Context,
+    ) -> Option<Expr> {
         let truthy = context.truthy;
-        let argument = skip_parentheses(ast, unary.argument(ast));
-        if let ExprData::UnaryExpression(inner) = ast.expr_data(argument)
-            && inner.operator(ast) == UnaryOperator::LogicalNot
-        {
-            let value = inner.argument(ast);
-            if truthy || is_boolean(ast, value) {
-                return Some(value);
+        match arg_data {
+            ExprData::UnaryExpression(inner)
+                if inner.operator(ast) == UnaryOperator::LogicalNot =>
+            {
+                let value = inner.argument(ast);
+                if truthy || is_boolean(ast, value) {
+                    return Some(value);
+                }
+                let (left, right, operator) =
+                    logical_operands_data(ast, skip_parentheses_data(ast, value).1)?;
+                let parentheses = if context.or_safe || operator == LogicalOperator::And {
+                    0
+                } else {
+                    2
+                };
+                // `!!(a)` is four characters longer than `a`.
+                let cost = boolean_cost(ast, left, 1) + boolean_cost(ast, right, 1) + parentheses;
+                if cost >= 4 {
+                    return None;
+                }
+                let span = node.span(ast);
+                Some(boolean_operands(ast, span, left, right, operator, 1))
             }
-            let (left, right, operator) = logical_operands(ast, skip_parentheses(ast, value))?;
-            let parentheses = if context.or_safe || operator == LogicalOperator::And {
-                0
-            } else {
-                2
-            };
-            // `!!(a)` is four characters longer than `a`.
-            let cost = boolean_cost(ast, left, 1) + boolean_cost(ast, right, 1) + parentheses;
-            if cost >= 4 {
-                return None;
+            ExprData::LogicalExpression(logical)
+                if !context.negated
+                    && logical.operator(ast) != LogicalOperator::NullishCoalescing =>
+            {
+                let operator = logical.operator(ast);
+                let (left, right) = (logical.left(ast), logical.right(ast));
+                // A `||` result needs parentheses in an operand of `&&` and of
+                // most other operators; only some truthiness positions are known to
+                // be safe. A value that is not a truthiness is rarely an operand.
+                let flipped = flip(operator);
+                let parentheses = if context.or_safe || flipped == LogicalOperator::And {
+                    0
+                } else {
+                    2
+                };
+                let cost =
+                    de_morgan_cost(ast, left, right, operator, truthy, None, None, 0) + parentheses;
+                // `!(a && b)` is three characters longer than `a && b`.
+                if cost >= 3 {
+                    return None;
+                }
+                let span = node.span(ast);
+                Some(de_morgan(ast, span, left, right, operator, truthy, 0))
             }
-            let span = node.span(ast);
-            return Some(boolean_operands(ast, span, left, right, operator, 1));
+            _ => None,
         }
-        if context.negated {
-            return None;
-        }
-        let (left, right, operator) = logical_operands(ast, argument)?;
-        // A `||` result needs parentheses in an operand of `&&` and of
-        // most other operators; only some truthiness positions are known to
-        // be safe. A value that is not a truthiness is rarely an operand.
-        let flipped = flip(operator);
-        let parentheses = if context.or_safe || flipped == LogicalOperator::And {
-            0
-        } else {
-            2
-        };
-        let cost = de_morgan_cost(ast, left, right, operator, truthy, None, None, 0) + parentheses;
-        // `!(a && b)` is three characters longer than `a && b`.
-        if cost >= 3 {
-            return None;
-        }
-        let span = node.span(ast);
-        Some(de_morgan(ast, span, left, right, operator, truthy, 0))
     }
 }
 
@@ -306,26 +325,58 @@ impl RemovedReads {
     }
 }
 
+/// Span either already loaded or fetched lazily from a `NodeId` only when a
+/// rewrite triggers.
+#[derive(Clone, Copy)]
+pub(super) enum LazySpan {
+    Known(Span),
+    Node(NodeId),
+}
+
+impl LazySpan {
+    #[inline]
+    pub(super) fn get(self, ast: &Ast<'_>) -> Span {
+        match self {
+            Self::Known(span) => span,
+            Self::Node(id) => ast.span(id),
+        }
+    }
+}
+
 impl Branches<'_> {
     /// Shortens `test ? consequent : alternate` with a constant branch,
     /// such as `a ? !1 : b` to `!a && b`, or with a branch that reads the
     /// test again, such as `a ? b : a` to `a && b`. With `truthy`, only the
     /// truthiness of the result is used.
-    pub(super) fn rewrite(
-        self,
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn rewrite_parts(
+        &self,
         ast: &mut Ast<'_>,
-        span: Span,
+        span: LazySpan,
         [test, consequent, alternate]: [Expr; 3],
+        (cons_inner, cons_data): (Expr, ExprData),
+        (alt_inner, alt_data): (Expr, ExprData),
         values: [Option<Value<'_>>; 2],
+        booleans: bool,
         truthy: bool,
     ) -> Option<Expr> {
-        if self.booleans
+        if booleans
+            && (values[0].is_some() || values[1].is_some())
             && let Some(expr) =
                 boolean_branch(ast, span, test, consequent, alternate, values, truthy)
         {
             return Some(expr);
         }
-        read_branch(ast, self, span, test, consequent, alternate)
+        read_branch(
+            ast,
+            self,
+            span,
+            test,
+            consequent,
+            alternate,
+            (cons_inner, cons_data),
+            (alt_inner, alt_data),
+        )
     }
 }
 
@@ -333,39 +384,79 @@ impl Branches<'_> {
 /// read `a` in `local_references`; the second read of `a` is removed, and it
 /// cannot throw or run code after the first one. Also rewrites
 /// `a ? b || c : c` as `a && b || c`.
+#[allow(clippy::too_many_arguments)]
 fn read_branch(
     ast: &mut Ast<'_>,
-    branches: Branches<'_>,
-    span: Span,
+    branches: &Branches<'_>,
+    span: LazySpan,
     test: Expr,
     consequent: Expr,
     alternate: Expr,
+    (cons_inner, cons_data): (Expr, ExprData),
+    (alt_inner, alt_data): (Expr, ExprData),
 ) -> Option<Expr> {
     // `a ? b || c : c` is `a && b || c`: `c` is read once, at the same
     // point, either way.
-    if let ExprData::LogicalExpression(logical) = ast.expr_data(skip_parentheses(ast, consequent))
+    if let ExprData::LogicalExpression(logical) = cons_data
+        && let ExprData::IdentifierReference(alt_ident) = alt_data
         && logical.operator(ast) == LogicalOperator::Or
-        && same_name(ast, logical.right(ast), alternate)
     {
-        let dropped = skip_parentheses(ast, logical.right(ast)).node_id();
-        if branches.local_references.contains(dropped) {
-            branches.removed_reads.borrow_mut().push(dropped);
+        let (rhs, rhs_data) = skip_parentheses_data(ast, logical.right(ast));
+        if let ExprData::IdentifierReference(rhs_ident) = rhs_data
+            && same_ident_name(ast, rhs_ident, alt_ident)
+        {
+            let dropped = rhs.node_id();
+            if branches.local_references.contains(dropped) {
+                branches.removed_reads.borrow_mut().push(dropped);
+            }
+            let left = logical.left(ast);
+            let span = span.get(ast);
+            let guarded = chain(ast, span, test, left, LogicalOperator::And);
+            return Some(chain(ast, span, guarded, alternate, LogicalOperator::Or));
         }
-        let left = logical.left(ast);
-        let guarded = chain(ast, span, test, left, LogicalOperator::And);
-        return Some(chain(ast, span, guarded, alternate, LogicalOperator::Or));
     }
+    let cons_ident = match cons_data {
+        ExprData::IdentifierReference(ident) => Some(ident),
+        _ => None,
+    };
+    let alt_ident = match alt_data {
+        ExprData::IdentifierReference(ident) => Some(ident),
+        _ => None,
+    };
+    if cons_ident.is_none() && alt_ident.is_none() {
+        return None;
+    }
+    let (test_inner, test_data) = skip_parentheses_data(ast, test);
+    let ExprData::IdentifierReference(test_ident) = test_data else {
+        return None;
+    };
     let local_references = branches.local_references;
-    let (operator, other, removed) = if same_read(ast, local_references, test, consequent) {
-        (LogicalOperator::Or, alternate, consequent)
-    } else if same_read(ast, local_references, test, alternate) {
-        (LogicalOperator::And, consequent, alternate)
+    if !local_references.contains(test_inner.node_id()) {
+        return None;
+    }
+    let (operator, other, removed) = if let Some(cons_ident) = cons_ident
+        && same_ident_name(ast, test_ident, cons_ident)
+        && local_references.contains(cons_inner.node_id())
+    {
+        (LogicalOperator::Or, alternate, cons_inner.node_id())
+    } else if let Some(alt_ident) = alt_ident
+        && same_ident_name(ast, test_ident, alt_ident)
+        && local_references.contains(alt_inner.node_id())
+    {
+        (LogicalOperator::And, consequent, alt_inner.node_id())
     } else {
         return None;
     };
-    let removed = skip_parentheses(ast, removed).node_id();
     branches.removed_reads.borrow_mut().push(removed);
-    Some(chain(ast, span, test, other, operator))
+    Some(chain(ast, span.get(ast), test, other, operator))
+}
+
+#[inline]
+fn same_ident_name(ast: &Ast<'_>, a: IdentifierReference, b: IdentifierReference) -> bool {
+    let a_name = a.name(ast);
+    let b_name = b.name(ast);
+    a_name == b_name
+        || (a_name.len() == b_name.len() && ast.get_utf8(a_name) == ast.get_utf8(b_name))
 }
 
 /// Whether `left` and `right` are reads of the same local binding.
@@ -375,12 +466,12 @@ pub(super) fn same_read(
     left: Expr,
     right: Expr,
 ) -> bool {
-    let left = skip_parentheses(ast, left);
-    let ExprData::IdentifierReference(a) = ast.expr_data(left) else {
+    let (left, left_data) = skip_parentheses_data(ast, left);
+    let ExprData::IdentifierReference(a) = left_data else {
         return false;
     };
-    let right = skip_parentheses(ast, right);
-    let ExprData::IdentifierReference(b) = ast.expr_data(right) else {
+    let (right, right_data) = skip_parentheses_data(ast, right);
+    let ExprData::IdentifierReference(b) = right_data else {
         return false;
     };
     let a_name = a.name(ast);
@@ -394,20 +485,6 @@ pub(super) fn same_read(
     a_name == b_name || ast.get_utf8(a_name) == ast.get_utf8(b_name)
 }
 
-/// Whether `left` and `right` are references to the same name.
-fn same_name(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
-    let ExprData::IdentifierReference(a) = ast.expr_data(skip_parentheses(ast, left)) else {
-        return false;
-    };
-    let ExprData::IdentifierReference(b) = ast.expr_data(skip_parentheses(ast, right)) else {
-        return false;
-    };
-    let a_name = a.name(ast);
-    let b_name = b.name(ast);
-    a_name == b_name
-        || (a_name.len() == b_name.len() && ast.get_utf8(a_name) == ast.get_utf8(b_name))
-}
-
 /// Rewrites `test ? consequent : alternate` with a constant branch as a
 /// logical expression, when that prints no longer. With `truthy`, only the
 /// truthiness of the result is used.
@@ -419,7 +496,7 @@ fn same_name(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
 /// the logical forms compress better.
 fn boolean_branch(
     ast: &mut Ast<'_>,
-    span: Span,
+    span: LazySpan,
     test: Expr,
     consequent: Expr,
     alternate: Expr,
@@ -461,7 +538,7 @@ fn boolean_branch(
     } else {
         test
     };
-    Some(chain(ast, span, test, other, when))
+    Some(chain(ast, span.get(ast), test, other, when))
 }
 
 /// Builds the shortest expression whose value is the boolean of `expr`:
@@ -550,13 +627,30 @@ pub(super) fn flip_unused_logical(
 /// and negating `test` adds.
 fn flip_cost(ast: &Ast<'_>, test: Expr, expr: Expr, operator: LogicalOperator) -> i32 {
     let other = flip(operator);
-    let mut cost = negation_cost(ast, test, true, Some(operator), Some(other), 0);
-    if let ExprData::LogicalExpression(logical) = ast.expr_data(skip_parentheses(ast, expr)) {
-        let inner = logical.operator(ast);
-        cost += 2 * i32::from(logical_parenthesized(inner, Some(other)))
-            - 2 * i32::from(logical_parenthesized(inner, Some(operator)));
+    let expr_delta = match skip_parentheses_data(ast, expr).1 {
+        ExprData::LogicalExpression(logical) => {
+            let inner = logical.operator(ast);
+            2 * i32::from(logical_parenthesized(inner, Some(other)))
+                - 2 * i32::from(logical_parenthesized(inner, Some(operator)))
+        }
+        _ => 0,
+    };
+    if expr_delta >= 0 {
+        match ast.expr_data(test) {
+            ExprData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::LogicalNot => {}
+            ExprData::LogicalExpression(_)
+            | ExprData::SequenceExpression(_)
+            | ExprData::ParenthesizedExpression(_) => {}
+            ExprData::BinaryExpression(binary)
+                if matches!(
+                    binary.operator(ast),
+                    BinaryOperator::LessThanOrEqual | BinaryOperator::GreaterThanOrEqual
+                ) => {}
+            _ => return 1,
+        }
     }
-    cost
+    negation_cost(ast, test, true, Some(operator), Some(other), 0) + expr_delta
 }
 
 /// Builds the shortest negation of `expr`. With `truthy`, only the
@@ -578,7 +672,8 @@ pub(super) fn negation_shortens(ast: &Ast<'_>, expr: Expr) -> bool {
             matches!(
                 binary.operator(ast),
                 BinaryOperator::LessThanOrEqual | BinaryOperator::GreaterThanOrEqual
-            ) && negation_cost(ast, expr, true, None, None, 0) < 0
+            ) && primitive_type(ast, binary.left(ast)) == Some(PrimitiveType::String)
+                && primitive_type(ast, binary.right(ast)) == Some(PrimitiveType::String)
         }
         _ => false,
     }
@@ -588,27 +683,40 @@ pub(super) fn negation_shortens(ast: &Ast<'_>, expr: Expr) -> bool {
 /// that is unused. The test is negated and the operator switched when that
 /// prints shorter, as in `a || b()` for `!a && b()`. The switch can change
 /// the truthiness of the result, so the value must be unused.
-pub(super) fn guard(ast: &mut Ast<'_>, span: Span, test: Expr, expr: Expr, when: bool) -> Expr {
-    let operator = if when {
+pub(super) fn guard(ast: &mut Ast<'_>, span: Span, mut test: Expr, expr: Expr, when: bool) -> Expr {
+    let mut operator = if when {
         LogicalOperator::And
     } else {
         LogicalOperator::Or
     };
-    let mut result = chain(ast, span, test, expr, operator);
-    // Reassociation can split the result at another operand, where the
-    // switch can shorten it again, as `flip_unused_logical` would see it.
-    // Each switch makes the result shorter, so this ends.
-    while let ExprData::LogicalExpression(logical) = ast.expr_data(result)
-        && let operator = logical.operator(ast)
-        && operator != LogicalOperator::NullishCoalescing
-        && let (test, expr) = (logical.left(ast), logical.right(ast))
-        && flip_cost(ast, test, expr, operator) < 0
-    {
-        let other = flip(operator);
-        let test = negate_in(ast, test, true, Some(operator), Some(other));
-        result = chain(ast, span, test, expr, other);
+    loop {
+        if let ExprData::LogicalExpression(inner) = ast.expr_data(expr)
+            && inner.operator(ast) == operator
+        {
+            let mut result = chain(ast, span, test, expr, operator);
+            // Reassociation can split the result at another operand, where the
+            // switch can shorten it again, as `flip_unused_logical` would see it.
+            // Each switch makes the result shorter, so this ends.
+            while let ExprData::LogicalExpression(logical) = ast.expr_data(result)
+                && let operator = logical.operator(ast)
+                && operator != LogicalOperator::NullishCoalescing
+                && let (test, expr) = (logical.left(ast), logical.right(ast))
+                && flip_cost(ast, test, expr, operator) < 0
+            {
+                let other = flip(operator);
+                let test = negate_in(ast, test, true, Some(operator), Some(other));
+                result = chain(ast, span, test, expr, other);
+            }
+            return result;
+        }
+        if flip_cost(ast, test, expr, operator) < 0 {
+            let other = flip(operator);
+            test = negate_in(ast, test, true, Some(operator), Some(other));
+            operator = other;
+        } else {
+            return Expr::LogicalExpression(ast.logical_expression(span, test, expr, operator));
+        }
     }
-    result
 }
 
 /// Builds the shortest negation of `expr`, which is an operand of the
@@ -644,16 +752,19 @@ fn build(
     depth: u32,
 ) -> Expr {
     let span = expr.span(ast);
-    let inner = skip_parentheses(ast, expr);
-    if let Some((left, right, operator)) = logical_operands(ast, inner) {
-        if de_morgan_cost(ast, left, right, operator, truthy, old, new, depth)
-            < wrap_cost(ast, inner, old)
+    let (_, data) = skip_parentheses_data(ast, expr);
+    match data {
+        ExprData::LogicalExpression(logical)
+            if logical.operator(ast) != LogicalOperator::NullishCoalescing =>
         {
-            return de_morgan(ast, span, left, right, operator, truthy, depth);
+            let operator = logical.operator(ast);
+            let (left, right) = (logical.left(ast), logical.right(ast));
+            let wrap = 3 - 2 * i32::from(logical_parenthesized(operator, old));
+            if de_morgan_cost(ast, left, right, operator, truthy, old, new, depth) < wrap {
+                return de_morgan(ast, span, left, right, operator, truthy, depth);
+            }
+            not(ast, span, expr)
         }
-        return not(ast, span, expr);
-    }
-    match ast.expr_data(inner) {
         ExprData::UnaryExpression(unary)
             if unary.operator(ast) == UnaryOperator::LogicalNot
                 && (truthy || is_boolean(ast, unary.argument(ast))) =>
@@ -709,11 +820,11 @@ fn negation_cost(
     new: Option<LogicalOperator>,
     depth: u32,
 ) -> i32 {
-    let expr = skip_parentheses(ast, expr);
-    match ast.expr_data(expr) {
+    let (_, data) = skip_parentheses_data(ast, expr);
+    match data {
         ExprData::LogicalExpression(logical) => {
             let operator = logical.operator(ast);
-            let wrap = 1 + 2 - 2 * i32::from(logical_parenthesized(operator, old));
+            let wrap = 3 - 2 * i32::from(logical_parenthesized(operator, old));
             if operator != LogicalOperator::NullishCoalescing {
                 return de_morgan_cost(
                     ast,
@@ -733,18 +844,35 @@ fn negation_cost(
             if unary.operator(ast) == UnaryOperator::LogicalNot
                 && (truthy || is_boolean(ast, unary.argument(ast))) =>
         {
-            let argument = unary.argument(ast);
-            -1 - 2 * i32::from(parenthesized_in_unary(ast, argument))
-                + 2 * i32::from(parenthesized_in(ast, argument, new))
+            let (_, arg_data) = skip_parentheses_data(ast, unary.argument(ast));
+            -1 - 2 * i32::from(parenthesized_in_unary_data(arg_data))
+                + 2 * i32::from(parenthesized_in_data(ast, arg_data, new))
         }
         // `a < b` negates to `a >= b` for strings, one character longer.
-        ExprData::BinaryExpression(binary) => {
-            if let Some(negated) = negated_comparison(ast, binary) {
-                negated.as_str().len() as i32 - binary.operator(ast).as_str().len() as i32
-            } else {
-                3
+        ExprData::BinaryExpression(binary) => match binary.operator(ast) {
+            BinaryOperator::Equal
+            | BinaryOperator::NotEqual
+            | BinaryOperator::StrictEqual
+            | BinaryOperator::StrictNotEqual => 0,
+            BinaryOperator::LessThan | BinaryOperator::GreaterThan => {
+                if is_typeof_undefined(ast, binary) {
+                    0
+                } else if primitive_type(ast, binary.left(ast)) == Some(PrimitiveType::String)
+                    && primitive_type(ast, binary.right(ast)) == Some(PrimitiveType::String)
+                {
+                    1
+                } else {
+                    3
+                }
             }
-        }
+            BinaryOperator::LessThanOrEqual | BinaryOperator::GreaterThanOrEqual
+                if primitive_type(ast, binary.left(ast)) == Some(PrimitiveType::String)
+                    && primitive_type(ast, binary.right(ast)) == Some(PrimitiveType::String) =>
+            {
+                -1
+            }
+            _ => 3,
+        },
         ExprData::SequenceExpression(sequence) => {
             let last = sequence.expressions(ast).iter().next_back().unwrap();
             let last = ast.get_node_in_sub_range(last);
@@ -785,15 +913,14 @@ fn de_morgan_cost(
         - 2 * i32::from(logical_parenthesized(operator, old))
 }
 
-/// The cost of `!expr`.
-fn wrap_cost(ast: &Ast<'_>, expr: Expr, old: Option<LogicalOperator>) -> i32 {
-    1 + 2 * i32::from(parenthesized_in_unary(ast, expr))
-        - 2 * i32::from(parenthesized_in(ast, expr, old))
-}
-
 /// The operands and operator of `a && b` or `a || b`.
 fn logical_operands(ast: &Ast<'_>, expr: Expr) -> Option<(Expr, Expr, LogicalOperator)> {
-    match ast.expr_data(expr) {
+    logical_operands_data(ast, ast.expr_data(expr))
+}
+
+#[inline]
+fn logical_operands_data(ast: &Ast<'_>, data: ExprData) -> Option<(Expr, Expr, LogicalOperator)> {
+    match data {
         ExprData::LogicalExpression(logical)
             if logical.operator(ast) != LogicalOperator::NullishCoalescing =>
         {
@@ -831,7 +958,15 @@ pub(super) fn parenthesized_in(ast: &Ast<'_>, expr: Expr, parent: Option<Logical
     if parent.is_none() {
         return false;
     }
-    match ast.expr_data(skip_parentheses(ast, expr)) {
+    parenthesized_in_data(ast, skip_parentheses_data(ast, expr).1, parent)
+}
+
+#[inline]
+fn parenthesized_in_data(ast: &Ast<'_>, data: ExprData, parent: Option<LogicalOperator>) -> bool {
+    if parent.is_none() {
+        return false;
+    }
+    match data {
         ExprData::LogicalExpression(logical) => {
             logical_parenthesized(logical.operator(ast), parent)
         }
@@ -848,7 +983,7 @@ pub(super) fn parenthesized_in(ast: &Ast<'_>, expr: Expr, parent: Option<Logical
 /// expression.
 pub(super) fn test_parenthesized(ast: &Ast<'_>, expr: Expr) -> bool {
     matches!(
-        ast.expr_data(skip_parentheses(ast, expr)),
+        skip_parentheses_data(ast, expr).1,
         ExprData::ConditionalExpression(_)
             | ExprData::AssignmentExpression(_)
             | ExprData::SequenceExpression(_)
@@ -859,8 +994,13 @@ pub(super) fn test_parenthesized(ast: &Ast<'_>, expr: Expr) -> bool {
 
 /// Whether `expr` needs parentheses as the operand of a unary operator.
 fn parenthesized_in_unary(ast: &Ast<'_>, expr: Expr) -> bool {
+    parenthesized_in_unary_data(skip_parentheses_data(ast, expr).1)
+}
+
+#[inline]
+fn parenthesized_in_unary_data(data: ExprData) -> bool {
     matches!(
-        ast.expr_data(skip_parentheses(ast, expr)),
+        data,
         ExprData::BinaryExpression(_)
             | ExprData::LogicalExpression(_)
             | ExprData::ConditionalExpression(_)

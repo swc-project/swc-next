@@ -12,15 +12,15 @@
 
 use swc_next_ecma_ast::{
     Argument, ArrayPattern, ArrowFunctionBody, ArrowFunctionBodyData, ArrowFunctionExpression,
-    AssignmentTarget, Ast, BindingIdentifier, BindingPattern, BindingPatternData, CallExpression,
-    Class, ClassElement, ClassElementData, Decl, Expr, ExprData, FormalParameterItem,
-    FormalParameterItemData, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
-    Function, GetSpan, IdentifierReference, MetaProperty, NodeId, NodeKindData, ObjectPattern,
-    ObjectProperty, ObjectPropertyKind, PropertyKey, PropertyKeyData, PropertyKind, Stmt, StmtData,
-    Super, ThisExpression, Visit, VisitWith,
+    AssignmentTarget, Ast, AstUtf8, BindingIdentifier, BindingPattern, BindingPatternData,
+    CallExpression, Class, ClassElement, ClassElementData, Decl, Expr, ExprData,
+    FormalParameterItem, FormalParameterItemData, FormalParameterPattern,
+    FormalParameterPatternData, FormalParameters, Function, GetSpan, IdentifierReference,
+    MetaProperty, NodeId, ObjectPattern, ObjectProperty, ObjectPropertyKind, PropertyKey,
+    PropertyKeyData, PropertyKind, Stmt, StmtData, Super, ThisExpression, Visit, VisitWith,
 };
 
-use super::{Compressor, value::skip_parentheses};
+use super::{Compressor, value::skip_parentheses_data};
 use crate::id_set::IdSet;
 
 /// Replaces a method of an object literal that only returns a value with an
@@ -204,20 +204,23 @@ impl<'a> Visit<'a> for FunctionContext<'a, '_> {
 
     #[inline]
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if !self.found
-            && matches!(
-                self.ast.get_utf8(node.name(self.ast)),
-                "arguments" | "await" | "yield"
-            )
-        {
-            self.found = true;
+        if !self.found {
+            let name = node.name(self.ast);
+            if matches!(name.len(), 5 | 9)
+                && matches!(self.ast.get_utf8(name), "arguments" | "await" | "yield")
+            {
+                self.found = true;
+            }
         }
     }
 
     #[inline]
     fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
-        if !self.found && matches!(self.ast.get_utf8(node.name(self.ast)), "await" | "yield") {
-            self.found = true;
+        if !self.found {
+            let name = node.name(self.ast);
+            if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
+                self.found = true;
+            }
         }
     }
 }
@@ -238,6 +241,76 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
 
     fn ast(&self) -> &Ast<'a> {
         self.ast
+    }
+
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_decl(&mut self, node: Decl) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_binding_pattern(&mut self, node: BindingPattern) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_property_key(&mut self, node: PropertyKey) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_argument(&mut self, node: Argument) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_object_property_kind(&mut self, node: ObjectPropertyKind) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_formal_parameter_item(&mut self, node: FormalParameterItem) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_class_element(&mut self, node: ClassElement) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
     }
 
     fn visit_function(&mut self, node: Function) {
@@ -261,15 +334,24 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
         let ast = self.ast;
         for id in node.decorators(ast).iter() {
             ast.get_node_in_sub_range(id).visit_with(self);
+            if self.found {
+                return;
+            }
         }
         if let Some(super_class) = node.super_class(ast) {
             super_class.visit_with(self);
+            if self.found {
+                return;
+            }
         }
         for id in node.body(ast).body(ast).iter() {
             match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method) => {
                     for id in method.decorators(ast).iter() {
                         ast.get_node_in_sub_range(id).visit_with(self);
+                        if self.found {
+                            return;
+                        }
                     }
                     if method.computed(ast) {
                         method.key(ast).visit_with(self);
@@ -278,6 +360,9 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
                 ClassElementData::PropertyDefinition(property) => {
                     for id in property.decorators(ast).iter() {
                         ast.get_node_in_sub_range(id).visit_with(self);
+                        if self.found {
+                            return;
+                        }
                     }
                     if property.computed(ast) {
                         property.key(ast).visit_with(self);
@@ -287,31 +372,59 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
                 | ClassElementData::TsMethodDefinition(_)
                 | ClassElementData::TsIndexSignature(_) => {}
             }
+            if self.found {
+                return;
+            }
         }
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
+    #[inline]
+    fn visit_this_expression(&mut self, _node: ThisExpression) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_super(&mut self, _node: Super) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_meta_property(&mut self, _node: MetaProperty) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_call_expression(&mut self, node: CallExpression) {
         if self.found {
             return;
         }
-        self.found = match node {
-            NodeKindData::ThisExpression(_)
-            | NodeKindData::Super(_)
-            | NodeKindData::MetaProperty(_) => true,
-            NodeKindData::CallExpression(call) => {
-                crate::dynamic::direct_eval(self.ast, call).is_some()
+        if crate::dynamic::direct_eval(self.ast, node).is_some() {
+            self.found = true;
+            return;
+        }
+        node.visit_children_with(self);
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        if !self.found {
+            let name = node.name(self.ast);
+            if matches!(name.len(), 5 | 9)
+                && matches!(self.ast.get_utf8(name), "arguments" | "await" | "yield")
+            {
+                self.found = true;
             }
-            NodeKindData::IdentifierReference(reference) => {
-                matches!(
-                    self.ast.get_utf8(reference.name(self.ast)),
-                    "arguments" | "await" | "yield"
-                )
+        }
+    }
+
+    #[inline]
+    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
+        if !self.found {
+            let name = node.name(self.ast);
+            if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
+                self.found = true;
             }
-            NodeKindData::BindingIdentifier(binding) => {
-                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
-            }
-            _ => false,
-        };
+        }
     }
 }
 
@@ -320,10 +433,14 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
 fn has_duplicate_params(ast: &Ast<'_>, params: FormalParameters) -> bool {
     let items = params.items(ast);
     let rest = params.rest(ast);
-    if rest.is_none()
-        && items.len() <= 1
-        && items.get_node(ast, 0).is_none_or(|item| {
-            matches!(
+    if rest.is_none() {
+        let len = items.len();
+        if len == 0 {
+            return false;
+        }
+        if len == 1
+            && let Some(item) = items.get_node(ast, 0)
+            && matches!(
                 ast.formal_parameter_item_data(item),
                 FormalParameterItemData::FormalParameter(param)
                     if matches!(
@@ -331,11 +448,32 @@ fn has_duplicate_params(ast: &Ast<'_>, params: FormalParameters) -> bool {
                         FormalParameterPatternData::BindingIdentifier(_)
                     )
             )
-        })
-    {
-        return false;
+        {
+            return false;
+        }
+        if len == 2
+            && let (Some(a), Some(b)) = (items.get_node(ast, 0), items.get_node(ast, 1))
+            && let (
+                FormalParameterItemData::FormalParameter(pa),
+                FormalParameterItemData::FormalParameter(pb),
+            ) = (
+                ast.formal_parameter_item_data(a),
+                ast.formal_parameter_item_data(b),
+            )
+            && let (
+                FormalParameterPatternData::BindingIdentifier(ba),
+                FormalParameterPatternData::BindingIdentifier(bb),
+            ) = (
+                ast.formal_parameter_pattern_data(pa.pattern(ast)),
+                ast.formal_parameter_pattern_data(pb.pattern(ast)),
+            )
+        {
+            let na = ba.name(ast);
+            let nb = bb.name(ast);
+            return na == nb || (na.len() == nb.len() && ast.get_utf8(na) == ast.get_utf8(nb));
+        }
     }
-    let mut names = Vec::new();
+    let mut names = ParamNames::new(ast.empty_utf8());
     for id in items.iter() {
         if let FormalParameterItemData::FormalParameter(param) =
             ast.formal_parameter_item_data(ast.get_node_in_sub_range(id))
@@ -352,22 +490,59 @@ fn has_duplicate_params(ast: &Ast<'_>, params: FormalParameters) -> bool {
     false
 }
 
-fn push_unique_name<'a>(name: &'a str, names: &mut Vec<&'a str>) -> bool {
-    if names.contains(&name) {
-        return true;
-    }
-    names.push(name);
-    false
+struct ParamNames {
+    inline: [AstUtf8; 8],
+    len: usize,
+    spill: Vec<AstUtf8>,
 }
 
-fn collect_formal_param_names<'a>(
-    ast: &Ast<'a>,
+impl ParamNames {
+    #[inline]
+    fn new(empty: AstUtf8) -> Self {
+        Self {
+            inline: [empty; 8],
+            len: 0,
+            spill: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, ast: &Ast<'_>, id: AstUtf8) -> bool {
+        let slice = if self.spill.is_empty() {
+            &self.inline[..self.len]
+        } else {
+            &self.spill
+        };
+        let len = id.len();
+        for &existing in slice {
+            if existing == id
+                || (existing.len() == len && ast.get_utf8(existing) == ast.get_utf8(id))
+            {
+                return true;
+            }
+        }
+        if self.spill.is_empty() {
+            if self.len < self.inline.len() {
+                self.inline[self.len] = id;
+                self.len += 1;
+                return false;
+            }
+            self.spill.reserve(16);
+            self.spill.extend_from_slice(&self.inline);
+        }
+        self.spill.push(id);
+        false
+    }
+}
+
+fn collect_formal_param_names(
+    ast: &Ast<'_>,
     pattern: FormalParameterPattern,
-    names: &mut Vec<&'a str>,
+    names: &mut ParamNames,
 ) -> bool {
     match ast.formal_parameter_pattern_data(pattern) {
         FormalParameterPatternData::BindingIdentifier(binding) => {
-            push_unique_name(ast.get_utf8(binding.name(ast)), names)
+            names.push(ast, binding.name(ast))
         }
         FormalParameterPatternData::ArrayPattern(pattern) => {
             collect_array_pattern_names(ast, pattern, names)
@@ -378,15 +553,13 @@ fn collect_formal_param_names<'a>(
     }
 }
 
-fn collect_binding_pattern_names<'a>(
-    ast: &Ast<'a>,
+fn collect_binding_pattern_names(
+    ast: &Ast<'_>,
     pattern: BindingPattern,
-    names: &mut Vec<&'a str>,
+    names: &mut ParamNames,
 ) -> bool {
     match ast.binding_pattern_data(pattern) {
-        BindingPatternData::BindingIdentifier(binding) => {
-            push_unique_name(ast.get_utf8(binding.name(ast)), names)
-        }
+        BindingPatternData::BindingIdentifier(binding) => names.push(ast, binding.name(ast)),
         BindingPatternData::AssignmentPattern(pattern) => {
             collect_binding_pattern_names(ast, pattern.left(ast), names)
         }
@@ -403,10 +576,10 @@ fn collect_binding_pattern_names<'a>(
     }
 }
 
-fn collect_array_pattern_names<'a>(
-    ast: &Ast<'a>,
+fn collect_array_pattern_names(
+    ast: &Ast<'_>,
     pattern: ArrayPattern,
-    names: &mut Vec<&'a str>,
+    names: &mut ParamNames,
 ) -> bool {
     for id in pattern.elements(ast).iter() {
         if let Some(element) = ast.get_node_in_sub_range(id)
@@ -423,10 +596,10 @@ fn collect_array_pattern_names<'a>(
     false
 }
 
-fn collect_object_pattern_names<'a>(
-    ast: &Ast<'a>,
+fn collect_object_pattern_names(
+    ast: &Ast<'_>,
     pattern: ObjectPattern,
-    names: &mut Vec<&'a str>,
+    names: &mut ParamNames,
 ) -> bool {
     for id in pattern.properties(ast).iter() {
         let property = ast.get_node_in_sub_range(id);
@@ -474,9 +647,14 @@ impl Compressor {
     /// syntax when its body does not depend on `this`, `arguments`, `super`,
     /// `new.target`, direct `eval`, `await`/`yield` names, or duplicate
     /// parameter names (`#1349`).
-    pub(super) fn iife_to_arrow(&mut self, ast: &mut Ast<'_>, call: CallExpression) {
-        let callee = skip_parentheses(ast, call.callee(ast));
-        let ExprData::Function(function) = ast.expr_data(callee) else {
+    pub(super) fn iife_to_arrow(
+        &mut self,
+        ast: &mut Ast<'_>,
+        call: CallExpression,
+        known_clean: bool,
+    ) {
+        let (_, callee_data) = skip_parentheses_data(ast, call.callee(ast));
+        let ExprData::Function(function) = callee_data else {
             return;
         };
         if function.id(ast).is_some()
@@ -489,15 +667,28 @@ impl Compressor {
         if has_duplicate_params(ast, params) {
             return;
         }
-        let mut finder = ArrowContext {
-            ast,
-            root: function.node_id(),
-            converted_arrows: &self.converted_arrows,
-            found: false,
-        };
-        function.visit_with(&mut finder);
-        if finder.found {
-            return;
+        if known_clean {
+            debug_assert!({
+                let mut finder = ArrowContext {
+                    ast,
+                    root: function.node_id(),
+                    converted_arrows: &self.converted_arrows,
+                    found: false,
+                };
+                function.visit_with(&mut finder);
+                !finder.found
+            });
+        } else {
+            let mut finder = ArrowContext {
+                ast,
+                root: function.node_id(),
+                converted_arrows: &self.converted_arrows,
+                found: false,
+            };
+            function.visit_with(&mut finder);
+            if finder.found {
+                return;
+            }
         }
         let span = function.span(ast);
         let r#async = function.r#async(ast);
@@ -642,5 +833,32 @@ mod tests {
             out,
             "function f(c){return c?{m:function(){return this.a}}:null}"
         );
+
+        let out = minify_stable(
+            "function f(v){function g(x){try{return()=>this.a+x}catch(e){return e}}return g(v)}",
+            &opts,
+        );
+        assert!(out.contains("function(x)"));
+
+        let out = minify_stable(
+            "function f(v){function g(x){try{return read(this,x)}catch(e){return e}}return g(v)}",
+            &opts,
+        );
+        assert!(out.contains("function(x)"));
+
+        let out = minify_stable(
+            "function f(v){function g(x){try{return read(x)}catch(e){return e}}return g(v)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(v){return(x=>{try{return read(x)}catch(e){return e}})(v)}"
+        );
+
+        let out = minify_stable(
+            "function f(o){return function(){try{for(var arguments in o)use(arguments)}catch(e){return e}}()}",
+            &opts,
+        );
+        assert!(out.contains("function()"));
     }
 }
