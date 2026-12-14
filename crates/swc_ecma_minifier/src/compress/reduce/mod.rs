@@ -24,6 +24,7 @@ mod dead_code;
 mod declarations;
 mod eval;
 mod inline;
+mod pure_calls;
 mod records;
 mod scan;
 mod trim;
@@ -172,6 +173,9 @@ pub(super) struct Reduction {
     pub(super) alias_removed_refs: IdSet<ReferenceId>,
     /// Reads of lexical function bindings that cannot run before initialization.
     initialized_function_reads: IdSet<NodeId>,
+    /// Lazily computed initialization end position of local functions that
+    /// only return values without side effects, by symbol; see `is_pure_call`.
+    pure_callees: RefCell<FxHashMap<SymbolId, Option<u32>>>,
     /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
     /// Assignments by target reference, including the receiver of a dead property write.
