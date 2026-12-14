@@ -52,7 +52,7 @@ pub(super) use self::{
 };
 use self::{
     declarations::Write,
-    eval::InlinableFn,
+    eval::ConstantCallsState,
     inline::{DormantWrittenInline, InlineCandidate},
     records::RecordCandidate,
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
@@ -112,9 +112,9 @@ pub(super) struct Reduction {
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
     pub(super) functions: IdSet<NodeId>,
-    /// Lazily computed eligibility of local function declarations for
-    /// `call_constant` / `call_may_become_constant`, by symbol.
-    inlinable_functions: RefCell<FxHashMap<SymbolId, InlinableFn>>,
+    /// Lazily computed call-constant index (eligible local function
+    /// declarations and `CallExpression` nodes that may fold to constants).
+    constant_calls: RefCell<ConstantCallsState>,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,
@@ -622,6 +622,9 @@ impl Reduction {
             let new_removed = reduction.removed_count > removed_before;
             if !new_removed && (!options.dead_code || !new_inlined) {
                 break;
+            }
+            if options.reduce_vars && new_inlined && !reduction.recheck_extents.is_empty() {
+                reduction.recollect_inline_candidates_in_extents(ast, context, declarations);
             }
             let removed = reduction.removed_count;
             reduction.reduce_with(
