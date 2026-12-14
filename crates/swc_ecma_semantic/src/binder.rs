@@ -381,8 +381,8 @@ swc_next_allocator::multi_index_vec! {
     /// (such as the minifier) only inspect `(node, symbol, scope, flags)` and never
     /// read `name`. Keeping `data` in a dense 16-byte-aligned array cuts cache
     /// traffic by one-third and avoids cache-line splits on 64-byte cache lines,
-    /// while `name` remains available on demand via [`crate::Semantic::reference_name`]
-    /// and [`crate::ScopeModel::reference_name`].
+    /// while `name` remains available on demand via [`crate::Semantic::reference_names`]
+    /// and [`crate::ScopeModel::reference_names`].
     pub(crate) struct ReferenceTable<'a, ReferenceId> {
         pub(crate) data => data_mut => data_unchecked => data_mut_unchecked: Reference,
         pub(crate) name => name_mut => name_unchecked => name_mut_unchecked: AstUtf8,
@@ -424,8 +424,8 @@ impl std::ops::IndexMut<ReferenceId> for ReferenceTable<'_> {
 /// names, not references.
 ///
 /// The referenced identifier spelling is stored separately in a cold array and
-/// queried via [`crate::Semantic::reference_name`] or
-/// [`crate::ScopeModel::reference_name`].
+/// queried via [`crate::Semantic::reference_names`] or
+/// [`crate::ScopeModel::reference_names`].
 ///
 /// ## Example
 /// ```ts

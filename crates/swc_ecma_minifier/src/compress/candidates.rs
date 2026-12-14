@@ -870,7 +870,7 @@ impl Candidates {
                     }
                 }
                 NameResolution::Unresolved => {
-                    let ref_name = semantic.reference_name(entry.id);
+                    let ref_name = semantic.reference_names()[entry.id];
                     let name_len = ref_name.len() as usize;
                     if !has_defines && !(3..=17).contains(&name_len) {
                         continue;
@@ -941,7 +941,7 @@ impl Candidates {
                 }
                 NameResolution::Uncertain { .. } => {
                     if find_arguments {
-                        let ref_name = semantic.reference_name(entry.id);
+                        let ref_name = semantic.reference_names()[entry.id];
                         if ref_name.len() == 9 && ast.get_utf8(ref_name) == "arguments" {
                             has_own_arguments |= add_own_arguments(
                                 ast,
@@ -1437,7 +1437,7 @@ impl Candidates {
                 if !reference.flags.is_read_only() {
                     continue;
                 }
-                let name = ast.get_utf8(semantic.reference_name(entry.id));
+                let name = ast.get_utf8(semantic.reference_names()[entry.id]);
                 if !options
                     .pure_funcs
                     .iter()

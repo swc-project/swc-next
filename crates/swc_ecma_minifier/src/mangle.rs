@@ -446,7 +446,7 @@ impl<'a> Reserved<'a> {
                 .collect();
             for entry in semantic.iter_references() {
                 if entry.reference.symbol.is_none() {
-                    let name = semantic.reference_name(entry.id);
+                    let name = semantic.reference_names()[entry.id];
                     if name.len() >= 4 {
                         set.insert(ast.get_utf8(name).as_bytes());
                     }
@@ -1364,7 +1364,7 @@ fn assign_single_scope_slots_u16(
     for entry in semantic.iter_references() {
         let reference = entry.reference;
         let Some(symbol) = reference.symbol else {
-            let name = semantic.reference_name(entry.id);
+            let name = semantic.reference_names()[entry.id];
             if name.len() <= 3 {
                 reserved.insert_short(ast.get_utf8(name).as_bytes());
             }
@@ -1565,7 +1565,7 @@ fn mark_and_assign_slots_u16(
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             let Some(symbol) = reference.symbol else {
-                let name = semantic.reference_name(entry.id);
+                let name = semantic.reference_names()[entry.id];
                 if name.len() <= 3 {
                     reserved.insert_short(ast.get_utf8(name).as_bytes());
                 }
@@ -2006,7 +2006,7 @@ fn collect_and_assign_u32(
     for entry in semantic.iter_references() {
         let reference = entry.reference;
         let Some(symbol) = reference.symbol else {
-            let name = semantic.reference_name(entry.id);
+            let name = semantic.reference_names()[entry.id];
             if name.len() <= 3 {
                 reserved.insert_short(ast.get_utf8(name).as_bytes());
             }
@@ -2461,7 +2461,7 @@ fn scan_references_chunked_u16(
     for entry in semantic.iter_references() {
         let reference = entry.reference;
         let Some(symbol) = reference.symbol else {
-            let name = semantic.reference_name(entry.id);
+            let name = semantic.reference_names()[entry.id];
             if name.len() <= 3 {
                 insert_short_utf8_cold(ast, name, reserved);
             }

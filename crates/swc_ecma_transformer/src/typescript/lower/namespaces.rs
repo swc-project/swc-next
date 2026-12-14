@@ -515,7 +515,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             self.ast_ref(),
             self.semantic,
             self.ast_ref()
-                .get_utf8(self.semantic.reference_name(reference_id))
+                .get_utf8(self.semantic.reference_names()[reference_id])
                 .as_bytes(),
             symbol,
         )

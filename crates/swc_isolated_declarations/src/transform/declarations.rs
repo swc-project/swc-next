@@ -384,10 +384,11 @@ impl<'ast> Transformer<'_, 'ast> {
                 .semantic
                 .iter_symbols()
                 .map(|entry| ast.get_wtf8(entry.symbol.name).as_bytes());
-            let references = self.semantic.iter_references().map(|entry| {
-                ast.get_utf8(self.semantic.reference_name(entry.id))
-                    .as_bytes()
-            });
+            let references = self
+                .semantic
+                .reference_names()
+                .iter()
+                .map(|&name| ast.get_utf8(name).as_bytes());
             symbols
                 .chain(references)
                 .filter(|name| name.starts_with(b"_default"))

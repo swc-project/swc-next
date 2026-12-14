@@ -5,7 +5,10 @@
 //! Index mutations take semantic records and identifiers, not an AST. Transforms
 //! read syntax and coordinate subtree edits through TransformCtx.
 
-use swc_next_allocator::vec::{ArenaIndexVec, ArenaVec};
+use swc_next_allocator::{
+    IndexSlice,
+    vec::{ArenaIndexVec, ArenaVec},
+};
 use swc_next_ecma_ast::{AstUtf8, NodeId, ReferenceId, ScopeId, SymbolId};
 
 use crate::{
@@ -92,10 +95,10 @@ impl<'a> ScopeModel<'a> {
         self.references[id]
     }
 
-    /// The identifier spelling of the reference with the given id.
+    /// The identifier spellings of all references, indexed by [`ReferenceId`].
     #[inline]
-    pub fn reference_name(&self, id: ReferenceId) -> AstUtf8 {
-        *self.references.name(id)
+    pub fn reference_names(&self) -> &IndexSlice<ReferenceId, [AstUtf8]> {
+        IndexSlice::new(self.references.as_slices().1)
     }
 
     /// The declaration with the given id.

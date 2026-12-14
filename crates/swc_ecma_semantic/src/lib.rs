@@ -229,10 +229,10 @@ impl<'a> Semantic<'a> {
         self.references[id]
     }
 
-    /// The identifier spelling of the reference with the given id.
+    /// The identifier spellings of all references, indexed by [`ReferenceId`].
     #[inline]
-    pub fn reference_name(&self, id: ReferenceId) -> AstUtf8 {
-        *self.references.name(id)
+    pub fn reference_names(&self) -> &IndexSlice<ReferenceId, [AstUtf8]> {
+        IndexSlice::new(self.references.as_slices().1)
     }
 
     /// The declaration with the given id.
@@ -414,7 +414,7 @@ impl<'a> Semantic<'a> {
         id: ReferenceId,
     ) -> impl Iterator<Item = NameResolution> + 's {
         let reference = self.reference(id);
-        let name = ast.get_utf8(self.reference_name(id)).as_bytes();
+        let name = ast.get_utf8(self.reference_names()[id]).as_bytes();
         let member_values = self
             .ts_members
             .as_deref()

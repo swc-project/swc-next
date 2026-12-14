@@ -70,7 +70,7 @@ fn uses(
     let mut access = Vec::new();
     for entry in semantic
         .iter_references()
-        .filter(|r| ast.get_utf8(semantic.reference_name(r.id)) == name)
+        .filter(|r| ast.get_utf8(semantic.reference_names()[r.id]) == name)
     {
         let reference = entry.reference;
         assert_eq!(reference.resolution(), NameResolution::Resolved(target));
