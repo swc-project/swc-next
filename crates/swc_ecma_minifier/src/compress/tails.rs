@@ -443,10 +443,11 @@ impl Compressor {
         let span = statement.span(ast);
         match ast.kind_data(statement.node_id()) {
             _ if jump.is(ast, statement) => Some(ast.stmt_empty_statement(span)),
-            NodeKindData::ReturnStatement(_)
+            NodeKindData::ReturnStatement(ret)
                 if jump == Jump::Return
                     && !self.async_generator()
-                    && let Some(expr) = return_void_expr(ast, statement) =>
+                    && let Some(arg) = ret.argument(ast)
+                    && let Some(expr) = strip_trailing_void(ast, arg) =>
             {
                 let stmt = ast.stmt_expression_statement(span, expr);
                 Some(if self.options.side_effects || self.options.negate_iife {
@@ -596,7 +597,7 @@ impl Compressor {
     /// Appends the statements of `list` to `statements`, with the
     /// statements of blocks that the list would merge in their place. An
     /// `if` statement with a branch that always jumps is split in two; see
-    /// `statements::split_jump_else`.
+    /// `statements::split_jump_else_if`.
     ///
     /// Empty statements, such as removed declarations, and `var` statements
     /// without initializers that the list would remove are removed here, so
@@ -631,7 +632,8 @@ impl Compressor {
             NodeKindData::IfStatement(branch)
                 if self.options.conditionals
                     && branch.alternate(ast).is_some()
-                    && let Some((first, rest)) = statements::split_jump_else(ast, statement) =>
+                    && let Some((first, rest)) =
+                        statements::split_jump_else_if(ast, statement, branch) =>
             {
                 statements.push(first);
                 self.flatten_statement(ast, rest, statements);
@@ -639,7 +641,7 @@ impl Compressor {
             }
             NodeKindData::EmptyStatement(_) if self.options.blocks => true,
             NodeKindData::VariableDeclaration(declaration)
-                if self.hoist_uninitialized_var(ast, declaration) =>
+                if self.hoist_uninitialized_decl(ast, declaration) =>
             {
                 true
             }

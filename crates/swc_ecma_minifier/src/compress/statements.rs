@@ -267,6 +267,7 @@ impl StatementList {
         }
     }
 
+    #[inline]
     fn push_declaration(
         &mut self,
         ast: &Ast<'_>,
@@ -376,7 +377,7 @@ impl StatementList {
             NodeKindData::IfStatement(branch)
                 if options.conditionals
                     && branch.alternate(ast).is_some()
-                    && let Some((first, rest)) = split_jump_else(ast, statement) =>
+                    && let Some((first, rest)) = split_jump_else_if(ast, statement, branch) =>
             {
                 self.push_split_if(ast, options, branches, first, rest);
             }
@@ -391,7 +392,7 @@ impl StatementList {
                     self.hoist_for_declaration(ast, options, for_statement);
                 }
                 if self.expression_run.is_some() {
-                    self.absorb_expressions(ast, options, statement);
+                    self.absorb_expressions(ast, options, data);
                 }
                 if self.declaration_run.is_some() {
                     if let NodeKindData::ForStatement(for_statement) = data {
@@ -521,10 +522,13 @@ impl StatementList {
     #[cold]
     #[inline(never)]
     fn resolve_declarations(&mut self, ast: &mut Ast<'_>, options: &CompressOptions) {
+        if !self.hoist_vars || !options.hoist_vars {
+            return;
+        }
         let Some((first, declaration)) = self.declaration_run else {
             return;
         };
-        if !self.hoist_vars || declaration.kind(ast) != VariableKind::Var {
+        if declaration.kind(ast) != VariableKind::Var {
             return;
         }
         if self.var_target == Some(declaration) {
@@ -647,9 +651,8 @@ impl StatementList {
         &mut self,
         ast: &mut Ast<'_>,
         options: &CompressOptions,
-        statement: Stmt,
+        data: NodeKindData,
     ) {
-        let data = ast.kind_data(statement.node_id());
         // The expression the run joins, or `None` for an empty `for`
         // initializer.
         let target = match data {
@@ -993,10 +996,11 @@ pub(super) fn ends_in_open_if(ast: &Ast<'_>, statement: Stmt) -> bool {
 /// A branch that declares a name stays in the `if` statement: a lexical
 /// declaration would change its scope, and a `var` declaration directly in
 /// a function body can be inlined, which only a repeated pass would do.
-pub(super) fn split_jump_else(ast: &mut Ast<'_>, statement: Stmt) -> Option<(Stmt, Stmt)> {
-    let NodeKindData::IfStatement(branch) = ast.kind_data(statement.node_id()) else {
-        return None;
-    };
+pub(super) fn split_jump_else_if(
+    ast: &mut Ast<'_>,
+    statement: Stmt,
+    branch: IfStatement,
+) -> Option<(Stmt, Stmt)> {
     let alternate = branch.alternate(ast)?;
     let consequent = branch.consequent(ast);
     let span = statement.span(ast);

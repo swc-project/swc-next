@@ -72,6 +72,10 @@ pub(super) fn hoistable(
 ) -> bool {
     let mut cost = 0;
     for declarator in declarators {
+        let has_init = declarator.init(ast).is_some();
+        if has_init && !assignments {
+            return false;
+        }
         let BindingPatternData::BindingIdentifier(binding) =
             ast.binding_pattern_data(declarator.id(ast))
         else {
@@ -82,10 +86,7 @@ pub(super) fn hoistable(
         if matches!(name, b"arguments" | b"eval") {
             return false;
         }
-        if declarator.init(ast).is_some() {
-            if !assignments {
-                return false;
-            }
+        if has_init {
             cost += 1 + name.len();
         }
     }
