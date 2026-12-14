@@ -65,8 +65,11 @@ fn descriptor(
 ) -> [u32; DESCRIPTOR_WORDS] {
     let mut words = [0; DESCRIPTOR_WORDS];
     words[..2].copy_from_slice(&[root, flags]);
-    for (pair, (offset, len)) in words[2..].chunks_exact_mut(2).zip(tables) {
-        pair.copy_from_slice(&[offset, len]);
+    let (ranges, []) = words[2..].as_chunks_mut::<2>() else {
+        unreachable!();
+    };
+    for (range, (offset, len)) in ranges.iter_mut().zip(tables) {
+        *range = [offset, len];
     }
     words
 }
@@ -94,8 +97,13 @@ unsafe extern "C" fn swc_ast_reserve(
         OwnedAllocator::new()
     } else {
         // SAFETY: The host transfers ownership of the previous AST.
-        let OwnedAst { ctx, mut allocator } = *unsafe { Box::from_raw(previous as *mut OwnedAst) };
-        drop(ctx);
+        let mut allocator = {
+            let OwnedAst {
+                ctx: _ctx,
+                allocator,
+            } = *unsafe { Box::from_raw(previous as *mut OwnedAst) };
+            allocator
+        };
         allocator.reset();
         allocator
     };

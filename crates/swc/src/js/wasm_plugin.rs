@@ -179,13 +179,15 @@ impl WasmPlugin {
     }
 }
 
+type ReserveAstParams = (u32, u32, u32, u32, u32, u32, u32);
+
 struct PluginInstance {
     store: Store<()>,
     memory: Memory,
     // Both handles refer to allocations in this store's linear memory.
     descriptor: u32,
     previous_ast: Option<u32>,
-    reserve: TypedFunc<(u32, u32, u32, u32, u32, u32, u32), u32>,
+    reserve: TypedFunc<ReserveAstParams, u32>,
     init_from_input_tables: TypedFunc<(u32, u32, u32), u32>,
     transform: TypedFunc<u32, u32>,
     write_result_descriptor: TypedFunc<(u32, u32), ()>,

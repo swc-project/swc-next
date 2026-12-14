@@ -279,7 +279,7 @@ fn generate_build_function_for_enum(
                 let args = generate_fn_args(ast_struct);
                 let constructor = safe_ident(&ast_struct.name.to_case(Case::Snake));
                 let body = recursive_context.constructor.iter().rev().fold(
-                    quote!( self.#constructor(span, #args).into() ),
+                    quote!( self.#constructor(span, #args) ),
                     |acc, constructor| quote!(#constructor(#acc)),
                 );
 
