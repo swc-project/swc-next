@@ -52,7 +52,8 @@ macro_rules! wasm_node {
     };
 }
 
-include!("../generated/wasm_accessors.rs");
+#[path = "../generated/wasm_accessors.rs"]
+mod ast_accessors;
 
 #[link(wasm_import_module = "swc_ast_v1")]
 unsafe extern "C" {

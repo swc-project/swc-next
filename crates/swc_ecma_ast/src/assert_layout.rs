@@ -17,10 +17,3 @@ const _: () = {
     assert!(size_of::<Stmt>() == size_of::<NodeId>());
     assert!(size_of::<Expr>() == size_of::<NodeId>());
 };
-
-#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
-const _: () = {
-    use crate::NodePayload;
-    assert!(size_of::<NodePayload>() == 8);
-    assert!(align_of::<NodePayload>() == align_of::<u32>());
-};

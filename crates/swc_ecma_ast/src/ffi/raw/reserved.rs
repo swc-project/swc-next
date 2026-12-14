@@ -6,7 +6,9 @@ use swc_next_allocator::{
 };
 
 use super::Tables;
-use crate::{Ast, Comment, ExtraDataUnit, NodeId, NodeKind, NodePayload, Span};
+use crate::{
+    Ast, Comment, ExtraDataUnit, NodeId, NodeKind, Span, native::ast_payload::NodePayload,
+};
 
 struct ReservedTable {
     ptr: NonNull<u8>,

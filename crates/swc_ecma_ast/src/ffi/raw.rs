@@ -9,7 +9,8 @@ use std::{mem::size_of, ptr::NonNull, slice};
 use swc_next_allocator::vec::{ArenaIndexVec, ArenaVec};
 
 use crate::{
-    Ast, Comment, ExtraDataId, ExtraDataUnit, NodeData, NodeId, NodeKind, NodePayload, Span,
+    Ast, Comment, ExtraDataId, ExtraDataUnit, NodeId, NodeKind, Span,
+    native::{NodeData, ast_payload::NodePayload},
 };
 
 /// The native columns, excluding the separately borrowed source text.

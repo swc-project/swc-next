@@ -48,9 +48,10 @@ use {
     swc_next_allocator::vec::{ArenaIndexVec, ArenaVec},
 };
 
+use crate::native::ast_payload::{NodePayload, swap_payload_endian};
 use crate::{
     Ast, AstCtx, Comment, CommentKind, CommentPosition, Diagnostic, ExtraDataUnit, Lang, NodeId,
-    NodeKind, NodePayload, SourceType, Span,
+    NodeKind, SourceType, Span,
 };
 
 const HEADER_SIZE: usize = 40;
@@ -256,7 +257,7 @@ pub unsafe fn serialize_into_ptr(
                 .unwrap();
             // SAFETY: The AST node table contains `node_count` initialized kinds.
             let kind = unsafe { *tree.nodes.kind.as_ptr().add(index) };
-            crate::generated::ast_payload::swap_payload_endian(&mut payload, kind);
+            swap_payload_endian(&mut payload, kind);
             unsafe { write_ptr(dst, &mut pos, &payload) };
         }
     }
@@ -749,7 +750,7 @@ unsafe fn copy_ast_tables(tree: &mut Ast<'_>, sections: &AstBufferSections<'_>) 
             let payload = &mut *tree.nodes.data.as_ptr().add(index);
             let bytes = &mut *ptr::from_mut(payload).cast::<[u8; NODE_PAYLOAD_SIZE]>();
             let kind = std::mem::transmute::<u8, NodeKind>(kind_byte);
-            crate::generated::ast_payload::swap_payload_endian(bytes, kind);
+            swap_payload_endian(bytes, kind);
         }
         ptr::copy_nonoverlapping(
             sections.kinds.as_ptr(),

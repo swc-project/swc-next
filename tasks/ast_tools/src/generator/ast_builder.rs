@@ -27,7 +27,7 @@ pub fn ast_builder(schema: &Schema) -> RawOutput {
                 clippy::too_many_arguments
             )]
             use crate::*;
-            use crate::generated::ast_payload::*;
+            use super::ast_payload::*;
             use swc_next_allocator::Idx;
 
             impl<'a, B> Ast<'a, B> {

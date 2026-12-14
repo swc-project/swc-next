@@ -13,13 +13,12 @@
 //! so the host can locate the start of its heap.
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) mod backend;
+mod backend;
 #[cfg(target_arch = "wasm32")]
 mod wire;
 
 #[cfg(target_arch = "wasm32")]
-#[doc(hidden)]
-pub use backend::run;
+pub use backend::{Ast, run as run_wasm_plugin};
 
 #[macro_export]
 macro_rules! wasm_plugin {
@@ -28,7 +27,7 @@ macro_rules! wasm_plugin {
         #[unsafe(no_mangle)]
         unsafe extern "C" fn swc_ast_transform(ast: u32) -> u32 {
             // SAFETY: The host passes the live handle of the current AST.
-            unsafe { $crate::wasm_plugin::run(ast, $transform) }
+            unsafe { $crate::__private::run_wasm_plugin(ast, $transform) }
         }
 
         #[cfg(target_arch = "wasm32")]

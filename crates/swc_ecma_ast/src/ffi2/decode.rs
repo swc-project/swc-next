@@ -9,7 +9,8 @@ use super::{
     DeserializeError as Error, NONE, PAYLOAD_SIZE, POSITION_RUN_SIZE, SPAN_SIZE,
     schema::{self, Field, FieldValidator},
 };
-use crate::{Ast, ExtraDataUnit, Lang, NodeId, NodeKind, NodePayload, SourceType, Span};
+use crate::native::ast_payload::NodePayload;
+use crate::{Ast, ExtraDataUnit, Lang, NodeId, NodeKind, SourceType, Span};
 use std::slice;
 #[cfg(target_endian = "little")]
 use std::{mem::align_of, ptr::NonNull};
@@ -953,7 +954,7 @@ unsafe fn read_tables<'a>(
         let (part, index) = reader.node(id)?;
         let kind = reader.kind(id)?;
         let mut raw: [u8; PAYLOAD_SIZE] = part.payload(index).try_into().unwrap();
-        crate::generated::ast_payload::swap_payload_endian(&mut raw, kind);
+        crate::native::ast_payload::swap_payload_endian(&mut raw, kind);
         ast.add_node(
             part.span(index)?,
             kind,

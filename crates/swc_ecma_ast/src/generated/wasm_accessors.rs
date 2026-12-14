@@ -1,3 +1,4 @@
+use super::*;
 wasm_enum!(
     SourceType,
     Lang,

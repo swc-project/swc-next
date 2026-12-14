@@ -107,6 +107,8 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 3] {
         RustOutput {
             path: output_path(AST_CRATE_PATH, "wasm_accessors"),
             tokens: quote! {
+                use super::*;
+
                 #scalar_enums
                 #node_wires
                 #sdk_nodes

@@ -4,7 +4,7 @@
     clippy::identity_op,
     clippy::too_many_arguments
 )]
-use crate::generated::ast_payload::*;
+use super::ast_payload::*;
 use crate::*;
 use swc_next_allocator::Idx;
 impl<'a, B> Ast<'a, B> {

@@ -31,9 +31,10 @@ pub use decode::{deserialize, deserialize_unchecked};
 
 use std::{fmt, mem::size_of, ops::Deref, slice};
 
+use crate::native::ast_payload::{NodePayload, swap_payload_endian};
 use crate::{
     Ast, AstCtx, AstNode, CloneIn, Diagnostic, ExportSpecifier, ExtraDataUnit, NodeId, NodeKind,
-    NodePayload, Span,
+    Span,
 };
 
 pub const SPAN_SIZE: usize = 8;
@@ -242,7 +243,7 @@ pub fn serialize(
             let id = crate::NodeId::from_usize(index);
             let kind = tree.node_kind(id);
             let mut raw = unsafe { (*tree.nodes.data.as_ptr().add(index)).raw };
-            crate::generated::ast_payload::swap_payload_endian(&mut raw, kind);
+            swap_payload_endian(&mut raw, kind);
             buffer.extend_from_slice(&raw);
         }
         buffer.extend_from_slice(&checked(tree.extra_data.len())?.to_le_bytes());
