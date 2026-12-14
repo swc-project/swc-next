@@ -1,7 +1,8 @@
 # Benchmarks
 
 Performance benchmarks for SWC Next's parser, AST traversal, semantic analysis,
-type stripping, minification, code generation, formatter, and compiler pipelines. Run commands from the workspace root.
+type stripping, minification, code generation, formatter, Markdown parsing and formatting,
+and compiler pipelines. Run commands from the workspace root.
 
 ## Wall time
 
@@ -9,15 +10,21 @@ type stripping, minification, code generation, formatter, and compiler pipelines
 cargo bench -p benchmark --bench parser
 ```
 
-Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, or `formatter` instead of
-`parser` for those components. The `codegen` benchmark measures the default, `minify`, and
-`sourcemap` generator options on a parsed AST. The `formatter` target measures JS/TS formatting
-with the Prettier options and Markdown formatting of a parsed AST. Parsing is not measured.
+Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, or `markdown`
+instead of `parser` for those components. The `codegen` benchmark measures the default,
+`minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target measures
+JS/TS formatting with the Prettier options and Markdown formatting of a parsed AST. Parsing is
+not measured.
+
+The `markdown` benchmarks parse and format the three Markdown [documents](fixtures/markdown)
+and three generated documents with many tables, dense inline syntax, and nested containers.
+They also measure the Extended dialect, wrapped prose, formatted code fences, and a range
+format.
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
-`parser`, `visit`, `semantic`, `minifier`, `codegen`, and `formatter` benchmarks on CodSpeed Macro Runners for every
-push to `main`. It runs on an AMD Ryzen 9950X (x86_64) runner and on an Arm
-Cortex-A72 (arm64) runner. A manual dispatch measures the selected branch. Pull
+`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, and `markdown` benchmarks on
+CodSpeed Macro Runners for every push to `main`. It runs on an AMD Ryzen 9950X (x86_64) runner
+and on an Arm Cortex-A72 (arm64) runner. A manual dispatch measures the selected branch. Pull
 requests run only when they have the `Codspeed`
 label, including when the label is added. CodSpeed must be enabled for the
 repository, and the organization's runner group must allow this public
