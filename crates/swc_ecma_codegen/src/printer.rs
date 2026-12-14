@@ -10,7 +10,7 @@ use crate::util::{next_code_point, push_code_point_escape, push_u16_escape, quot
 
 use crate::{
     SourceMap,
-    sourcemap::{ChunkBuilder, LineOffsetTables, generate_line_offset_tables, make_chunk_builder},
+    sourcemap::{ChunkBuilder, generate_line_offset_tables, make_chunk_builder},
 };
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
@@ -120,10 +120,9 @@ struct Printer<'a> {
     js: Vec<u8>,
     comments: &'a [Comment],
     binary_stack: Vec<BinaryFrame>,
-    builder: ChunkBuilder<'a>,
+    builder: Option<Box<ChunkBuilder<'a>>>,
     next_comment: usize,
     next_comment_end: u32,
-    has_source_map: bool,
     indent: usize,
     print_next_indent_as_space: bool,
     needs_semicolon: bool,
@@ -196,15 +195,17 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 
 impl<'a> Printer<'a> {
     fn init(ast: &'a Ast<'a>, options: Options) -> Self {
-        let has_source_map = options.source_map_path.is_some();
-        let (line_offset_tables, source_map_hint) = if has_source_map {
-            let source_bytes = ast.source().as_bytes();
-            (
-                generate_line_offset_tables(source_bytes),
-                source_bytes.len(),
-            )
+        let source_len = ast.source().len();
+        let builder = if options.source_map_path.is_some() {
+            let line_offset_tables = generate_line_offset_tables(ast.source().as_bytes());
+            Some(Box::new(make_chunk_builder(line_offset_tables, source_len)))
         } else {
-            (LineOffsetTables::default(), 0)
+            None
+        };
+        let js_capacity = if options.minify {
+            source_len
+        } else {
+            source_len.saturating_add(source_len >> 3)
         };
         let comments = if options.comments {
             ast.comments()
@@ -217,13 +218,12 @@ impl<'a> Printer<'a> {
         Self {
             ast,
             options,
-            js: Vec::with_capacity(ast.source().len()),
+            js: Vec::with_capacity(js_capacity),
             comments,
             binary_stack: Vec::new(),
-            builder: make_chunk_builder(line_offset_tables, source_map_hint),
+            builder,
             next_comment: 0,
             next_comment_end,
-            has_source_map,
             indent: 0,
             print_next_indent_as_space: false,
             needs_semicolon: false,
@@ -251,7 +251,7 @@ impl<'a> Printer<'a> {
             builder,
             ..
         } = self;
-        let map = if let Some(path) = options.source_map_path {
+        let map = if let (Some(path), Some(builder)) = (options.source_map_path, builder) {
             let path = path
                 .into_os_string()
                 .into_string()
@@ -279,16 +279,17 @@ impl<'a> Printer<'a> {
 
     #[inline]
     fn add_source_mapping(&mut self, original_offset: u32) {
-        if self.has_source_map {
-            self.builder
-                .add_source_mapping(original_offset, self.js.as_slice());
+        if let Some(builder) = self.builder.as_deref_mut() {
+            builder.add_source_mapping(original_offset, self.js.as_slice());
         }
     }
 
     #[inline]
     fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
-        if self.has_source_map && !span.is_dummy() {
-            self.builder.add_source_mapping_for_name(
+        if let Some(builder) = self.builder.as_deref_mut()
+            && !span.is_dummy()
+        {
+            builder.add_source_mapping_for_name(
                 span.start,
                 original_name.as_bytes(),
                 self.js.as_slice(),
