@@ -16,8 +16,8 @@ use swc_next_ecma_ast::{
     CallExpression, Class, ClassElement, ClassElementData, Decl, Expr, ExprData,
     FormalParameterItem, FormalParameterItemData, FormalParameterPattern,
     FormalParameterPatternData, FormalParameters, Function, GetSpan, IdentifierReference,
-    MetaProperty, NodeId, ObjectPattern, ObjectProperty, ObjectPropertyKind, PropertyKey,
-    PropertyKeyData, PropertyKind, Stmt, StmtData, Super, ThisExpression, Visit, VisitWith,
+    MetaProperty, NodeId, NodeKindData, ObjectPattern, ObjectProperty, ObjectPropertyKind,
+    PropertyKey, PropertyKeyData, PropertyKind, Stmt, Super, ThisExpression, Visit, VisitWith,
 };
 
 use super::{Compressor, value::skip_parentheses_data};
@@ -59,9 +59,9 @@ pub(super) fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty, targe
     if !body.directives(ast).is_empty() || statements.len() != 1 {
         return;
     }
-    let Some(StmtData::ReturnStatement(statement)) = statements
+    let Some(NodeKindData::ReturnStatement(statement)) = statements
         .get_node(ast, 0)
-        .map(|statement| ast.stmt_data(statement))
+        .map(|statement| ast.kind_data(statement.node_id()))
     else {
         return;
     };
@@ -312,7 +312,6 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
             node.visit_children_with(self);
         }
     }
-
     fn visit_function(&mut self, node: Function) {
         if self.found || node.node_id() != self.root {
             return;
@@ -345,6 +344,9 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
             }
         }
         for id in node.body(ast).body(ast).iter() {
+            if self.found {
+                return;
+            }
             match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method) => {
                     for id in method.decorators(ast).iter() {
@@ -632,7 +634,7 @@ pub(super) fn concise_arrow_body(ast: &mut Ast<'_>, node: ArrowFunctionExpressio
     let Some(statement) = statements.get_node(ast, 0) else {
         return;
     };
-    let StmtData::ReturnStatement(statement) = ast.stmt_data(statement) else {
+    let NodeKindData::ReturnStatement(statement) = ast.kind_data(statement.node_id()) else {
         return;
     };
     let Some(value) = statement.argument(ast) else {
