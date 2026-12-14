@@ -1,5 +1,5 @@
-AST Parsed     : 12154/12154 (100.00%)
-Positive Passed: 12062/12154 (99.24%)
+AST Parsed     : 12173/12173 (100.00%)
+Positive Passed: 12081/12173 (99.24%)
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/accessorBodyInTypeContext.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/arraySigChecking.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/assignToInvalidLHS.ts

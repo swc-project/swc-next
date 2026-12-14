@@ -24,6 +24,7 @@ mod dead_code;
 mod declarations;
 mod eval;
 mod inline;
+mod pure_calls;
 mod records;
 mod scan;
 mod trim;
@@ -174,6 +175,9 @@ pub(super) struct Reduction {
     pub(super) alias_removed_refs: IdSet<ReferenceId>,
     /// Reads of lexical function bindings that cannot run before initialization.
     initialized_function_reads: IdSet<NodeId>,
+    /// Lazily computed initialization end position of local functions that
+    /// only return values without side effects, by symbol; see `is_pure_call`.
+    pure_callees: RefCell<FxHashMap<SymbolId, Option<u32>>>,
     /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
     /// Assignments by target reference, including the receiver of a dead property write.
@@ -327,6 +331,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) not_read_only: &'s IdSet<SymbolId>,
     /// Precomputed per-scope metadata for O(1) boundary and function queries.
     pub(super) scopes: &'s ScopeInfo,
+    /// Per-node flags populated before reduction (including `complex_params`).
+    pub(super) flags: &'s NodeFlags,
 }
 
 impl Reduction {
@@ -479,6 +485,7 @@ impl Reduction {
         // single-use declarations are handled in the same pass.
         let mut shorthand_values: Option<IdSet<NodeId>> = None;
         let mut move_state: Option<Box<MoveDecisionState<'s>>> = None;
+        let mut seen_dropped_args = IdSet::default();
         let (mut prelim_trimmed, mut prelim_iife) = loop {
             let before = reduction.removed_count;
             let inlined_wrappers = options.inline
@@ -530,13 +537,34 @@ impl Reduction {
                     &mut dropped_args,
                 );
             }
+            let mut dropped_affects_inline = false;
             if !dropped_args.is_empty() {
-                reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+                let removed_before_drop = reduction.removed_count;
+                let effects = reduction.remove_dropped_arg_references(
+                    ast,
+                    context,
+                    declarations,
+                    &dropped_args,
+                    &mut seen_dropped_args,
+                );
+                dropped_affects_inline = effects.affects_inline;
+                if let Some(state) = trim_state.as_mut() {
+                    state.note_dropped_args(
+                        removed_before_drop,
+                        reduction.removed_count,
+                        effects.param_became_unused,
+                    );
+                }
             }
             if !inlined_wrappers && reduction.removed_count == before {
                 break (options.side_effects.then_some(call_trimmed), iife_result);
             }
-            reduction.reduce(ast, context, declarations);
+            reduction.reduce_with(
+                ast,
+                context,
+                declarations,
+                inlined_wrappers || dropped_affects_inline,
+            );
         };
         if options.reduce_funcs {
             reduction.decide_moves(ast, context, &mut move_state);
@@ -608,8 +636,24 @@ impl Reduction {
                 }
             }
             reduction.trimmed_args = trimmed_args;
+            let mut dropped_affects_inline = false;
             if !dropped_args.is_empty() {
-                reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+                let removed_before_drop = reduction.removed_count;
+                let effects = reduction.remove_dropped_arg_references(
+                    ast,
+                    context,
+                    declarations,
+                    &dropped_args,
+                    &mut seen_dropped_args,
+                );
+                dropped_affects_inline = effects.affects_inline;
+                if let Some(state) = trim_state.as_mut() {
+                    state.note_dropped_args(
+                        removed_before_drop,
+                        reduction.removed_count,
+                        effects.param_became_unused,
+                    );
+                }
             }
             let new_inlined = reduction.inlined.len() > inlined;
             let new_removed = reduction.removed_count > removed_before;
@@ -617,7 +661,12 @@ impl Reduction {
                 break;
             }
             let removed = reduction.removed_count;
-            reduction.reduce(ast, context, declarations);
+            reduction.reduce_with(
+                ast,
+                context,
+                declarations,
+                new_inlined || dropped_affects_inline,
+            );
             let moved_before = reduction.moved.revision();
             let moved_applied = options.reduce_funcs
                 && (reduction.removed_count != removed || new_removed)
@@ -650,7 +699,13 @@ impl Reduction {
                     }
                     reduction.trimmed_args = trimmed_args;
                     if !dropped_args.is_empty() {
-                        reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+                        reduction.remove_dropped_arg_references(
+                            ast,
+                            context,
+                            declarations,
+                            &dropped_args,
+                            &mut seen_dropped_args,
+                        );
                     }
                 }
                 break;
@@ -700,6 +755,22 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &mut Declarations,
     ) {
+        self.reduce_with(ast, context, declarations, true);
+    }
+
+    /// Fixed-point reduction loop. `inline_may_change` tells whether any state
+    /// read by `inline()` changed since the previous `reduce_with` call reached
+    /// a fixed point, so callers whose changes cannot affect constant or record
+    /// inlining skip redundant full-candidate scans when `decide_branches`,
+    /// `remove_unreachable`, `remove_unused`, `update_moved`, and written
+    /// candidate promotion make no further progress.
+    fn reduce_with(
+        &mut self,
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &mut Declarations,
+        mut inline_may_change: bool,
+    ) {
         let options = context.options;
         // Removing code can remove the writes that keep a binding from being
         // inlined, and inlining can make an initializer or a test constant.
@@ -713,7 +784,12 @@ impl Reduction {
                 .is_some_and(|dormant| !dormant.promoted.is_empty())
             {
                 self.promote_written_candidates(context);
+                inline_may_change = true;
             }
+            let removed_before = self.removed_count;
+            let branches_before = self.branches.len();
+            let moved_cands_before = self.moved.candidates_len();
+            let moved_pending_before = self.moved.pending_len();
             // A kept branch can move `var` declarations to the top level,
             // where they can be inlined.
             let joined = options.dead_code && self.decide_branches(ast, context, declarations);
@@ -736,14 +812,27 @@ impl Reduction {
                 .is_some_and(|dormant| !dormant.promoted.is_empty())
             {
                 self.promote_written_candidates(context);
+                inline_may_change = true;
             }
-            if !options.reduce_vars || self.removed_count == removed_references && !joined {
+            if joined
+                || self.branches.len() != branches_before
+                || self.removed_count != removed_before
+                || self.moved.candidates_len() != moved_cands_before
+                || self.moved.pending_len() != moved_pending_before
+            {
+                inline_may_change = true;
+            }
+            if !options.reduce_vars
+                || !inline_may_change
+                || self.removed_count == removed_references && !joined
+            {
                 break;
             }
             removed_references = self.removed_count;
             if !self.inline(ast, context, declarations) {
                 break;
             }
+            inline_may_change = true;
         }
     }
 

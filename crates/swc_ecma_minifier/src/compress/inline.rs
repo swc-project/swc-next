@@ -331,6 +331,20 @@ impl MovedFunctions {
             .is_some_and(|inner| !inner.candidates.is_empty())
     }
 
+    /// Number of collected single-use function candidates.
+    #[inline]
+    pub(super) fn candidates_len(&self) -> usize {
+        self.inner
+            .as_deref()
+            .map_or(0, |inner| inner.candidates.len())
+    }
+
+    /// Number of symbols still pending a future `update`.
+    #[inline]
+    pub(super) fn pending_len(&self) -> usize {
+        self.inner.as_deref().map_or(0, |inner| inner.pending.len())
+    }
+
     /// Whether any single-use variable-declared function is currently eligible
     /// for `candidate_function`.
     #[inline]

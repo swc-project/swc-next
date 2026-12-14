@@ -109,6 +109,15 @@ impl MovedCalls {
     }
 }
 
+/// Side effects observed while removing references inside dropped arguments.
+#[derive(Default, Clone, Copy)]
+pub(super) struct DroppedEffects {
+    /// Whether any newly removed reference can affect `Reduction::inline`.
+    pub(super) affects_inline: bool,
+    /// Whether any parameter symbol lost its last live use.
+    pub(super) param_became_unused: bool,
+}
+
 /// Reusable state across `Reduction::trim_call_arguments` calls within one
 /// `Reduction::build`.
 pub(super) struct TrimState {
@@ -156,6 +165,21 @@ impl TrimState {
             hot_calls: Vec::new(),
             scanned: false,
             last_removed_count: usize::MAX,
+        }
+    }
+
+    /// Advances `last_removed_count` past references removed solely by
+    /// `remove_dropped_arg_references` when no parameter symbol became unused,
+    /// avoiding a redundant full scan of `functions` on the next iteration.
+    #[inline]
+    pub(super) fn note_dropped_args(
+        &mut self,
+        before: usize,
+        after: usize,
+        param_became_unused: bool,
+    ) {
+        if !param_became_unused && self.scanned && self.last_removed_count == before {
+            self.last_removed_count = after;
         }
     }
 
@@ -529,26 +553,68 @@ impl Reduction {
         kept
     }
 
-    /// Removes references inside arguments dropped by `#1329` / `#1346`.
+    /// Removes references inside arguments dropped by `#1329` / `#1346`, skipping
+    /// argument nodes already processed in an earlier iteration.
     pub(super) fn remove_dropped_arg_references(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
+        declarations: &Declarations,
         dropped_args: &[Expr],
-    ) {
-        let mut ready = std::mem::take(&mut self.ready);
+        seen_dropped_args: &mut IdSet<NodeId>,
+    ) -> DroppedEffects {
+        let mut effects = DroppedEffects::default();
+        let semantic = context.semantic;
         let mut finder = References {
             ast,
-            semantic: context.semantic,
+            semantic,
             found: Vec::new(),
         };
         for &arg in dropped_args {
-            arg.visit_with(&mut finder);
+            if seen_dropped_args.insert(arg.node_id()) {
+                arg.visit_with(&mut finder);
+            }
         }
+        if finder.found.is_empty() {
+            return effects;
+        }
+        let mut ready = std::mem::take(&mut self.ready);
         for id in finder.found {
-            self.remove_reference(context, id, &mut ready);
+            if self.is_removed(id) {
+                continue;
+            }
+            match semantic.reference(id).resolution() {
+                NameResolution::Resolved(symbol) => {
+                    if !effects.affects_inline
+                        && (self.inline_candidate_symbols.contains(symbol)
+                            || self.record_candidate_symbols.contains(symbol)
+                            || declarations.may_declare_function_or_alias(symbol))
+                    {
+                        effects.affects_inline = true;
+                    }
+                    self.remove_reference(context, id, &mut ready);
+                    if !effects.param_became_unused
+                        && semantic
+                            .symbol(symbol)
+                            .flags
+                            .contains(SymbolFlags::PARAMETER)
+                        && !self.is_used(semantic, symbol)
+                    {
+                        effects.param_became_unused = true;
+                    }
+                }
+                NameResolution::Uncertain { .. } => {
+                    effects.affects_inline = true;
+                    effects.param_became_unused = true;
+                    self.remove_reference(context, id, &mut ready);
+                }
+                NameResolution::Unresolved => {
+                    self.remove_reference(context, id, &mut ready);
+                }
+            }
         }
         self.ready = ready;
+        effects
     }
 
     /// Drops unused trailing side-effect-free arguments at proven local

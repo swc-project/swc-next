@@ -413,9 +413,7 @@ impl Compressor {
                             && ident.name(ast).len() <= 10 =>
                     {
                         let orig_id = disc_inner.node_id();
-                        self.candidates
-                            .collapse
-                            .invalidate_read(orig_id, &mut self.candidates.flags);
+                        self.candidates.collapse.invalidate_read(orig_id);
                         let dup =
                             ast.expr_identifier_reference(disc_inner.span(ast), ident.name(ast));
                         let dup_id = dup.node_id();

@@ -1441,9 +1441,7 @@ impl Compressor {
                 let cloned = ast.identifier_reference(span, name);
                 let orig_id = id.node_id();
                 let new_id = cloned.node_id();
-                self.candidates
-                    .collapse
-                    .invalidate_read(orig_id, &mut self.candidates.flags);
+                self.candidates.collapse.invalidate_read(orig_id);
                 self.candidates.inline.record_cloned_read(orig_id, new_id);
                 self.candidates
                     .inline

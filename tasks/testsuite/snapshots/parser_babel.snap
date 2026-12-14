@@ -1,8 +1,8 @@
 parser * babel
 ========================
-Positive Passed: 2370/2380 (99.58%)
-Negative Passed: 1863/1954 (95.34%)
-Panicked: 0/4334 (0.00%)
+Positive Passed: 2371/2381 (99.58%)
+Negative Passed: 1867/1958 (95.35%)
+Panicked: 0/4339 (0.00%)
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/1.1-html-comments-open-export-default-from/input.js - annex-b/enabled/1.1-html-comments-open-export-default-from: semantic: Cannot use 'export default' declaration outside a module at 0..19
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/3.5-for-in-initializer-yield-before-in/input.js - annex-b/enabled/3.5-for-in-initializer-yield-before-in: parser: 'in' is reserved and cannot be used as an identifier at 37..39
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-await-after-async-do/input.js - core/sourcetype-unambiguous/module-await-after-async-do: parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18

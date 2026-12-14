@@ -3,6 +3,39 @@ use swc_next_simd::prelude::*;
 
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
+const CLASS_ALWAYS: u8 = 1 << 0;
+const CLASS_DOUBLE_QUOTE: u8 = 1 << 1;
+const CLASS_SINGLE_QUOTE: u8 = 1 << 2;
+const CLASS_BACKTICK: u8 = 1 << 3;
+const CLASS_SLASH: u8 = 1 << 4;
+
+const BYTE_CLASS: [u8; 256] = {
+    let mut table = [0u8; 256];
+    let mut i = 0;
+    while i < 256 {
+        let b = i as u8;
+        let mut class = 0;
+        if b < 0x20 || b >= 0x7f || b == b'\\' {
+            class |= CLASS_ALWAYS;
+        }
+        if b == b'"' {
+            class |= CLASS_DOUBLE_QUOTE;
+        }
+        if b == b'\'' {
+            class |= CLASS_SINGLE_QUOTE;
+        }
+        if b == b'`' || b == b'$' {
+            class |= CLASS_BACKTICK;
+        }
+        if b == b'/' {
+            class |= CLASS_SLASH;
+        }
+        table[i] = class;
+        i += 1;
+    }
+    table
+};
+
 pub(crate) fn push_code_point_escape(out: &mut Vec<u8>, code_point: u32) {
     out.extend_from_slice(b"\\u{");
     let mut shift = 28;
@@ -19,6 +52,121 @@ pub(crate) fn push_code_point_escape(out: &mut Vec<u8>, code_point: u32) {
     out.push(b'}');
 }
 
+#[inline(always)]
+fn clean_double_quote_mask<const INLINE_SCRIPT: bool>(bytes: u8x16) -> mask8x16 {
+    let mut special = (bytes - u8x16::splat(0x20)).simd_gt(u8x16::splat(0x5e))
+        | bytes.simd_eq(u8x16::splat(b'\\'))
+        | bytes.simd_eq(u8x16::splat(b'"'));
+    if INLINE_SCRIPT {
+        // `</script` requires `<`, so checking `<` avoids false positives on paths and URLs.
+        special = special | bytes.simd_eq(u8x16::splat(b'<'));
+    }
+    special
+}
+
+/// Fast path for strings that contain no characters requiring escaping or alternative quotes.
+///
+/// When a string has no `b'"'` and no `b'\n'` (which is `< 0x20`), `string_quote` always chooses
+/// `b'"'`. If it also has no other control bytes, `>= 0x7f` bytes, backslashes, or (when
+/// `inline_script` is enabled and `len >= 8`) `<`, the output is `"<bytes>"` verbatim.
+#[inline]
+pub(crate) fn try_push_clean_double_quoted(
+    out: &mut Vec<u8>,
+    bytes: &[u8],
+    inline_script: bool,
+) -> bool {
+    let len = bytes.len();
+    if len < 8 {
+        // `</script` is 8 bytes, so `inline_script` cannot trigger here.
+        out.reserve(len + 2);
+        let old_len = out.len();
+        let mut flags = 0u8;
+        // SAFETY: `out.reserve(len + 2)` guarantees at least `len + 2` bytes of spare capacity.
+        // `out.len()` is only updated when every byte is clean.
+        unsafe {
+            let dst = out.as_mut_ptr().add(old_len);
+            *dst = b'"';
+            let mut i = 0;
+            while i < len {
+                let b = *bytes.get_unchecked(i);
+                flags |= BYTE_CLASS[b as usize];
+                *dst.add(1 + i) = b;
+                i += 1;
+            }
+            if (flags & (CLASS_ALWAYS | CLASS_DOUBLE_QUOTE)) == 0 {
+                *dst.add(1 + len) = b'"';
+                out.set_len(old_len + len + 2);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    if inline_script {
+        try_push_clean_double_quoted_ge8::<true>(out, bytes)
+    } else {
+        try_push_clean_double_quoted_ge8::<false>(out, bytes)
+    }
+}
+
+#[inline]
+fn try_push_clean_double_quoted_ge8<const INLINE_SCRIPT: bool>(
+    out: &mut Vec<u8>,
+    bytes: &[u8],
+) -> bool {
+    let len = bytes.len();
+    if len < 16 {
+        let mut pair = [0u8; 16];
+        pair[..8].copy_from_slice(&bytes[..8]);
+        pair[8..].copy_from_slice(&bytes[len - 8..]);
+        if clean_double_quote_mask::<INLINE_SCRIPT>(u8x16::from_array(pair)).any() {
+            return false;
+        }
+        out.reserve(len + 2);
+        let old_len = out.len();
+        // SAFETY: `8 <= len < 16` and `out.reserve(len + 2)` guarantees at least `len + 2` bytes
+        // of spare capacity. The two overlapping 8-byte copies cover `dst[1..1 + len]`.
+        unsafe {
+            let dst = out.as_mut_ptr().add(old_len);
+            *dst = b'"';
+            std::ptr::copy_nonoverlapping(pair.as_ptr(), dst.add(1), 8);
+            std::ptr::copy_nonoverlapping(pair.as_ptr().add(8), dst.add(1 + len - 8), 8);
+            *dst.add(1 + len) = b'"';
+            out.set_len(old_len + len + 2);
+        }
+        return true;
+    }
+
+    out.reserve(len + 2);
+    let old_len = out.len();
+    // SAFETY: `len >= 16` and `out.reserve(len + 2)` guarantees at least `len + 2` bytes of spare
+    // capacity. `out.len()` is only updated after every byte is validated and copied.
+    unsafe {
+        let dst = out.as_mut_ptr().add(old_len);
+        *dst = b'"';
+        let (chunks, remainder) = bytes.as_chunks::<16>();
+        let mut offset = 0;
+        for chunk in chunks {
+            if clean_double_quote_mask::<INLINE_SCRIPT>(u8x16::from_array(*chunk)).any() {
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(chunk.as_ptr(), dst.add(1 + offset), 16);
+            offset += 16;
+        }
+        if !remainder.is_empty()
+            && let Some(tail) = bytes.last_chunk::<16>()
+        {
+            if clean_double_quote_mask::<INLINE_SCRIPT>(u8x16::from_array(*tail)).any() {
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(tail.as_ptr(), dst.add(1 + len - 16), 16);
+        }
+        *dst.add(1 + len) = b'"';
+        out.set_len(old_len + len + 2);
+    }
+    true
+}
+
 pub(crate) fn quote_into(
     out: &mut Vec<u8>,
     value: &Wtf8,
@@ -26,23 +174,74 @@ pub(crate) fn quote_into(
     ascii_only: bool,
     inline_script: bool,
 ) {
-    let value = value.as_bytes();
+    let bytes = value.as_bytes();
+    out.reserve(bytes.len() + 2);
+    out.push(quote);
+    match (quote == b'`', inline_script) {
+        (false, false) => quote_body_inner::<false, false>(out, bytes, quote, ascii_only),
+        (false, true) => quote_body_inner::<false, true>(out, bytes, quote, ascii_only),
+        (true, false) => quote_body_inner::<true, false>(out, bytes, quote, ascii_only),
+        (true, true) => quote_body_inner::<true, true>(out, bytes, quote, ascii_only),
+    }
+    out.push(quote);
+}
+
+pub(crate) fn quote_template_body_into(
+    out: &mut Vec<u8>,
+    value: &Wtf8,
+    ascii_only: bool,
+    inline_script: bool,
+) {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() {
+        return;
+    }
+    out.reserve(bytes.len());
+    if inline_script {
+        quote_body_inner::<true, true>(out, bytes, b'`', ascii_only);
+    } else {
+        quote_body_inner::<true, false>(out, bytes, b'`', ascii_only);
+    }
+}
+
+fn quote_body_inner<const IS_BACKTICK: bool, const INLINE_SCRIPT: bool>(
+    out: &mut Vec<u8>,
+    value: &[u8],
+    quote: u8,
+    ascii_only: bool,
+) {
+    debug_assert!(if IS_BACKTICK {
+        quote == b'`'
+    } else {
+        quote == b'"' || quote == b'\''
+    });
+
+    let quote_byte = if IS_BACKTICK { b'`' } else { quote };
+    let quote_splat = u8x16::splat(quote_byte);
     let special_mask = |bytes: u8x16| {
-        let mut special = bytes.simd_lt(u8x16::splat(0x20))
-            | bytes.simd_ge(u8x16::splat(0x7f))
+        let mut special = (bytes - u8x16::splat(0x20)).simd_gt(u8x16::splat(0x5e))
             | bytes.simd_eq(u8x16::splat(b'\\'))
-            | bytes.simd_eq(u8x16::splat(quote));
-        if inline_script {
+            | bytes.simd_eq(quote_splat);
+        if INLINE_SCRIPT {
             special = special | bytes.simd_eq(u8x16::splat(b'/'));
         }
-        if quote == b'`' {
+        if IS_BACKTICK {
             special = special | bytes.simd_eq(u8x16::splat(b'$'));
         }
         special
     };
 
-    out.push(quote);
-    let quote_escape = [b'\\', quote];
+    let scalar_mask = CLASS_ALWAYS
+        | if IS_BACKTICK {
+            CLASS_BACKTICK
+        } else if quote == b'"' {
+            CLASS_DOUBLE_QUOTE
+        } else {
+            CLASS_SINGLE_QUOTE
+        }
+        | if INLINE_SCRIPT { CLASS_SLASH } else { 0 };
+
+    let quote_escape = [b'\\', quote_byte];
     let mut start = 0;
     let mut i = 0;
     while i < value.len() {
@@ -54,11 +253,23 @@ pub(crate) fn quote_into(
             };
             i += offset;
         } else if rest.len() >= 8 {
-            // The first and last eight bytes cover the tail. Overlap doesn't affect any().
+            // The first and last eight bytes cover the tail.
             let mut pair = [0; 16];
             pair[..8].copy_from_slice(&rest[..8]);
             pair[8..].copy_from_slice(&rest[rest.len() - 8..]);
-            if !special_mask(u8x16::from_array(pair)).any() {
+            let Some(offset) = special_mask(u8x16::from_array(pair)).first_set() else {
+                break;
+            };
+            i += if offset < 8 {
+                offset
+            } else {
+                rest.len() + offset - 16
+            };
+        } else {
+            while i < value.len() && (BYTE_CLASS[value[i] as usize] & scalar_mask) == 0 {
+                i += 1;
+            }
+            if i == value.len() {
                 break;
             }
         }
@@ -72,13 +283,13 @@ pub(crate) fn quote_into(
             0 => Some(b"\\0"),
             7 => Some(b"\\x07"),
             8 => Some(b"\\b"),
-            10 if quote != b'`' => Some(b"\\n"),
+            10 if !IS_BACKTICK => Some(b"\\n"),
             11 => Some(b"\\v"),
             12 => Some(b"\\f"),
             13 => Some(b"\\r"),
             27 => Some(b"\\x1B"),
             92 => Some(b"\\\\"),
-            47 if inline_script
+            47 if INLINE_SCRIPT
                 && value[..position].last() == Some(&b'<')
                 && value
                     .get(i..i.saturating_add(6))
@@ -90,8 +301,8 @@ pub(crate) fn quote_into(
             0x2028 => Some(b"\\u2028"),
             0x2029 => Some(b"\\u2029"),
             0xfeff => Some(b"\\uFEFF"),
-            36 if quote == b'`' && i < value.len() && value[i] == b'{' => Some(b"\\$"),
-            x if x == quote as u32 => Some(&quote_escape),
+            36 if IS_BACKTICK && i < value.len() && value[i] == b'{' => Some(b"\\$"),
+            x if x == quote_byte as u32 => Some(&quote_escape),
             _ => None,
         };
         let surrogate = (0xd800..=0xdfff).contains(&cp);
@@ -116,7 +327,6 @@ pub(crate) fn quote_into(
         start = i;
     }
     out.extend_from_slice(&value[start..]);
-    out.push(quote);
 }
 
 fn next_wtf8_code_point(bytes: &[u8], i: usize) -> (u32, usize) {
@@ -207,5 +417,139 @@ pub(crate) fn next_code_point(bytes: &[u8], i: usize) -> (u32, usize) {
             )
         }
         _ => (0xfffd, 1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
+
+    use super::{
+        quote_body_inner, quote_into, quote_template_body_into, try_push_clean_double_quoted,
+    };
+
+    fn quote_bytes_direct(bytes: &[u8], ascii_only: bool, inline_script: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.push(b'"');
+        if inline_script {
+            quote_body_inner::<false, true>(&mut out, bytes, b'"', ascii_only);
+        } else {
+            quote_body_inner::<false, false>(&mut out, bytes, b'"', ascii_only);
+        }
+        out.push(b'"');
+        out
+    }
+
+    #[test]
+    fn clean_double_quoted_matches_quote_into() {
+        for inline_script in [false, true] {
+            for ascii_only in [false, true] {
+                for len in 0..=40 {
+                    let clean: String = (0..len)
+                        .map(|i| match i % 5 {
+                            0 => 'a',
+                            1 => '\'',
+                            2 => '`',
+                            3 => '$',
+                            _ => '/',
+                        })
+                        .collect();
+                    let wtf8 = Wtf8::from_str(&clean);
+
+                    let mut fast = Vec::new();
+                    assert!(
+                        try_push_clean_double_quoted(&mut fast, wtf8.as_bytes(), inline_script),
+                        "expected clean fast path for len={len} inline_script={inline_script}",
+                    );
+                    let mut slow = Vec::new();
+                    quote_into(&mut slow, wtf8, b'"', ascii_only, inline_script);
+                    assert_eq!(fast, slow);
+                }
+
+                for byte in 0u8..=255 {
+                    for pos in [0, 3, 7, 8, 14, 15, 16, 23, 31] {
+                        let mut raw = vec![b'a'; pos + 2];
+                        raw[pos] = byte;
+
+                        let mut fast = b"prefix:".to_vec();
+                        let matched = try_push_clean_double_quoted(&mut fast, &raw, inline_script);
+                        let mut expected = b"prefix:".to_vec();
+                        expected.extend_from_slice(&quote_bytes_direct(
+                            &raw,
+                            ascii_only,
+                            inline_script,
+                        ));
+
+                        if matched {
+                            assert_eq!(fast, expected);
+                        } else {
+                            assert_eq!(fast, b"prefix:");
+                            fast.extend_from_slice(&quote_bytes_direct(
+                                &raw,
+                                ascii_only,
+                                inline_script,
+                            ));
+                            assert_eq!(fast, expected);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn special_strings_and_templates() {
+        let mut cases: Vec<Wtf8Buf> = [
+            "",
+            "a",
+            "hello world",
+            "don't",
+            "say \"hi\"",
+            "a\nb",
+            "a\rb",
+            "a\r\nb",
+            "\0",
+            "\x005",
+            "\0a",
+            "\\path\\to\\file",
+            "<foo",
+            "</script",
+            "</script>",
+            "prefix</SCRIPT>suffix",
+            "a/b/c/d/e/f/g/h",
+            "template `backtick` ${expr} $x $",
+            "1234567890\"a",
+            "1234567890\\a",
+            "12345678901234\n",
+            "\u{2028}\u{2029}\u{feff}café 🚀",
+        ]
+        .into_iter()
+        .map(Wtf8Buf::from_str)
+        .collect();
+        cases.push(Wtf8Buf::from_ill_formed_utf16(&[
+            b'x' as u16,
+            0xd800,
+            b'y' as u16,
+        ]));
+
+        for wtf8 in &cases {
+            for ascii_only in [false, true] {
+                for inline_script in [false, true] {
+                    let mut fast = Vec::new();
+                    if !try_push_clean_double_quoted(&mut fast, wtf8.as_bytes(), inline_script) {
+                        quote_into(&mut fast, wtf8, b'"', ascii_only, inline_script);
+                    }
+                    let mut direct = Vec::new();
+                    quote_into(&mut direct, wtf8, b'"', ascii_only, inline_script);
+                    assert_eq!(fast, direct);
+
+                    let mut template_body = Vec::new();
+                    quote_template_body_into(&mut template_body, wtf8, ascii_only, inline_script);
+                    let mut quoted_template = Vec::new();
+                    quote_into(&mut quoted_template, wtf8, b'`', ascii_only, inline_script);
+                    assert_eq!(template_body, quoted_template[1..quoted_template.len() - 1]);
+                }
+            }
+        }
     }
 }

@@ -28,7 +28,11 @@ pub(crate) const EXPR_CLONE_MOVABLE: u8 = EXPR_PURE_READ | EXPR_LOCAL_REF | EXPR
 pub(crate) const EXPR_CLONE_SWITCH: u8 = EXPR_LOCAL_REF | EXPR_COLLAPSE_STABLE;
 
 /// Domain 2: `BindingIdentifier` nodes (disjoint from `Expr`,
-/// `FormalParameters`, and `FunctionBody`).
+/// `FormalParameters`, and `FunctionBody`). Within `BindingIdentifier`,
+/// `VariableDeclarator` flags (`BIND_COLLAPSE`, `BIND_COLLAPSE_PAIR`,
+/// `BIND_KEPT_CONST`) are syntactically disjoint from `CatchParameter`
+/// (`BIND_UNUSED_CATCH_PARAM`), so `BIND_COLLAPSE_PAIR` shares bit 6 while
+/// using its own presence bit in `NodeFlags::present`.
 pub(crate) const BIND_UNUSED: u8 = 1 << 0;
 pub(crate) const BIND_CONSTANT: u8 = 1 << 1;
 pub(crate) const BIND_COLLAPSE: u8 = 1 << 2;
@@ -36,6 +40,7 @@ pub(crate) const BIND_KEPT_CONST: u8 = 1 << 3;
 pub(crate) const BIND_REMOVED_FUNC: u8 = 1 << 4;
 pub(crate) const BIND_UNUSED_NAME: u8 = 1 << 5;
 pub(crate) const BIND_UNUSED_CATCH_PARAM: u8 = 1 << 6;
+pub(crate) const BIND_COLLAPSE_PAIR: u8 = 1 << 6;
 pub(crate) const BIND_REMOVED_CLASS: u8 = 1 << 7;
 
 /// Domain 3: `FormalParameters` nodes (disjoint from all other domains).
@@ -63,6 +68,7 @@ const P_UNUSED_CATCH_PARAM: u32 = 1 << 14;
 const P_REMOVED_CLASS: u32 = 1 << 15;
 const P_COMPLEX_PARAMS: u32 = 1 << 16;
 const P_STRICT_BODY: u32 = 1 << 17;
+const P_COLLAPSE_PAIR: u32 = 1 << 18;
 
 #[derive(Default)]
 pub(crate) struct NodeFlags {
@@ -232,6 +238,16 @@ impl NodeFlags {
         self.present & P_COLLAPSE_ASSIGNABLE != 0 && self.raw(id) & EXPR_COLLAPSE_ASSIGNABLE != 0
     }
 
+    #[inline(always)]
+    pub(crate) fn has_collapse_assignable(&self) -> bool {
+        self.present & P_COLLAPSE_ASSIGNABLE != 0
+    }
+
+    #[inline(always)]
+    pub(crate) fn has_collapse_work(&self) -> bool {
+        self.present & (P_COLLAPSE_BINDING | P_COLLAPSE_PAIR | P_COLLAPSE_ASSIGNABLE) != 0
+    }
+
     // ---- Domain 2: BindingIdentifier flags ----
 
     #[inline(always)]
@@ -250,8 +266,8 @@ impl NodeFlags {
     }
 
     #[inline(always)]
-    pub(crate) fn clear_collapse_binding(&mut self, id: NodeId) {
-        self.clear(id, BIND_COLLAPSE);
+    pub(crate) fn set_collapse_pair_binding(&mut self, id: NodeId) {
+        self.set(id, BIND_COLLAPSE_PAIR, P_COLLAPSE_PAIR);
     }
 
     #[inline(always)]
@@ -286,7 +302,12 @@ impl NodeFlags {
 
     #[inline(always)]
     pub(crate) fn is_collapse_binding(&self, id: NodeId) -> bool {
-        self.raw(id) & BIND_COLLAPSE != 0
+        self.present & P_COLLAPSE_BINDING != 0 && self.raw(id) & BIND_COLLAPSE != 0
+    }
+
+    #[inline(always)]
+    pub(crate) fn is_collapse_pair_binding(&self, id: NodeId) -> bool {
+        self.present & P_COLLAPSE_PAIR != 0 && self.raw(id) & BIND_COLLAPSE_PAIR != 0
     }
 
     #[inline(always)]
@@ -380,5 +401,18 @@ mod tests {
         flags.clear_replaced(a);
         assert!(!flags.is_replaced(a));
         assert!(flags.is_pure_read(a));
+
+        let c = NodeId::from_usize(7);
+        let d = NodeId::from_usize(8);
+        assert!(!flags.has_collapse_work());
+        assert!(!flags.has_collapse_assignable());
+        flags.set_collapse_pair_binding(c);
+        assert!(flags.has_collapse_work());
+        assert!(flags.is_collapse_pair_binding(c));
+        assert!(!flags.is_collapse_binding(c));
+        assert!(!flags.is_unused_catch_param(c));
+        flags.set_collapse_binding(d);
+        assert!(flags.is_collapse_binding(d));
+        assert!(!flags.is_collapse_pair_binding(d));
     }
 }

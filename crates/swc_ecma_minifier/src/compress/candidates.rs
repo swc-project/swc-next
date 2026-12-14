@@ -1161,6 +1161,7 @@ impl Candidates {
             order: &order,
             not_read_only: &not_read_only,
             scopes: &scope_info,
+            flags: &candidates.flags,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
         if has_stable_symbols && !reduction.alias_reads.is_empty() {
