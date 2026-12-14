@@ -22,7 +22,7 @@ use swc_next_ecma_semantic::{NameResolution, Reference, SymbolFlags};
 
 #[cfg(debug_assertions)]
 use super::in_nested_code;
-use super::{Context, Declarations, Reduction, collect_callable};
+use super::{Context, Declarations, Reduction};
 use crate::compress::{inline::folded, value::Value};
 
 impl Reduction {
@@ -176,10 +176,8 @@ impl Reduction {
                 if !kind {
                     continue;
                 }
-                // Dispatch once on `init` to reject constant initializers
-                // (left to `reduce_vars`) and avoid a second AST read in
-                // `collect_callable` for common non-callable expressions.
-                let may_be_callable = match ast.expr_data(init) {
+                // Reject constant initializers (left to `reduce_vars`).
+                match ast.expr_data(init) {
                     ExprData::StringLiteral(_)
                     | ExprData::NumericLiteral(_)
                     | ExprData::BigIntLiteral(_)
@@ -187,27 +185,14 @@ impl Reduction {
                     | ExprData::NullLiteral(_) => continue,
                     ExprData::UnaryExpression(_)
                     | ExprData::BinaryExpression(_)
-                    | ExprData::TemplateLiteral(_) => {
-                        if Value::of(ast, init).is_some() {
-                            continue;
-                        }
-                        false
+                    | ExprData::TemplateLiteral(_)
+                    | ExprData::ParenthesizedExpression(_)
+                        if Value::of(ast, init).is_some() =>
+                    {
+                        continue;
                     }
-                    ExprData::ParenthesizedExpression(_) => {
-                        if Value::of(ast, init).is_some() {
-                            continue;
-                        }
-                        true
-                    }
-                    ExprData::Function(_)
-                    | ExprData::ArrowFunctionExpression(_)
-                    | ExprData::ConditionalExpression(_)
-                    | ExprData::LogicalExpression(_)
-                    | ExprData::SequenceExpression(_)
-                    | ExprData::AssignmentExpression(_)
-                    | ExprData::ChainExpression(_) => true,
-                    _ => false,
-                };
+                    _ => {}
+                }
                 let order = context.order;
                 let read_node = ref1.node;
                 let read_start = order.start(read_node);
@@ -248,9 +233,6 @@ impl Reduction {
                         };
                         self.collapse_pairs.insert(declaration.node, pair);
                     }
-                }
-                if may_be_callable {
-                    collect_callable(ast, init, &mut self.collapse_functions);
                 }
             } else if check_single_writes {
                 if live_count < 2

@@ -42,9 +42,7 @@ use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKin
 
 pub(super) use self::{
     alias::{AliasedRead, apply_aliases},
-    declarations::{
-        Declarations, Declarator, FunctionLikeDecl, StatementListInfo, collect_callable,
-    },
+    declarations::{Declarations, Declarator, FunctionLikeDecl, StatementListInfo},
     eval::keeps_left,
     inline::reads_follow,
     unused::keeps_heritage,
@@ -151,9 +149,6 @@ pub(super) struct Reduction {
     /// plain assignments, whose final assignment and declarator can drop
     /// together once conditional hoisting merges all writes into one.
     pub(super) single_writes: super::collapse::SingleWrites,
-    /// Function expressions and arrow functions in initializers of bindings
-    /// that `collapse_vars` can move into a read.
-    pub(super) collapse_functions: Vec<NodeId>,
     /// Reads in functions and classes that would let `collapse_vars` move
     /// a value into them if they were not nested, paired with the enclosing
     /// execution container of their declaration. A call that becomes the

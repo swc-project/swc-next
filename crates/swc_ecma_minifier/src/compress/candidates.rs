@@ -1350,15 +1350,7 @@ impl Candidates {
             }
         }
         if options.inline {
-            candidates.inline = iife::Inline::build(
-                ast,
-                &semantic,
-                &dynamic,
-                &not_read_only,
-                &declarations,
-                &reduction,
-                &candidates.flags,
-            );
+            candidates.inline = iife::Inline::build(ast, &declarations, &reduction);
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates

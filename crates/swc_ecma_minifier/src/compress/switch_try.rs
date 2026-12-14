@@ -421,7 +421,6 @@ impl Compressor {
                         let dup =
                             ast.expr_identifier_reference(disc_inner.span(ast), ident.name(ast));
                         let dup_id = dup.node_id();
-                        self.candidates.inline.record_cloned_read(orig_id, dup_id);
                         self.candidates.flags.copy_expr_flags(
                             orig_id,
                             dup_id,

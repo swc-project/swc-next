@@ -216,11 +216,6 @@ pub(in crate::compress) struct Declarations {
     /// Calls of function expressions or arrow functions that initialize a
     /// variable declarator.
     pub(in crate::compress) iife_inits: Vec<CallExpression>,
-    /// Function expressions and arrow functions that can reach a call callee
-    /// without being moved by `reduce_funcs` or `collapse_vars` declarators:
-    /// those in compound call callees, return values, arrow expression bodies,
-    /// or plain identifier assignments.
-    pub(in crate::compress) inline_candidates: Vec<NodeId>,
     /// Unused assignments to static function properties, with receiver reference.
     pub(super) property_writes: Vec<(NodeId, AssignmentExpression)>,
     /// First enclosing function node directly containing a `typeof` expression
@@ -308,44 +303,6 @@ pub(in crate::compress) struct Declarator {
     /// Whether this declarator is inside a `for`/`for-in`/`for-of` loop head.
     pub(in crate::compress) in_loop_head: bool,
     pub(in crate::compress) extent: Extent,
-}
-
-/// Collects function expressions and arrow functions that `expr` can evaluate
-/// to after expression simplifications (`Parens`, `Conditional`, `Logical`,
-/// `Sequence`, dropped `Assignment`, `Chain`).
-pub(in crate::compress) fn collect_callable(ast: &Ast<'_>, mut expr: Expr, out: &mut Vec<NodeId>) {
-    loop {
-        match ast.expr_data(expr) {
-            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
-                out.push(expr.node_id());
-                return;
-            }
-            ExprData::ParenthesizedExpression(parenthesized) => {
-                expr = parenthesized.expression(ast);
-            }
-            ExprData::ConditionalExpression(conditional) => {
-                collect_callable(ast, conditional.consequent(ast), out);
-                expr = conditional.alternate(ast);
-            }
-            ExprData::LogicalExpression(logical) => {
-                collect_callable(ast, logical.left(ast), out);
-                expr = logical.right(ast);
-            }
-            ExprData::SequenceExpression(sequence) => {
-                let Some(id) = sequence.expressions(ast).iter().next_back() else {
-                    return;
-                };
-                expr = ast.get_node_in_sub_range(id);
-            }
-            ExprData::AssignmentExpression(assignment) => {
-                expr = assignment.right(ast);
-            }
-            ExprData::ChainExpression(chain) => {
-                expr = chain.expression(ast);
-            }
-            _ => return,
-        }
-    }
 }
 
 /// Records `value` for `key`, or `None` when another value was recorded.

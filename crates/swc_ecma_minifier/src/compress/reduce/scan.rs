@@ -20,7 +20,6 @@ use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 use super::declarations::{
     CalleeCall, DECL_EMPTY, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
     DECL_TAG_MAYBE_FUNC_DECLARATOR, Declarations, Declarator, StatementListInfo, Write,
-    collect_callable,
 };
 use crate::{
     CompressOptions,
@@ -149,23 +148,6 @@ fn unwrap_parens(ast: &Ast<'_>, mut expr: Expr) -> Expr {
         expr = paren.expression(ast);
     }
     expr
-}
-
-#[inline]
-fn maybe_collect_callable(ast: &Ast<'_>, expr: Expr, out: &mut Vec<NodeId>) {
-    if matches!(
-        ast.expr_data(expr),
-        ExprData::Function(_)
-            | ExprData::ArrowFunctionExpression(_)
-            | ExprData::ParenthesizedExpression(_)
-            | ExprData::ConditionalExpression(_)
-            | ExprData::LogicalExpression(_)
-            | ExprData::SequenceExpression(_)
-            | ExprData::AssignmentExpression(_)
-            | ExprData::ChainExpression(_)
-    ) {
-        collect_callable(ast, expr, out);
-    }
 }
 
 impl Scan<'_, '_> {
@@ -548,13 +530,6 @@ impl Scan<'_, '_> {
                         } else if let ExprData::CallExpression(call) = right_data {
                             self.walk_call_expression(call);
                         } else {
-                            if is_assign && self.flag(SCAN_INLINE) {
-                                maybe_collect_callable(
-                                    ast,
-                                    right,
-                                    &mut self.declarations.inline_candidates,
-                                );
-                            }
                             self.walk_expr_complex(right);
                         }
                     }
@@ -660,33 +635,20 @@ impl Scan<'_, '_> {
                     declarations.iife_calls.push(iife);
                 }
             }
-            NodeKind::SequenceExpression => {
-                if self.flag(SCAN_CALLEES) && !call.optional(ast) {
-                    let mut tail = callee;
-                    while let ExprData::SequenceExpression(seq) = ast.expr_data(tail) {
-                        let Some(last) = seq.expressions(ast).iter().next_back() else {
-                            break;
-                        };
-                        tail = unwrap_parens(ast, ast.get_node_in_sub_range(last));
-                    }
-                    let tail_id = tail.node_id();
-                    if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
-                        self.declarations
-                            .sequence_callee_calls
-                            .push(CalleeCall::new(tail_id, call, args.len(), false));
-                    }
+            NodeKind::SequenceExpression if self.flag(SCAN_CALLEES) && !call.optional(ast) => {
+                let mut tail = callee;
+                while let ExprData::SequenceExpression(seq) = ast.expr_data(tail) {
+                    let Some(last) = seq.expressions(ast).iter().next_back() else {
+                        break;
+                    };
+                    tail = unwrap_parens(ast, ast.get_node_in_sub_range(last));
                 }
-                if self.flag(SCAN_INLINE) {
-                    collect_callable(ast, callee, &mut self.declarations.inline_candidates);
+                let tail_id = tail.node_id();
+                if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
+                    self.declarations
+                        .sequence_callee_calls
+                        .push(CalleeCall::new(tail_id, call, args.len(), false));
                 }
-            }
-            NodeKind::ConditionalExpression
-            | NodeKind::LogicalExpression
-            | NodeKind::AssignmentExpression
-            | NodeKind::ChainExpression
-                if self.flag(SCAN_INLINE) =>
-            {
-                collect_callable(ast, callee, &mut self.declarations.inline_candidates);
             }
             _ => {}
         }
@@ -857,9 +819,6 @@ impl Scan<'_, '_> {
             } else if let ExprData::CallExpression(call) = data {
                 self.walk_call_expression(call);
             } else {
-                if self.flag(SCAN_INLINE) {
-                    maybe_collect_callable(ast, argument, &mut self.declarations.inline_candidates);
-                }
                 self.walk_expr_complex(argument);
             }
         }
@@ -1495,30 +1454,20 @@ impl Scan<'_, '_> {
         self.async_generator = false;
         self.enclosing_fn = Some(arrow.node_id());
         let (params_end, complex_params) = self.walk_formal_parameters(arrow.params(ast));
-        let expr_body = match ast.arrow_function_body_data(arrow.body(ast)) {
+        let is_expr_body = match ast.arrow_function_body_data(arrow.body(ast)) {
             ArrowFunctionBodyData::FunctionBody(body) => {
                 self.walk_function_body(body, complex_params);
-                None
+                false
             }
             ArrowFunctionBodyData::Expr(expr) => {
                 self.walk_expr(expr);
-                Some(expr)
+                true
             }
         };
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
-        self.record_parameters_end(
-            arrow.node_id(),
-            params_end,
-            complex_params,
-            expr_body.is_some(),
-        );
-        if self.flag(SCAN_INLINE)
-            && let Some(expr) = expr_body
-        {
-            maybe_collect_callable(ast, expr, &mut self.declarations.inline_candidates);
-        }
+        self.record_parameters_end(arrow.node_id(), params_end, complex_params, is_expr_body);
         self.order.finish(arrow.node_id(), start);
     }
 

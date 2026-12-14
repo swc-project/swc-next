@@ -210,16 +210,6 @@ impl MovedFunctions {
         self.inner.as_deref().map_or(0, |inner| inner.uses.len())
     }
 
-    /// Calls `f` with each moved function expression.
-    #[inline]
-    pub(super) fn for_each_moved_expr(&self, mut f: impl FnMut(Expr)) {
-        if let Some(inner) = self.inner.as_deref() {
-            for &expr in inner.uses.values() {
-                f(expr);
-            }
-        }
-    }
-
     /// Whether function declaration `node` is removed because it moves.
     #[inline]
     pub(super) fn is_moved_declaration(&self, node: NodeId) -> bool {
