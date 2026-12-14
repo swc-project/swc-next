@@ -19,7 +19,7 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, DeclData, Expr, ExprData, GetSpan, LogicalOperator, Span, Stmt, StmtData, SubRange,
+    Ast, Expr, ExprData, GetSpan, LogicalOperator, NodeKindData, Span, Stmt, SubRange,
     SwitchStatement, UnaryOperator, VariableKind,
 };
 
@@ -46,11 +46,11 @@ pub(super) enum Jump {
 impl Jump {
     /// Whether `statement` is this jump.
     fn is(self, ast: &Ast<'_>, statement: Stmt) -> bool {
-        match (self, ast.stmt_data(statement)) {
-            (Self::Return, StmtData::ReturnStatement(statement)) => {
+        match (self, ast.kind_data(statement.node_id())) {
+            (Self::Return, NodeKindData::ReturnStatement(statement)) => {
                 statement.argument(ast).is_none()
             }
-            (Self::Continue, StmtData::ContinueStatement(statement)) => {
+            (Self::Continue, NodeKindData::ContinueStatement(statement)) => {
                 statement.label(ast).is_none()
             }
             _ => false,
@@ -105,26 +105,29 @@ impl Compressor {
         let mut last_may_change = false;
         for (index, id) in list.iter().enumerate() {
             let stmt = ast.get_node_in_sub_range(id);
-            match ast.stmt_data(stmt) {
-                StmtData::BlockStatement(_) => {
+            match ast.kind_data(stmt.node_id()) {
+                NodeKindData::BlockStatement(_) => {
                     if blocks || index + 1 == len {
                         return true;
                     }
                     last_may_change = true;
                 }
-                StmtData::EmptyStatement(_) if blocks => {}
-                StmtData::IfStatement(branch) => {
+                NodeKindData::EmptyStatement(_) if blocks => {}
+                NodeKindData::IfStatement(branch) => {
                     if index + 1 == len {
                         return true;
                     }
-                    if branch.alternate(ast).is_some() {
-                        if conditionals {
+                    if let Some(alt) = branch.alternate(ast) {
+                        if conditionals
+                            && (statements::always_jumps(ast, branch.consequent(ast))
+                                || statements::always_jumps(ast, alt))
+                        {
                             return true;
                         }
                     } else {
                         let consequent = branch.consequent(ast);
-                        let guard_stmt = match ast.stmt_data(consequent) {
-                            StmtData::BlockStatement(block) => block
+                        let guard_stmt = match ast.kind_data(consequent.node_id()) {
+                            NodeKindData::BlockStatement(block) => block
                                 .body(ast)
                                 .iter()
                                 .next_back()
@@ -139,9 +142,8 @@ impl Compressor {
                     }
                     last_may_change = true;
                 }
-                StmtData::Declaration(decl) if let Some(target) = var_target => {
-                    if let DeclData::VariableDeclaration(vd) = ast.decl_data(decl)
-                        && vd.kind(ast) == VariableKind::Var
+                NodeKindData::VariableDeclaration(vd) if let Some(target) = var_target => {
+                    if vd.kind(ast) == VariableKind::Var
                         && !vd.declare(ast)
                         && target != Some(vd)
                         && vd
@@ -153,13 +155,13 @@ impl Compressor {
                     }
                     last_may_change = false;
                 }
-                StmtData::ReturnStatement(ret) => {
+                NodeKindData::ReturnStatement(ret) => {
                     last_may_change = jump == Jump::Return
                         && ret
                             .argument(ast)
                             .is_none_or(|arg| allow_return_void && expr_may_return_void(ast, arg));
                 }
-                StmtData::ContinueStatement(cont) => {
+                NodeKindData::ContinueStatement(cont) => {
                     last_may_change = jump == Jump::Continue && cont.label(ast).is_none();
                 }
                 _ => {
@@ -173,15 +175,17 @@ impl Compressor {
     /// Rewrites the body of a loop that `exit_stmt` leaves; see
     /// `compress_tail`.
     pub(super) fn compress_loop_tail(&mut self, ast: &mut Ast<'_>, node: Stmt) {
-        let body = match ast.stmt_data(node) {
-            StmtData::WhileStatement(statement) => statement.body(ast),
-            StmtData::DoWhileStatement(statement) => statement.body(ast),
-            StmtData::ForStatement(statement) => statement.body(ast),
-            StmtData::ForInStatement(statement) => statement.body(ast),
-            StmtData::ForOfStatement(statement) => statement.body(ast),
+        let data = ast.kind_data(node.node_id());
+        let body = match data {
+            NodeKindData::WhileStatement(statement) => statement.body(ast),
+            NodeKindData::DoWhileStatement(statement) => statement.body(ast),
+            NodeKindData::ForStatement(statement) => statement.body(ast),
+            NodeKindData::ForInStatement(statement) => statement.body(ast),
+            NodeKindData::ForOfStatement(statement) => statement.body(ast),
             _ => return,
         };
-        let replacement = if let StmtData::BlockStatement(block) = ast.stmt_data(body) {
+        let replacement = if let NodeKindData::BlockStatement(block) = ast.kind_data(body.node_id())
+        {
             let Some(list) = self.compress_tail(ast, block.body(ast), Jump::Continue) else {
                 return;
             };
@@ -198,12 +202,12 @@ impl Compressor {
             };
             replacement
         };
-        match ast.stmt_data(node) {
-            StmtData::WhileStatement(statement) => statement.set_body(ast, replacement),
-            StmtData::DoWhileStatement(statement) => statement.set_body(ast, replacement),
-            StmtData::ForStatement(statement) => statement.set_body(ast, replacement),
-            StmtData::ForInStatement(statement) => statement.set_body(ast, replacement),
-            StmtData::ForOfStatement(statement) => statement.set_body(ast, replacement),
+        match data {
+            NodeKindData::WhileStatement(statement) => statement.set_body(ast, replacement),
+            NodeKindData::DoWhileStatement(statement) => statement.set_body(ast, replacement),
+            NodeKindData::ForStatement(statement) => statement.set_body(ast, replacement),
+            NodeKindData::ForInStatement(statement) => statement.set_body(ast, replacement),
+            NodeKindData::ForOfStatement(statement) => statement.set_body(ast, replacement),
             _ => {}
         }
     }
@@ -300,12 +304,13 @@ impl Compressor {
     /// `None` when nothing changes.
     fn tail_of(&mut self, ast: &mut Ast<'_>, statement: Stmt, jump: Jump) -> Option<Stmt> {
         let span = statement.span(ast);
-        match ast.stmt_data(statement) {
+        match ast.kind_data(statement.node_id()) {
             _ if jump.is(ast, statement) => Some(ast.stmt_empty_statement(span)),
-            StmtData::ReturnStatement(_)
+            NodeKindData::ReturnStatement(ret)
                 if jump == Jump::Return
                     && !self.async_generator()
-                    && let Some(expr) = return_void_expr(ast, statement) =>
+                    && let Some(arg) = ret.argument(ast)
+                    && let Some(expr) = strip_trailing_void(ast, arg) =>
             {
                 let stmt = ast.stmt_expression_statement(span, expr);
                 Some(if self.options.side_effects || self.options.negate_iife {
@@ -314,7 +319,7 @@ impl Compressor {
                     stmt
                 })
             }
-            StmtData::BlockStatement(block) => {
+            NodeKindData::BlockStatement(block) => {
                 let mut statements = Vec::new();
                 self.flatten_held_blocks(ast, block.body(ast), &mut statements);
                 if !self.compress_tail_statements(ast, &mut statements, jump, true) {
@@ -322,7 +327,7 @@ impl Compressor {
                 }
                 Some(self.new_block(ast, span, &statements, jump))
             }
-            StmtData::IfStatement(branch) => {
+            NodeKindData::IfStatement(branch) => {
                 let consequent = self.tail_of(ast, branch.consequent(ast), jump);
                 let alternate = branch
                     .alternate(ast)
@@ -397,7 +402,9 @@ impl Compressor {
         } else {
             let mut expressions = Vec::new();
             for statement in statements.drain(statements.len() - effects..) {
-                if let StmtData::ExpressionStatement(statement) = ast.stmt_data(statement) {
+                if let NodeKindData::ExpressionStatement(statement) =
+                    ast.kind_data(statement.node_id())
+                {
                     statements::push_expressions(ast, statement.expression(ast), &mut expressions);
                 }
             }
@@ -407,10 +414,12 @@ impl Compressor {
         };
         let branches = self.branches();
         for statement in statements.drain(start..).rev().collect::<Vec<_>>() {
-            let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
+            let NodeKindData::IfStatement(branch) = ast.kind_data(statement.node_id()) else {
                 unreachable!();
             };
-            let StmtData::ReturnStatement(returned) = ast.stmt_data(branch.consequent(ast)) else {
+            let NodeKindData::ReturnStatement(returned) =
+                ast.kind_data(branch.consequent(ast).node_id())
+            else {
                 unreachable!();
             };
             let test = branch.test(ast);
@@ -473,22 +482,23 @@ impl Compressor {
         statement: Stmt,
         statements: &mut Vec<Stmt>,
     ) -> bool {
-        match ast.stmt_data(statement) {
-            StmtData::BlockStatement(block)
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::BlockStatement(block)
                 if self.options.blocks && !statements::declares_lexical(ast, block) =>
             {
                 self.flatten_held_blocks(ast, block.body(ast), statements)
             }
-            StmtData::IfStatement(_)
+            NodeKindData::IfStatement(branch)
                 if self.options.conditionals
-                    && let Some((first, rest)) = statements::split_jump_else(ast, statement) =>
+                    && let Some((first, rest)) =
+                        statements::split_jump_else_if(ast, statement, branch) =>
             {
                 statements.push(first);
                 self.flatten_statement(ast, rest, statements);
                 true
             }
-            StmtData::EmptyStatement(_) if self.options.blocks => true,
-            StmtData::Declaration(declaration)
+            NodeKindData::EmptyStatement(_) if self.options.blocks => true,
+            NodeKindData::VariableDeclaration(declaration)
                 if self.hoist_uninitialized_decl(ast, declaration) =>
             {
                 true
@@ -517,11 +527,11 @@ fn expr_may_return_void(ast: &Ast<'_>, arg: Expr) -> bool {
 /// `return void ...;`, or unlabeled `continue;`).
 #[inline]
 fn may_be_tail_jump(ast: &Ast<'_>, stmt: Stmt, jump: Jump, allow_return_void: bool) -> bool {
-    match (jump, ast.stmt_data(stmt)) {
-        (Jump::Return, StmtData::ReturnStatement(ret)) => ret
+    match (jump, ast.kind_data(stmt.node_id())) {
+        (Jump::Return, NodeKindData::ReturnStatement(ret)) => ret
             .argument(ast)
             .is_none_or(|arg| allow_return_void && expr_may_return_void(ast, arg)),
-        (Jump::Continue, StmtData::ContinueStatement(cont)) => cont.label(ast).is_none(),
+        (Jump::Continue, NodeKindData::ContinueStatement(cont)) => cont.label(ast).is_none(),
         _ => false,
     }
 }
@@ -529,10 +539,10 @@ fn may_be_tail_jump(ast: &Ast<'_>, stmt: Stmt, jump: Jump, allow_return_void: bo
 /// Whether `statement` is `if (a) return b;` with a return value and no `else`.
 #[inline]
 fn is_if_return_value(ast: &Ast<'_>, statement: Stmt) -> bool {
-    matches!(ast.stmt_data(statement), StmtData::IfStatement(branch)
+    matches!(ast.kind_data(statement.node_id()), NodeKindData::IfStatement(branch)
         if branch.alternate(ast).is_none()
-            && matches!(ast.stmt_data(branch.consequent(ast)),
-                StmtData::ReturnStatement(statement) if statement.argument(ast).is_some()))
+            && matches!(ast.kind_data(branch.consequent(ast).node_id()),
+                NodeKindData::ReturnStatement(statement) if statement.argument(ast).is_some()))
 }
 
 /// The number of expression statements that end `statements`, and the
@@ -542,7 +552,10 @@ fn return_chain(ast: &Ast<'_>, statements: &[Stmt]) -> Option<(usize, usize)> {
         .iter()
         .rev()
         .take_while(|statement| {
-            matches!(ast.stmt_data(**statement), StmtData::ExpressionStatement(_))
+            matches!(
+                ast.kind_data(statement.node_id()),
+                NodeKindData::ExpressionStatement(_)
+            )
         })
         .count();
     let end = statements.len() - effects;
@@ -561,7 +574,10 @@ fn return_chain_range(ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<(usize, usi
     let mut returns = 0usize;
     for id in &mut rev {
         let statement = ast.get_node_in_sub_range(id);
-        if matches!(ast.stmt_data(statement), StmtData::ExpressionStatement(_)) {
+        if matches!(
+            ast.kind_data(statement.node_id()),
+            NodeKindData::ExpressionStatement(_)
+        ) {
             effects += 1;
         } else if is_if_return_value(ast, statement) {
             returns = 1;
@@ -587,7 +603,7 @@ fn return_chain_range(ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<(usize, usi
 /// Extracts `expr` from `return void expr;`, or `a, expr` from
 /// `return a, void expr;` (including nested parenthesized sequences).
 fn return_void_expr(ast: &mut Ast<'_>, statement: Stmt) -> Option<Expr> {
-    let StmtData::ReturnStatement(ret) = ast.stmt_data(statement) else {
+    let NodeKindData::ReturnStatement(ret) = ast.kind_data(statement.node_id()) else {
         return None;
     };
     strip_trailing_void(ast, ret.argument(ast)?)
@@ -627,7 +643,7 @@ fn jump_guard(
     jump: Jump,
     allow_return_void: bool,
 ) -> Option<(Expr, Vec<Stmt>)> {
-    let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
+    let NodeKindData::IfStatement(branch) = ast.kind_data(statement.node_id()) else {
         return None;
     };
     if branch.alternate(ast).is_some() {
@@ -641,7 +657,7 @@ fn jump_guard(
         let stmt = ast.stmt_expression_statement(consequent.span(ast), expr);
         return Some((branch.test(ast), vec![stmt]));
     }
-    let StmtData::BlockStatement(block) = ast.stmt_data(consequent) else {
+    let NodeKindData::BlockStatement(block) = ast.kind_data(consequent.node_id()) else {
         return None;
     };
     let list = block.body(ast);
@@ -766,18 +782,20 @@ pub(super) fn has_unlabeled_switch_break(ast: &Ast<'_>, statements: SubRange<Stm
 }
 
 pub(super) fn stmt_has_unlabeled_switch_break(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::BreakStatement(stmt) => stmt.label(ast).is_none(),
-        StmtData::BlockStatement(block) => has_unlabeled_switch_break(ast, block.body(ast)),
-        StmtData::IfStatement(stmt) => {
+    match ast.kind_data(statement.node_id()) {
+        NodeKindData::BreakStatement(stmt) => stmt.label(ast).is_none(),
+        NodeKindData::BlockStatement(block) => has_unlabeled_switch_break(ast, block.body(ast)),
+        NodeKindData::IfStatement(stmt) => {
             stmt_has_unlabeled_switch_break(ast, stmt.consequent(ast))
                 || stmt
                     .alternate(ast)
                     .is_some_and(|alt| stmt_has_unlabeled_switch_break(ast, alt))
         }
-        StmtData::LabeledStatement(stmt) => stmt_has_unlabeled_switch_break(ast, stmt.body(ast)),
-        StmtData::WithStatement(stmt) => stmt_has_unlabeled_switch_break(ast, stmt.body(ast)),
-        StmtData::TryStatement(stmt) => {
+        NodeKindData::LabeledStatement(stmt) => {
+            stmt_has_unlabeled_switch_break(ast, stmt.body(ast))
+        }
+        NodeKindData::WithStatement(stmt) => stmt_has_unlabeled_switch_break(ast, stmt.body(ast)),
+        NodeKindData::TryStatement(stmt) => {
             has_unlabeled_switch_break(ast, stmt.block(ast).body(ast))
                 || stmt
                     .handler(ast)
@@ -800,24 +818,21 @@ pub(super) fn has_hoisted_decls(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bo
 }
 
 fn stmt_has_hoisted_decls(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::Declaration(decl) => match ast.decl_data(decl) {
-            DeclData::VariableDeclaration(vd) => vd.kind(ast) == VariableKind::Var,
-            DeclData::Function(_) => true,
-            _ => false,
-        },
-        StmtData::BlockStatement(block) => has_hoisted_decls(ast, block.body(ast)),
-        StmtData::IfStatement(stmt) => {
+    match ast.kind_data(statement.node_id()) {
+        NodeKindData::VariableDeclaration(vd) => vd.kind(ast) == VariableKind::Var,
+        NodeKindData::Function(_) => true,
+        NodeKindData::BlockStatement(block) => has_hoisted_decls(ast, block.body(ast)),
+        NodeKindData::IfStatement(stmt) => {
             stmt_has_hoisted_decls(ast, stmt.consequent(ast))
                 || stmt
                     .alternate(ast)
                     .is_some_and(|alt| stmt_has_hoisted_decls(ast, alt))
         }
-        StmtData::LabeledStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
-        StmtData::WithStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
-        StmtData::WhileStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
-        StmtData::DoWhileStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
-        StmtData::ForStatement(stmt) => {
+        NodeKindData::LabeledStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
+        NodeKindData::WithStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
+        NodeKindData::WhileStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
+        NodeKindData::DoWhileStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
+        NodeKindData::ForStatement(stmt) => {
             stmt.init(ast).is_some_and(|init| {
                 matches!(
                     ast.for_statement_init_data(init),
@@ -826,25 +841,25 @@ fn stmt_has_hoisted_decls(ast: &Ast<'_>, statement: Stmt) -> bool {
                 )
             }) || stmt_has_hoisted_decls(ast, stmt.body(ast))
         }
-        StmtData::ForInStatement(stmt) => {
+        NodeKindData::ForInStatement(stmt) => {
             matches!(
                 ast.for_statement_left_data(stmt.left(ast)),
                 swc_next_ecma_ast::ForStatementLeftData::VariableDeclaration(vd)
                     if vd.kind(ast) == VariableKind::Var
             ) || stmt_has_hoisted_decls(ast, stmt.body(ast))
         }
-        StmtData::ForOfStatement(stmt) => {
+        NodeKindData::ForOfStatement(stmt) => {
             matches!(
                 ast.for_statement_left_data(stmt.left(ast)),
                 swc_next_ecma_ast::ForStatementLeftData::VariableDeclaration(vd)
                     if vd.kind(ast) == VariableKind::Var
             ) || stmt_has_hoisted_decls(ast, stmt.body(ast))
         }
-        StmtData::SwitchStatement(stmt) => stmt.cases(ast).iter().any(|id| {
+        NodeKindData::SwitchStatement(stmt) => stmt.cases(ast).iter().any(|id| {
             let case = ast.get_node_in_sub_range(id);
             has_hoisted_decls(ast, case.consequent(ast))
         }),
-        StmtData::TryStatement(stmt) => {
+        NodeKindData::TryStatement(stmt) => {
             has_hoisted_decls(ast, stmt.block(ast).body(ast))
                 || stmt
                     .handler(ast)
@@ -860,7 +875,7 @@ fn stmt_has_hoisted_decls(ast: &Ast<'_>, statement: Stmt) -> bool {
 /// Removes a `break;` without a label that ends the last case of a switch
 /// statement, which leaves the statement either way.
 pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) -> bool {
-    let StmtData::SwitchStatement(statement) = ast.stmt_data(node) else {
+    let NodeKindData::SwitchStatement(statement) = ast.kind_data(node.node_id()) else {
         return false;
     };
     let cases = statement.cases(ast);
@@ -904,7 +919,7 @@ pub(super) fn merge_switch_cases(
     local_references: &NodeFlags,
     removed_reads: &mut RemovedReads,
 ) -> bool {
-    let StmtData::SwitchStatement(statement) = ast.stmt_data(node) else {
+    let NodeKindData::SwitchStatement(statement) = ast.kind_data(node.node_id()) else {
         return false;
     };
     let cases = statement.cases(ast);
@@ -977,8 +992,8 @@ pub(super) fn merge_switch_cases(
 
 pub(super) fn is_unlabeled_break(ast: &Ast<'_>, statement: Stmt) -> bool {
     matches!(
-        ast.stmt_data(statement),
-        StmtData::BreakStatement(statement) if statement.label(ast).is_none()
+        ast.kind_data(statement.node_id()),
+        NodeKindData::BreakStatement(statement) if statement.label(ast).is_none()
     )
 }
 

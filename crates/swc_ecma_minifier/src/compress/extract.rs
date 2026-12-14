@@ -55,7 +55,7 @@ impl Compressor {
 
     #[cold]
     #[inline(never)]
-    fn unused_declarator_is_removable(
+    pub(super) fn unused_declarator_is_removable(
         &self,
         ast: &Ast<'_>,
         declarator: VariableDeclarator,
@@ -408,88 +408,8 @@ impl Compressor {
         })
     }
 
-    /// Handles a `VariableDeclaration` statement on entry. Returns `Some` when
-    /// the entire declaration is removable and its children should be skipped.
-    pub(super) fn enter_var_declaration_stmt(
-        &mut self,
-        ast: &mut Ast<'_>,
-        node: Stmt,
-        declaration: VariableDeclaration,
-    ) -> Option<Stmt> {
-        let kind = declaration.kind(ast);
-        let original = declaration.declarators(ast);
-        let is_var = kind == VariableKind::Var;
-        if original.len() == 1
-            && matches!(
-                kind,
-                VariableKind::Var | VariableKind::Let | VariableKind::Const
-            )
-        {
-            let declarator = ast.get_node_in_sub_range(original.first().unwrap());
-            let binding_id = match ast.kind_data(declarator.id(ast).node_id()) {
-                NodeKindData::BindingIdentifier(binding) => Some(binding.node_id()),
-                _ => None,
-            };
-            let (is_removable, is_extractable) = if let Some(binding) = binding_id {
-                let bits = self.candidates.flags.raw(binding);
-                if bits & BIND_CONSTANT != 0 {
-                    (true, false)
-                } else if bits & BIND_UNUSED != 0 {
-                    if self.unused_declarator_is_removable(ast, declarator) {
-                        (true, false)
-                    } else {
-                        let extractable = declarator.init(ast).is_some_and(|init| {
-                            !crate::mangle::takes_name(
-                                ast,
-                                init,
-                                self.options.keep_fn_names,
-                                self.options.keep_class_names,
-                            )
-                        });
-                        (false, extractable)
-                    }
-                } else {
-                    (false, false)
-                }
-            } else {
-                (false, false)
-            };
-            if is_var
-                && !is_removable
-                && !is_extractable
-                && !declaration.declare(ast)
-                && let Some(Some(scope)) = self.var_scopes.last_mut()
-                && scope.target.is_none()
-                && !scope.found
-                && scope.lexical.is_none()
-            {
-                scope.target = Some(declaration);
-                scope.found = true;
-            }
-            if is_var
-                && self.options.typeofs
-                && !self.candidates.typeofs.is_empty()
-                && let Some(binding) = binding_id
-                && self.candidates.typeofs.tracks_binding(binding)
-                && primitive_initializer(ast, declarator)
-            {
-                self.primitive_bindings.insert(binding);
-            }
-            if is_removable {
-                // Keep a barrier against turning a following string into a directive.
-                let span = node.span(ast);
-                return Some(Stmt::EmptyStatement(ast.empty_statement(span)));
-            }
-            if is_extractable {
-                self.insert_extracted(declarator.node_id());
-            }
-            return None;
-        }
-        self.enter_var_declaration_stmt_multi(ast, node, declaration, kind, original)
-    }
-
     #[inline(never)]
-    fn enter_var_declaration_stmt_multi(
+    pub(super) fn enter_var_declaration_stmt_multi(
         &mut self,
         ast: &mut Ast<'_>,
         node: Stmt,

@@ -12,7 +12,8 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, BinaryOperator, Expr, ExprData, GetSpan, LogicalOperator, Span, Stmt, StmtData, SubRange,
+    Ast, BinaryOperator, Expr, ExprData, GetSpan, LogicalOperator, NodeKindData, Span, Stmt,
+    SubRange,
 };
 
 use super::{
@@ -69,7 +70,10 @@ impl Compressor {
                             let stripped = self
                                 .drop_statement_values(ast, disc_stmt)
                                 .unwrap_or(disc_stmt);
-                            if matches!(ast.stmt_data(stripped), StmtData::EmptyStatement(_)) {
+                            if matches!(
+                                ast.kind_data(stripped.node_id()),
+                                NodeKindData::EmptyStatement(_)
+                            ) {
                                 equiv::record_removed_expr_reads(
                                     ast,
                                     disc,

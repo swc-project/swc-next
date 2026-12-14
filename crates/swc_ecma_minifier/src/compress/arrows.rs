@@ -16,8 +16,8 @@ use swc_next_ecma_ast::{
     Class, ClassElement, ClassElementData, Decl, Expr, ExprData, FormalParameterItem,
     FormalParameterItemData, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
     Function, GetSpan, IdentifierReference, MetaProperty, NodeId, NodeKindData, ObjectPattern,
-    ObjectProperty, ObjectPropertyKind, PropertyKey, PropertyKeyData, PropertyKind, Stmt, StmtData,
-    Super, ThisExpression, Visit, VisitWith,
+    ObjectProperty, ObjectPropertyKind, PropertyKey, PropertyKeyData, PropertyKind, Stmt, Super,
+    ThisExpression, Visit, VisitWith,
 };
 
 use super::{Compressor, value::skip_parentheses};
@@ -59,9 +59,9 @@ pub(super) fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty, targe
     if !body.directives(ast).is_empty() || statements.len() != 1 {
         return;
     }
-    let Some(StmtData::ReturnStatement(statement)) = statements
+    let Some(NodeKindData::ReturnStatement(statement)) = statements
         .get_node(ast, 0)
-        .map(|statement| ast.stmt_data(statement))
+        .map(|statement| ast.kind_data(statement.node_id()))
     else {
         return;
     };
@@ -240,6 +240,48 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
         self.ast
     }
 
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_decl(&mut self, node: Decl) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_binding_pattern(&mut self, node: BindingPattern) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_argument(&mut self, node: Argument) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
     fn visit_function(&mut self, node: Function) {
         if self.found || node.node_id() != self.root {
             return;
@@ -266,6 +308,9 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
             super_class.visit_with(self);
         }
         for id in node.body(ast).body(ast).iter() {
+            if self.found {
+                return;
+            }
             match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method) => {
                     for id in method.decorators(ast).iter() {
@@ -302,13 +347,13 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
                 crate::dynamic::direct_eval(self.ast, call).is_some()
             }
             NodeKindData::IdentifierReference(reference) => {
-                matches!(
-                    self.ast.get_utf8(reference.name(self.ast)),
-                    "arguments" | "await" | "yield"
-                )
+                let name = reference.name(self.ast);
+                matches!(name.len(), 5 | 9)
+                    && matches!(self.ast.get_utf8(name), "arguments" | "await" | "yield")
             }
             NodeKindData::BindingIdentifier(binding) => {
-                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
+                let name = binding.name(self.ast);
+                name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield")
             }
             _ => false,
         };
@@ -459,7 +504,7 @@ pub(super) fn concise_arrow_body(ast: &mut Ast<'_>, node: ArrowFunctionExpressio
     let Some(statement) = statements.get_node(ast, 0) else {
         return;
     };
-    let StmtData::ReturnStatement(statement) = ast.stmt_data(statement) else {
+    let NodeKindData::ReturnStatement(statement) = ast.kind_data(statement.node_id()) else {
         return;
     };
     let Some(value) = statement.argument(ast) else {
