@@ -801,36 +801,31 @@ impl<'a> ChunkBuilder<'a> {
         let mut generated_column = self.generated_column;
 
         while index < len {
-            let mut found = false;
-            while let Some(chunk) = output[index..].first_chunk::<8>() {
-                let word = u64::from_le_bytes(*chunk);
-                let special =
-                    (word | word.wrapping_sub(0x2020_2020_2020_2020)) & 0x8080_8080_8080_8080;
-                if special == 0 {
-                    index += 8;
-                    generated_column += 8;
-                } else {
-                    let run = (special.trailing_zeros() >> 3) as usize;
-                    index += run;
-                    generated_column += run as i32;
-                    found = true;
+            let start = index;
+            while let Some(bytes) = output[index..].first_chunk::<8>() {
+                let special = non_printable_ascii_mask(bytes);
+                if special != 0 {
+                    index += (special.trailing_zeros() / 8) as usize;
                     break;
                 }
+                index += 8;
             }
-            if !found {
-                let start = index;
-                while index < len {
-                    let byte = output[index];
-                    if byte.wrapping_sub(0x20) >= 0x60 {
-                        found = true;
-                        break;
-                    }
+            if len - index < 8 {
+                // The final word can overlap bytes already counted. Only advance
+                // over the remaining bytes when the whole word is plain ASCII.
+                if let Some(tail) = output.last_chunk::<8>()
+                    && non_printable_ascii_mask(tail) == 0
+                {
+                    generated_column += (len - start) as i32;
+                    break;
+                }
+                while index < len && output[index].wrapping_sub(0x20) < 0x60 {
                     index += 1;
                 }
-                generated_column += (index - start) as i32;
-                if !found {
-                    break;
-                }
+            }
+            generated_column += (index - start) as i32;
+            if index == len {
+                break;
             }
 
             let b = output[index];
@@ -876,6 +871,12 @@ impl<'a> ChunkBuilder<'a> {
         self.generated_column = generated_column;
         self.last_generated_update = len;
     }
+}
+
+#[inline]
+fn non_printable_ascii_mask(bytes: &[u8; 8]) -> u64 {
+    let word = u64::from_le_bytes(*bytes);
+    (word | word.wrapping_sub(0x2020_2020_2020_2020)) & 0x8080_8080_8080_8080
 }
 
 fn decode_vlq(bytes: &mut impl Iterator<Item = u8>) -> Option<i32> {
