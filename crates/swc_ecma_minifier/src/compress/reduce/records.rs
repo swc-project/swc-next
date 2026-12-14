@@ -19,14 +19,17 @@
 //! }
 //! ```
 
-use std::cmp::Reverse;
+use std::{borrow::Cow, cmp::Reverse};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, ExprData, IdentifierReference, MemberExpression, NodeId, NodeKind, NodeKindData,
-    ObjectExpression, ObjectProperty, ObjectPropertyKindData, PropertyKeyData, PropertyKind,
-    ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, SymbolId, UnaryExpression,
-    UnaryOperator, VariableDeclarator, Visit, VisitWith,
+    ArrowFunctionExpression, Ast, BlockStatement, CatchClause, Class, ClassBody, Decorator,
+    ExportDefaultDeclaration, ExprData, ForInStatement, ForOfStatement, ForStatement,
+    FormalParameters, Function, FunctionBody, IdentifierReference, MemberExpression, NodeId,
+    NodeKind, NodeKindData, ObjectExpression, ObjectProperty, ObjectPropertyKindData,
+    PropertyKeyData, PropertyKind, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData,
+    StaticBlock, SwitchStatement, SymbolId, UnaryExpression, UnaryOperator, VariableDeclarator,
+    Visit, VisitWith, WithStatement,
 };
 use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags};
 
@@ -36,12 +39,33 @@ use super::{
     reads_follow,
     unused::{Container, UnusedState},
 };
-use crate::compress::{
-    annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
-    fold::value_to_property_key,
-    order::Extent,
-    value::{Value, skip_parentheses},
+use crate::{
+    compress::{
+        annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+        fold::value_to_property_key,
+        order::{Extent, TreeOrder},
+        value::{Value, skip_parentheses},
+    },
+    id_set::IdSet,
 };
+
+/// Why a `RecordCandidate` could not be inlined on its previous inspection,
+/// allowing `inline_records` to skip re-evaluating it until the blocking
+/// condition can change.
+#[derive(Clone, Copy, Default)]
+enum RecordBlocked {
+    #[default]
+    None,
+    /// Blocked by a specific live reference (non-read-only, escaped, mutated,
+    /// unknown property, etc.). Cannot succeed until `ref_id` is removed.
+    Ref(ReferenceId),
+    /// Blocked by a pending constant evaluation on a property key/value or
+    /// computed member key. Cannot succeed until more values are inlined or
+    /// more references are removed.
+    Pending { inlined: u32, removed: u32 },
+    /// Blocked by size cost. Cannot succeed until a live use is removed.
+    LiveCount(u32),
+}
 
 /// A local variable initialized with an object literal whose properties may all
 /// evaluate to compile-time constants.
@@ -56,10 +80,11 @@ pub(super) struct RecordCandidate {
     binding: NodeId,
     scope: ScopeId,
     object: ObjectExpression,
+    blocked: RecordBlocked,
 }
 
-enum KeyEval {
-    Static(Vec<u8>),
+enum KeyEval<'a> {
+    Static(Cow<'a, [u8]>),
     Pending,
     Never,
 }
@@ -74,7 +99,7 @@ enum PropEval {
 struct ReadyRecord<'a> {
     candidate: RecordCandidate,
     live: Vec<ReferenceId>,
-    props: FxHashMap<Vec<u8>, Value<'a>>,
+    props: FxHashMap<Cow<'a, [u8]>, Value<'a>>,
     decl_props_savings: usize,
 }
 
@@ -130,6 +155,7 @@ impl Reduction {
             binding: declaration.node,
             scope: declaration.scope,
             object,
+            blocked: RecordBlocked::None,
         });
     }
 
@@ -166,6 +192,14 @@ impl Reduction {
         }
     }
 
+    /// Clears cached blocking reasons on remaining record candidates when
+    /// dormant written inline candidates are promoted.
+    pub(super) fn unblock_record_candidates(&mut self) {
+        for candidate in &mut self.record_candidates {
+            candidate.blocked = RecordBlocked::None;
+        }
+    }
+
     /// Populates `record_candidate_reads` and collects any scalar or record
     /// bindings whose initializers depend on a record candidate's properties
     /// (for example `const z = o.x + 1` or `const p = { y: o.x }`).
@@ -181,8 +215,12 @@ impl Reduction {
     ) {
         self.has_record_candidates = true;
         let semantic = context.semantic;
+        let order = context.order;
         let mut added_from = 0usize;
+        let mut read_positions = Vec::new();
         loop {
+            read_positions.clear();
+            let mut has_unnumbered = false;
             for candidate in &self.record_candidates[added_from..] {
                 let symbol = candidate.symbol;
                 for &use_id in semantic.uses(symbol) {
@@ -191,47 +229,111 @@ impl Reduction {
                         && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                     {
                         self.record_candidate_reads.insert(reference.node);
+                        let pos = order.start(reference.node);
+                        if pos == 0 {
+                            has_unnumbered = true;
+                        } else {
+                            read_positions.push(pos);
+                        }
                     }
                 }
             }
             added_from = self.record_candidates.len();
-            for entry in semantic.iter_symbols() {
-                let symbol = entry.id;
-                if self.inline_candidate_symbols.contains(symbol)
-                    || self.record_candidate_symbols.contains(symbol)
-                    || self
-                        .dormant_written
-                        .as_ref()
-                        .is_some_and(|dormant| dormant.symbols.contains(symbol))
-                {
-                    continue;
+            if has_unnumbered {
+                for entry in semantic.iter_symbols() {
+                    let symbol = entry.id;
+                    if self.skip_record_dependent_symbol(semantic, context, symbol) {
+                        continue;
+                    }
+                    let mut iter = semantic.declarations(symbol);
+                    let (Some(declaration), None) = (iter.next(), iter.next()) else {
+                        continue;
+                    };
+                    let Some(declarator) = declarations.statement(symbol, declaration.node) else {
+                        continue;
+                    };
+                    self.try_push_inline_candidate(
+                        ast,
+                        context,
+                        declarations,
+                        symbol,
+                        declaration,
+                        declarator,
+                    );
                 }
-                let flags = entry.symbol.flags;
-                if !flags.intersects(
-                    SymbolFlags::FUNCTION_SCOPED_VAR
-                        | SymbolFlags::BLOCK_SCOPED_VAR
-                        | SymbolFlags::CONST_VAR,
-                ) || flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                    || !context.in_function.contains(symbol)
-                    || semantic.uses(symbol).is_empty()
-                {
-                    continue;
+            } else if !read_positions.is_empty() {
+                read_positions.sort_unstable();
+                read_positions.dedup();
+                let min_pos = read_positions[0];
+                let max_pos = *read_positions.last().unwrap();
+                // `declarator_list` is populated in post-order of `extent.end`,
+                // so all entries before `start_idx` end at or before `min_pos`.
+                let start_idx = declarations
+                    .declarator_list
+                    .partition_point(|(_, _, declarator)| declarator.extent.end <= min_pos);
+                let mut cursor = 0usize;
+                for &(symbol, binding, declarator) in &declarations.declarator_list[start_idx..] {
+                    if declarator.in_loop_head || declarator.init.is_none() {
+                        continue;
+                    }
+                    let extent = declarator.extent;
+                    if extent.start > max_pos {
+                        continue;
+                    }
+                    let contains_read = if cursor < read_positions.len()
+                        && (cursor == 0 || read_positions[cursor - 1] < extent.start)
+                    {
+                        while cursor < read_positions.len() && read_positions[cursor] < extent.start
+                        {
+                            cursor += 1;
+                        }
+                        read_positions
+                            .get(cursor)
+                            .is_some_and(|&pos| pos < extent.end)
+                    } else {
+                        let idx = read_positions.partition_point(|&pos| pos < extent.start);
+                        read_positions.get(idx).is_some_and(|&pos| pos < extent.end)
+                    };
+                    if !contains_read {
+                        continue;
+                    }
+                    self.try_finish_record_dependent_declarator(
+                        ast,
+                        context,
+                        declarations,
+                        symbol,
+                        binding,
+                        declarator,
+                    );
                 }
-                let mut iter = semantic.declarations(symbol);
-                let (Some(declaration), None) = (iter.next(), iter.next()) else {
-                    continue;
-                };
-                let Some(declarator) = declarations.statement(symbol, declaration.node) else {
-                    continue;
-                };
-                self.try_push_inline_candidate(
-                    ast,
-                    context,
-                    declarations,
-                    symbol,
-                    declaration,
-                    declarator,
-                );
+                if !declarations.overflow_declarators.is_empty() {
+                    for (&binding, &declarator) in &declarations.overflow_declarators {
+                        let Some(declarator) = declarator else {
+                            continue;
+                        };
+                        if declarator.in_loop_head || declarator.init.is_none() {
+                            continue;
+                        }
+                        let extent = declarator.extent;
+                        if extent.end <= min_pos || extent.start > max_pos {
+                            continue;
+                        }
+                        let idx = read_positions.partition_point(|&pos| pos < extent.start);
+                        if !read_positions.get(idx).is_some_and(|&pos| pos < extent.end) {
+                            continue;
+                        }
+                        if let Some(symbol) = semantic.symbol_of(binding) {
+                            self.try_finish_record_dependent_declarator(
+                                ast,
+                                context,
+                                declarations,
+                                symbol,
+                                binding,
+                                declarator,
+                            );
+                        }
+                    }
+                }
             }
             if self.record_candidates.len() == added_from {
                 break;
@@ -239,6 +341,55 @@ impl Reduction {
         }
         self.record_candidates
             .sort_unstable_by_key(|candidate| candidate.extent.start);
+    }
+
+    #[inline]
+    fn skip_record_dependent_symbol(
+        &self,
+        semantic: &Semantic<'_>,
+        context: &Context<'_, '_>,
+        symbol: SymbolId,
+    ) -> bool {
+        if self.inline_candidate_symbols.contains(symbol)
+            || self.record_candidate_symbols.contains(symbol)
+            || self
+                .dormant_written
+                .as_ref()
+                .is_some_and(|dormant| dormant.symbols.contains(symbol))
+        {
+            return true;
+        }
+        let flags = semantic.symbol(symbol).flags;
+        !flags.intersects(
+            SymbolFlags::FUNCTION_SCOPED_VAR
+                | SymbolFlags::BLOCK_SCOPED_VAR
+                | SymbolFlags::CONST_VAR,
+        ) || flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+            || !context.in_function.contains(symbol)
+            || semantic.uses(symbol).is_empty()
+    }
+
+    fn try_finish_record_dependent_declarator(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+        binding: NodeId,
+        declarator: Declarator,
+    ) {
+        let semantic = context.semantic;
+        if self.skip_record_dependent_symbol(semantic, context, symbol) {
+            return;
+        }
+        let mut iter = semantic.declarations(symbol);
+        let (Some(declaration), None) = (iter.next(), iter.next()) else {
+            return;
+        };
+        if declaration.node != binding {
+            return;
+        }
+        self.try_push_inline_candidate(ast, context, declarations, symbol, declaration, declarator);
     }
 
     fn drop_record_candidate(&mut self, semantic: &Semantic<'_>, symbol: SymbolId) {
@@ -254,9 +405,9 @@ impl Reduction {
     /// Propagates constant property reads from non-escaping local constant
     /// records and removes their declarations. Returns whether any record was
     /// propagated.
-    pub(super) fn inline_records(
+    pub(super) fn inline_records<'a>(
         &mut self,
-        ast: &mut Ast<'_>,
+        ast: &mut Ast<'a>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> bool {
@@ -264,18 +415,22 @@ impl Reduction {
             return false;
         }
         let semantic = context.semantic;
+        let order = context.order;
         let can_remove_more = context.options.dead_code && !self.pending_branches.is_empty();
+        let inlined_len = self.inlined.len() as u32;
+        let removed_count = self.removed_count as u32;
         let candidates = std::mem::take(&mut self.record_candidates);
         let mut next_candidates = Vec::new();
-        let mut ready_records: Vec<ReadyRecord<'_>> = Vec::new();
+        let mut ready_records: Vec<ReadyRecord<'a>> = Vec::new();
 
-        for candidate in candidates {
+        for mut candidate in candidates {
             let RecordCandidate {
                 holder,
                 extent,
                 symbol,
                 scope,
                 object,
+                blocked,
                 ..
             } = candidate;
             if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
@@ -286,6 +441,27 @@ impl Reduction {
                 next_candidates.push(candidate);
                 continue;
             }
+            let (still_blocked, can_unblock) = match blocked {
+                RecordBlocked::None => (false, true),
+                RecordBlocked::Ref(ref_id) => (!self.is_removed(ref_id), can_remove_more),
+                RecordBlocked::Pending { inlined, removed } => {
+                    (inlined == inlined_len && removed == removed_count, true)
+                }
+                RecordBlocked::LiveCount(prev_live) => (
+                    self.live_use_count(semantic, symbol) >= prev_live as usize,
+                    can_remove_more,
+                ),
+            };
+            if still_blocked {
+                if can_unblock {
+                    next_candidates.push(candidate);
+                } else {
+                    self.drop_record_candidate(semantic, symbol);
+                }
+                continue;
+            }
+            candidate.blocked = RecordBlocked::None;
+
             let live: Vec<ReferenceId> = if self.removed_count == 0 {
                 semantic.uses(symbol).to_vec()
             } else {
@@ -295,15 +471,16 @@ impl Reduction {
                 self.drop_record_candidate(semantic, symbol);
                 continue;
             }
-            let refs_ok = live.iter().all(|&id| {
+            let bad_ref = live.iter().copied().find(|&id| {
                 let reference = semantic.reference(id);
-                reference.resolution() == NameResolution::Resolved(symbol)
+                !(reference.resolution() == NameResolution::Resolved(symbol)
                     && reference.flags.is_read_only()
                     && !declarations.deleted.contains(reference.node)
-                    && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                    && ast.node_kind(reference.node) == NodeKind::IdentifierReference)
             });
-            if !refs_ok {
+            if let Some(bad_ref) = bad_ref {
                 if can_remove_more {
+                    candidate.blocked = RecordBlocked::Ref(bad_ref);
                     next_candidates.push(candidate);
                 } else {
                     self.drop_record_candidate(semantic, symbol);
@@ -340,7 +517,7 @@ impl Reduction {
                 }
                 let key = match self.evaluate_object_key(ast, context, declarations, property) {
                     KeyEval::Static(bytes) => {
-                        if bytes.as_slice() == b"__proto__" {
+                        if bytes.as_ref() == b"__proto__" {
                             prop_state = PropEval::Never;
                             break;
                         }
@@ -389,6 +566,10 @@ impl Reduction {
                     });
                 }
                 PropEval::Pending => {
+                    candidate.blocked = RecordBlocked::Pending {
+                        inlined: inlined_len,
+                        removed: removed_count,
+                    };
                     next_candidates.push(candidate);
                 }
                 PropEval::Never => {
@@ -403,22 +584,42 @@ impl Reduction {
             return false;
         }
 
-        // Targeted lazy walk over only the surviving candidates' declaration scopes.
+        // Targeted lazy walk over only the live references' enclosing scopes,
+        // pruning subtrees that cannot contain any target reference via `TreeOrder`.
         let mut target_refs = FxHashMap::default();
-        let mut scopes: Vec<(Extent, NodeId)> = Vec::with_capacity(ready_records.len());
+        let mut target_positions = Vec::new();
+        let mut has_unnumbered = false;
+        let mut scopes: Vec<(Extent, NodeId)> = Vec::new();
         for (idx, record) in ready_records.iter().enumerate() {
             for &id in &record.live {
-                target_refs.insert(semantic.reference(id).node, idx);
+                let reference = semantic.reference(id);
+                target_refs.insert(reference.node, (idx, id));
+                let pos = order.start(reference.node);
+                if pos == 0 {
+                    has_unnumbered = true;
+                } else {
+                    target_positions.push(pos);
+                }
+                let scope_node = scope_walk_node(ast, semantic, reference.scope)
+                    .unwrap_or_else(|| semantic.scope(record.candidate.scope).node);
+                scopes.push((order.extent(scope_node), scope_node));
             }
-            let scope_node = semantic.scope(record.candidate.scope).node;
-            scopes.push((context.order.extent(scope_node), scope_node));
+        }
+        if has_unnumbered {
+            target_positions.clear();
+        } else {
+            target_positions.sort_unstable();
+            target_positions.dedup();
         }
         scopes.sort_unstable_by_key(|&(extent, _)| (extent.start, Reverse(extent.end)));
 
         let mut visitor = RecordUseVisitor {
             ast,
+            order,
+            record_candidate_reads: &self.record_candidate_reads,
+            target_positions: &target_positions,
             target_refs: &target_refs,
-            rejected: vec![false; ready_records.len()],
+            rejected: vec![None; ready_records.len()],
             reads: vec![Vec::new(); ready_records.len()],
         };
         let mut covered: Option<Extent> = None;
@@ -441,9 +642,20 @@ impl Reduction {
 
         let mut changed = false;
         for (idx, record) in ready_records.into_iter().enumerate() {
-            let candidate = record.candidate;
-            if rejected[idx] || all_reads[idx].len() != record.live.len() {
+            let mut candidate = record.candidate;
+            let blocked_ref = rejected[idx].or_else(|| {
+                (all_reads[idx].len() != record.live.len()).then(|| {
+                    record
+                        .live
+                        .iter()
+                        .copied()
+                        .find(|&id| !all_reads[idx].iter().any(|&(_, read_id)| read_id == id))
+                        .unwrap_or(record.live[0])
+                })
+            });
+            if let Some(bad_ref) = blocked_ref {
                 if can_remove_more {
+                    candidate.blocked = RecordBlocked::Ref(bad_ref);
                     next_candidates.push(candidate);
                 } else {
                     self.drop_record_candidate(semantic, candidate.symbol);
@@ -458,11 +670,13 @@ impl Reduction {
             let mut total_inlined_cost = 0usize;
             let mut resolved = Vec::with_capacity(all_reads[idx].len());
             let mut read_state = PropEval::Ready;
-            for &member in &all_reads[idx] {
+            let mut failed_ref = None;
+            for &(member, ref_id) in &all_reads[idx] {
                 let key = match self.evaluate_member_key(ast, context, declarations, member) {
                     KeyEval::Static(bytes) => {
-                        if bytes.as_slice() == b"__proto__" {
+                        if bytes.as_ref() == b"__proto__" {
                             read_state = PropEval::Never;
+                            failed_ref = Some(ref_id);
                             break;
                         }
                         bytes
@@ -473,15 +687,18 @@ impl Reduction {
                     }
                     KeyEval::Never => {
                         read_state = PropEval::Never;
+                        failed_ref = Some(ref_id);
                         break;
                     }
                 };
-                let Some(&val) = record.props.get(key.as_slice()) else {
+                let Some(&val) = record.props.get(key.as_ref()) else {
                     read_state = PropEval::Never;
+                    failed_ref = Some(ref_id);
                     break;
                 };
                 let Some(val_cost) = cost(val, context.options.booleans) else {
                     read_state = PropEval::Never;
+                    failed_ref = Some(ref_id);
                     break;
                 };
                 total_read_cost = total_read_cost.saturating_add(name_len + 1 + key.len());
@@ -490,11 +707,18 @@ impl Reduction {
             }
             match read_state {
                 PropEval::Pending => {
+                    candidate.blocked = RecordBlocked::Pending {
+                        inlined: inlined_len,
+                        removed: removed_count,
+                    };
                     next_candidates.push(candidate);
                     continue;
                 }
                 PropEval::Never => {
                     if can_remove_more {
+                        if let Some(ref_id) = failed_ref {
+                            candidate.blocked = RecordBlocked::Ref(ref_id);
+                        }
                         next_candidates.push(candidate);
                     } else {
                         self.drop_record_candidate(semantic, candidate.symbol);
@@ -505,6 +729,7 @@ impl Reduction {
             }
             if total_inlined_cost > total_read_cost.saturating_add(decl_savings) {
                 if can_remove_more {
+                    candidate.blocked = RecordBlocked::LiveCount(record.live.len() as u32);
                     next_candidates.push(candidate);
                 } else {
                     self.drop_record_candidate(semantic, candidate.symbol);
@@ -574,26 +799,28 @@ impl Reduction {
         changed
     }
 
-    fn evaluate_object_key(
+    fn evaluate_object_key<'a>(
         &self,
-        ast: &Ast<'_>,
+        ast: &Ast<'a>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         property: ObjectProperty,
-    ) -> KeyEval {
+    ) -> KeyEval<'a> {
         let key = property.key(ast);
         if !property.computed(ast) {
             match ast.property_key_data(key) {
                 PropertyKeyData::IdentifierName(name) => {
-                    KeyEval::Static(ast.get_utf8(name.name(ast)).as_bytes().to_vec())
+                    KeyEval::Static(Cow::Borrowed(ast.get_utf8(name.name(ast)).as_bytes()))
                 }
                 PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
                     ExprData::StringLiteral(literal) => {
-                        KeyEval::Static(ast.get_wtf8(literal.value(ast)).as_bytes().to_vec())
+                        KeyEval::Static(Cow::Borrowed(ast.get_wtf8(literal.value(ast)).as_bytes()))
                     }
                     ExprData::NumericLiteral(literal) => {
                         match value_to_property_key(Value::Number(literal.value(ast))) {
-                            Some(static_key) => KeyEval::Static(static_key.as_bytes().to_vec()),
+                            Some(static_key) => {
+                                KeyEval::Static(Cow::Owned(static_key.as_bytes().to_vec()))
+                            }
                             None => KeyEval::Never,
                         }
                     }
@@ -603,7 +830,7 @@ impl Reduction {
         } else if let PropertyKeyData::Expr(expr) = ast.property_key_data(key) {
             match self.eval::<true, true, false>(ast, context, declarations, expr) {
                 Eval::Constant(value) => match value_to_property_key(value) {
-                    Some(static_key) => KeyEval::Static(static_key.as_bytes().to_vec()),
+                    Some(static_key) => KeyEval::Static(Cow::Owned(static_key.as_bytes().to_vec())),
                     None => KeyEval::Never,
                 },
                 Eval::Pending => KeyEval::Pending,
@@ -614,21 +841,23 @@ impl Reduction {
         }
     }
 
-    fn evaluate_member_key(
+    fn evaluate_member_key<'a>(
         &self,
-        ast: &Ast<'_>,
+        ast: &Ast<'a>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         member: MemberExpression,
-    ) -> KeyEval {
+    ) -> KeyEval<'a> {
         match ast.property_key_data(member.property(ast)) {
             PropertyKeyData::IdentifierName(name) if !member.computed(ast) => {
-                KeyEval::Static(ast.get_utf8(name.name(ast)).as_bytes().to_vec())
+                KeyEval::Static(Cow::Borrowed(ast.get_utf8(name.name(ast)).as_bytes()))
             }
             PropertyKeyData::Expr(expr) if member.computed(ast) => {
                 match self.eval::<true, true, false>(ast, context, declarations, expr) {
                     Eval::Constant(value) => match value_to_property_key(value) {
-                        Some(static_key) => KeyEval::Static(static_key.as_bytes().to_vec()),
+                        Some(static_key) => {
+                            KeyEval::Static(Cow::Owned(static_key.as_bytes().to_vec()))
+                        }
                         None => KeyEval::Never,
                     },
                     Eval::Pending => KeyEval::Pending,
@@ -640,14 +869,36 @@ impl Reduction {
     }
 }
 
-/// Visits a candidate's declaration scope to verify that every live use of a
-/// record binding appears exclusively as the unwrapped object of a read-only,
-/// non-optional `MemberExpression`.
+/// Visits enclosing reference scopes (pruned by `TreeOrder`) to verify that
+/// every live use of a record binding appears exclusively as the unwrapped
+/// object of a read-only, non-optional `MemberExpression`.
 struct RecordUseVisitor<'a, 'b> {
     ast: &'b Ast<'a>,
-    target_refs: &'b FxHashMap<NodeId, usize>,
-    rejected: Vec<bool>,
-    reads: Vec<Vec<MemberExpression>>,
+    order: &'b TreeOrder,
+    record_candidate_reads: &'b IdSet<NodeId>,
+    target_positions: &'b [u32],
+    target_refs: &'b FxHashMap<NodeId, (usize, ReferenceId)>,
+    rejected: Vec<Option<ReferenceId>>,
+    reads: Vec<Vec<(MemberExpression, ReferenceId)>>,
+}
+
+impl RecordUseVisitor<'_, '_> {
+    #[inline]
+    fn has_target_in(&self, node: NodeId) -> bool {
+        if self.target_positions.is_empty() {
+            return true;
+        }
+        let extent = self.order.extent(node);
+        if extent.start == 0 {
+            return true;
+        }
+        let idx = self
+            .target_positions
+            .partition_point(|&pos| pos < extent.start);
+        self.target_positions
+            .get(idx)
+            .is_some_and(|&pos| pos < extent.end)
+    }
 }
 
 impl<'a> Visit<'a> for RecordUseVisitor<'a, '_> {
@@ -657,19 +908,134 @@ impl<'a> Visit<'a> for RecordUseVisitor<'a, '_> {
         self.ast
     }
 
+    #[inline]
+    fn visit_function(&mut self, node: Function) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_function_body(&mut self, node: FunctionBody) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_block_statement(&mut self, node: BlockStatement) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_static_block(&mut self, node: StaticBlock) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_class(&mut self, node: Class) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_class_body(&mut self, node: ClassBody) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_for_statement(&mut self, node: ForStatement) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_for_in_statement(&mut self, node: ForInStatement) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_for_of_statement(&mut self, node: ForOfStatement) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_switch_statement(&mut self, node: SwitchStatement) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_with_statement(&mut self, node: WithStatement) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_catch_clause(&mut self, node: CatchClause) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_formal_parameters(&mut self, node: FormalParameters) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_decorator(&mut self, node: Decorator) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_export_default_declaration(&mut self, node: ExportDefaultDeclaration) {
+        if self.has_target_in(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
     fn visit_member_expression(&mut self, member: MemberExpression) {
         if !member.optional(self.ast) {
             let object = skip_parentheses(self.ast, member.object(self.ast));
-            if let ExprData::IdentifierReference(_) = self.ast.expr_data(object)
-                && let Some(&idx) = self.target_refs.get(&object.node_id())
-            {
-                if !self.rejected[idx] {
-                    self.reads[idx].push(member);
+            if let ExprData::IdentifierReference(_) = self.ast.expr_data(object) {
+                let obj_id = object.node_id();
+                if self.record_candidate_reads.contains(obj_id)
+                    && let Some(&(idx, ref_id)) = self.target_refs.get(&obj_id)
+                {
+                    if self.rejected[idx].is_none() {
+                        self.reads[idx].push((member, ref_id));
+                    }
+                    if member.computed(self.ast) {
+                        member.property(self.ast).visit_with(self);
+                    }
+                    return;
                 }
-                if member.computed(self.ast) {
-                    member.property(self.ast).visit_with(self);
-                }
-                return;
             }
         }
         member.visit_children_with(self);
@@ -702,9 +1068,39 @@ impl<'a> Visit<'a> for RecordUseVisitor<'a, '_> {
 
     #[inline]
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if let Some(&idx) = self.target_refs.get(&node.node_id()) {
-            self.rejected[idx] = true;
+        let id = node.node_id();
+        if self.record_candidate_reads.contains(id)
+            && let Some(&(idx, ref_id)) = self.target_refs.get(&id)
+        {
+            self.rejected[idx].get_or_insert(ref_id);
         }
+    }
+}
+
+fn scope_walk_node(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: ScopeId) -> Option<NodeId> {
+    loop {
+        let info = semantic.scope(scope);
+        let node = info.node;
+        if matches!(
+            ast.node_kind(node),
+            NodeKind::Program
+                | NodeKind::Function
+                | NodeKind::FunctionBody
+                | NodeKind::ArrowFunctionExpression
+                | NodeKind::BlockStatement
+                | NodeKind::StaticBlock
+                | NodeKind::CatchClause
+                | NodeKind::ForStatement
+                | NodeKind::ForInStatement
+                | NodeKind::ForOfStatement
+                | NodeKind::SwitchStatement
+                | NodeKind::WithStatement
+                | NodeKind::Class
+                | NodeKind::ClassBody
+        ) {
+            return Some(node);
+        }
+        scope = info.parent?;
     }
 }
 
@@ -868,6 +1264,24 @@ mod tests {
             &no_mangle,
         );
         assert_eq!(output, "function f(escape){return 3}");
+
+        let output = minify_stable(
+            "function f(escape){const flag=0;const o={ x: 1, y: 2 };if(flag)escape(o);return o.x+o.y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(escape){return 3}");
+
+        let output = minify_stable(
+            "function f(){let k=\"x\";const flag=0;if(flag)k=\"y\";const o={ x: 7 };return o[k]}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){return 7}");
+
+        let output = minify_stable(
+            "function f(){const o={ x: 1 };const z=o.x?2:(()=>{const inner=3;return inner})();return z+z}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){return 4}");
 
         let output = minify_stable(
             "function f(sideEffect){const o={ x: 1, y: 2 };sideEffect();return ()=>o.x+o.y}",

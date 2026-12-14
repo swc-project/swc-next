@@ -261,6 +261,7 @@ impl Reduction {
             self.has_inline_candidates = !self.inline_candidates.is_empty();
             self.compared_reads_computed = false;
             self.compared_reads.clear();
+            self.unblock_record_candidates();
         }
         if !dormant.candidates.is_empty() {
             self.dormant_written = Some(dormant);
