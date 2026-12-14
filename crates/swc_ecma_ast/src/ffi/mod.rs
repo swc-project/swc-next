@@ -4,6 +4,6 @@
 //! in any release. Producers and consumers must use matching SWC Next versions.
 
 pub mod ast;
-#[cfg(feature = "internal_raw_ast")]
+#[cfg(feature = "internal_repr")]
 #[doc(hidden)]
-pub mod raw;
+pub mod repr;

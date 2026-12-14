@@ -3233,13 +3233,13 @@ impl WireInit for JsxSpreadChild {
 impl Wire for SubRange<Directive> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3249,13 +3249,13 @@ impl WireInit for SubRange<Directive> {
 impl Wire for SubRange<Stmt> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3265,13 +3265,13 @@ impl WireInit for SubRange<Stmt> {
 impl Wire for SubRange<TemplateElement> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3281,13 +3281,13 @@ impl WireInit for SubRange<TemplateElement> {
 impl Wire for SubRange<Expr> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3297,13 +3297,13 @@ impl WireInit for SubRange<Expr> {
 impl Wire for SubRange<Option<BindingPattern>> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3313,13 +3313,13 @@ impl WireInit for SubRange<Option<BindingPattern>> {
 impl Wire for SubRange<BindingProperty> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3329,13 +3329,13 @@ impl WireInit for SubRange<BindingProperty> {
 impl Wire for SubRange<VariableDeclarator> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3345,13 +3345,13 @@ impl WireInit for SubRange<VariableDeclarator> {
 impl Wire for SubRange<SwitchCase> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3361,13 +3361,13 @@ impl WireInit for SubRange<SwitchCase> {
 impl Wire for SubRange<Decorator> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3377,13 +3377,13 @@ impl WireInit for SubRange<Decorator> {
 impl Wire for SubRange<TsClassImplements> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3393,13 +3393,13 @@ impl WireInit for SubRange<TsClassImplements> {
 impl Wire for SubRange<ClassElement> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3409,13 +3409,13 @@ impl WireInit for SubRange<ClassElement> {
 impl Wire for SubRange<FormalParameterItem> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3425,13 +3425,13 @@ impl WireInit for SubRange<FormalParameterItem> {
 impl Wire for SubRange<Option<Argument>> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3441,13 +3441,13 @@ impl WireInit for SubRange<Option<Argument>> {
 impl Wire for SubRange<ObjectPropertyKind> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3457,13 +3457,13 @@ impl WireInit for SubRange<ObjectPropertyKind> {
 impl Wire for SubRange<Argument> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3473,13 +3473,13 @@ impl WireInit for SubRange<Argument> {
 impl Wire for SubRange<ImportDeclarationSpecifier> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3489,13 +3489,13 @@ impl WireInit for SubRange<ImportDeclarationSpecifier> {
 impl Wire for SubRange<ImportAttribute> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3505,13 +3505,13 @@ impl WireInit for SubRange<ImportAttribute> {
 impl Wire for SubRange<ExportSpecifier> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3521,13 +3521,13 @@ impl WireInit for SubRange<ExportSpecifier> {
 impl Wire for SubRange<TsTypeParameter> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3537,13 +3537,13 @@ impl WireInit for SubRange<TsTypeParameter> {
 impl Wire for SubRange<TsType> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3553,13 +3553,13 @@ impl WireInit for SubRange<TsType> {
 impl Wire for SubRange<TsTupleElement> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3569,13 +3569,13 @@ impl WireInit for SubRange<TsTupleElement> {
 impl Wire for SubRange<TsTypeElement> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3585,13 +3585,13 @@ impl WireInit for SubRange<TsTypeElement> {
 impl Wire for SubRange<TsIndexSignatureParameter> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3601,13 +3601,13 @@ impl WireInit for SubRange<TsIndexSignatureParameter> {
 impl Wire for SubRange<TsInterfaceHeritage> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3617,13 +3617,13 @@ impl WireInit for SubRange<TsInterfaceHeritage> {
 impl Wire for SubRange<TsEnumMember> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3633,13 +3633,13 @@ impl WireInit for SubRange<TsEnumMember> {
 impl Wire for SubRange<JsxChild> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3649,13 +3649,13 @@ impl WireInit for SubRange<JsxChild> {
 impl Wire for SubRange<JsxAttributeItem> {
     type Raw = u64;
     fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+        let (start, end) = repr::sub_range_bounds(self);
         pack(start.raw(), end.raw())
     }
     fn decode(raw: u64) -> Self {
         let (start, end) = crate::wire::unpack(raw);
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
 }
@@ -3665,10 +3665,10 @@ impl WireInit for SubRange<JsxAttributeItem> {
 impl Wire for AstUtf8 {
     type Raw = u64;
     fn encode(self) -> u64 {
-        storage::utf8_to_raw(self)
+        repr::utf8_to_raw(self)
     }
     fn decode(raw: u64) -> Self {
-        unsafe { storage::utf8_from_raw(raw) }
+        unsafe { repr::utf8_from_raw(raw) }
     }
 }
 impl OptionalWire for AstUtf8 {
@@ -3680,10 +3680,10 @@ impl WireInit for AstUtf8 {
 impl Wire for AstWtf8 {
     type Raw = u64;
     fn encode(self) -> u64 {
-        storage::wtf8_to_raw(self)
+        repr::wtf8_to_raw(self)
     }
     fn decode(raw: u64) -> Self {
-        unsafe { storage::wtf8_from_raw(raw) }
+        unsafe { repr::wtf8_from_raw(raw) }
     }
 }
 impl WireInit for AstWtf8 {

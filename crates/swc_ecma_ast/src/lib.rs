@@ -1,7 +1,7 @@
 #[cfg(all(
     target_arch = "wasm32",
     feature = "wasm_plugin",
-    feature = "internal_raw_ast"
+    feature = "internal_repr"
 ))]
 compile_error!("build the Wasm plugin guest and AST provider in separate Cargo invocations");
 

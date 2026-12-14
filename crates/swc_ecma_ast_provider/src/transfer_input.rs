@@ -1,13 +1,13 @@
 use std::{ptr::NonNull, slice};
 
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{AstCtx, NodeId, ffi::raw::ReservedTables};
+use swc_next_ecma_ast::{AstCtx, NodeId, ffi::repr::UninitTables};
 
 use crate::abi::{SECTION_COUNT, decode_metadata, sections};
 
 /// Storage reserved for an incoming AST transfer.
 pub(crate) struct Input<'a> {
-    tables: ReservedTables<'a>,
+    tables: UninitTables<'a>,
     source: (NonNull<u8>, usize),
 }
 
@@ -22,7 +22,7 @@ impl<'a> Input<'a> {
     ) -> Self {
         // Match the parser's spare capacity so the first plugin mutation does
         // not immediately grow and copy a full table.
-        let tables = ReservedTables::new(
+        let tables = UninitTables::new(
             allocator,
             (nodes, nodes.saturating_add(nodes.div_ceil(2))),
             (extra, extra.saturating_add(extra.div_ceil(5))),
@@ -33,7 +33,7 @@ impl<'a> Input<'a> {
     }
 
     pub(crate) fn tables(&self) -> [(NonNull<u8>, usize); SECTION_COUNT] {
-        sections(self.tables.ranges(), self.source)
+        sections(self.tables.buffers(), self.source)
     }
 
     /// # Safety

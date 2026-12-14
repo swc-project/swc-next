@@ -5,7 +5,7 @@
 
 use std::mem::size_of;
 
-use swc_next_ecma_ast::{AstCtx, Comment, Lang, NodeId, NodeKind, SourceType, ffi::raw};
+use swc_next_ecma_ast::{AstCtx, Comment, Lang, NodeId, NodeKind, SourceType, ffi::repr};
 
 pub const ABI_VERSION: u64 = 3;
 pub const SECTION_COUNT: usize = 8;
@@ -27,14 +27,14 @@ impl<'a> Sections<'a> {
     pub fn from_ast(ctx: &'a AstCtx<'_>) -> Option<Self> {
         // SAFETY: The owner upholds the AST's handle invariants.
         let ast = unsafe { ctx.ast() };
-        let root = raw::root(ast)?;
+        let root = repr::root(ast)?;
         if ast.node_kind(root) != NodeKind::Program {
             return None;
         }
         Some(Self {
             root: root.index() as u32,
             flags: ast.source_type() as u32 | (ast.lang() as u32) << 8,
-            bytes: sections(raw::tables(ast), ast.source().as_bytes()),
+            bytes: sections(repr::export_tables(ast), ast.source().as_bytes()),
         })
     }
 
@@ -61,7 +61,7 @@ impl<'a> Sections<'a> {
     /// lengths, flags and root must describe a valid native AST layout.
     pub unsafe fn apply(self, ctx: &mut AstCtx<'_>) {
         let [spans, kinds, flags, payloads, extra, _, strings, comments] = self.bytes;
-        let tables = raw::Tables {
+        let tables = repr::Tables {
             spans,
             kinds,
             flags,
@@ -74,13 +74,13 @@ impl<'a> Sections<'a> {
         unsafe {
             let (source_type, lang) = decode_metadata(self.flags);
             let ast = ctx.ast_mut();
-            raw::replace_tables(ast, tables, NodeId::from_raw(self.root));
+            repr::import_tables(ast, tables, NodeId::from_raw(self.root));
             ast.set_source_metadata(source_type, lang);
         }
     }
 }
 
-pub(crate) fn sections<T>(tables: raw::Tables<T>, source: T) -> [T; SECTION_COUNT] {
+pub(crate) fn sections<T>(tables: repr::Tables<T>, source: T) -> [T; SECTION_COUNT] {
     [
         tables.spans,
         tables.kinds,

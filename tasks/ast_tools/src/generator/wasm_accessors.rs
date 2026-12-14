@@ -101,7 +101,7 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                 type Raw = u64;
 
                 fn encode(self) -> u64 {
-                    let (start, end) = storage::sub_range_bounds(self);
+                    let (start, end) = repr::sub_range_bounds(self);
                     pack(start.raw(), end.raw())
                 }
 
@@ -109,7 +109,7 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                     let (start, end) = crate::wire::unpack(raw);
                     // SAFETY: The guest supplies the bounds of a typed range in this AST.
                     unsafe {
-                        storage::sub_range_from_bounds(
+                        repr::sub_range_from_bounds(
                             ExtraDataId::from_raw(start),
                             ExtraDataId::from_raw(end),
                         )
@@ -126,12 +126,12 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             type Raw = u64;
 
             fn encode(self) -> u64 {
-                storage::utf8_to_raw(self)
+                repr::utf8_to_raw(self)
             }
 
             fn decode(raw: u64) -> Self {
                 // SAFETY: The guest supplies a valid UTF-8 handle in this AST.
-                unsafe { storage::utf8_from_raw(raw) }
+                unsafe { repr::utf8_from_raw(raw) }
             }
         }
 
@@ -147,12 +147,12 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             type Raw = u64;
 
             fn encode(self) -> u64 {
-                storage::wtf8_to_raw(self)
+                repr::wtf8_to_raw(self)
             }
 
             fn decode(raw: u64) -> Self {
                 // SAFETY: The guest supplies a valid WTF-8 handle in this AST.
-                unsafe { storage::wtf8_from_raw(raw) }
+                unsafe { repr::wtf8_from_raw(raw) }
             }
         }
 

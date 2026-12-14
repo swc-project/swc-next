@@ -1,8 +1,8 @@
-//! Internal access to the native AST's arena tables.
+//! Internal representation access for the native AST and its handles.
 
-mod reserved;
+mod uninit;
 
-pub use reserved::ReservedTables;
+pub use uninit::UninitTables;
 
 use std::{mem::size_of, ptr::NonNull, slice};
 
@@ -82,7 +82,7 @@ pub struct Tables<T> {
 }
 
 #[inline]
-pub fn tables<'a>(ast: &'a Ast<'_>) -> Tables<&'a [u8]> {
+pub fn export_tables<'a>(ast: &'a Ast<'_>) -> Tables<&'a [u8]> {
     const {
         assert!(size_of::<Span>() == 8);
         assert!(size_of::<NodeKind>() == 1);
@@ -120,7 +120,7 @@ unsafe fn bytes<T>(values: &[T]) -> &[u8] {
 /// with consistent lengths. The columns, root, and source metadata must
 /// together preserve the invariants of [`Ast`], including across unwinds.
 /// The input bytes must be disjoint from the AST's storage.
-pub unsafe fn replace_tables(ast: &mut Ast<'_>, tables: Tables<&[u8]>, root: NodeId) {
+pub unsafe fn import_tables(ast: &mut Ast<'_>, tables: Tables<&[u8]>, root: NodeId) {
     let Tables {
         spans,
         kinds,

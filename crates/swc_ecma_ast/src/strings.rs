@@ -102,7 +102,7 @@ macro_rules! define_ast_string {
             }
 
             #[cfg(any(
-                feature = "internal_raw_ast",
+                feature = "internal_repr",
                 all(target_arch = "wasm32", feature = "wasm_plugin")
             ))]
             #[inline]
@@ -227,7 +227,7 @@ impl<'a> StringPool<'a> {
         &self.extra
     }
 
-    #[cfg(feature = "internal_raw_ast")]
+    #[cfg(feature = "internal_repr")]
     pub(crate) fn replace_extra_bytes(&mut self, bytes: &[u8]) {
         if let Some(suffix) = bytes.strip_prefix(self.extra.as_slice()) {
             self.extra.extend_from_slice_copy(suffix);
@@ -240,7 +240,7 @@ impl<'a> StringPool<'a> {
         }
     }
 
-    #[cfg(feature = "internal_raw_ast")]
+    #[cfg(feature = "internal_repr")]
     pub(crate) fn adopt_extra(&mut self, bytes: ArenaVec<'a, u8>) {
         debug_assert!(self.extra.is_empty());
         self.extra = bytes;

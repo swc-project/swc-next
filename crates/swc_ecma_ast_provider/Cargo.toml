@@ -12,7 +12,7 @@ version            = "0.11.0"
 crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(target_endian = "little")'.dependencies]
-swc_next_ecma_ast = { workspace = true, features = ["internal_raw_ast"] }
+swc_next_ecma_ast = { workspace = true, features = ["internal_repr"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 swc_next_allocator = { workspace = true }
