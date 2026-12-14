@@ -15,6 +15,10 @@ instead of `parser` for those components. The `codegen` benchmark measures the d
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
 
+The `json` target measures parsing and formatting separately for three JSON and
+three JSONC [documents](fixtures/json). The parser emits events without storing
+them. The formatter consumes events directly, so its measurement includes parsing.
+
 The `markdown` target parses and formats three [documents](fixtures/markdown)
 with the Extended dialect. It also measures wrapped prose on the Nix changelog.
 
@@ -65,6 +69,13 @@ cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 ```
 
 For the JavaScript N-API boundary, use [JavaScript API Gungraun](js/README.md).
+
+The `parser` and `formatter` groups use the same six [documents](fixtures/json)
+as the `json` wall-time target. The filter below selects both JSON and JSONC.
+
+```sh
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_json*::*'
+```
 
 ## Plugin transforms
 

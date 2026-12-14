@@ -40,7 +40,7 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
-use swc_next_formatter::markdown;
+use swc_next_formatter::{json, markdown};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser::{Document, parse as parse_markdown};
 use swc_next_type_strip::strip_types;
@@ -282,6 +282,32 @@ mod formatter_benches {
         black_box(format_ast(black_box(ast), FormatOptions::prettier()).unwrap())
     }
 
+    #[library_benchmark]
+    #[bench::swc_next_package(SWC_NEXT_PACKAGE)]
+    #[bench::vscode_emmet(VSCODE_EMMET)]
+    #[bench::typescript_diagnostics(TYPESCRIPT_DIAGNOSTICS)]
+    pub fn bench_json(source: &str) -> String {
+        json::format(
+            black_box(source),
+            json::SourceKind::Json,
+            json::FormatOptions::default(),
+        )
+        .unwrap()
+    }
+
+    #[library_benchmark]
+    #[bench::biome_tsconfig(BIOME_TSCONFIG)]
+    #[bench::vscode_launch(VSCODE_LAUNCH)]
+    #[bench::chromium_flag_metadata(CHROMIUM_FLAG_METADATA)]
+    pub fn bench_jsonc(source: &str) -> String {
+        json::format(
+            black_box(source),
+            json::SourceKind::Jsonc,
+            json::FormatOptions::default(),
+        )
+        .unwrap()
+    }
+
     #[library_benchmark(setup = parse_markdown)]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
@@ -298,7 +324,7 @@ mod formatter_benches {
         name = formatter,
         config = LibraryBenchmarkConfig::default()
             .tool(Callgrind::with_args(["--main-stacksize=16777216"])),
-        benchmarks = [bench_javascript, bench_markdown]
+        benchmarks = [bench_javascript, bench_json, bench_jsonc, bench_markdown]
     );
 }
 
