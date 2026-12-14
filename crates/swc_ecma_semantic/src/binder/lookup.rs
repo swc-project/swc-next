@@ -2,6 +2,7 @@
 
 use std::hash::BuildHasher;
 
+use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{ScopeId, SymbolId};
 
 use super::{
@@ -9,7 +10,13 @@ use super::{
     TsLocalExportMap, TsMemberEnvironments, TsMemberView, TsResolvedAliasSpaces, TsScopeViewIndex,
     TsSourceExports,
 };
-use crate::{ScopeMaps, Scopes, Symbols, scope::ScopeKind};
+use crate::{ScopeMaps, Scopes, Symbols, scope::ScopeKind, scope_table::NameQuery};
+
+#[derive(Clone, Copy)]
+pub(super) struct TsScopeJump {
+    pub(super) effective: Option<ScopeId>,
+    pub(super) next: Option<ScopeId>,
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct NameLookupQuery<'a> {
@@ -133,6 +140,7 @@ pub(super) fn lookup_name_in_scopes<
         lexical,
         ts,
         scope_views,
+        None,
         query,
         emit,
     )
@@ -147,6 +155,7 @@ pub(super) fn lookup_name_with_ts_views<
     lexical: LexicalLookup<'_, '_>,
     ts: &TsNameLookup<'_, '_>,
     scope_views: &TsScopeViewIndex<'_>,
+    ts_jumps: Option<&[TsScopeJump]>,
     query: NameLookupQuery<'_>,
     emit: impl FnMut(NameBinding),
 ) -> NameLookupResult {
@@ -156,14 +165,14 @@ pub(super) fn lookup_name_with_ts_views<
             PRECISE_IMPORT_ALIASES,
             MEMBER_VALUES,
             true,
-        >(lexical, ts, scope_views, query, emit)
+        >(lexical, ts, scope_views, None, query, emit)
     } else {
         lookup_name_with_ts_views_policy::<
             INCLUDE_GLOBAL,
             PRECISE_IMPORT_ALIASES,
             MEMBER_VALUES,
             false,
-        >(lexical, ts, scope_views, query, emit)
+        >(lexical, ts, scope_views, ts_jumps, query, emit)
     }
 }
 
@@ -177,6 +186,7 @@ fn lookup_name_with_ts_views_policy<
     lexical: LexicalLookup<'_, '_>,
     ts: &TsNameLookup<'_, '_>,
     scope_views: &TsScopeViewIndex<'_>,
+    ts_jumps: Option<&[TsScopeJump]>,
     query: NameLookupQuery<'_>,
     mut emit: impl FnMut(NameBinding),
 ) -> NameLookupResult {
@@ -202,9 +212,16 @@ fn lookup_name_with_ts_views_policy<
             lookup_lexical_name::<INCLUDE_GLOBAL, TS_LOOKUP, true>(lexical, query)
         });
     };
-    let hash = rustc_hash::FxBuildHasher.hash_one(name);
+    let name_query = NameQuery::new(name);
+    let mut member_hash: Option<u64> = None;
     let mut state = NameLookupResult::default();
-    let mut ancestor = Some(scope);
+    let use_jumps = !TS_LOOKUP && !arguments_barrier;
+    let jumps = if use_jumps { ts_jumps } else { None };
+    let mut ancestor = if let Some(jumps) = jumps {
+        jumps[scope.index()].effective
+    } else {
+        Some(scope)
+    };
     let mut child_kind = ScopeKind::Block;
     // Ordinary lexical bindings can finish before an export/member overlay
     // introduces additional candidates or uncertainty.
@@ -218,7 +235,7 @@ fn lookup_name_with_ts_views_policy<
                 current,
                 child_kind,
                 query,
-                hash,
+                &name_query,
                 |symbol| {
                     let flags = symbols[symbol].flags;
                     if TS_LOOKUP {
@@ -235,11 +252,15 @@ fn lookup_name_with_ts_views_policy<
             if current == member_scope {
                 break;
             }
-            if arguments_barrier && scopes[current].flags.arguments_barrier {
-                return NameLookupResult::default();
+            if let Some(jumps) = jumps {
+                ancestor = jumps[current.index()].next;
+            } else {
+                if arguments_barrier && scopes[current].flags.arguments_barrier {
+                    return NameLookupResult::default();
+                }
+                child_kind = scopes[current].kind;
+                ancestor = scopes[current].parent;
             }
-            child_kind = scopes[current].kind;
-            ancestor = scopes[current].parent;
         }
     }
     while let Some(current) = ancestor {
@@ -248,18 +269,26 @@ fn lookup_name_with_ts_views_policy<
         }
         // The lexical prefix already rejected this scope with the same rules.
         let binding = if PRECISE_IMPORT_ALIASES || current != member_scope {
-            lookup_scope_binding::<TS_LOOKUP>(lexical, current, child_kind, query, hash, |symbol| {
-                if TS_LOOKUP && !binding_visible_from(child_kind, symbols[symbol].flags, space) {
-                    return false;
-                }
-                let visibility = symbol_visibility::<PRECISE_IMPORT_ALIASES>(
-                    symbols,
-                    ts.import_alias_spaces,
-                    symbol,
-                    space,
-                );
-                state.accept(NameBinding::symbol(symbol), visibility, &mut emit)
-            })
+            lookup_scope_binding::<TS_LOOKUP>(
+                lexical,
+                current,
+                child_kind,
+                query,
+                &name_query,
+                |symbol| {
+                    if TS_LOOKUP && !binding_visible_from(child_kind, symbols[symbol].flags, space)
+                    {
+                        return false;
+                    }
+                    let visibility = symbol_visibility::<PRECISE_IMPORT_ALIASES>(
+                        symbols,
+                        ts.import_alias_spaces,
+                        symbol,
+                        space,
+                    );
+                    state.accept(NameBinding::symbol(symbol), visibility, &mut emit)
+                },
+            )
         } else {
             None
         };
@@ -279,32 +308,39 @@ fn lookup_name_with_ts_views_policy<
             return state;
         }
         let range = scope_views.ranges[current];
-        let start = range.start as usize;
-        for view in &ts.views[start..start + range.len as usize] {
-            let Some(member) = view.lookup(ts.environments, hash, name) else {
-                continue;
-            };
-            if member.visit_candidates::<PRECISE_IMPORT_ALIASES>(
-                symbols,
-                ts.import_alias_spaces,
-                space,
-                |symbol, visibility| {
-                    let binding = NameBinding {
-                        symbol,
-                        member: (MEMBER_VALUES && member.target.needs_value_projection())
-                            .then_some(*view),
-                    };
-                    state.accept(binding, visibility, &mut emit)
-                },
-            ) {
-                return state;
+        if range.len != 0 {
+            let hash = *member_hash.get_or_insert_with(|| rustc_hash::FxBuildHasher.hash_one(name));
+            let start = range.start as usize;
+            for view in &ts.views[start..start + range.len as usize] {
+                let Some(member) = view.lookup(ts.environments, hash, name) else {
+                    continue;
+                };
+                if member.visit_candidates::<PRECISE_IMPORT_ALIASES>(
+                    symbols,
+                    ts.import_alias_spaces,
+                    space,
+                    |symbol, visibility| {
+                        let binding = NameBinding {
+                            symbol,
+                            member: (MEMBER_VALUES && member.target.needs_value_projection())
+                                .then_some(*view),
+                        };
+                        state.accept(binding, visibility, &mut emit)
+                    },
+                ) {
+                    return state;
+                }
             }
         }
-        if arguments_barrier && scopes[current].flags.arguments_barrier {
-            break;
+        if let Some(jumps) = jumps {
+            ancestor = jumps[current.index()].next;
+        } else {
+            if arguments_barrier && scopes[current].flags.arguments_barrier {
+                break;
+            }
+            child_kind = scopes[current].kind;
+            ancestor = scopes[current].parent;
         }
-        child_kind = scopes[current].kind;
-        ancestor = scopes[current].parent;
     }
     state
 }
@@ -323,20 +359,25 @@ pub(super) fn lookup_lexical_name<
     } = lexical;
     let arguments_barrier = query.arguments_barrier();
     let NameLookupQuery { scope, name, space } = query;
-    let hash = rustc_hash::FxBuildHasher.hash_one(name);
+    let name_query = NameQuery::new(name);
     let mut ancestor = Some(scope);
     let mut child_kind = ScopeKind::Block;
     while let Some(current) = ancestor {
         if !INCLUDE_GLOBAL && current == ScopeId::ROOT {
             break;
         }
-        if let Some(symbol) =
-            lookup_scope_binding::<TS_LOOKUP>(lexical, current, child_kind, query, hash, |symbol| {
+        if let Some(symbol) = lookup_scope_binding::<TS_LOOKUP>(
+            lexical,
+            current,
+            child_kind,
+            query,
+            &name_query,
+            |symbol| {
                 let flags = symbols[symbol].flags;
                 (!TS_LOOKUP || binding_visible_from(child_kind, flags, space))
                     && (!FILTER_BY_SPACE || flags.visible_in(space))
-            })
-        {
+            },
+        ) {
             return NameResolution::Resolved(symbol);
         }
         if arguments_barrier && scopes[current].flags.arguments_barrier {
@@ -360,7 +401,7 @@ pub(super) fn lookup_lexical_name_with_import_aliases<const INCLUDE_GLOBAL: bool
     } = lexical;
     let arguments_barrier = query.arguments_barrier();
     let NameLookupQuery { scope, name, space } = query;
-    let hash = rustc_hash::FxBuildHasher.hash_one(name);
+    let name_query = NameQuery::new(name);
     let mut state = NameLookupResult::default();
     let mut ancestor = Some(scope);
     let mut child_kind = ScopeKind::Block;
@@ -368,8 +409,13 @@ pub(super) fn lookup_lexical_name_with_import_aliases<const INCLUDE_GLOBAL: bool
         if !INCLUDE_GLOBAL && current == ScopeId::ROOT {
             break;
         }
-        let binding =
-            lookup_scope_binding::<true>(lexical, current, child_kind, query, hash, |symbol| {
+        let binding = lookup_scope_binding::<true>(
+            lexical,
+            current,
+            child_kind,
+            query,
+            &name_query,
+            |symbol| {
                 if !binding_visible_from(child_kind, symbols[symbol].flags, space) {
                     return false;
                 }
@@ -378,7 +424,8 @@ pub(super) fn lookup_lexical_name_with_import_aliases<const INCLUDE_GLOBAL: bool
                 state.accept(NameBinding::symbol(symbol), visibility, &mut |binding| {
                     emit(binding.symbol)
                 })
-            });
+            },
+        );
         if binding.is_some() {
             return state.resolution();
         }
@@ -399,7 +446,7 @@ fn lookup_scope_binding<const TS_LOOKUP: bool>(
     current: ScopeId,
     child: ScopeKind,
     query: NameLookupQuery<'_>,
-    hash: u64,
+    name_query: &NameQuery<'_>,
     mut accept: impl FnMut(SymbolId) -> bool,
 ) -> Option<SymbolId> {
     let LexicalLookup {
@@ -421,12 +468,12 @@ fn lookup_scope_binding<const TS_LOOKUP: bool>(
     if TS_LOOKUP
         && is_signature_query(child, query.space)
         && let Some(body) = scopes[current].function_body
-        && let Some(symbol) = lookup_scope_name(scope_maps, body, query.name, hash)
+        && let Some(symbol) = lookup_scope_name(scope_maps, body, name_query)
         && accept_visible(symbol)
     {
         return Some(symbol);
     }
-    let symbol = lookup_scope_name(scope_maps, current, query.name, hash)?;
+    let symbol = lookup_scope_name(scope_maps, current, name_query)?;
     if accept_visible(symbol) {
         return Some(symbol);
     }
@@ -445,17 +492,9 @@ fn lookup_scope_binding<const TS_LOOKUP: bool>(
 pub(super) fn lookup_scope_name(
     scope_maps: &ScopeMaps<'_>,
     scope: ScopeId,
-    name: &[u8],
-    hash: u64,
+    query: &NameQuery<'_>,
 ) -> Option<SymbolId> {
-    let bindings = &scope_maps[scope];
-    if bindings.is_empty() {
-        return None;
-    }
-    let (_, &symbol) = bindings
-        .raw_entry()
-        .from_hash(hash, |candidate| *candidate == name)?;
-    Some(symbol)
+    scope_maps[scope].get_query(query)
 }
 
 fn is_signature_query(kind: ScopeKind, space: ReferenceSpace) -> bool {

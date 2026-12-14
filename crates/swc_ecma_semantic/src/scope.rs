@@ -191,6 +191,30 @@ impl<'a> ScopeTree<'a> {
         }
     }
 
+    #[inline(always)]
+    pub(crate) fn push_scope_with_hoist(
+        &mut self,
+        parent: ScopeId,
+        kind: ScopeKind,
+        node: NodeId,
+        flags: ScopeFlags,
+        hoist_target: ScopeId,
+    ) -> ScopeId {
+        // The current length is the about-to-be-assigned id and must fit u32.
+        debug_assert!(self.list.len() < u32::MAX as usize);
+        let id = self.list.next_idx();
+        self.list.push(Scope {
+            active: true,
+            node,
+            parent: Some(parent),
+            hoist_target,
+            function_body: None,
+            kind,
+            flags,
+        });
+        id
+    }
+
     pub(crate) fn push_scope(
         &mut self,
         parent: ScopeId,
@@ -198,24 +222,12 @@ impl<'a> ScopeTree<'a> {
         node: NodeId,
         flags: ScopeFlags,
     ) -> ScopeId {
-        // The current length is the about-to-be-assigned id and must fit u32.
-        debug_assert!(self.list.len() < u32::MAX as usize);
-        let id = self.list.next_idx();
-        let hoist_target = self.get(parent).hoist_target;
-        self.list.push(Scope {
-            active: true,
-            node,
-            parent: Some(parent),
-            hoist_target: if kind.is_hoist_target() {
-                id
-            } else {
-                hoist_target
-            },
-            function_body: None,
-            kind,
-            flags,
-        });
-        id
+        let hoist_target = if kind.is_hoist_target() {
+            self.list.next_idx()
+        } else {
+            self.get(parent).hoist_target
+        };
+        self.push_scope_with_hoist(parent, kind, node, flags, hoist_target)
     }
 
     /// The scope with the given id.

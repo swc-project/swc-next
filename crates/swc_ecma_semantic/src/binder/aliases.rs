@@ -22,7 +22,7 @@ use super::{
     TsNamespaceExportAliasLookup, TsResolvedAliasSpaces, TsResolvedExportAliasTarget,
     TsResolvedImportTarget, TsScopeViewIndex, ts_resolved_alias_spaces,
 };
-use crate::{Scopes, SyntaxChecks, scope::ScopeTree};
+use crate::{Scopes, SyntaxChecks, scope::ScopeTree, scope_table::NameQuery};
 
 impl<'a> SymbolTracker<'a> {
     pub(crate) fn resolve_ts_aliases(
@@ -378,16 +378,14 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
             .tree
             .get_utf8(*self.tracker.references.name(alias.local_reference))
             .as_bytes();
+        let name_query = NameQuery::new(name);
         let hash = FxBuildHasher.hash_one(name);
         let mut ancestor = Some(reference.scope);
         while let Some(current) = ancestor {
             if current == ScopeId::ROOT {
                 break;
             }
-            if let Some((_, &symbol)) = self.tracker.scope_maps[current]
-                .raw_entry()
-                .from_hash(hash, |candidate| *candidate == name)
-            {
+            if let Some(symbol) = self.tracker.scope_maps[current].get_query(&name_query) {
                 return ControlFlow::Continue(TsNamespaceExportAliasLookup::Resolved(
                     TsResolvedExportAliasTarget::symbol(symbol),
                 ));
@@ -1043,13 +1041,11 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
         scope: ScopeId,
         name: &[u8],
     ) -> ControlFlow<SymbolId, Option<TsResolvedImportTarget<'a>>> {
+        let name_query = NameQuery::new(name);
         let hash = FxBuildHasher.hash_one(name);
         let mut ancestor = Some(scope);
         while let Some(current) = ancestor {
-            let lexical = self.tracker.scope_maps[current]
-                .raw_entry()
-                .from_hash(hash, |candidate| *candidate == name)
-                .map(|(_, &symbol)| symbol);
+            let lexical = self.tracker.scope_maps[current].get_query(&name_query);
             if let Some(symbol) = lexical
                 && self.has_namespace_meaning(symbol)?
             {
