@@ -14,7 +14,7 @@ those components. The `formatter` target measures JS/TS formatting with the Pret
 and Markdown formatting of a parsed AST. Parsing is not measured.
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
-`parser`, `visit`, `semantic`, and `minifier` benchmarks on CodSpeed Macro Runners for every
+`parser`, `visit`, `semantic`, `minifier`, and `formatter` benchmarks on CodSpeed Macro Runners for every
 push to `main`. It runs on an AMD Ryzen 9950X (x86_64) runner and on an Arm
 Cortex-A72 (arm64) runner. A manual dispatch measures the selected branch. Pull
 requests run only when they have the `Codspeed`
