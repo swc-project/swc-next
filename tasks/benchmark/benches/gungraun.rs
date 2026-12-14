@@ -83,7 +83,7 @@ mod parser_benches {
     #[bench::typescript(TYPESCRIPT, Lang::Js)]
     #[bench::cal_com_tsx(CAL_COM_TSX, Lang::Tsx)]
     #[bench::hono_types(HONO_TYPES, Lang::Ts)]
-    pub fn bench_js(source: &str, lang: Lang) {
+    pub fn bench_javascript(source: &str, lang: Lang) {
         let source = black_box(source);
         let allocator = Allocator::new();
         black_box(
@@ -108,7 +108,10 @@ mod parser_benches {
         parse_markdown(black_box(source))
     }
 
-    library_benchmark_group!(name = parser, benchmarks = [bench_js, bench_markdown]);
+    library_benchmark_group!(
+        name = parser,
+        benchmarks = [bench_javascript, bench_markdown]
+    );
 }
 
 use parser_benches::parser;
@@ -245,7 +248,7 @@ mod formatter_benches {
     #[bench::astro_config(setup_formatter_program(ASTRO_CONFIG, Lang::Ts))]
     #[bench::effect_schema_ast(setup_formatter_program(EFFECT_SCHEMA_AST, Lang::Ts))]
     #[bench::hono_types(setup_formatter_program(HONO_TYPES, Lang::Ts))]
-    pub fn bench_js(ast: &'static AstCtx<'static>) -> String {
+    pub fn bench_javascript(ast: &'static AstCtx<'static>) -> String {
         black_box(format_ast(black_box(ast), FormatOptions::prettier()).unwrap())
     }
 
@@ -265,7 +268,7 @@ mod formatter_benches {
         name = formatter,
         config = LibraryBenchmarkConfig::default()
             .tool(Callgrind::with_args(["--main-stacksize=16777216"])),
-        benchmarks = [bench_js, bench_markdown]
+        benchmarks = [bench_javascript, bench_markdown]
     );
 }
 
