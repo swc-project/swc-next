@@ -12,7 +12,7 @@ use crate::{
     BindingIterator, Declaration, DeclarationId, DeclarationIdIterator, DeclarationIterator,
     NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ScopeIterator, ScopeMap,
     Semantic, Symbol, SymbolFlags, SymbolIterator,
-    binder::SymbolLinks,
+    binder::{ReferenceTable, SymbolLinks},
     scope::{Scope, ScopeFlags, ScopeKind, ScopeTree},
 };
 
@@ -26,7 +26,7 @@ pub struct ScopeModel<'a> {
     scopes: ScopeTree<'a>,
     symbols: ArenaIndexVec<'a, SymbolId, Symbol>,
     symbol_links: SymbolLinks<'a>,
-    references: ArenaIndexVec<'a, ReferenceId, Reference>,
+    references: ReferenceTable<'a>,
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     redeclarations: Redeclarations<'a>,
     redeclared: ArenaVec<'a, u64>,
@@ -90,6 +90,12 @@ impl<'a> ScopeModel<'a> {
     #[inline]
     pub fn reference(&self, id: ReferenceId) -> Reference {
         self.references[id]
+    }
+
+    /// The identifier spelling of the reference with the given id.
+    #[inline]
+    pub fn reference_name(&self, id: ReferenceId) -> AstUtf8 {
+        *self.references.name(id)
     }
 
     /// The declaration with the given id.
@@ -220,7 +226,7 @@ impl<'a> ScopeModel<'a> {
     #[inline]
     pub fn iter_references(&self) -> ReferenceIterator<'_> {
         ReferenceIterator {
-            references: &self.references,
+            references: self.references.as_slice(),
             node_semantic: Some(&self.node_semantic),
             index: 0,
         }
@@ -326,7 +332,7 @@ impl<'a> ScopeModel<'a> {
     /// // Register the read's node, scope, target and flags, then append its ReferenceId to uses.
     /// // An unresolved reference has no target/use entry; registering the same node twice is invalid.
     /// ```
-    pub fn register_reference(&mut self, reference: Reference) -> ReferenceId {
+    pub fn register_reference(&mut self, reference: Reference, name: AstUtf8) -> ReferenceId {
         let Reference {
             node,
             scope,
@@ -339,8 +345,7 @@ impl<'a> ScopeModel<'a> {
             self.reference_of(node).is_none(),
             "reference already registered"
         );
-        let id = self.references.next_idx();
-        self.references.push(reference);
+        let id = self.references.push(reference, name);
         debug_assert!(self.node_semantic[node].is_none());
         self.node_semantic[node] = NodeSemanticId::from_reference(id);
         if let Some(symbol) = target {

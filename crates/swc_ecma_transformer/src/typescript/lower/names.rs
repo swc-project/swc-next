@@ -23,7 +23,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 uid.observe_wtf8(ast, interner, entry.symbol.name);
             }
             for entry in semantic.iter_references() {
-                uid.observe_utf8(ast, interner, entry.reference.name);
+                uid.observe_utf8(ast, interner, semantic.reference_name(entry.id));
             }
             if !jsx_automatic {
                 for name in [
@@ -53,7 +53,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 record_source_name_owner(&mut owners, id, Some(entry.id));
             }
             for entry in semantic.iter_references() {
-                let id = interner.intern_utf8(ast, entry.reference.name);
+                let id = interner.intern_utf8(ast, semantic.reference_name(entry.id));
                 record_source_name_owner(&mut owners, id, entry.reference.resolution().symbol());
             }
             owners

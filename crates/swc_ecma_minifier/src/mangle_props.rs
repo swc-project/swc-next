@@ -1521,9 +1521,9 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
     let inside = |scope: ScopeId| in_with.get(scope.index()).copied().unwrap_or(false);
     for entry in semantic.iter_references() {
         if inside(entry.reference.scope) {
-            occurrences
-                .kept
-                .insert(Cow::Borrowed(ast.get_utf8(entry.reference.name)));
+            occurrences.kept.insert(Cow::Borrowed(
+                ast.get_utf8(semantic.reference_name(entry.id)),
+            ));
         }
     }
     // A `var` declaration binds its name in the enclosing function, but its

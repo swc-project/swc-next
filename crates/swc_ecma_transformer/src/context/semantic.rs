@@ -152,7 +152,7 @@ impl TransformCtx<'_, '_> {
                 }
             }
             for entry in semantic.iter_references() {
-                names.observe_utf8(ast, interner, entry.reference.name);
+                names.observe_utf8(ast, interner, semantic.reference_name(entry.id));
             }
             names
         });
@@ -204,15 +204,15 @@ impl<'a> TransformCtx<'_, 'a> {
         target: Option<SymbolId>,
         flags: ReferenceFlags,
     ) -> ReferenceId {
+        let name = reference.name(self.ast);
         let reference = Reference {
-            name: reference.name(self.ast),
             node: reference.node_id(),
             scope,
             symbol: target,
             flags,
         };
         self.state.semantic.grow_to(self.ast.node_count());
-        self.state.semantic.register_reference(reference)
+        self.state.semantic.register_reference(reference, name)
     }
 
     /// Allocate new AST nodes and grow their identity indexes without changing existing edges.

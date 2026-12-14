@@ -195,6 +195,29 @@ macro_rules! multi_index_vec {
                 unsafe { <$idx as $crate::Idx>::from_usize_unchecked(idx) }
             }
 
+            #[inline]
+            #[allow(dead_code)]
+            $vis fn as_slices(&self) -> ( $( &[$fty], )* ) {
+                let len = self.len as usize;
+                // SAFETY: Every field pointer is non-null, properly aligned,
+                // and valid for `len` initialized elements.
+                unsafe {
+                    ( $( ::core::slice::from_raw_parts(self.$fname.as_ptr(), len), )* )
+                }
+            }
+
+            #[inline]
+            #[allow(dead_code)]
+            $vis fn as_slices_mut(&mut self) -> ( $( &mut [$fty], )* ) {
+                let len = self.len as usize;
+                // SAFETY: Every field pointer is non-null, properly aligned,
+                // valid for `len` initialized elements, and disjoint across
+                // fields in the allocation.
+                unsafe {
+                    ( $( ::core::slice::from_raw_parts_mut(self.$fname.as_ptr(), len), )* )
+                }
+            }
+
             #[inline(always)]
             fn checked_idx(&self, id: $idx) -> usize {
                 let idx = $crate::Idx::index(id);
@@ -293,6 +316,26 @@ mod tests {
             assert_eq!(*data.second(id), value as u8);
             assert_eq!(*data.third(id), value);
         }
+    }
+
+    #[test]
+    fn as_slices_exposes_initialized_prefix() {
+        let allocator = Allocator::new();
+        let mut data = TestData::new_in(&allocator);
+        assert_eq!(data.as_slices(), (&[][..], &[][..], &[][..]));
+
+        data.push(10, 1, 100);
+        data.push(20, 2, 200);
+        assert_eq!(
+            data.as_slices(),
+            (&[10, 20][..], &[1, 2][..], &[100, 200][..])
+        );
+
+        let (first, second, third) = data.as_slices_mut();
+        first[1] = 30;
+        assert_eq!(second, &[1, 2]);
+        assert_eq!(third, &[100, 200]);
+        assert_eq!(*data.first(TestId::from(1usize)), 30);
     }
 
     #[test]

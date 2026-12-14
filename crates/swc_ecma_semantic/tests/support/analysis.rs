@@ -127,7 +127,7 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
             (
                 e.id,
                 e.reference.node,
-                e.reference.name,
+                checked.reference_name(e.id),
                 e.reference.scope,
                 e.reference.flags,
                 e.reference.symbol,
@@ -140,7 +140,7 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
             (
                 e.id,
                 e.reference.node,
-                e.reference.name,
+                unchecked.reference_name(e.id),
                 e.reference.scope,
                 e.reference.flags,
                 e.reference.symbol,
@@ -199,7 +199,7 @@ fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
         );
     }
 
-    let reference_fields = |r: Reference| (r.node, r.name, r.scope, r.flags, r.symbol);
+    let reference_fields = |r: Reference| (r.node, r.scope, r.flags, r.symbol);
     for entry in semantic.iter_references() {
         assert_eq!(
             reference_fields(semantic.reference(entry.id)),

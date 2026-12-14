@@ -115,7 +115,7 @@ impl<'a> SymbolTracker<'a> {
                     if entry.type_only {
                         continue;
                     }
-                    let name = self.references[alias.local_reference].name;
+                    let name = *self.references.name(alias.local_reference);
                     issues.push(TsNamespaceExportAliasIssue::Missing {
                         name,
                         node: alias.node,
@@ -123,7 +123,7 @@ impl<'a> SymbolTracker<'a> {
                     continue;
                 }
                 TsExportAliasResolution::NonLocal => {
-                    let name = self.references[alias.local_reference].name;
+                    let name = *self.references.name(alias.local_reference);
                     issues.push(TsNamespaceExportAliasIssue::NonLocal {
                         name,
                         node: alias.node,
@@ -341,8 +341,8 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
                                     ref mut public,
                                 } = target.target
                                 {
-                                    let reference = self.tracker.references[alias.local_reference];
-                                    let name = self.tree.get_utf8(reference.name).as_bytes();
+                                    let name = *self.tracker.references.name(alias.local_reference);
+                                    let name = self.tree.get_utf8(name).as_bytes();
                                     if let Some(exported) =
                                         self.tracker.ts_exported_value(lexical, name)
                                     {
@@ -374,7 +374,10 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
         let reference = self.tracker.references[alias.local_reference];
         // Export specifiers select a name across all declaration spaces.
         debug_assert_eq!(reference.flags.space, ReferenceSpace::Any);
-        let name = self.tree.get_utf8(reference.name).as_bytes();
+        let name = self
+            .tree
+            .get_utf8(*self.tracker.references.name(alias.local_reference))
+            .as_bytes();
         let hash = FxBuildHasher.hash_one(name);
         let mut ancestor = Some(reference.scope);
         while let Some(current) = ancestor {

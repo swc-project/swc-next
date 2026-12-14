@@ -264,7 +264,7 @@ impl Snapshot<'_, '_> {
 
     fn reference(&self, ReferenceEntry { id, reference }: ReferenceEntry) -> Reference {
         let semantic = self.semantic;
-        let name = self.ast.get_utf8(reference.name);
+        let name = self.ast.get_utf8(semantic.reference_name(id));
         let resolution = reference.resolution();
         let flags = reference.flags;
         assert_eq!(flags.is_read_only(), flags.is_read() && !flags.is_write());

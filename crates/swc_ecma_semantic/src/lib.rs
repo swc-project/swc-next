@@ -25,10 +25,10 @@ use swc_next_allocator::{
     hash_map::{HashMap as ArenaHashMap, Values},
     vec::{ArenaIndexVec, ArenaVec},
 };
-use swc_next_ecma_ast::{Ast, AstCtx, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId};
+use swc_next_ecma_ast::{Ast, AstCtx, AstUtf8, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId};
 
 use crate::{
-    binder::{Range, SymbolLinks, TsMemberIndex},
+    binder::{Range, ReferenceTable, SymbolLinks, TsMemberIndex},
     builder::SemanticBuilder,
     scope::ScopeTree,
 };
@@ -92,7 +92,7 @@ pub struct Semantic<'a> {
     symbols: ArenaIndexVec<'a, SymbolId, Symbol>,
     symbol_links: SymbolLinks<'a>,
     /// Every reference, in source order, indexed by [`ReferenceId`].
-    references: ArenaIndexVec<'a, ReferenceId, Reference>,
+    references: ReferenceTable<'a>,
     reference_candidates: binder::ReferenceCandidates<'a>,
     /// Every declaration in source order, indexed by [`DeclarationId`].
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
@@ -227,6 +227,12 @@ impl<'a> Semantic<'a> {
     #[inline]
     pub fn reference(&self, id: ReferenceId) -> Reference {
         self.references[id]
+    }
+
+    /// The identifier spelling of the reference with the given id.
+    #[inline]
+    pub fn reference_name(&self, id: ReferenceId) -> AstUtf8 {
+        *self.references.name(id)
     }
 
     /// The declaration with the given id.
@@ -408,7 +414,7 @@ impl<'a> Semantic<'a> {
         id: ReferenceId,
     ) -> impl Iterator<Item = NameResolution> + 's {
         let reference = self.reference(id);
-        let name = ast.get_utf8(reference.name).as_bytes();
+        let name = ast.get_utf8(self.reference_name(id)).as_bytes();
         let member_values = self
             .ts_members
             .as_deref()
@@ -650,7 +656,7 @@ impl<'a> Semantic<'a> {
     #[inline]
     pub fn iter_references(&self) -> ReferenceIterator<'_> {
         ReferenceIterator {
-            references: &self.references,
+            references: self.references.as_slice(),
             node_semantic: None,
             index: 0,
         }
@@ -813,7 +819,7 @@ impl ExactSizeIterator for SymbolIterator<'_> {
 impl std::iter::FusedIterator for SymbolIterator<'_> {}
 
 pub struct ReferenceIterator<'a> {
-    references: &'a IndexSlice<ReferenceId, [Reference]>,
+    references: &'a [Reference],
     node_semantic: Option<&'a IndexSlice<NodeId, [NodeSemanticId]>>,
     index: u32,
 }
@@ -830,7 +836,7 @@ impl Iterator for ReferenceIterator<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         let Some(node_semantic) = self.node_semantic else {
             let index = self.index as usize;
-            let reference = *self.references.raw.get(index)?;
+            let reference = *self.references.get(index)?;
             self.index += 1;
             return Some(ReferenceEntry {
                 id: ReferenceId::from_usize(index),
@@ -839,7 +845,7 @@ impl Iterator for ReferenceIterator<'_> {
         };
         loop {
             let index = self.index as usize;
-            let reference = *self.references.raw.get(index)?;
+            let reference = *self.references.get(index)?;
             self.index += 1;
             if node_semantic[reference.node].reference().is_some() {
                 return Some(ReferenceEntry {
@@ -852,11 +858,7 @@ impl Iterator for ReferenceIterator<'_> {
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let remaining = self
-            .references
-            .raw
-            .len()
-            .saturating_sub(self.index as usize);
+        let remaining = self.references.len().saturating_sub(self.index as usize);
         if self.node_semantic.is_none() {
             (remaining, Some(remaining))
         } else {
