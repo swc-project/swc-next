@@ -13,11 +13,7 @@ pub mod bridge;
 mod v1;
 #[cfg(feature = "js_transformer_v2")]
 mod v2;
-#[cfg(all(
-    feature = "wasm_plugin",
-    not(target_family = "wasm"),
-    target_endian = "little"
-))]
+#[cfg(feature = "wasm_plugin")]
 pub mod wasm_plugin;
 
 #[cfg(feature = "js_transformer_v1")]

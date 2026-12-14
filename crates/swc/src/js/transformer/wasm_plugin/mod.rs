@@ -15,6 +15,9 @@
 //! eligible for inlining. Create a worker per concurrent caller with
 //! [`WasmPluginModule::instantiate`].
 
+#[cfg(any(target_family = "wasm", not(target_endian = "little")))]
+compile_error!("`wasm_plugin` requires a non-wasm little-endian target");
+
 use std::{ops::Range, path::Path};
 
 use swc_next_ecma_ast::AstCtx;
