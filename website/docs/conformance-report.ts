@@ -30,7 +30,7 @@ export function parseConformanceHeader(snapshot: string, header: string): Confor
   const fields = new Map<string, { value: number; total?: number }>();
   let start = 0;
   if (kind === "formatter") {
-    const reference = lines[0].match(/^formatter \* prettier \d+\.\d+\.\d+ \* (js|typescript|markdown)$/);
+    const reference = lines[0].match(/^formatter \* prettier \d+\.\d+\.\d+ \* (js|typescript|json|jsonc|markdown)$/);
     start = lines.findIndex((line) => line.startsWith("Passed:"));
     if (!reference || reference[1] !== suite || !/^=+$/.test(lines[1]) || start < 2) throw new Error(`Invalid conformance header: ${snapshot}`);
   } else if (!["estree", "codec"].includes(kind)) {
@@ -58,7 +58,8 @@ export function parseConformanceHeader(snapshot: string, header: string): Confor
   if (kind === "formatter") {
     const passed = count("Passed");
     const outcomes = ["Snapshot matched", "Mismatched"].map(count);
-    if (suite !== "markdown") outcomes.push(...["Format errors", "Panicked", "Parse errors"].map(count));
+    if (suite !== "markdown") outcomes.push(count("Parse errors"));
+    if (suite === "js" || suite === "typescript") outcomes.push(count("Format errors"), count("Panicked"));
     if (fields.has("Unparsable output")) outcomes.push(count("Unparsable output"));
     const notIdempotent = count("Not idempotent");
     const rangeCases = fields.has("Range snapshots matched") ? count("Range snapshots matched").total : 0;

@@ -1,4 +1,4 @@
-//! Prettier conformance for JavaScript, JSX, TypeScript and Markdown formatting.
+//! Prettier conformance for JavaScript, JSX, TypeScript, JSON, JSONC and Markdown formatting.
 //!
 //! The runner reads Prettier's own `runFormatTest` specifications and committed
 //! Jest snapshots. This keeps the oracle independent from both our formatter
@@ -21,11 +21,14 @@ use std::{
 
 mod divergences;
 mod embedded;
+mod json;
 mod markdown;
 mod options;
 mod prettier;
 mod range;
+mod snapshot;
 
+pub use json::run_json_conformance;
 pub use markdown::run_markdown_conformance;
 
 use divergences::KNOWN_DIVERGENCES;

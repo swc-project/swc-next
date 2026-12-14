@@ -29,12 +29,18 @@ Run `pnpm install` before running the formatter or JavaScript suites.
 cargo run --locked -p testsuite --bin formatter --profile conformance
 ```
 
-The runner compares JavaScript, TypeScript, and Markdown output against the
-pinned Prettier snapshots. Range fixtures exercise the source and AST range
-APIs and compare the complete file after applying the edit. The runner checks
+The runner compares JavaScript, TypeScript, JSON, JSONC, and Markdown output against the
+pinned Prettier snapshots. Range fixtures exercise the source and available
+AST range APIs and compare the complete file after applying the edit. The runner checks
 source and AST output parity, JS/TS parsing and comment retention, and whole-file
 idempotency. Verified differences are tracked in the
 [divergence list](src/formatter/divergences.rs).
+
+Append `-- --json` for the [JSON](snapshots/formatter_prettier_json.snap) and
+[JSONC](snapshots/formatter_prettier_jsonc.snap) reports. Each whole-document
+or range snapshot counts once for its primary parser. Whole documents must
+also remain unchanged on a second pass. Input rejections count as failures.
+The reports exclude diagnostics without formatted output.
 
 For CSS in JS, GraphQL, HTML, Angular templates, and Markdown, the runner
 registers the pinned Prettier JavaScript printer’s `embed` hook and guest plugins

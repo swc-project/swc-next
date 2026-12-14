@@ -107,4 +107,4 @@ Build the native or Wasm bindings for both `@swc-next/formatter` and `@swc-next/
 
 To run the range integration tests against a preview build, set `SWC_PRETTIER_RANGE_HOST` to the absolute path to its standalone ESM entry. The range binding and plugin hook tests also run with the workspace version of Prettier.
 
-Both commands generate the [conformance report](test/prettier-plugin-conformance.json), comparing SWC and Prettier printers and the SWC plugin with Prettier's built-in formatters.
+Both commands generate the [conformance report](test/prettier-plugin-conformance.json) for local JS, TS, JSON, and JSONC fixtures. It compares the SWC and Prettier printers, then the SWC plugin and Prettier's built-in formatters. The [formatter conformance suite](../../tasks/testsuite#formatter-conformance) tracks pass rates against upstream Prettier snapshots.

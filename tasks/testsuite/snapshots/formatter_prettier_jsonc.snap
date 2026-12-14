@@ -1,0 +1,18 @@
+formatter * prettier 3.10.1 * jsonc
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 164/170 (96.47%)
+Snapshot matched: 164/170
+Mismatched: 0/170
+Parse errors: 6/170
+Not idempotent: 0/164
+
+# Parse errors
+
+- json/jsonc/quote-props/test.jsonc - {"quoteProps":"as-needed"}
+- json/jsonc/quote-props/test.jsonc - {"quoteProps":"consistent"}
+- json/jsonc/quote-props/test.jsonc - {"quoteProps":"preserve"}
+- json/jsonc/single-quote/test.jsonc - {"singleQuote":false}
+- json/jsonc/single-quote/test.jsonc - {"singleQuote":true}
+- json/range/jsonc/inside-array.jsonc
