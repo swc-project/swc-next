@@ -531,6 +531,18 @@ impl Declarations {
             .is_some_and(|&slot| slot & DECL_TAG_MASK == DECL_TAG_FUNC_DECLARATOR)
     }
 
+    /// Whether `symbol` has a single recorded function declaration or
+    /// function-initialized variable declarator.
+    #[inline]
+    pub(super) fn is_pure_callee_candidate(&self, symbol: SymbolId) -> bool {
+        self.symbol_decls.get(symbol.index()).is_some_and(|&slot| {
+            matches!(
+                slot & DECL_TAG_MASK,
+                DECL_TAG_FUNCTION | DECL_TAG_FUNC_DECLARATOR
+            )
+        })
+    }
+
     #[inline]
     pub(super) fn declarator(&self, symbol: SymbolId, binding: NodeId) -> Option<Declarator> {
         let raw = self

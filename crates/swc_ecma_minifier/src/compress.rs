@@ -149,6 +149,7 @@ pub(super) fn compress(
         collapse_seq_buffers: collapse::Buffers::default(),
         collapse_pure: collapse::PureReads::default(),
         collapse_depth: 0,
+        collapse_exposed_block: false,
         effects: Cell::default(),
         function_tail: Vec::new(),
         function_flags: root_flags,
@@ -211,6 +212,9 @@ struct Compressor {
     /// The number of expressions that enclose the expression that the
     /// current `collapse_vars` walk visits, from the outermost target.
     collapse_depth: u32,
+    /// Whether `collapse_list` or `compress_tail` exposed statements that
+    /// `StatementList::compress` may join into a new leading sequence.
+    collapse_exposed_block: bool,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.
@@ -850,6 +854,7 @@ impl Compressor {
             return None;
         }
         let hoist_functions = scope_list && self.options.hoist_funs;
+        self.collapse_exposed_block = false;
         let mut collapsed = self.collapse(ast, list, scope_list);
         let mut result = None;
         loop {
@@ -910,6 +915,7 @@ impl Compressor {
             return None;
         }
         let split = self.split_trailing(ast, list);
+        let exposed = std::mem::take(&mut self.collapse_exposed_block) || split.is_some();
         let list = split.unwrap_or(list);
         let async_generator = self.async_generator();
         let hoist_vars = self.set_var_target();
@@ -937,6 +943,7 @@ impl Compressor {
         self.take_hoisted_names();
         if self.options.collapse_vars
             && let Some(list) = list
+            && (exposed || self.statement_list.exposed_sequence_candidate)
         {
             self.collapse_leading_sequences(ast, list);
         }
@@ -2086,6 +2093,7 @@ impl Compressor {
         }
         // Values move first: the tail rewrite depends on the statements that
         // remain.
+        self.collapse_exposed_block = false;
         if let Some(new_body) = self.collapse(ast, body, true) {
             node.set_body(ast, new_body);
             body = new_body;
@@ -2096,6 +2104,7 @@ impl Compressor {
         {
             node.set_body(ast, new_body);
             body = new_body;
+            self.collapse_exposed_block = true;
         }
         body = self.compress_function_statements(ast, node, body);
         while let Some(new_body) = self.collapse_again(ast, body, true, removed) {
