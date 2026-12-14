@@ -12,17 +12,26 @@ export interface CompressConfig {
   arrows?: boolean
   /** Remove empty statements and unnecessary blocks. */
   blocks?: boolean
-  /** Shorten boolean literals. */
+  /**
+   * Shorten boolean literals, truthiness contexts, negations, and boolean
+   * conditionals.
+   */
   booleans?: boolean
   /** Move single-use local values and assignments into their next read. */
   collapseVars?: boolean
   /** Shorten comparisons whose operand types permit it. */
   comparisons?: boolean
-  /** Shorten conditional statements and expressions. */
+  /**
+   * Shorten conditional statements and expressions, including `?.`/`??`
+   * (ES2020) and logical assignments (ES2021).
+   */
   conditionals?: boolean
-  /** Change `const` declarations that nothing assigns to `let`. */
+  /** Change never-reassigned `const` declarations to `let` at ES2015+. */
   constToLet?: boolean
-  /** Remove code that a constant condition never runs. */
+  /**
+   * Remove unreachable branches of constant conditions and statements after
+   * jumps, keeping hoisted `var` names.
+   */
   deadCode?: boolean
   /**
    * Constants that replace reads of global names and property chains,
@@ -53,18 +62,25 @@ export interface CompressConfig {
    * is shorter. Defaults to false.
    */
   hoistVars?: boolean
-  /** Shorten conditional returns and remove redundant trailing returns. */
+  /**
+   * Shorten conditional returns, tail jumps (`return void 0`, trailing
+   * `return;`/`continue;`/`break;`), and adjacent identical `switch` cases.
+   */
   ifReturn?: boolean
   /**
-   * Remove trailing parameters of immediately called function
-   * expressions that are unused or receive no argument.
+   * Drop unused or unpassed IIFE parameters (including unused middle
+   * parameters) and unused pure call arguments.
    */
   iifeParams?: boolean
-  /** Replace calls of functions that only return a value with the value. */
+  /**
+   * Inline calls to single-return functions, void-body IIFEs, and trivial
+   * wrapper functions.
+   */
   inline?: boolean
   /**
-   * Join adjacent declarations of the same kind, and move uninitialized
-   * `var` declarations of a function to its first `var` declaration.
+   * Join adjacent declarations of the same kind, move `var` into a
+   * following `for` init, and hoist uninitialized `var` names to the first
+   * `var` in a function.
    */
   joinVars?: boolean
   /**
@@ -93,8 +109,9 @@ export interface CompressConfig {
   /** Negate immediately invoked function expressions in statement position. */
   negateIife?: boolean
   /**
-   * Assume standard global constructors, and call those that behave the
-   * same without `new`.
+   * Assume standard global constructors, built-in namespaces, and built-in
+   * prototypes are unmodified to simplify builtin calls and move values past
+   * standard global reads.
    */
   pristineGlobals?: boolean
   /** Shorten property names, such as `a["b"]` to `a.b`. */
@@ -119,7 +136,11 @@ export interface CompressConfig {
    * Exported bindings are kept. Defaults to false.
    */
   topLevel?: boolean
-  /** Remove unused variables whose initializers have no side effects. */
+  /**
+   * Remove unused local declarations, unused function/class expression
+   * names, unused `catch` bindings (ES2019), and write-only `var`s,
+   * preserving initializer side effects.
+   */
   unused?: boolean
 }
 
@@ -230,8 +251,9 @@ export interface ManglePropsConfig {
   /** Property names that are never mangled. */
   reserved?: Array<string>
   /**
-   * Mangle the names of properties of undeclared globals, `import.meta`,
-   * imports, and `import()` results too. Defaults to false.
+   * Mangle properties of undeclared globals, `import.meta`, imports,
+   * `require()`/`import()` results, classes extending them, and top-level
+   * `this` too. Defaults to false.
    */
   undeclared?: boolean
 }
