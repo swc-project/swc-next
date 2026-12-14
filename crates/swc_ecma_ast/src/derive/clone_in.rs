@@ -74,8 +74,26 @@ where
 {
     type Cloned = SubRange<C>;
 
+    #[inline]
     fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-        let mut ids = Vec::with_capacity(self.len());
+        let len = self.len();
+        if len == 0 {
+            return SubRange::empty();
+        }
+        if len <= 8 {
+            let mut buf = [crate::ExtraDataUnit::from_raw_node_id(0); 8];
+            for (slot, id) in buf.iter_mut().zip(self.iter()) {
+                let node = ast.get_node_in_sub_range(id);
+                *slot =
+                    crate::ExtraDataUnit::from_raw_node_id(node.clone_in(ast).into_raw_node_id());
+            }
+            let start = ast.add_extra_data_slice(&buf[..len]);
+            return SubRange::new(
+                start,
+                crate::ExtraDataId::from_usize_unchecked(start.index() + len),
+            );
+        }
+        let mut ids = Vec::with_capacity(len);
         for id in self.iter() {
             let node = ast.get_node_in_sub_range(id);
             ids.push(node.clone_in(ast));

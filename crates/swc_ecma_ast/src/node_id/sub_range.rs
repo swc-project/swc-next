@@ -27,12 +27,12 @@ impl<T: SealedAstNode> SealedSubRangeNode for T {}
 impl<B, T: AstNode<B>> SubRangeNode<B> for T {
     const ALLOWS_NONE: bool = false;
 
-    #[inline]
+    #[inline(always)]
     fn into_raw_node_id(self) -> u32 {
         self.node_id().raw()
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
         unsafe { T::from_node_id_unchecked(NodeId::new(raw)) }
     }
@@ -43,12 +43,12 @@ impl<T: SealedAstNode> SealedSubRangeNode for Option<T> {}
 impl<B, T: AstNode<B>> SubRangeNode<B> for Option<T> {
     const ALLOWS_NONE: bool = true;
 
-    #[inline]
+    #[inline(always)]
     fn into_raw_node_id(self) -> u32 {
         self.map_or(u32::MAX, |node| node.node_id().raw())
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
         (raw != u32::MAX).then(|| unsafe { T::from_node_id_unchecked(NodeId::new(raw)) })
     }
@@ -105,12 +105,13 @@ impl<T> SubRange<T> {
 
     #[inline]
     pub fn len(self) -> usize {
-        self.end.index() - self.start.index()
+        debug_assert!(self.end >= self.start);
+        self.end.index().wrapping_sub(self.start.index())
     }
 
     #[inline]
     pub fn is_empty(self) -> bool {
-        self.len() == 0
+        self.start == self.end
     }
 
     /// Similar to `Vec::remove(0)`.
@@ -118,7 +119,7 @@ impl<T> SubRange<T> {
     pub fn remove_first(&mut self) -> NodeExtraDataId<T> {
         assert!(!self.is_empty());
         let start = self.start;
-        self.start += 1;
+        self.start = ExtraDataId::from_usize_unchecked(start.index().wrapping_add(1));
         NodeExtraDataId {
             inner: start,
             _phantom: PhantomData,
@@ -128,7 +129,7 @@ impl<T> SubRange<T> {
     #[inline]
     pub fn get(self, index: usize) -> Option<NodeExtraDataId<T>> {
         if index < self.len() {
-            let id = self.start + index;
+            let id = ExtraDataId::from_usize_unchecked(self.start.index().wrapping_add(index));
             return Some(NodeExtraDataId {
                 inner: id,
                 _phantom: PhantomData,
@@ -156,7 +157,7 @@ impl<T> SubRange<T> {
         }
 
         Some(NodeExtraDataId {
-            inner: self.end - 1,
+            inner: ExtraDataId::from_usize_unchecked(self.end.index().wrapping_sub(1)),
             _phantom: PhantomData,
         })
     }
@@ -180,7 +181,7 @@ impl<T> SubRange<T> {
             );
         }
 
-        let at = self.start + at;
+        let at = ExtraDataId::from_usize_unchecked(self.start.index().wrapping_add(at));
         let original_end = self.end;
         self.end = at;
         Self {
@@ -233,6 +234,7 @@ impl<T> Clone for SubRangeIterator<T> {
 impl<T> Iterator for SubRangeIterator<T> {
     type Item = NodeExtraDataId<T>;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         if self.cur == self.end {
             return None;
@@ -252,7 +254,8 @@ impl<T> Iterator for SubRangeIterator<T> {
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let len = self.end.index() - self.cur.index();
+        debug_assert!(self.end >= self.cur);
+        let len = self.end.index().wrapping_sub(self.cur.index());
         (len, Some(len))
     }
 }
@@ -260,6 +263,7 @@ impl<T> Iterator for SubRangeIterator<T> {
 impl<T> ExactSizeIterator for SubRangeIterator<T> {}
 
 impl<T> DoubleEndedIterator for SubRangeIterator<T> {
+    #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.cur == self.end {
             return None;
@@ -295,7 +299,7 @@ impl<T> Clone for NodeExtraDataId<T> {
 impl<T> Copy for NodeExtraDataId<T> {}
 
 impl<'a, B> Ast<'a, B> {
-    #[inline]
+    #[inline(always)]
     pub fn get_node_in_sub_range<T: SubRangeNode<B>>(&self, id: NodeExtraDataId<T>) -> T {
         // SAFETY: A typed sub-range index identifies a slot containing `T`.
         unsafe { T::from_raw_node_id(self.extra_data.get_unchecked(id.inner).optional_node_id) }
@@ -402,6 +406,21 @@ mod tests {
         assert_eq!(
             opt_large.get_node(ast, 4).unwrap().map(AstNode::node_id),
             Some(third.node_id())
+        );
+
+        let filtered = ast.add_sub_range(
+            [first, second, third, fourth, fifth]
+                .into_iter()
+                .filter(|_| true),
+        );
+        assert_eq!(filtered.len(), 5);
+        assert_eq!(
+            filtered.get_node(ast, 0).unwrap().node_id(),
+            first.node_id()
+        );
+        assert_eq!(
+            filtered.get_node(ast, 4).unwrap().node_id(),
+            fifth.node_id()
         );
     }
 }
