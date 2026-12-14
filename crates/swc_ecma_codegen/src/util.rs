@@ -167,40 +167,46 @@ fn try_push_clean_double_quoted_ge8<const INLINE_SCRIPT: bool>(
     true
 }
 
+/// Quotes `value` into `out` and returns whether any emitted byte is a raw
+/// newline or non-ASCII byte that requires column/line scanning for source maps.
 pub(crate) fn quote_into(
     out: &mut Vec<u8>,
     value: &Wtf8,
     quote: u8,
     ascii_only: bool,
     inline_script: bool,
-) {
+) -> bool {
     let bytes = value.as_bytes();
     out.reserve(bytes.len() + 2);
     out.push(quote);
-    match (quote == b'`', inline_script) {
+    let needs_column_scan = match (quote == b'`', inline_script) {
         (false, false) => quote_body_inner::<false, false>(out, bytes, quote, ascii_only),
         (false, true) => quote_body_inner::<false, true>(out, bytes, quote, ascii_only),
         (true, false) => quote_body_inner::<true, false>(out, bytes, quote, ascii_only),
         (true, true) => quote_body_inner::<true, true>(out, bytes, quote, ascii_only),
-    }
+    };
     out.push(quote);
+    needs_column_scan
 }
 
+/// Quotes template literal body `value` into `out` and returns whether any
+/// emitted byte is a raw newline or non-ASCII byte that requires column/line
+/// scanning for source maps.
 pub(crate) fn quote_template_body_into(
     out: &mut Vec<u8>,
     value: &Wtf8,
     ascii_only: bool,
     inline_script: bool,
-) {
+) -> bool {
     let bytes = value.as_bytes();
     if bytes.is_empty() {
-        return;
+        return false;
     }
     out.reserve(bytes.len());
     if inline_script {
-        quote_body_inner::<true, true>(out, bytes, b'`', ascii_only);
+        quote_body_inner::<true, true>(out, bytes, b'`', ascii_only)
     } else {
-        quote_body_inner::<true, false>(out, bytes, b'`', ascii_only);
+        quote_body_inner::<true, false>(out, bytes, b'`', ascii_only)
     }
 }
 
@@ -209,7 +215,7 @@ fn quote_body_inner<const IS_BACKTICK: bool, const INLINE_SCRIPT: bool>(
     value: &[u8],
     quote: u8,
     ascii_only: bool,
-) {
+) -> bool {
     debug_assert!(if IS_BACKTICK {
         quote == b'`'
     } else {
@@ -242,6 +248,7 @@ fn quote_body_inner<const IS_BACKTICK: bool, const INLINE_SCRIPT: bool>(
         | if INLINE_SCRIPT { CLASS_SLASH } else { 0 };
 
     let quote_escape = [b'\\', quote_byte];
+    let mut needs_column_scan = false;
     let mut start = 0;
     let mut i = 0;
     while i < value.len() {
@@ -307,6 +314,9 @@ fn quote_body_inner<const IS_BACKTICK: bool, const INLINE_SCRIPT: bool>(
         };
         let surrogate = (0xd800..=0xdfff).contains(&cp);
         if escape.is_none() && !surrogate && !(ascii_only && cp > 0x7e) {
+            if cp >= 0x80 || cp == 10 {
+                needs_column_scan = true;
+            }
             continue;
         }
 
@@ -327,6 +337,7 @@ fn quote_body_inner<const IS_BACKTICK: bool, const INLINE_SCRIPT: bool>(
         start = i;
     }
     out.extend_from_slice(&value[start..]);
+    needs_column_scan
 }
 
 fn next_wtf8_code_point(bytes: &[u8], i: usize) -> (u32, usize) {
