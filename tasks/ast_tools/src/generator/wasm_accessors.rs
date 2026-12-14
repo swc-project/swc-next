@@ -23,7 +23,7 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
         let node = format_ident!("{}", ast.name);
         let snake = ast.name.to_case(Case::Snake);
         let builder = safe_ident(&snake);
-        let export_builder = format_ident!("ast_build_{snake}");
+        let export_new = format_ident!("ast_new_{snake}");
         let mut provider_fields = Vec::new();
         let mut sdk_fields = Vec::new();
         for field in &ast.fields {
@@ -44,10 +44,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             ));
         }
         provider_nodes.extend(quote! {
-            wasm_node! { #node, #builder => #export_builder; #(#provider_fields)* }
+            wasm_node! { #node, #builder => #export_new; #(#provider_fields)* }
         });
         sdk_nodes.extend(quote! {
-            wasm_node! { B, #node, #builder => #export_builder; #(#sdk_fields)* }
+            wasm_node! { B, #node, #builder => #export_new; #(#sdk_fields)* }
         });
     }
 
@@ -89,8 +89,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                 const NONE: u32 = u32::MAX;
             }
 
-            impl WireDefault for #handles {
-                const DEFAULT: Option<u32> = None;
+            // Required handles start with a placeholder that the guest
+            // overwrites through the field setters before using the node.
+            impl WireInit for #handles {
+                const INIT: u32 = u32::MAX;
             }
         )*
 
@@ -115,8 +117,8 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                 }
             }
 
-            impl WireDefault for #ranges {
-                const DEFAULT: Option<u64> = Some(0);
+            impl WireInit for #ranges {
+                const INIT: u64 = 0;
             }
         )*
 
@@ -137,8 +139,8 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             const NONE: u64 = u64::MAX;
         }
 
-        impl WireDefault for AstUtf8 {
-            const DEFAULT: Option<u64> = Some(0);
+        impl WireInit for AstUtf8 {
+            const INIT: u64 = 0;
         }
 
         impl Wire for AstWtf8 {
@@ -154,8 +156,8 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             }
         }
 
-        impl WireDefault for AstWtf8 {
-            const DEFAULT: Option<u64> = Some(0);
+        impl WireInit for AstWtf8 {
+            const INIT: u64 = 0;
         }
     };
     let guest_wires = quote! {
@@ -176,10 +178,6 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             impl<B> OptionalWire for #handles<B> {
                 const NONE: u32 = u32::MAX;
             }
-
-            impl<B> WireDefault for #handles<B> {
-                const DEFAULT: Option<u32> = None;
-            }
         )*
 
         impl<T> Wire for SubRange<T> {
@@ -193,10 +191,6 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                 let (start, end) = unpack(raw);
                 SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
-        }
-
-        impl<T> WireDefault for SubRange<T> {
-            const DEFAULT: Option<u64> = Some(0);
         }
 
         impl<B> Wire for AstUtf8<B> {
@@ -216,10 +210,6 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             const NONE: u64 = u64::MAX;
         }
 
-        impl<B> WireDefault for AstUtf8<B> {
-            const DEFAULT: Option<u64> = Some(0);
-        }
-
         impl<B> Wire for AstWtf8<B> {
             type Raw = u64;
 
@@ -231,10 +221,6 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                 let (start, end) = unpack(raw);
                 Self::new(start, end)
             }
-        }
-
-        impl<B> WireDefault for AstWtf8<B> {
-            const DEFAULT: Option<u64> = Some(0);
         }
     };
 

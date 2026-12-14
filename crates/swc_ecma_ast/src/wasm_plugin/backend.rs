@@ -14,25 +14,16 @@ use swc_next_allocator::{
 
 use crate::{brand::Brand, node_id::SubRangeNode, *};
 
-use super::wire::{OptionalWire, Wire, WireDefault, WireWord, unpack, wasm_enum};
-
-macro_rules! count {
-    () => {
-        0
-    };
-    ($head:ident $($tail:ident)*) => {
-        1 + count!($($tail)*)
-    };
-}
+use super::wire::{OptionalWire, Wire, WireInit, unpack, wasm_enum};
 
 // The provider receives AST addresses as Rust references, which lower to the
 // same Wasm i32 type as the handle used by these imports.
 macro_rules! wasm_node {
-    ($brand:ident, $node:ident, $builder:ident => $build:ident;
+    ($brand:ident, $node:ident, $builder:ident => $new:ident;
      $($arg:ident: $ty:ty, $raw_ty:ty, $getter:ident => $get:ident, $setter:ident => $set:ident;)*) => {
         #[link(wasm_import_module = "swc_ast_v1")]
         unsafe extern "C" {
-            fn $build(ctx: u32, span: u64, fields: *const u64, field_count: u32) -> u32;
+            fn $new(ctx: u32, span: u64) -> u32;
             $(
                 fn $get(ctx: u32, node: u32) -> <$raw_ty as Wire>::Raw;
                 fn $set(ctx: u32, node: u32, value: <$raw_ty as Wire>::Raw);
@@ -43,17 +34,10 @@ macro_rules! wasm_node {
             #[inline]
             #[allow(clippy::too_many_arguments)]
             pub fn $builder(&mut self, span: Span, $($arg: $ty),*) -> $node<$brand> {
-                let fields: [u64; count!($($arg)*)] = [
-                    $(<$raw_ty as WireWord>::to_word($arg.encode())),*
-                ];
-                let node = unsafe {
-                    $build(
-                        self.handle,
-                        span.encode(),
-                        fields.as_ptr(),
-                        fields.len() as u32,
-                    )
-                };
+                let node = unsafe { $new(self.handle, span.encode()) };
+                $(
+                    unsafe { $set(self.handle, node, $arg.encode()) };
+                )*
                 $node::decode(node)
             }
         }

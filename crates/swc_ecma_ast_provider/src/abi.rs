@@ -7,7 +7,7 @@ use std::mem::size_of;
 
 use swc_next_ecma_ast::{AstCtx, Comment, Lang, NodeId, NodeKind, SourceType, ffi::raw};
 
-pub const ABI_VERSION: u64 = 2;
+pub const ABI_VERSION: u64 = 3;
 pub const SECTION_COUNT: usize = 8;
 pub const DESCRIPTOR_WORDS: usize = 2 + 2 * SECTION_COUNT;
 
