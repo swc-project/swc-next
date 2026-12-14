@@ -93,9 +93,11 @@ impl DynamicScopes {
                 && ast.get_wtf8(entry.symbol.name).as_bytes() == b"eval"
         }) || semantic.iter_references().any(|entry| {
             !matches!(entry.reference.resolution(), NameResolution::Resolved(_))
-                && entry.reference.name.len() == 4
                 && entry.reference.flags.is_read()
-                && ast.get_utf8(entry.reference.name) == "eval"
+                && {
+                    let name = semantic.reference_name(entry.id);
+                    name.len() == 4 && ast.get_utf8(name) == "eval"
+                }
         });
         if has_eval {
             ast.root_program().visit_with(&mut EvalCalls {

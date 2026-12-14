@@ -372,88 +372,48 @@ impl Excludes {
     );
 }
 
-/// Hot reference fields stored densely for scans and random lookups that do
-/// not inspect the identifier spelling.
-#[derive(Debug, Clone, Copy)]
-#[repr(C, align(16))]
-pub(crate) struct ReferenceHot {
-    pub(crate) node: NodeId,
-    pub(crate) symbol: Option<SymbolId>,
-    pub(crate) scope: ScopeId,
-    pub(crate) flags: ReferenceFlags,
-}
-
-const _: () = {
-    assert!(std::mem::size_of::<ReferenceHot>() == 16);
-    assert!(std::mem::align_of::<ReferenceHot>() == 16);
-};
-
 swc_next_allocator::multi_index_vec! {
+    /// Struct-of-arrays storage for references, splitting each 16-byte [`Reference`]
+    /// record (`data`) from its 8-byte identifier spelling (`name`) in a single
+    /// arena allocation.
+    ///
+    /// Most scans and random lookups in semantic finalization and downstream passes
+    /// (such as the minifier) only inspect `(node, symbol, scope, flags)` and never
+    /// read `name`. Keeping `data` in a dense 16-byte-aligned array cuts cache
+    /// traffic by one-third and avoids cache-line splits on 64-byte cache lines,
+    /// while `name` remains available on demand via [`crate::Semantic::reference_name`]
+    /// and [`crate::ScopeModel::reference_name`].
     pub(crate) struct ReferenceTable<'a, ReferenceId> {
-        pub(crate) hot => hot_mut => hot_unchecked => hot_mut_unchecked: ReferenceHot,
+        pub(crate) data => data_mut => data_unchecked => data_mut_unchecked: Reference,
         pub(crate) name => name_mut => name_unchecked => name_mut_unchecked: AstUtf8,
     }
 }
 
 impl<'a> ReferenceTable<'a> {
-    #[inline(always)]
-    pub(crate) fn push_reference(&mut self, reference: Reference) -> ReferenceId {
-        self.push(
-            ReferenceHot {
-                node: reference.node,
-                symbol: reference.symbol,
-                scope: reference.scope,
-                flags: reference.flags,
-            },
-            reference.name,
-        )
+    #[inline]
+    pub(crate) fn as_slice(&self) -> &[Reference] {
+        self.as_slices().0
     }
 
-    #[inline(always)]
-    pub(crate) fn get(&self, id: ReferenceId) -> Reference {
-        let idx = self.checked_idx(id);
-        // SAFETY: `checked_idx` proved `idx < self.len`, so both arrays hold
-        // an initialized element at `idx`.
-        unsafe {
-            let hot = *self.hot.as_ptr().add(idx);
-            let name = *self.name.as_ptr().add(idx);
-            Reference {
-                name,
-                scope: hot.scope,
-                node: hot.node,
-                symbol: hot.symbol,
-                flags: hot.flags,
-            }
-        }
-    }
-
-    #[inline(always)]
-    pub(crate) fn hot_slice(&self) -> &[ReferenceHot] {
-        // SAFETY: `self.hot` is valid for `self.len` initialized elements.
-        unsafe { std::slice::from_raw_parts(self.hot.as_ptr(), self.len as usize) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn name_slice(&self) -> &[AstUtf8] {
-        // SAFETY: `self.name` is valid for `self.len` initialized elements.
-        unsafe { std::slice::from_raw_parts(self.name.as_ptr(), self.len as usize) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn hot_and_names_mut(&mut self) -> (&mut [ReferenceHot], &[AstUtf8]) {
-        let len = self.len as usize;
-        // SAFETY: `hot` and `name` are distinct non-overlapping slices of length `len`.
-        unsafe {
-            (
-                std::slice::from_raw_parts_mut(self.hot.as_ptr(), len),
-                std::slice::from_raw_parts(self.name.as_ptr(), len),
-            )
-        }
-    }
-
-    #[inline(always)]
+    #[inline]
     pub(crate) fn indices(&self) -> impl Iterator<Item = ReferenceId> + use<> {
-        (0..self.len as usize).map(ReferenceId::from_usize)
+        (0..self.len()).map(ReferenceId::from_usize)
+    }
+}
+
+impl std::ops::Index<ReferenceId> for ReferenceTable<'_> {
+    type Output = Reference;
+
+    #[inline]
+    fn index(&self, id: ReferenceId) -> &Self::Output {
+        self.data(id)
+    }
+}
+
+impl std::ops::IndexMut<ReferenceId> for ReferenceTable<'_> {
+    #[inline]
+    fn index_mut(&mut self, id: ReferenceId) -> &mut Self::Output {
+        self.data_mut(id)
     }
 }
 
@@ -463,6 +423,10 @@ impl<'a> ReferenceTable<'a> {
 /// (`x is T`). Re-export names in `export { name } from "module"` are external
 /// names, not references.
 ///
+/// The referenced identifier spelling is stored separately in a cold array and
+/// queried via [`crate::Semantic::reference_name`] or
+/// [`crate::ScopeModel::reference_name`].
+///
 /// ## Example
 /// ```ts
 /// let a = b; a = 2;
@@ -470,10 +434,8 @@ impl<'a> ReferenceTable<'a> {
 /// //         ^ a write of `a`, flags.is_write()
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[repr(C, align(16))]
 pub struct Reference {
-    pub name: AstUtf8,
-    /// The scope the reference appears in.
-    pub scope: ScopeId,
     /// The referencing node.
     pub node: NodeId,
     /// The nearest canonical name-resolution candidate. `None` for names with
@@ -484,8 +446,15 @@ pub struct Reference {
     /// occupy the requested space. [`Semantic::reference_candidates`] includes
     /// the other possible targets; [`Reference::resolution`] exposes certainty.
     pub symbol: Option<SymbolId>,
+    /// The scope the reference appears in.
+    pub scope: ScopeId,
     pub flags: ReferenceFlags,
 }
+
+const _: () = {
+    assert!(std::mem::size_of::<Reference>() == 16);
+    assert!(std::mem::align_of::<Reference>() == 16);
+};
 
 impl Reference {
     /// Name-resolution certainty.
@@ -1694,7 +1663,7 @@ impl<'a> ReferenceCandidates<'a> {
     fn record(
         &mut self,
         id: ReferenceId,
-        reference: &mut ReferenceHot,
+        reference: &mut Reference,
         resolution: NameResolution,
         candidates: &mut Vec<SymbolId>,
         use_ranges: &mut UseRanges,
@@ -4085,7 +4054,7 @@ impl<'a> SymbolTracker<'a> {
         // the last reference. Match the node instead of relying on that order.
         let root_reference = self
             .references
-            .hot_slice()
+            .as_slice()
             .iter()
             .enumerate()
             .rfind(|(_, reference)| reference.node == root)
@@ -4135,7 +4104,7 @@ impl<'a> SymbolTracker<'a> {
         debug_assert!(!self.in_ambient_context());
         debug_assert!(node.index() < tree.node_count());
         self.references.push(
-            ReferenceHot {
+            Reference {
                 node,
                 symbol: None,
                 scope: current_scope,
@@ -4355,7 +4324,7 @@ impl<'a> SymbolTracker<'a> {
             flags
         };
         self.references.push(
-            ReferenceHot {
+            Reference {
                 node,
                 symbol: None,
                 scope,
@@ -4761,7 +4730,7 @@ impl<'a> SymbolTracker<'a> {
         let mut use_ids = ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
         use_ids.resize(use_offset as usize, ReferenceId::from_usize(0));
         if reference_candidates.ranges.is_empty() {
-            for (idx, reference) in self.references.hot_slice().iter().enumerate() {
+            for (idx, reference) in self.references.as_slice().iter().enumerate() {
                 let id = ReferenceId::from_usize(idx);
                 if let Some(symbol) = reference.symbol {
                     let range = &mut use_ranges[symbol];
@@ -4773,7 +4742,7 @@ impl<'a> SymbolTracker<'a> {
                 *slot = NodeSemanticId::from_reference(id);
             }
         } else {
-            for (idx, reference) in self.references.hot_slice().iter().enumerate() {
+            for (idx, reference) in self.references.as_slice().iter().enumerate() {
                 let id = ReferenceId::from_usize(idx);
                 let targets = reference
                     .symbol
@@ -4902,8 +4871,8 @@ impl<'a> SymbolTracker<'a> {
         for id in self.references.indices() {
             candidates.clear();
             bindings.clear();
-            let reference = self.references.get(id);
-            let name = tree.get_utf8(reference.name).as_bytes();
+            let reference = self.references[id];
+            let name = tree.get_utf8(*self.references.name(id)).as_bytes();
             let query = NameLookupQuery {
                 scope: reference.scope,
                 name,
@@ -4958,19 +4927,19 @@ impl<'a> SymbolTracker<'a> {
                     &mut values,
                 );
                 if reference.flags.space == ReferenceSpace::Any && values.is_empty() {
-                    self.references.hot_mut(id).flags = reference.flags.no_access();
+                    self.references[id].flags = reference.flags.no_access();
                 }
                 reference_values.record(id, &values);
             } else if reference.flags.space == ReferenceSpace::Any {
-                self.references.hot_mut(id).flags = self
-                    .resolved_reference_flags::<PRECISE_IMPORT_ALIASES>(tree, reference, resolved);
+                self.references[id].flags = self
+                    .resolved_reference_flags::<PRECISE_IMPORT_ALIASES>(name, reference, resolved);
             }
             if MEMBER_VALUES {
                 candidates.extend(bindings.iter().map(|binding| binding.symbol));
             }
             additional_targets.record(
                 id,
-                self.references.hot_mut(id),
+                &mut self.references[id],
                 resolved,
                 &mut candidates,
                 use_ranges,
@@ -4997,10 +4966,11 @@ impl<'a> SymbolTracker<'a> {
         let mut candidates = Vec::new();
         for id in self.references.indices() {
             candidates.clear();
-            let reference = self.references.get(id);
+            let reference = self.references[id];
+            let name = tree.get_utf8(*self.references.name(id)).as_bytes();
             let query = NameLookupQuery {
                 scope: reference.scope,
-                name: tree.get_utf8(reference.name).as_bytes(),
+                name,
                 space: reference.flags.space,
             };
             let resolved = {
@@ -5028,12 +4998,12 @@ impl<'a> SymbolTracker<'a> {
                 }
             };
             if reference.flags.space == ReferenceSpace::Any {
-                self.references.hot_mut(id).flags = self
-                    .resolved_reference_flags::<PRECISE_IMPORT_ALIASES>(tree, reference, resolved);
+                self.references[id].flags = self
+                    .resolved_reference_flags::<PRECISE_IMPORT_ALIASES>(name, reference, resolved);
             }
             additional_targets.record(
                 id,
-                self.references.hot_mut(id),
+                &mut self.references[id],
                 resolved,
                 &mut candidates,
                 use_ranges,
@@ -5096,8 +5066,8 @@ impl<'a> SymbolTracker<'a> {
         let scope_maps = &self.scope_maps;
         let symbols = &self.symbols;
 
-        let (hots, names) = self.references.hot_and_names_mut();
-        for (reference, &ref_name) in hots.iter_mut().zip(names.iter()) {
+        let (references, names) = self.references.as_slices_mut();
+        for (reference, &ref_name) in references.iter_mut().zip(names.iter()) {
             debug_assert!(matches!(
                 reference.flags.space,
                 ReferenceSpace::Value | ReferenceSpace::Any
@@ -5211,7 +5181,7 @@ impl<'a> SymbolTracker<'a> {
 
     fn resolved_reference_flags<const PRECISE_IMPORT_ALIASES: bool>(
         &self,
-        tree: &Ast<'a>,
+        name: &[u8],
         reference: Reference,
         resolved: NameResolution,
     ) -> ReferenceFlags {
@@ -5219,7 +5189,6 @@ impl<'a> SymbolTracker<'a> {
         let Some(symbol) = resolved.candidate() else {
             return reference.flags;
         };
-        let name = tree.get_utf8(reference.name).as_bytes();
         let ts = self.ts();
         let spaces = ts
             .import_aliases

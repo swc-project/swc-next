@@ -28,7 +28,7 @@ use swc_next_allocator::{
 use swc_next_ecma_ast::{Ast, AstCtx, AstUtf8, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId};
 
 use crate::{
-    binder::{Range, ReferenceHot, ReferenceTable, SymbolLinks, TsMemberIndex},
+    binder::{Range, ReferenceTable, SymbolLinks, TsMemberIndex},
     builder::SemanticBuilder,
     scope::ScopeTree,
 };
@@ -224,9 +224,15 @@ impl<'a> Semantic<'a> {
     }
 
     /// The reference with the given id.
-    #[inline(always)]
+    #[inline]
     pub fn reference(&self, id: ReferenceId) -> Reference {
-        self.references.get(id)
+        self.references[id]
+    }
+
+    /// The identifier spelling of the reference with the given id.
+    #[inline]
+    pub fn reference_name(&self, id: ReferenceId) -> AstUtf8 {
+        *self.references.name(id)
     }
 
     /// The declaration with the given id.
@@ -408,7 +414,7 @@ impl<'a> Semantic<'a> {
         id: ReferenceId,
     ) -> impl Iterator<Item = NameResolution> + 's {
         let reference = self.reference(id);
-        let name = ast.get_utf8(reference.name).as_bytes();
+        let name = ast.get_utf8(self.reference_name(id)).as_bytes();
         let member_values = self
             .ts_members
             .as_deref()
@@ -650,8 +656,7 @@ impl<'a> Semantic<'a> {
     #[inline]
     pub fn iter_references(&self) -> ReferenceIterator<'_> {
         ReferenceIterator {
-            hot: self.references.hot_slice(),
-            names: self.references.name_slice(),
+            references: self.references.as_slice(),
             node_semantic: None,
             index: 0,
         }
@@ -814,8 +819,7 @@ impl ExactSizeIterator for SymbolIterator<'_> {
 impl std::iter::FusedIterator for SymbolIterator<'_> {}
 
 pub struct ReferenceIterator<'a> {
-    hot: &'a [ReferenceHot],
-    names: &'a [AstUtf8],
+    references: &'a [Reference],
     node_semantic: Option<&'a IndexSlice<NodeId, [NodeSemanticId]>>,
     index: u32,
 }
@@ -828,42 +832,25 @@ pub struct DeclarationIterator<'a> {
 impl Iterator for ReferenceIterator<'_> {
     type Item = ReferenceEntry;
 
-    #[inline(always)]
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let Some(node_semantic) = self.node_semantic else {
             let index = self.index as usize;
-            let hot = *self.hot.get(index)?;
-            // SAFETY: `self.hot` and `self.names` come from the same `ReferenceTable`
-            // and therefore always have identical length.
-            let name = unsafe { *self.names.get_unchecked(index) };
+            let reference = *self.references.get(index)?;
             self.index += 1;
             return Some(ReferenceEntry {
                 id: ReferenceId::from_usize(index),
-                reference: Reference {
-                    name,
-                    scope: hot.scope,
-                    node: hot.node,
-                    symbol: hot.symbol,
-                    flags: hot.flags,
-                },
+                reference,
             });
         };
         loop {
             let index = self.index as usize;
-            let hot = *self.hot.get(index)?;
+            let reference = *self.references.get(index)?;
             self.index += 1;
-            if node_semantic[hot.node].reference().is_some() {
-                // SAFETY: `self.hot` and `self.names` have identical length.
-                let name = unsafe { *self.names.get_unchecked(index) };
+            if node_semantic[reference.node].reference().is_some() {
                 return Some(ReferenceEntry {
                     id: ReferenceId::from_usize(index),
-                    reference: Reference {
-                        name,
-                        scope: hot.scope,
-                        node: hot.node,
-                        symbol: hot.symbol,
-                        flags: hot.flags,
-                    },
+                    reference,
                 });
             }
         }
@@ -871,7 +858,7 @@ impl Iterator for ReferenceIterator<'_> {
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let remaining = self.hot.len().saturating_sub(self.index as usize);
+        let remaining = self.references.len().saturating_sub(self.index as usize);
         if self.node_semantic.is_none() {
             (remaining, Some(remaining))
         } else {

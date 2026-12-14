@@ -505,8 +505,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         if self.namespaces.contexts.is_empty() || node.index() >= self.semantic_node_count {
             return None;
         }
-        let reference = self.semantic.reference_of(node)?;
-        let reference = self.semantic.reference(reference);
+        let reference_id = self.semantic.reference_of(node)?;
+        let reference = self.semantic.reference(reference_id);
         // Qualification preserves the selected binding, even when an opaque
         // alias has uncertain value meaning. It does not evaluate the target or
         // decide whether its declaration emits code.
@@ -514,7 +514,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         self.namespaces.parameter_for_symbol(
             self.ast_ref(),
             self.semantic,
-            self.ast_ref().get_utf8(reference.name).as_bytes(),
+            self.ast_ref()
+                .get_utf8(self.semantic.reference_name(reference_id))
+                .as_bytes(),
             symbol,
         )
     }
