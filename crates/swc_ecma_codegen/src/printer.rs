@@ -61,6 +61,13 @@ pub struct GenerateResult<'a> {
 
 const INFINITY_LITERAL: &str = "1e999";
 
+const DIGIT_PAIRS: &[u8; 200] = b"\
+    0001020304050607080910111213141516171819\
+    2021222324252627282930313233343536373839\
+    4041424344454647484950515253545556575859\
+    6061626364656667686970717273747576777879\
+    8081828384858687888990919293949596979899";
+
 fn radix_integer_parts(value: f64, bits_per_digit: u32) -> Option<(u64, usize)> {
     debug_assert!(value.is_finite());
     debug_assert!(!value.is_sign_negative());
@@ -3782,31 +3789,43 @@ impl<'a> Printer<'a> {
         true
     }
 
+    #[inline]
     fn mark_raw_number_before_dot(&mut self, raw: &str) {
-        let mut bytes = raw.bytes().filter(|&byte| byte != b'_');
-        let Some(first) = bytes.next() else {
-            return;
-        };
-        if first.is_ascii_digit() && bytes.all(|byte| byte.is_ascii_digit()) {
+        let mut has_digit = false;
+        for &byte in raw.as_bytes() {
+            if byte.is_ascii_digit() {
+                has_digit = true;
+            } else if byte != b'_' {
+                return;
+            }
+        }
+        if has_digit {
             self.need_space_before_dot = self.js.len();
         }
     }
 
     #[inline(always)]
     fn print_number_value(&mut self, value: f64, level: Precedence) {
-        let abs_value = value.abs();
         if !value.is_finite() {
             self.print_non_finite_number_expr(value, level);
             return;
         }
-        if self.try_print_number_with_format(value, level) {
+        if self.options.number_format != NumberFormat::Preserve
+            && self.try_print_number_with_format(value, level)
+        {
             return;
         }
-        self.print_signed_finite_number(value, level, |printer| {
-            printer.print_non_negative_float(abs_value);
-        });
+        if !value.is_sign_negative() {
+            self.print_space_before_identifier();
+            self.print_non_negative_float(value);
+        } else {
+            self.print_signed_finite_number(value, level, |printer| {
+                printer.print_non_negative_float(value.abs());
+            });
+        }
     }
 
+    #[cold]
     fn try_print_number_with_format(&mut self, value: f64, level: Precedence) -> bool {
         let (prefix, bits_per_digit, alphabet) = match self.options.number_format {
             NumberFormat::Preserve => return false,
@@ -3890,6 +3909,7 @@ impl<'a> Printer<'a> {
         }
     }
 
+    #[cold]
     fn print_non_finite_number_expr(&mut self, value: f64, level: Precedence) {
         let requires_parentheses = level > Precedence::Multiply;
         if requires_parentheses && value == f64::INFINITY {
@@ -3947,7 +3967,96 @@ impl<'a> Printer<'a> {
         start
     }
 
+    #[inline]
     fn print_non_negative_float(&mut self, abs_value: f64) {
+        debug_assert!(abs_value.is_finite() && !abs_value.is_sign_negative());
+
+        // Integers below 1e12 never use hexadecimal shortening and can be
+        // formatted directly without going through `zmij_ecma` or buffer scans.
+        if abs_value < 1_000_000_000_000.0 {
+            let n = abs_value as u64;
+            if n as f64 == abs_value {
+                if n < 10 {
+                    self.js.push(b'0' + n as u8);
+                    self.need_space_before_dot = self.js.len();
+                    return;
+                }
+                if n < 100 {
+                    let idx = (n as usize) * 2;
+                    self.js.extend_from_slice(&DIGIT_PAIRS[idx..idx + 2]);
+                    self.need_space_before_dot = self.js.len();
+                    return;
+                }
+                if n < 1000 {
+                    let hi = (n / 100) as u8;
+                    let lo = ((n % 100) as usize) * 2;
+                    self.js
+                        .extend_from_slice(&[b'0' + hi, DIGIT_PAIRS[lo], DIGIT_PAIRS[lo + 1]]);
+                    self.need_space_before_dot = self.js.len();
+                    return;
+                }
+                self.print_medium_integer(n);
+                return;
+            }
+        }
+
+        self.print_non_negative_float_slow(abs_value);
+    }
+
+    #[inline(never)]
+    fn print_medium_integer(&mut self, mut n: u64) {
+        debug_assert!((1000..1_000_000_000_000).contains(&n));
+
+        let mut buf = [0u8; 16];
+        let mut pos = buf.len();
+        // For integers < 1e12, exponent form `<digits>e<zeros>` is strictly
+        // shorter than plain decimal if and only if there are at least 3
+        // trailing zeros (3..=9 -> 2 bytes `eN`; 10..=11 -> 3 bytes `eNN`).
+        let has_exponent = n.is_multiple_of(1000);
+        if has_exponent {
+            n /= 1000;
+            let mut zeros: u8 = 3;
+            while n.is_multiple_of(10) {
+                n /= 10;
+                zeros += 1;
+            }
+            if zeros >= 10 {
+                pos -= 2;
+                buf[pos] = b'1';
+                buf[pos + 1] = b'0' + (zeros - 10);
+            } else {
+                pos -= 1;
+                buf[pos] = b'0' + zeros;
+            }
+            pos -= 1;
+            buf[pos] = b'e';
+        }
+
+        while n >= 100 {
+            let rem = ((n % 100) as usize) * 2;
+            n /= 100;
+            pos -= 2;
+            buf[pos] = DIGIT_PAIRS[rem];
+            buf[pos + 1] = DIGIT_PAIRS[rem + 1];
+        }
+        if n >= 10 {
+            let idx = (n as usize) * 2;
+            pos -= 2;
+            buf[pos] = DIGIT_PAIRS[idx];
+            buf[pos + 1] = DIGIT_PAIRS[idx + 1];
+        } else {
+            pos -= 1;
+            buf[pos] = b'0' + n as u8;
+        }
+
+        self.js.extend_from_slice(&buf[pos..]);
+        if !has_exponent {
+            self.need_space_before_dot = self.js.len();
+        }
+    }
+
+    #[inline(never)]
+    fn print_non_negative_float_slow(&mut self, abs_value: f64) {
         // Format according to ECMAScript Number::toString, then copy into a
         // stack-backed mutable buffer so subsequent source-level shortening can
         // happen in place without allocating for every numeric literal. The
@@ -3961,7 +4070,8 @@ impl<'a> Printer<'a> {
             .expect("an ECMAScript f64 representation fits in 24 bytes");
 
         // The plus sign is optional in a positive JavaScript exponent.
-        if let Some(e) = result.iter().rposition(|&byte| byte == b'e')
+        let e = result.iter().rposition(|&byte| byte == b'e');
+        if let Some(e) = e
             && result.get(e + 1) == Some(&b'+')
         {
             result.remove(e + 1);
@@ -3999,7 +4109,7 @@ impl<'a> Printer<'a> {
             }
         } else if let Some(dot) = dot {
             // Try removing the decimal point and, when possible, the exponent.
-            if let Some(e) = result.iter().rposition(|&byte| byte == b'e') {
+            if let Some(e) = e {
                 let integer_len = dot;
                 let fraction_len = e - dot - 1;
                 let parsed_exponent = parse_small_int(&result[e + 1..]);
@@ -5619,4 +5729,180 @@ fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
         offset += pos + 1;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+
+    use super::*;
+
+    fn format_fast_and_slow(value: f64, minify: bool) -> ((String, bool), (String, bool)) {
+        let allocator = Allocator::new();
+        // SAFETY: Empty AST used only to satisfy `Printer::init` for isolated number formatting.
+        let ast = unsafe { Ast::new("", &allocator) };
+        let options = Options {
+            minify,
+            ..Options::default()
+        };
+
+        let mut fast = Printer::init(&ast, options.clone());
+        fast.print_non_negative_float(value);
+        let fast_need_dot = fast.need_space_before_dot == fast.js.len();
+        let fast_out = String::from_utf8(fast.js).unwrap();
+
+        let mut slow = Printer::init(&ast, options);
+        slow.print_non_negative_float_slow(value);
+        let slow_need_dot = slow.need_space_before_dot == slow.js.len();
+        let slow_out = String::from_utf8(slow.js).unwrap();
+
+        ((fast_out, fast_need_dot), (slow_out, slow_need_dot))
+    }
+
+    fn format_number_value(value: f64, level: Precedence, minify: bool) -> (String, bool) {
+        let allocator = Allocator::new();
+        // SAFETY: Empty AST used only to satisfy `Printer::init` for isolated number formatting.
+        let ast = unsafe { Ast::new("", &allocator) };
+        let mut printer = Printer::init(
+            &ast,
+            Options {
+                minify,
+                ..Options::default()
+            },
+        );
+        printer.print_number_value(value, level);
+        let need_dot = printer.need_space_before_dot == printer.js.len();
+        (String::from_utf8(printer.js).unwrap(), need_dot)
+    }
+
+    #[test]
+    fn fast_number_formatting_matches_slow_path() {
+        for minify in [false, true] {
+            for n in 0..=10_000_u64 {
+                let (fast, slow) = format_fast_and_slow(n as f64, minify);
+                assert_eq!(fast, slow, "mismatch for {n} (minify={minify})");
+            }
+
+            let mut pow10 = 1_u64;
+            for _ in 0..=15 {
+                for value in [
+                    pow10 as f64,
+                    (pow10.saturating_sub(1)) as f64,
+                    (pow10 + 1) as f64,
+                    (pow10.saturating_mul(12)) as f64,
+                ] {
+                    let (fast, slow) = format_fast_and_slow(value, minify);
+                    assert_eq!(fast, slow, "mismatch for {value} (minify={minify})");
+                }
+                pow10 *= 10;
+            }
+
+            for value in [
+                0.0,
+                0.5,
+                0.001,
+                0.0001,
+                1.5,
+                123.456,
+                999_999_999_000.0,
+                999_999_999_999.0,
+                999_999_999_999.5,
+                1_000_000_000_000.0,
+                1_000_000_000_001.0,
+                1e-7,
+                1e21,
+            ] {
+                let (fast, slow) = format_fast_and_slow(value, minify);
+                assert_eq!(fast, slow, "mismatch for {value} (minify={minify})");
+            }
+        }
+    }
+
+    #[test]
+    fn number_value_edge_cases_and_dot_spacing() {
+        assert_eq!(
+            format_number_value(-0.0, Precedence::Lowest, true),
+            ("-0".to_string(), true)
+        );
+        assert_eq!(
+            format_number_value(-100.0, Precedence::Lowest, true),
+            ("-100".to_string(), true)
+        );
+        assert_eq!(
+            format_number_value(-1000.0, Precedence::Lowest, true),
+            ("-1e3".to_string(), false)
+        );
+        assert_eq!(
+            format_number_value(100.0, Precedence::Lowest, true),
+            ("100".to_string(), true)
+        );
+        assert_eq!(
+            format_number_value(1000.0, Precedence::Lowest, true),
+            ("1e3".to_string(), false)
+        );
+        assert_eq!(
+            format_number_value(f64::NAN, Precedence::Lowest, true),
+            ("0/0".to_string(), false)
+        );
+        assert_eq!(
+            format_number_value(f64::INFINITY, Precedence::Lowest, true),
+            ("1/0".to_string(), false)
+        );
+        assert_eq!(
+            format_number_value(f64::NEG_INFINITY, Precedence::Lowest, true),
+            ("-1/0".to_string(), false)
+        );
+
+        let allocator = Allocator::new();
+        let parse_options = swc_next_ecma_parser::Options {
+            preserve_parens: false,
+            ..swc_next_ecma_parser::Options::default()
+        };
+        let minify = Options {
+            minify: true,
+            ..Options::default()
+        };
+        let parsed_100 = swc_next_ecma_parser::Parser::init(
+            &allocator,
+            "(100).toString()",
+            parse_options,
+            swc_next_ecma_parser::NoTokenParserConfig,
+        )
+        .parse();
+        assert_eq!(
+            generate(&parsed_100.ast, minify.clone()).code,
+            "100 .toString();"
+        );
+
+        let parsed_1000 = swc_next_ecma_parser::Parser::init(
+            &allocator,
+            "(1000).toString()",
+            parse_options,
+            swc_next_ecma_parser::NoTokenParserConfig,
+        )
+        .parse();
+        assert_eq!(generate(&parsed_1000.ast, minify).code, "1e3.toString();");
+
+        let pretty = Options::default();
+        let parsed_sep = swc_next_ecma_parser::Parser::init(
+            &allocator,
+            "(1_000).toString()",
+            parse_options,
+            swc_next_ecma_parser::NoTokenParserConfig,
+        )
+        .parse();
+        assert_eq!(
+            generate(&parsed_sep.ast, pretty.clone()).code,
+            "1_000 .toString();\n"
+        );
+
+        let parsed_hex = swc_next_ecma_parser::Parser::init(
+            &allocator,
+            "(0x10).toString()",
+            parse_options,
+            swc_next_ecma_parser::NoTokenParserConfig,
+        )
+        .parse();
+        assert_eq!(generate(&parsed_hex.ast, pretty).code, "0x10.toString();\n");
+    }
 }
