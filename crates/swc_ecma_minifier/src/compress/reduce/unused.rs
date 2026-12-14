@@ -667,11 +667,16 @@ impl Reduction {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it
                     // removes the skipped code, so that `hoist_vars` does not
-                    // declare the name.
-                    return self
-                        .dead
-                        .contains(declarator.node.node_id())
-                        .then_some((container, true));
+                    // declare the name. An initializer whose calls only
+                    // return values has no side effects either, but the
+                    // traversal does not know these calls; see
+                    // `collect_pure_calls`.
+                    let removed = self.dead.contains(declarator.node.node_id())
+                        || !self.pure_calls.is_empty()
+                            && !may_have_side_effects_with(ast, init, &|node| {
+                                pure(node) || self.pure_calls.contains(node)
+                            });
+                    return removed.then_some((container, true));
                 }
                 true
             }

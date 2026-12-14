@@ -24,6 +24,7 @@ mod dead_code;
 mod declarations;
 mod eval;
 mod inline;
+mod pure_calls;
 mod records;
 mod scan;
 mod trim;
@@ -172,6 +173,9 @@ pub(super) struct Reduction {
     pub(super) alias_removed_refs: IdSet<ReferenceId>,
     /// Reads of lexical function bindings that cannot run before initialization.
     initialized_function_reads: IdSet<NodeId>,
+    /// Calls of local functions that only return values without side
+    /// effects; see `collect_pure_calls`.
+    pure_calls: IdSet<NodeId>,
     /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
     /// Assignments by target reference, including the receiver of a dead property write.
@@ -390,6 +394,9 @@ impl Reduction {
             }
             if options.reduce_vars {
                 reduction.finish_inline_candidates(ast, context, declarations);
+            }
+            if options.side_effects {
+                reduction.collect_pure_calls(ast, context, declarations);
             }
         } else if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, declarations);

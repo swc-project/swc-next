@@ -30,6 +30,8 @@ pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
 /// Like `may_have_side_effects`, but reads that `replaced` accepts are
 /// constants: the traversal replaces them, as it does the reads of global
 /// constants and inlined bindings, before it inspects the expression again.
+/// A call that `replaced` accepts has the side effects of its arguments
+/// only, as an annotated call does; see `Reduction::collect_pure_calls`.
 pub(super) fn may_have_side_effects_with(
     ast: &Ast<'_>,
     expr: Expr,
@@ -52,6 +54,15 @@ pub(super) fn may_have_side_effects_with(
         | ExprData::ArrowFunctionExpression(_) => false,
         ExprData::Class(class) => {
             class.super_class(ast).is_some_and(effects) || class_members(ast, class, &effects)
+        }
+        ExprData::CallExpression(call) if replaced(expr.node_id()) => {
+            call.arguments(ast).iter().any(|id| {
+                match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                    ArgumentData::Expr(argument) => effects(argument),
+                    // Spread runs the iterator protocol.
+                    ArgumentData::SpreadElement(_) => true,
+                }
+            })
         }
         ExprData::CallExpression(_) | ExprData::NewExpression(_) => pure_arguments(ast, expr)
             .is_none_or(|arguments| {
