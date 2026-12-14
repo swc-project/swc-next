@@ -46,8 +46,11 @@ fn provider_bytes() -> Vec<u8> {
             (func (export "swc_ast_abi"))
             (func (export "swc_ast_allocate_descriptor"))
             (func (export "swc_ast_reserve"))
-            (func (export "swc_ast_init_from_input_tables"))
-            (func (export "swc_ast_write_result_descriptor"))
+            (func (export "swc_ast_init_from_input_tables") (param i32 i32 i32 i32) (result i32)
+                local.get 3 i32.const 8 i32.store
+                local.get 0)
+            (func (export "swc_ast_write_result_descriptor") (param i32 i32)
+                local.get 1 local.get 0 i32.store)
             (func (export "ast_array_pattern_get_rest") (param i32) (result i32)
                 local.get 0 i32.load)
             (func (export "ast_test_alloc") (param i32) (result i32)
@@ -71,18 +74,23 @@ fn runtime(provider: &[u8], cache_dir: &Path) -> WasmPluginRuntime {
 
 fn guest() -> Vec<u8> {
     // Exceed the call-count heuristic so the accessor is inlined at link time.
-    let gets = "local.get 0 call $get drop\n".repeat(32);
+    let gets = "local.get $ast call $get drop\n".repeat(32);
     wat::parse_str(format!(
         r#"(module
             (import "swc_ast_v1" "ast_array_pattern_get_rest" (func $get (param i32) (result i32)))
             (import "swc_ast_v1" "ast_test_alloc" (func $alloc (param i32) (result i32)))
+            (import "swc_ast_v1" "swc_ast_init_from_input_tables" (func $init (param i32 i32 i32 i32) (result i32)))
+            (import "swc_ast_v1" "swc_ast_write_result_descriptor" (func $describe (param i32 i32)))
             (memory 1) (global (mut i32) (i32.const 8))
             (data (i32.const 32) "guest")
             (func (export "swc_ast_guest_alloc") (param i32 i32) (result i32)
                 local.get 0 local.get 1 i32.add)
-            (func (export "swc_ast_transform") (param i32) (result i32)
+            (func (export "swc_ast_transform") (param i32 i32 i32 i32) (result i32)
+                (local $ast i32)
+                local.get 0 local.get 1 local.get 2 i32.const 4 call $init local.set $ast
                 {gets}i32.const 32
-                local.get 0 call $get call $alloc i32.store
+                local.get $ast call $get call $alloc i32.store
+                i32.const 32 local.get 3 call $describe
                 i32.const 32))"#
     ))
     .unwrap()
@@ -113,20 +121,29 @@ fn linking() {
     let bytes = compose(&provider, &guest()).unwrap();
     let linked = ModuleInfo::read(&bytes).unwrap();
     let transform = linked.defined_export("swc_ast_transform").unwrap();
+    let init = provider
+        .info
+        .defined_export("swc_ast_init_from_input_tables")
+        .unwrap();
     let alloc = provider.info.defined_export("ast_test_alloc").unwrap();
+    let describe = provider
+        .info
+        .defined_export("swc_ast_write_result_descriptor")
+        .unwrap();
     assert!(linked.imports.is_empty());
-    assert_eq!(calls(&bytes, transform), [alloc]);
+    assert_eq!(calls(&bytes, transform), [init, alloc, describe]);
 
     let engine = Engine::default();
     let module = Module::from_binary(&engine, &bytes).unwrap();
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[]).unwrap();
     let transform = instance
-        .get_typed_func::<i32, i32>(&mut store, "swc_ast_transform")
+        .get_typed_func::<(i32, i32, i32, i32), i32>(&mut store, "swc_ast_transform")
         .unwrap();
     let memory = instance.get_memory(&mut store, "memory").unwrap();
-    assert_eq!(transform.call(&mut store, 16).unwrap(), 32);
+    assert_eq!(transform.call(&mut store, (16, 0, 0, 48)).unwrap(), 32);
     assert_eq!(memory.data(&store)[32..36], 43i32.to_le_bytes());
+    assert_eq!(memory.data(&store)[48..52], 32i32.to_le_bytes());
 }
 
 struct CacheDir {

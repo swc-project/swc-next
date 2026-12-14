@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use crate::{__private::node_id_from_raw, Ast, ExtraDataId, brand::Brand, node_id::AstNode};
+use crate::{Ast, ExtraDataId, NodeId, brand::Brand, node_id::AstNode};
 
 use super::sealed::{AstNode as SealedAstNode, SubRangeNode as SealedSubRangeNode};
 
@@ -30,7 +30,7 @@ impl<B, T: AstNode<B>> SubRangeNode<B> for T {
 
     #[inline]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
-        unsafe { T::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { T::from_node_id_unchecked(NodeId::new(raw)) }
     }
 }
 
@@ -46,7 +46,7 @@ impl<B, T: AstNode<B>> SubRangeNode<B> for Option<T> {
 
     #[inline]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
-        (raw != u32::MAX).then(|| unsafe { T::from_node_id_unchecked(node_id_from_raw(raw)) })
+        (raw != u32::MAX).then(|| unsafe { T::from_node_id_unchecked(NodeId::new(raw)) })
     }
 }
 
@@ -88,24 +88,6 @@ impl<T> SubRange<T> {
             end: self.end,
             _phantom: PhantomData,
         }
-    }
-
-    /// Returns the raw bounds of this range.
-    #[doc(hidden)]
-    #[inline]
-    pub fn raw_bounds(self) -> (ExtraDataId, ExtraDataId) {
-        (self.start, self.end)
-    }
-
-    /// Creates a range from raw bounds.
-    ///
-    /// # Safety
-    ///
-    /// These bounds must identify a valid range of `T` in the AST that uses it.
-    #[doc(hidden)]
-    #[inline]
-    pub unsafe fn from_raw_bounds(start: ExtraDataId, end: ExtraDataId) -> Self {
-        Self::new(start, end)
     }
 
     #[inline]

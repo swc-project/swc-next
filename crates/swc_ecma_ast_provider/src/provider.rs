@@ -1,21 +1,28 @@
-use std::{ptr::NonNull, slice};
+use std::{
+    mem::MaybeUninit,
+    ptr::{NonNull, with_exposed_provenance},
+    slice,
+};
 
 use swc_next_allocator::{Allocator, wtf8::Wtf8};
-use swc_next_ecma_ast::{__private::node_id_from_raw, ffi::raw as storage, *};
+use swc_next_ecma_ast::{ffi::raw as storage, *};
 
 use crate::{
     abi::{ABI_VERSION, DESCRIPTOR_WORDS, Sections},
+    allocator::AstArena,
     generated::wasm_walk,
     transfer_input::Input,
     wire::{OptionalWire, Wire, pack, wasm_enum},
 };
 
-// The AST borrows from the boxed allocator and is dropped before the allocator.
+// The AST is dropped before its arena and source buffer. Guest-created ASTs
+// borrow the input arena, and the final result takes its ownership.
 // The guest passes the box address as an i32. Borrowing exports require a live
 // handle and the appropriate shared or exclusive access for the entire call.
 struct OwnedAst {
     ctx: AstCtx<'static>,
-    allocator: OwnedAllocator,
+    arena: Option<AstArena>,
+    source: Vec<MaybeUninit<u8>>,
 }
 
 impl OwnedAst {
@@ -28,34 +35,10 @@ impl OwnedAst {
     }
 }
 
-struct OwnedAllocator(NonNull<Allocator>);
-
-impl OwnedAllocator {
-    fn new() -> Self {
-        Self(NonNull::from(Box::leak(Box::new(Allocator::new()))))
-    }
-
-    /// The caller keeps the allocator alive until all its borrows are dropped.
-    unsafe fn borrow(&self) -> &'static Allocator {
-        unsafe { self.0.as_ref() }
-    }
-
-    fn reset(&mut self) {
-        // SAFETY: The previous AST has been dropped.
-        unsafe { self.0.as_mut().reset() };
-    }
-}
-
-impl Drop for OwnedAllocator {
-    fn drop(&mut self) {
-        // SAFETY: This is the unique owner of the Box allocation.
-        drop(unsafe { Box::from_raw(self.0.as_ptr()) });
-    }
-}
-
 struct ReservedInput {
     input: Input<'static>,
-    allocator: OwnedAllocator,
+    arena: AstArena,
+    source: Vec<MaybeUninit<u8>>,
 }
 
 fn descriptor(
@@ -81,8 +64,8 @@ extern "C" fn swc_ast_allocate_descriptor() -> u32 {
 
 /// # Safety
 ///
-/// A nonzero `previous` must be an owned AST handle with no remaining
-/// borrowers of its tables. The call consumes this handle.
+/// A nonzero `previous` must own its arena and have no remaining borrowers.
+/// The call consumes this handle.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn swc_ast_reserve(
     previous: u32,
@@ -93,27 +76,37 @@ unsafe extern "C" fn swc_ast_reserve(
     strings: u32,
     comments: u32,
 ) -> u32 {
-    let allocator = if previous == 0 {
-        OwnedAllocator::new()
+    let (arena, mut source_buffer) = if previous == 0 {
+        (AstArena::new(), Vec::new())
     } else {
         // SAFETY: The host transfers ownership of the previous AST.
-        let mut allocator = {
+        let (mut arena, source) = {
             let OwnedAst {
                 ctx: _ctx,
-                allocator,
+                arena,
+                source,
             } = *unsafe { Box::from_raw(previous as *mut OwnedAst) };
-            allocator
+            (arena.expect("the previous result owns its arena"), source)
         };
-        allocator.reset();
-        allocator
+        arena.reset();
+        (arena, source)
     };
+    let source_len = source as usize;
+    if source_len > source_buffer.capacity() {
+        drop(source_buffer);
+        source_buffer = Vec::with_capacity(source_len);
+    }
+    source_buffer.resize(source_len, MaybeUninit::uninit());
+    let source = (
+        NonNull::from(source_buffer.as_mut_slice()).cast(),
+        source_buffer.len(),
+    );
     // SAFETY: The allocator is kept with the input until it is adopted by the AST.
-    let arena = unsafe { allocator.borrow() };
     let input = Input::new(
-        arena,
+        unsafe { arena.borrow() },
         nodes as usize,
         extra as usize,
-        source as usize,
+        source,
         strings as usize,
         comments as usize,
     );
@@ -125,22 +118,41 @@ unsafe extern "C" fn swc_ast_reserve(
             .into_iter()
             .map(|(ptr, size)| (ptr.as_ptr() as u32, size as u32)),
     );
-    Box::into_raw(Box::new(ReservedInput { input, allocator })) as u32
+    Box::into_raw(Box::new(ReservedInput {
+        input,
+        arena,
+        source: source_buffer,
+    })) as u32
 }
 
-/// Builds an AST from the initialized input tables and returns its owned handle.
+/// Builds an AST from the initialized input tables. Returns the owned AST
+/// handle and writes its borrowed allocator handle to `allocator`.
 ///
 /// # Safety
 ///
 /// `reserved` must be an owned input handle from `swc_ast_reserve` with all
 /// input tables initialized with valid AST data. The call consumes the handle.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_ast_init_from_input_tables(reserved: u32, root: u32, flags: u32) -> u32 {
+unsafe extern "C" fn swc_ast_init_from_input_tables(
+    reserved: u32,
+    root: u32,
+    flags: u32,
+    allocator: &mut MaybeUninit<u32>,
+) -> u32 {
     // SAFETY: The host transfers ownership of the initialized input.
-    let ReservedInput { input, allocator } =
-        *unsafe { Box::from_raw(reserved as *mut ReservedInput) };
+    let ReservedInput {
+        input,
+        arena,
+        source,
+    } = *unsafe { Box::from_raw(reserved as *mut ReservedInput) };
     let ctx = unsafe { input.into_ast(root, flags) };
-    Box::into_raw(Box::new(OwnedAst { ctx, allocator })) as u32
+    // SAFETY: The AST owns the arena for the duration of all guest borrows.
+    allocator.write(unsafe { arena.borrow() } as *const Allocator as u32);
+    Box::into_raw(Box::new(OwnedAst {
+        ctx,
+        arena: Some(arena),
+        source,
+    })) as u32
 }
 
 /// Writes the root, metadata, and table ranges of the result AST into `out`.
@@ -316,14 +328,37 @@ unsafe extern "C" fn ast_replace_data(ctx: &mut OwnedAst, old: u32, new: u32) {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ast_new(ptr: *const u8, len: usize) -> u32 {
-    // SAFETY: The plugin borrows its source to this call in shared memory.
-    let source = std::str::from_utf8(unsafe { slice::from_raw_parts(ptr, len) }).unwrap();
-    let allocator = OwnedAllocator::new();
-    // SAFETY: The box is stable and stored with the AST.
-    let arena = unsafe { allocator.borrow() };
-    let ctx = AstCtx::new(arena.alloc_str(source), arena);
-    Box::into_raw(Box::new(OwnedAst { ctx, allocator })) as u32
+unsafe extern "C" fn ast_new_in(ptr: *const u8, len: usize, allocator: u32) -> u32 {
+    // SAFETY: The guest passes a UTF-8 source borrow valid until the AST is
+    // dropped or its source is rebound during result handoff.
+    let source = unsafe { std::str::from_utf8_unchecked(slice::from_raw_parts(ptr, len)) };
+    // SAFETY: The guest borrows the live input arena until this AST is dropped
+    // or takes ownership of the arena as the transform result.
+    let allocator = unsafe { &*with_exposed_provenance::<Allocator>(allocator as usize) };
+    let ctx = AstCtx::new(source, allocator);
+    Box::into_raw(Box::new(OwnedAst {
+        ctx,
+        arena: None,
+        source: Vec::new(),
+    })) as u32
+}
+
+/// Consumes the input AST and transfers its arena and source to the result.
+///
+/// # Safety
+///
+/// The input must be an owned AST distinct from the replacement, with no
+/// remaining guest users. The replacement must borrow the input's arena,
+/// use identical source bytes, and still hold a live source borrow.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_finish_replacement(input: u32, result: &mut OwnedAst) {
+    let input = unsafe { Box::from_raw(input as *mut OwnedAst) };
+    let ast = unsafe { result.ast_mut() };
+    // SAFETY: The source bytes are identical and the result takes ownership
+    // of the input buffer before the input is destroyed.
+    unsafe { storage::rebind_source(ast, input.ctx.source()) };
+    result.arena = input.arena;
+    result.source = input.source;
 }
 
 #[unsafe(no_mangle)]
@@ -391,6 +426,14 @@ unsafe extern "C" fn ast_push_comment(ctx: &mut OwnedAst, comment: &Comment) {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_clear_comments(ctx: &mut OwnedAst) {
     unsafe { ctx.ast_mut() }.clear_attached_comments();
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_retain_comments(ctx: &mut OwnedAst, keep: *const u8, len: usize) {
+    // SAFETY: The guest supplies one initialized mask byte per live comment,
+    // in table order, and keeps the mask alive throughout this call.
+    let mut keep = unsafe { slice::from_raw_parts(keep, len) }.iter();
+    unsafe { ctx.ast_mut() }.retain_comments(|_| keep.next() == Some(&1));
 }
 
 #[unsafe(no_mangle)]

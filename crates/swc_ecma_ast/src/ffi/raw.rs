@@ -9,9 +9,66 @@ use std::{mem::size_of, ptr::NonNull, slice};
 use swc_next_allocator::vec::{ArenaIndexVec, ArenaVec};
 
 use crate::{
-    Ast, Comment, ExtraDataId, ExtraDataUnit, NodeId, NodeKind, Span,
+    Ast, AstUtf8, AstWtf8, Comment, ExtraDataId, ExtraDataUnit, NodeId, NodeKind, Span, SubRange,
     native::{NodeData, ast_payload::NodePayload},
+    node_id::SubRangeNode,
 };
+
+/// Returns the raw bounds of a list with unbranded handles.
+#[inline]
+pub fn sub_range_bounds<T: SubRangeNode>(range: SubRange<T>) -> (ExtraDataId, ExtraDataId) {
+    (range.start, range.end)
+}
+
+/// Reconstructs a list with unbranded handles from its raw bounds.
+///
+/// # Safety
+///
+/// The bounds must identify a valid range of `T` in the AST that uses it.
+#[inline]
+pub unsafe fn sub_range_from_bounds<T: SubRangeNode>(
+    start: ExtraDataId,
+    end: ExtraDataId,
+) -> SubRange<T> {
+    SubRange::new(start, end)
+}
+
+#[inline]
+pub fn utf8_to_raw(value: AstUtf8) -> u64 {
+    value.raw()
+}
+
+#[inline]
+pub fn wtf8_to_raw(value: AstWtf8) -> u64 {
+    value.raw()
+}
+
+/// # Safety
+///
+/// The range must refer to valid UTF-8 in the AST where the handle will be used.
+#[inline]
+pub unsafe fn utf8_from_raw(raw: u64) -> AstUtf8 {
+    AstUtf8::new(raw as u32, (raw >> 32) as u32)
+}
+
+/// # Safety
+///
+/// The range must refer to valid WTF-8 in the AST where the handle will be used.
+#[inline]
+pub unsafe fn wtf8_from_raw(raw: u64) -> AstWtf8 {
+    AstWtf8::new(raw as u32, (raw >> 32) as u32)
+}
+
+/// Borrows the same source bytes from storage that will survive result handoff.
+///
+/// # Safety
+///
+/// The bytes must match the original source exactly so spans and all string
+/// handles continue to resolve to the same content.
+#[cfg(target_arch = "wasm32")]
+pub unsafe fn rebind_source<'a>(ast: &mut Ast<'a>, source: &'a str) {
+    ast.strings.source = source;
+}
 
 /// The native columns, excluding the separately borrowed source text.
 pub struct Tables<T> {

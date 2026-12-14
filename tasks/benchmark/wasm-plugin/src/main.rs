@@ -22,11 +22,12 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let wasm = fs::read(args.next().context("expected a plugin Wasm path")?)?;
-    let transform = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
-        None | Some("ident-rename") => rename,
-        Some("react-remove-properties") => remove_react_properties,
-        Some(other) => bail!("unknown plugin benchmark: {other}"),
-    };
+    let transform: for<'a> fn(&'a Allocator, &mut AstCtx<'a>) =
+        match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+            None | Some("ident-rename") => rename,
+            Some("react-remove-properties") => remove_react_properties,
+            Some(other) => bail!("unknown plugin benchmark: {other}"),
+        };
     let cache_dir = env::var_os("WASM_PLUGIN_CACHE_DIR").map(PathBuf::from);
     let files = load_fixtures()?;
     let warmup = iterations("JS_PLUGIN_WARMUP", 3)?;
@@ -42,7 +43,8 @@ fn main() -> Result<()> {
 
     let wasm = benchmark(&files, warmup, samples, |ast| worker.transform(ast))?;
     let native = benchmark(&files, warmup, samples, |ast| {
-        transform(ast);
+        let allocator = ast.with(|ast| ast.allocator());
+        transform(allocator, ast);
         Ok(())
     })?;
     ensure!(

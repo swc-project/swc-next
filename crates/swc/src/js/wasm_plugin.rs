@@ -7,7 +7,8 @@
 //! Build the provider in a separate Cargo invocation using the native AST backend.
 //! Compile the plugin as a `wasm32-unknown-unknown` cdylib using
 //! `swc_next_ecma_ast::wasm_plugin!(transform)` and pass
-//! `-C link-arg=--global-base=1114112` to rustc.
+//! `-C link-arg=--global-base=1114112` to rustc. The transform receives the
+//! allocator and mutable AST context for the input program.
 //!
 //! The runtime links both core modules at load time with one linear memory,
 //! one stack and the guest allocator. Provider calls become local Wasm calls
@@ -122,8 +123,8 @@ impl WasmPluginRuntime {
     /// The plugin shares the provider's memory and must uphold the AST handle
     /// invariants, including retaining the original source bytes and a valid
     /// program root, and passing valid enum discriminants to the provider.
-    /// The guest entry point consumes the input AST handle and returns an owned
-    /// handle to the resulting AST.
+    /// The guest entry point consumes the initialized input tables, writes
+    /// the result descriptor, and returns an owned handle to the result AST.
     /// Allocator callbacks must respect any AST borrow active in the provider.
     /// Allow only trusted users to write the compiled-module cache. Its files
     /// contain executable code and must be produced by this runtime.
@@ -190,9 +191,7 @@ struct PluginInstance {
     descriptor: u32,
     previous_ast: Option<u32>,
     reserve: TypedFunc<ReserveAstParams, u32>,
-    init_from_input_tables: TypedFunc<(u32, u32, u32), u32>,
-    transform: TypedFunc<u32, u32>,
-    write_result_descriptor: TypedFunc<(u32, u32), ()>,
+    transform: TypedFunc<(u32, u32, u32, u32), u32>,
 }
 
 impl PluginInstance {
@@ -212,13 +211,9 @@ impl PluginInstance {
             descriptor,
             previous_ast: None,
             reserve: instance.get_typed_func(&mut store, "swc_ast_reserve")?,
-            init_from_input_tables: instance
-                .get_typed_func(&mut store, "swc_ast_init_from_input_tables")?,
             transform: instance
                 .get_typed_func(&mut store, "swc_ast_transform")
-                .context("expected swc_ast_transform to take and return an AST handle")?,
-            write_result_descriptor: instance
-                .get_typed_func(&mut store, "swc_ast_write_result_descriptor")?,
+                .context("expected swc_ast_transform to take reserved input, root, flags, and a result descriptor")?,
             memory: instance
                 .get_memory(&mut store, "memory")
                 .context("missing plugin memory")?,
@@ -259,17 +254,14 @@ impl PluginInstance {
             }
         }
 
-        let input_handle = self
-            .init_from_input_tables
-            .call(&mut self.store, (reserved_input, input.root, input.flags))?;
         let result_handle = self
             .transform
-            .call(&mut self.store, input_handle)
+            .call(
+                &mut self.store,
+                (reserved_input, input.root, input.flags, self.descriptor),
+            )
             .context("executing Wasm plugin")?;
 
-        self.write_result_descriptor
-            .call(&mut self.store, (result_handle, self.descriptor))
-            .context("writing the Wasm AST result descriptor")?;
         let memory = self.memory.data(&self.store);
         let (root, flags, sections) = read_descriptor(memory, self.descriptor)?;
         let result = Sections {

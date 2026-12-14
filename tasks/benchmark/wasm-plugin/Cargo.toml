@@ -26,6 +26,7 @@ compare = [
 ]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+swc_next_allocator = { workspace = true }
 swc_next_ecma_ast = { workspace = true, features = ["wasm_plugin"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

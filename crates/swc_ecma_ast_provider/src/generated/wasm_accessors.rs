@@ -20,2573 +20,2945 @@ wasm_enum!(
     TsModuleDeclarationKind,
     TsMappedTypeModifier
 );
-impl<B> Wire for Program<B> {
+impl Wire for Program {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Program<B> {
+impl OptionalWire for Program {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Stmt<B> {
+impl Wire for Stmt {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Stmt<B> {
+impl OptionalWire for Stmt {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Decl<B> {
+impl Wire for Decl {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Decl<B> {
+impl OptionalWire for Decl {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Expr<B> {
+impl Wire for Expr {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Expr<B> {
+impl OptionalWire for Expr {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BindingPattern<B> {
+impl Wire for BindingPattern {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BindingPattern<B> {
+impl OptionalWire for BindingPattern {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for AssignmentTarget<B> {
+impl Wire for AssignmentTarget {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for AssignmentTarget<B> {
+impl OptionalWire for AssignmentTarget {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for SimpleAssignmentTarget<B> {
+impl Wire for SimpleAssignmentTarget {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for SimpleAssignmentTarget<B> {
+impl OptionalWire for SimpleAssignmentTarget {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for PropertyKey<B> {
+impl Wire for PropertyKey {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for PropertyKey<B> {
+impl OptionalWire for PropertyKey {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ModuleExportName<B> {
+impl Wire for ModuleExportName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ModuleExportName<B> {
+impl OptionalWire for ModuleExportName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Argument<B> {
+impl Wire for Argument {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Argument<B> {
+impl OptionalWire for Argument {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ObjectPropertyKind<B> {
+impl Wire for ObjectPropertyKind {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ObjectPropertyKind<B> {
+impl OptionalWire for ObjectPropertyKind {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ForStatementInit<B> {
+impl Wire for ForStatementInit {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ForStatementInit<B> {
+impl OptionalWire for ForStatementInit {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ForStatementLeft<B> {
+impl Wire for ForStatementLeft {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ForStatementLeft<B> {
+impl OptionalWire for ForStatementLeft {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ArrowFunctionBody<B> {
+impl Wire for ArrowFunctionBody {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ArrowFunctionBody<B> {
+impl OptionalWire for ArrowFunctionBody {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for FormalParameterItem<B> {
+impl Wire for FormalParameterItem {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for FormalParameterItem<B> {
+impl OptionalWire for FormalParameterItem {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for FormalParameterPattern<B> {
+impl Wire for FormalParameterPattern {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for FormalParameterPattern<B> {
+impl OptionalWire for FormalParameterPattern {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ClassElement<B> {
+impl Wire for ClassElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ClassElement<B> {
+impl OptionalWire for ClassElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ImportDeclarationSpecifier<B> {
+impl Wire for ImportDeclarationSpecifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ImportDeclarationSpecifier<B> {
+impl OptionalWire for ImportDeclarationSpecifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ExportDefaultDeclarationKind<B> {
+impl Wire for ExportDefaultDeclarationKind {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ExportDefaultDeclarationKind<B> {
+impl OptionalWire for ExportDefaultDeclarationKind {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Super<B> {
+impl Wire for Super {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Super<B> {
+impl OptionalWire for Super {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ThisExpression<B> {
+impl Wire for ThisExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ThisExpression<B> {
+impl OptionalWire for ThisExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for StringLiteral<B> {
+impl Wire for StringLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for StringLiteral<B> {
+impl OptionalWire for StringLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for NumericLiteral<B> {
+impl Wire for NumericLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for NumericLiteral<B> {
+impl OptionalWire for NumericLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BigIntLiteral<B> {
+impl Wire for BigIntLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BigIntLiteral<B> {
+impl OptionalWire for BigIntLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BooleanLiteral<B> {
+impl Wire for BooleanLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BooleanLiteral<B> {
+impl OptionalWire for BooleanLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for NullLiteral<B> {
+impl Wire for NullLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for NullLiteral<B> {
+impl OptionalWire for NullLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for RegExpLiteral<B> {
+impl Wire for RegExpLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for RegExpLiteral<B> {
+impl OptionalWire for RegExpLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TemplateLiteral<B> {
+impl Wire for TemplateLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TemplateLiteral<B> {
+impl OptionalWire for TemplateLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TemplateElement<B> {
+impl Wire for TemplateElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TemplateElement<B> {
+impl OptionalWire for TemplateElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for IdentifierReference<B> {
+impl Wire for IdentifierReference {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for IdentifierReference<B> {
+impl OptionalWire for IdentifierReference {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for PrivateIdentifier<B> {
+impl Wire for PrivateIdentifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for PrivateIdentifier<B> {
+impl OptionalWire for PrivateIdentifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BindingIdentifier<B> {
+impl Wire for BindingIdentifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BindingIdentifier<B> {
+impl OptionalWire for BindingIdentifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for IdentifierName<B> {
+impl Wire for IdentifierName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for IdentifierName<B> {
+impl OptionalWire for IdentifierName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for LabelIdentifier<B> {
+impl Wire for LabelIdentifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for LabelIdentifier<B> {
+impl OptionalWire for LabelIdentifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for AssignmentPattern<B> {
+impl Wire for AssignmentPattern {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for AssignmentPattern<B> {
+impl OptionalWire for AssignmentPattern {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BindingRestElement<B> {
+impl Wire for BindingRestElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BindingRestElement<B> {
+impl OptionalWire for BindingRestElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ArrayPattern<B> {
+impl Wire for ArrayPattern {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ArrayPattern<B> {
+impl OptionalWire for ArrayPattern {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ObjectPattern<B> {
+impl Wire for ObjectPattern {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ObjectPattern<B> {
+impl OptionalWire for ObjectPattern {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BindingProperty<B> {
+impl Wire for BindingProperty {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BindingProperty<B> {
+impl OptionalWire for BindingProperty {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BinaryExpression<B> {
+impl Wire for BinaryExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BinaryExpression<B> {
+impl OptionalWire for BinaryExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for LogicalExpression<B> {
+impl Wire for LogicalExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for LogicalExpression<B> {
+impl OptionalWire for LogicalExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ConditionalExpression<B> {
+impl Wire for ConditionalExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ConditionalExpression<B> {
+impl OptionalWire for ConditionalExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for UnaryExpression<B> {
+impl Wire for UnaryExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for UnaryExpression<B> {
+impl OptionalWire for UnaryExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for UpdateExpression<B> {
+impl Wire for UpdateExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for UpdateExpression<B> {
+impl OptionalWire for UpdateExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for AssignmentExpression<B> {
+impl Wire for AssignmentExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for AssignmentExpression<B> {
+impl OptionalWire for AssignmentExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for VariableDeclaration<B> {
+impl Wire for VariableDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for VariableDeclaration<B> {
+impl OptionalWire for VariableDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for VariableDeclarator<B> {
+impl Wire for VariableDeclarator {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for VariableDeclarator<B> {
+impl OptionalWire for VariableDeclarator {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for IfStatement<B> {
+impl Wire for IfStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for IfStatement<B> {
+impl OptionalWire for IfStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for SwitchStatement<B> {
+impl Wire for SwitchStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for SwitchStatement<B> {
+impl OptionalWire for SwitchStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for SwitchCase<B> {
+impl Wire for SwitchCase {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for SwitchCase<B> {
+impl OptionalWire for SwitchCase {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ForStatement<B> {
+impl Wire for ForStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ForStatement<B> {
+impl OptionalWire for ForStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ForInStatement<B> {
+impl Wire for ForInStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ForInStatement<B> {
+impl OptionalWire for ForInStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ForOfStatement<B> {
+impl Wire for ForOfStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ForOfStatement<B> {
+impl OptionalWire for ForOfStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TryStatement<B> {
+impl Wire for TryStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TryStatement<B> {
+impl OptionalWire for TryStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for CatchClause<B> {
+impl Wire for CatchClause {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for CatchClause<B> {
+impl OptionalWire for CatchClause {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BreakStatement<B> {
+impl Wire for BreakStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BreakStatement<B> {
+impl OptionalWire for BreakStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ContinueStatement<B> {
+impl Wire for ContinueStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ContinueStatement<B> {
+impl OptionalWire for ContinueStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for LabeledStatement<B> {
+impl Wire for LabeledStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for LabeledStatement<B> {
+impl OptionalWire for LabeledStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ExpressionStatement<B> {
+impl Wire for ExpressionStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ExpressionStatement<B> {
+impl OptionalWire for ExpressionStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ReturnStatement<B> {
+impl Wire for ReturnStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ReturnStatement<B> {
+impl OptionalWire for ReturnStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ThrowStatement<B> {
+impl Wire for ThrowStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ThrowStatement<B> {
+impl OptionalWire for ThrowStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for DebuggerStatement<B> {
+impl Wire for DebuggerStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for DebuggerStatement<B> {
+impl OptionalWire for DebuggerStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for EmptyStatement<B> {
+impl Wire for EmptyStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for EmptyStatement<B> {
+impl OptionalWire for EmptyStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Directive<B> {
+impl Wire for Directive {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Directive<B> {
+impl OptionalWire for Directive {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Decorator<B> {
+impl Wire for Decorator {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Decorator<B> {
+impl OptionalWire for Decorator {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Class<B> {
+impl Wire for Class {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Class<B> {
+impl OptionalWire for Class {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ClassBody<B> {
+impl Wire for ClassBody {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ClassBody<B> {
+impl OptionalWire for ClassBody {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for MethodDefinition<B> {
+impl Wire for MethodDefinition {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for MethodDefinition<B> {
+impl OptionalWire for MethodDefinition {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for PropertyDefinition<B> {
+impl Wire for PropertyDefinition {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for PropertyDefinition<B> {
+impl OptionalWire for PropertyDefinition {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for StaticBlock<B> {
+impl Wire for StaticBlock {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for StaticBlock<B> {
+impl OptionalWire for StaticBlock {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Function<B> {
+impl Wire for Function {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Function<B> {
+impl OptionalWire for Function {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for FunctionBody<B> {
+impl Wire for FunctionBody {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for FunctionBody<B> {
+impl OptionalWire for FunctionBody {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for BlockStatement<B> {
+impl Wire for BlockStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for BlockStatement<B> {
+impl OptionalWire for BlockStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for WhileStatement<B> {
+impl Wire for WhileStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for WhileStatement<B> {
+impl OptionalWire for WhileStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for DoWhileStatement<B> {
+impl Wire for DoWhileStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for DoWhileStatement<B> {
+impl OptionalWire for DoWhileStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for WithStatement<B> {
+impl Wire for WithStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for WithStatement<B> {
+impl OptionalWire for WithStatement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for FormalParameters<B> {
+impl Wire for FormalParameters {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for FormalParameters<B> {
+impl OptionalWire for FormalParameters {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for FormalParameter<B> {
+impl Wire for FormalParameter {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for FormalParameter<B> {
+impl OptionalWire for FormalParameter {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for FormalParameterRest<B> {
+impl Wire for FormalParameterRest {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for FormalParameterRest<B> {
+impl OptionalWire for FormalParameterRest {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ArrayExpression<B> {
+impl Wire for ArrayExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ArrayExpression<B> {
+impl OptionalWire for ArrayExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ObjectExpression<B> {
+impl Wire for ObjectExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ObjectExpression<B> {
+impl OptionalWire for ObjectExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for SpreadElement<B> {
+impl Wire for SpreadElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for SpreadElement<B> {
+impl OptionalWire for SpreadElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ObjectProperty<B> {
+impl Wire for ObjectProperty {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ObjectProperty<B> {
+impl OptionalWire for ObjectProperty {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ParenthesizedExpression<B> {
+impl Wire for ParenthesizedExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ParenthesizedExpression<B> {
+impl OptionalWire for ParenthesizedExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ArrowFunctionExpression<B> {
+impl Wire for ArrowFunctionExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ArrowFunctionExpression<B> {
+impl OptionalWire for ArrowFunctionExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for SequenceExpression<B> {
+impl Wire for SequenceExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for SequenceExpression<B> {
+impl OptionalWire for SequenceExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for MemberExpression<B> {
+impl Wire for MemberExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for MemberExpression<B> {
+impl OptionalWire for MemberExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for CallExpression<B> {
+impl Wire for CallExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for CallExpression<B> {
+impl OptionalWire for CallExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ChainExpression<B> {
+impl Wire for ChainExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ChainExpression<B> {
+impl OptionalWire for ChainExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TaggedTemplateExpression<B> {
+impl Wire for TaggedTemplateExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TaggedTemplateExpression<B> {
+impl OptionalWire for TaggedTemplateExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for NewExpression<B> {
+impl Wire for NewExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for NewExpression<B> {
+impl OptionalWire for NewExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for AwaitExpression<B> {
+impl Wire for AwaitExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for AwaitExpression<B> {
+impl OptionalWire for AwaitExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for YieldExpression<B> {
+impl Wire for YieldExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for YieldExpression<B> {
+impl OptionalWire for YieldExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for MetaProperty<B> {
+impl Wire for MetaProperty {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for MetaProperty<B> {
+impl OptionalWire for MetaProperty {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ImportExpression<B> {
+impl Wire for ImportExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ImportExpression<B> {
+impl OptionalWire for ImportExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ImportDeclaration<B> {
+impl Wire for ImportDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ImportDeclaration<B> {
+impl OptionalWire for ImportDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ImportSpecifier<B> {
+impl Wire for ImportSpecifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ImportSpecifier<B> {
+impl OptionalWire for ImportSpecifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ImportDefaultSpecifier<B> {
+impl Wire for ImportDefaultSpecifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ImportDefaultSpecifier<B> {
+impl OptionalWire for ImportDefaultSpecifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ImportNamespaceSpecifier<B> {
+impl Wire for ImportNamespaceSpecifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ImportNamespaceSpecifier<B> {
+impl OptionalWire for ImportNamespaceSpecifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ImportAttribute<B> {
+impl Wire for ImportAttribute {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ImportAttribute<B> {
+impl OptionalWire for ImportAttribute {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ExportNamedDeclaration<B> {
+impl Wire for ExportNamedDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ExportNamedDeclaration<B> {
+impl OptionalWire for ExportNamedDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ExportDefaultDeclaration<B> {
+impl Wire for ExportDefaultDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ExportDefaultDeclaration<B> {
+impl OptionalWire for ExportDefaultDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ExportAllDeclaration<B> {
+impl Wire for ExportAllDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ExportAllDeclaration<B> {
+impl OptionalWire for ExportAllDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for ExportSpecifier<B> {
+impl Wire for ExportSpecifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for ExportSpecifier<B> {
+impl OptionalWire for ExportSpecifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for Hashbang<B> {
+impl Wire for Hashbang {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for Hashbang<B> {
+impl OptionalWire for Hashbang {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsType<B> {
+impl Wire for TsType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsType<B> {
+impl OptionalWire for TsType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeName<B> {
+impl Wire for TsTypeName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeName<B> {
+impl OptionalWire for TsTypeName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsQualifiedNameLeft<B> {
+impl Wire for TsQualifiedNameLeft {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsQualifiedNameLeft<B> {
+impl OptionalWire for TsQualifiedNameLeft {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsImportTypeQualifier<B> {
+impl Wire for TsImportTypeQualifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsImportTypeQualifier<B> {
+impl OptionalWire for TsImportTypeQualifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeQueryExprName<B> {
+impl Wire for TsTypeQueryExprName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeQueryExprName<B> {
+impl OptionalWire for TsTypeQueryExprName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsLiteral<B> {
+impl Wire for TsLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsLiteral<B> {
+impl OptionalWire for TsLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTupleElement<B> {
+impl Wire for TsTupleElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTupleElement<B> {
+impl OptionalWire for TsTupleElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeElement<B> {
+impl Wire for TsTypeElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeElement<B> {
+impl OptionalWire for TsTypeElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypePredicateName<B> {
+impl Wire for TsTypePredicateName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypePredicateName<B> {
+impl OptionalWire for TsTypePredicateName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsEnumMemberName<B> {
+impl Wire for TsEnumMemberName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsEnumMemberName<B> {
+impl OptionalWire for TsEnumMemberName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsModuleName<B> {
+impl Wire for TsModuleName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsModuleName<B> {
+impl OptionalWire for TsModuleName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsModuleBody<B> {
+impl Wire for TsModuleBody {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsModuleBody<B> {
+impl OptionalWire for TsModuleBody {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsModuleReference<B> {
+impl Wire for TsModuleReference {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsModuleReference<B> {
+impl OptionalWire for TsModuleReference {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsFunction<B> {
+impl Wire for TsFunction {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsFunction<B> {
+impl OptionalWire for TsFunction {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsMethodDefinition<B> {
+impl Wire for TsMethodDefinition {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsMethodDefinition<B> {
+impl OptionalWire for TsMethodDefinition {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeAnnotation<B> {
+impl Wire for TsTypeAnnotation {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeAnnotation<B> {
+impl OptionalWire for TsTypeAnnotation {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsAnyKeyword<B> {
+impl Wire for TsAnyKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsAnyKeyword<B> {
+impl OptionalWire for TsAnyKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsUnknownKeyword<B> {
+impl Wire for TsUnknownKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsUnknownKeyword<B> {
+impl OptionalWire for TsUnknownKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsNeverKeyword<B> {
+impl Wire for TsNeverKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsNeverKeyword<B> {
+impl OptionalWire for TsNeverKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsVoidKeyword<B> {
+impl Wire for TsVoidKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsVoidKeyword<B> {
+impl OptionalWire for TsVoidKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsNullKeyword<B> {
+impl Wire for TsNullKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsNullKeyword<B> {
+impl OptionalWire for TsNullKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsUndefinedKeyword<B> {
+impl Wire for TsUndefinedKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsUndefinedKeyword<B> {
+impl OptionalWire for TsUndefinedKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsStringKeyword<B> {
+impl Wire for TsStringKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsStringKeyword<B> {
+impl OptionalWire for TsStringKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsNumberKeyword<B> {
+impl Wire for TsNumberKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsNumberKeyword<B> {
+impl OptionalWire for TsNumberKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsBigIntKeyword<B> {
+impl Wire for TsBigIntKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsBigIntKeyword<B> {
+impl OptionalWire for TsBigIntKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsBooleanKeyword<B> {
+impl Wire for TsBooleanKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsBooleanKeyword<B> {
+impl OptionalWire for TsBooleanKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsSymbolKeyword<B> {
+impl Wire for TsSymbolKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsSymbolKeyword<B> {
+impl OptionalWire for TsSymbolKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsObjectKeyword<B> {
+impl Wire for TsObjectKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsObjectKeyword<B> {
+impl OptionalWire for TsObjectKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsIntrinsicKeyword<B> {
+impl Wire for TsIntrinsicKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsIntrinsicKeyword<B> {
+impl OptionalWire for TsIntrinsicKeyword {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsThisType<B> {
+impl Wire for TsThisType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsThisType<B> {
+impl OptionalWire for TsThisType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeReference<B> {
+impl Wire for TsTypeReference {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeReference<B> {
+impl OptionalWire for TsTypeReference {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsQualifiedName<B> {
+impl Wire for TsQualifiedName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsQualifiedName<B> {
+impl OptionalWire for TsQualifiedName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeQuery<B> {
+impl Wire for TsTypeQuery {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeQuery<B> {
+impl OptionalWire for TsTypeQuery {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsImportType<B> {
+impl Wire for TsImportType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsImportType<B> {
+impl OptionalWire for TsImportType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeParameter<B> {
+impl Wire for TsTypeParameter {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeParameter<B> {
+impl OptionalWire for TsTypeParameter {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeParameterDeclaration<B> {
+impl Wire for TsTypeParameterDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeParameterDeclaration<B> {
+impl OptionalWire for TsTypeParameterDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeParameterInstantiation<B> {
+impl Wire for TsTypeParameterInstantiation {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeParameterInstantiation<B> {
+impl OptionalWire for TsTypeParameterInstantiation {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsLiteralType<B> {
+impl Wire for TsLiteralType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsLiteralType<B> {
+impl OptionalWire for TsLiteralType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTemplateLiteralType<B> {
+impl Wire for TsTemplateLiteralType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTemplateLiteralType<B> {
+impl OptionalWire for TsTemplateLiteralType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsArrayType<B> {
+impl Wire for TsArrayType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsArrayType<B> {
+impl OptionalWire for TsArrayType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsIndexedAccessType<B> {
+impl Wire for TsIndexedAccessType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsIndexedAccessType<B> {
+impl OptionalWire for TsIndexedAccessType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTupleType<B> {
+impl Wire for TsTupleType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTupleType<B> {
+impl OptionalWire for TsTupleType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsNamedTupleMember<B> {
+impl Wire for TsNamedTupleMember {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsNamedTupleMember<B> {
+impl OptionalWire for TsNamedTupleMember {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsOptionalType<B> {
+impl Wire for TsOptionalType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsOptionalType<B> {
+impl OptionalWire for TsOptionalType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsRestType<B> {
+impl Wire for TsRestType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsRestType<B> {
+impl OptionalWire for TsRestType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsJsDocNullableType<B> {
+impl Wire for TsJsDocNullableType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsJsDocNullableType<B> {
+impl OptionalWire for TsJsDocNullableType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsJsDocNonNullableType<B> {
+impl Wire for TsJsDocNonNullableType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsJsDocNonNullableType<B> {
+impl OptionalWire for TsJsDocNonNullableType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsJsDocUnknownType<B> {
+impl Wire for TsJsDocUnknownType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsJsDocUnknownType<B> {
+impl OptionalWire for TsJsDocUnknownType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsUnionType<B> {
+impl Wire for TsUnionType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsUnionType<B> {
+impl OptionalWire for TsUnionType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsIntersectionType<B> {
+impl Wire for TsIntersectionType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsIntersectionType<B> {
+impl OptionalWire for TsIntersectionType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsConditionalType<B> {
+impl Wire for TsConditionalType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsConditionalType<B> {
+impl OptionalWire for TsConditionalType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsInferType<B> {
+impl Wire for TsInferType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsInferType<B> {
+impl OptionalWire for TsInferType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeOperator<B> {
+impl Wire for TsTypeOperator {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeOperator<B> {
+impl OptionalWire for TsTypeOperator {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsParenthesizedType<B> {
+impl Wire for TsParenthesizedType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsParenthesizedType<B> {
+impl OptionalWire for TsParenthesizedType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsFunctionType<B> {
+impl Wire for TsFunctionType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsFunctionType<B> {
+impl OptionalWire for TsFunctionType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsConstructorType<B> {
+impl Wire for TsConstructorType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsConstructorType<B> {
+impl OptionalWire for TsConstructorType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypePredicate<B> {
+impl Wire for TsTypePredicate {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypePredicate<B> {
+impl OptionalWire for TsTypePredicate {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeLiteral<B> {
+impl Wire for TsTypeLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeLiteral<B> {
+impl OptionalWire for TsTypeLiteral {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsMappedType<B> {
+impl Wire for TsMappedType {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsMappedType<B> {
+impl OptionalWire for TsMappedType {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsPropertySignature<B> {
+impl Wire for TsPropertySignature {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsPropertySignature<B> {
+impl OptionalWire for TsPropertySignature {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsMethodSignature<B> {
+impl Wire for TsMethodSignature {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsMethodSignature<B> {
+impl OptionalWire for TsMethodSignature {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsCallSignatureDeclaration<B> {
+impl Wire for TsCallSignatureDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsCallSignatureDeclaration<B> {
+impl OptionalWire for TsCallSignatureDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsConstructSignatureDeclaration<B> {
+impl Wire for TsConstructSignatureDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsConstructSignatureDeclaration<B> {
+impl OptionalWire for TsConstructSignatureDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsIndexSignature<B> {
+impl Wire for TsIndexSignature {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsIndexSignature<B> {
+impl OptionalWire for TsIndexSignature {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeAliasDeclaration<B> {
+impl Wire for TsTypeAliasDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeAliasDeclaration<B> {
+impl OptionalWire for TsTypeAliasDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsInterfaceDeclaration<B> {
+impl Wire for TsInterfaceDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsInterfaceDeclaration<B> {
+impl OptionalWire for TsInterfaceDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsInterfaceBody<B> {
+impl Wire for TsInterfaceBody {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsInterfaceBody<B> {
+impl OptionalWire for TsInterfaceBody {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsInterfaceHeritage<B> {
+impl Wire for TsInterfaceHeritage {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsInterfaceHeritage<B> {
+impl OptionalWire for TsInterfaceHeritage {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsClassImplements<B> {
+impl Wire for TsClassImplements {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsClassImplements<B> {
+impl OptionalWire for TsClassImplements {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsEnumDeclaration<B> {
+impl Wire for TsEnumDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsEnumDeclaration<B> {
+impl OptionalWire for TsEnumDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsEnumBody<B> {
+impl Wire for TsEnumBody {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsEnumBody<B> {
+impl OptionalWire for TsEnumBody {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsEnumMember<B> {
+impl Wire for TsEnumMember {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsEnumMember<B> {
+impl OptionalWire for TsEnumMember {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsModuleDeclaration<B> {
+impl Wire for TsModuleDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsModuleDeclaration<B> {
+impl OptionalWire for TsModuleDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsModuleBlock<B> {
+impl Wire for TsModuleBlock {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsModuleBlock<B> {
+impl OptionalWire for TsModuleBlock {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsGlobalDeclaration<B> {
+impl Wire for TsGlobalDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsGlobalDeclaration<B> {
+impl OptionalWire for TsGlobalDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsParameterProperty<B> {
+impl Wire for TsParameterProperty {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsParameterProperty<B> {
+impl OptionalWire for TsParameterProperty {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsThisParameter<B> {
+impl Wire for TsThisParameter {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsThisParameter<B> {
+impl OptionalWire for TsThisParameter {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsAsExpression<B> {
+impl Wire for TsAsExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsAsExpression<B> {
+impl OptionalWire for TsAsExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsSatisfiesExpression<B> {
+impl Wire for TsSatisfiesExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsSatisfiesExpression<B> {
+impl OptionalWire for TsSatisfiesExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsTypeAssertion<B> {
+impl Wire for TsTypeAssertion {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsTypeAssertion<B> {
+impl OptionalWire for TsTypeAssertion {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsNonNullExpression<B> {
+impl Wire for TsNonNullExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsNonNullExpression<B> {
+impl OptionalWire for TsNonNullExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsInstantiationExpression<B> {
+impl Wire for TsInstantiationExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsInstantiationExpression<B> {
+impl OptionalWire for TsInstantiationExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsExportAssignment<B> {
+impl Wire for TsExportAssignment {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsExportAssignment<B> {
+impl OptionalWire for TsExportAssignment {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsNamespaceExportDeclaration<B> {
+impl Wire for TsNamespaceExportDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsNamespaceExportDeclaration<B> {
+impl OptionalWire for TsNamespaceExportDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsImportEqualsDeclaration<B> {
+impl Wire for TsImportEqualsDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsImportEqualsDeclaration<B> {
+impl OptionalWire for TsImportEqualsDeclaration {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsExternalModuleReference<B> {
+impl Wire for TsExternalModuleReference {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsExternalModuleReference<B> {
+impl OptionalWire for TsExternalModuleReference {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for TsIndexSignatureParameter<B> {
+impl Wire for TsIndexSignatureParameter {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for TsIndexSignatureParameter<B> {
+impl OptionalWire for TsIndexSignatureParameter {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxElementName<B> {
+impl Wire for JsxElementName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxElementName<B> {
+impl OptionalWire for JsxElementName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxMemberExpressionObject<B> {
+impl Wire for JsxMemberExpressionObject {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxMemberExpressionObject<B> {
+impl OptionalWire for JsxMemberExpressionObject {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxAttributeName<B> {
+impl Wire for JsxAttributeName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxAttributeName<B> {
+impl OptionalWire for JsxAttributeName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxAttributeItem<B> {
+impl Wire for JsxAttributeItem {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxAttributeItem<B> {
+impl OptionalWire for JsxAttributeItem {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxAttributeValue<B> {
+impl Wire for JsxAttributeValue {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxAttributeValue<B> {
+impl OptionalWire for JsxAttributeValue {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxExpression<B> {
+impl Wire for JsxExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxExpression<B> {
+impl OptionalWire for JsxExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxChild<B> {
+impl Wire for JsxChild {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxChild<B> {
+impl OptionalWire for JsxChild {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxElement<B> {
+impl Wire for JsxElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxElement<B> {
+impl OptionalWire for JsxElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxOpeningElement<B> {
+impl Wire for JsxOpeningElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxOpeningElement<B> {
+impl OptionalWire for JsxOpeningElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxClosingElement<B> {
+impl Wire for JsxClosingElement {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxClosingElement<B> {
+impl OptionalWire for JsxClosingElement {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxFragment<B> {
+impl Wire for JsxFragment {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxFragment<B> {
+impl OptionalWire for JsxFragment {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxOpeningFragment<B> {
+impl Wire for JsxOpeningFragment {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxOpeningFragment<B> {
+impl OptionalWire for JsxOpeningFragment {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxClosingFragment<B> {
+impl Wire for JsxClosingFragment {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxClosingFragment<B> {
+impl OptionalWire for JsxClosingFragment {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxIdentifier<B> {
+impl Wire for JsxIdentifier {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxIdentifier<B> {
+impl OptionalWire for JsxIdentifier {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxNamespacedName<B> {
+impl Wire for JsxNamespacedName {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxNamespacedName<B> {
+impl OptionalWire for JsxNamespacedName {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxMemberExpression<B> {
+impl Wire for JsxMemberExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxMemberExpression<B> {
+impl OptionalWire for JsxMemberExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxAttribute<B> {
+impl Wire for JsxAttribute {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxAttribute<B> {
+impl OptionalWire for JsxAttribute {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxSpreadAttribute<B> {
+impl Wire for JsxSpreadAttribute {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxSpreadAttribute<B> {
+impl OptionalWire for JsxSpreadAttribute {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxExpressionContainer<B> {
+impl Wire for JsxExpressionContainer {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxExpressionContainer<B> {
+impl OptionalWire for JsxExpressionContainer {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxEmptyExpression<B> {
+impl Wire for JsxEmptyExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxEmptyExpression<B> {
+impl OptionalWire for JsxEmptyExpression {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxText<B> {
+impl Wire for JsxText {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxText<B> {
+impl OptionalWire for JsxText {
     const NONE: u32 = u32::MAX;
 }
-impl<B> Wire for JsxSpreadChild<B> {
+impl Wire for JsxSpreadChild {
     type Raw = u32;
     fn encode(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
     fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(node_id_from_raw(raw)) }
+        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
     }
 }
-impl<B> OptionalWire for JsxSpreadChild<B> {
+impl OptionalWire for JsxSpreadChild {
     const NONE: u32 = u32::MAX;
+}
+impl Wire for SubRange<Directive> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<Stmt> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TemplateElement> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<Expr> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<Option<BindingPattern>> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<BindingProperty> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<VariableDeclarator> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<SwitchCase> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<Decorator> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TsClassImplements> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<ClassElement> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<FormalParameterItem> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<Option<Argument>> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<ObjectPropertyKind> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<Argument> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<ImportDeclarationSpecifier> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<ImportAttribute> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<ExportSpecifier> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TsTypeParameter> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TsType> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TsTupleElement> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TsTypeElement> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TsIndexSignatureParameter> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TsInterfaceHeritage> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<TsEnumMember> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<JsxChild> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for SubRange<JsxAttributeItem> {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        let (start, end) = storage::sub_range_bounds(self);
+        pack(start.raw(), end.raw())
+    }
+    fn decode(raw: u64) -> Self {
+        let (start, end) = crate::wire::unpack(raw);
+        unsafe {
+            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        }
+    }
+}
+impl Wire for AstUtf8 {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        storage::utf8_to_raw(self)
+    }
+    fn decode(raw: u64) -> Self {
+        unsafe { storage::utf8_from_raw(raw) }
+    }
+}
+impl OptionalWire for AstUtf8 {
+    const NONE: u64 = u64::MAX;
+}
+impl Wire for AstWtf8 {
+    type Raw = u64;
+    fn encode(self) -> u64 {
+        storage::wtf8_to_raw(self)
+    }
+    fn decode(raw: u64) -> Self {
+        unsafe { storage::wtf8_from_raw(raw) }
+    }
 }
 wasm_node! {
     Program, program => ast_build_program; directives : SubRange < Directive >,

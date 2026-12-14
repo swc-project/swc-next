@@ -102,18 +102,8 @@ macro_rules! define_ast_string {
             }
 
             #[inline]
-            pub const fn raw(self) -> u64 {
+            pub(crate) const fn raw(self) -> u64 {
                 self.start as u64 | ((self.end as u64) << 32)
-            }
-
-            /// # Safety
-            ///
-            /// The caller must ensure the encoded range identifies a string of
-            /// this handle's encoding in the AST where it will be used.
-            #[doc(hidden)]
-            #[inline]
-            pub const unsafe fn from_raw_unchecked(raw: u64) -> Self {
-                Self::new(raw as u32, (raw >> 32) as u32)
             }
         }
 
@@ -204,8 +194,8 @@ impl<'a> StringPool<'a> {
             assert!(start <= end && end <= self.extra.len());
             // SAFETY: The checked range contains initialized bytes. `extra` is
             // private and only appended to, so existing bytes are never changed.
-            // ArenaVec's RawVec allocates and copies when growing, without
-            // freeing the old buffer; dropping it does not free the buffer either.
+            // The buffer allocates and copies when growing, keeping old bytes
+            // alive in the backing arena even when the pool is dropped.
             // Thus this allocation and its bytes remain valid for the allocator's
             // lifetime, even after StringPool is dropped or grows. Use the raw
             // buffer pointer so this reference is not derived from a temporary
@@ -288,7 +278,7 @@ impl<'a> StringPool<'a> {
                 (source_len + extra_start, source_len + extra_end)
             }
             Entry::Vacant(entry) => {
-                let extra_start = self.extra.len();
+                let extra_start = extra.len();
                 let start = self
                     .source
                     .len()

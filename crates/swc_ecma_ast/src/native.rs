@@ -34,16 +34,17 @@ const _: () = {
 /// Flat arena-backed AST parameterized by an invariant brand `B` (defaulting to
 /// [`brand::Brand<'static>`]).
 ///
-/// Safe scopes via [`AstCtx::with`], [`AstCtx::with_mut`], [`AstCtx::borrow`],
-/// and [`AstCtx::borrow_mut`] bind `B` to a fresh [`brand::Brand<'id>`] so
+/// Safe scopes via [`AstCtx::with`](crate::AstCtx::with),
+/// [`AstCtx::with_mut`](crate::AstCtx::with_mut), [`AstCtx::borrow`](crate::AstCtx::borrow),
+/// and [`AstCtx::borrow_mut`](crate::AstCtx::borrow_mut) bind `B` to a fresh [`brand::Brand<'id>`] so
 /// handles from different ASTs cannot be mixed.
 ///
 /// # Safety
 ///
 /// Raw handles (`B = brand::Brand<'static>`) — [`NodeId`], typed nodes,
 /// [`ExtraDataId`], [`SubRange`], [`AstUtf8`], and [`AstWtf8`] — are unchecked
-/// indices. Accessing the raw [`Ast<'a>`] via [`AstCtx::ast`],
-/// [`AstCtx::ast_mut`], [`AstCtx::into_ast`], or [`Ast::new`] requires
+/// indices. Accessing the raw [`Ast<'a>`] via [`AstCtx::ast`](crate::AstCtx::ast),
+/// [`AstCtx::ast_mut`](crate::AstCtx::ast_mut), [`AstCtx::into_ast`](crate::AstCtx::into_ast), or [`Ast::new`] requires
 /// upholding these invariants for all subsequent uses (including later safe
 /// scopes), or UB may result:
 ///

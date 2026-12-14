@@ -1,4 +1,4 @@
-use std::{alloc::Layout, ptr::NonNull, slice};
+use std::{ptr::NonNull, slice};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, NodeId, ffi::raw::ReservedTables};
@@ -16,7 +16,7 @@ impl<'a> Input<'a> {
         allocator: &'a Allocator,
         nodes: usize,
         extra: usize,
-        source: usize,
+        source: (NonNull<u8>, usize),
         strings: usize,
         comments: usize,
     ) -> Self {
@@ -29,15 +29,7 @@ impl<'a> Input<'a> {
             (strings, strings.saturating_add(strings.div_ceil(4))),
             (comments, comments.saturating_add(comments.div_ceil(4))),
         );
-        let ptr = if source == 0 {
-            NonNull::dangling()
-        } else {
-            allocator.alloc_layout(Layout::array::<u8>(source).unwrap())
-        };
-        Self {
-            tables,
-            source: (ptr, source),
-        }
+        Self { tables, source }
     }
 
     pub(crate) fn tables(&self) -> [(NonNull<u8>, usize); SECTION_COUNT] {
@@ -48,6 +40,7 @@ impl<'a> Input<'a> {
     ///
     /// The host must initialize all sections with valid AST data, source bytes,
     /// and metadata. The returned AST must have exclusive access to the tables.
+    /// The source storage must remain valid for the AST's lifetime.
     pub(crate) unsafe fn into_ast(self, root: u32, flags: u32) -> AstCtx<'a> {
         let (ptr, len) = self.source;
         // SAFETY: The host transferred the original UTF-8 text and native AST.

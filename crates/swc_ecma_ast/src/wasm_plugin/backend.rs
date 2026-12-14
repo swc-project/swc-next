@@ -3,13 +3,16 @@
 use std::{
     cell::OnceCell,
     marker::PhantomData,
+    mem::MaybeUninit,
     ptr::{NonNull, with_exposed_provenance},
     slice,
 };
 
-use swc_next_allocator::{Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8};
+use swc_next_allocator::{
+    Allocator, IndexSlice, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8,
+};
 
-use crate::{__private::node_id_from_raw, brand::Brand, node_id::SubRangeNode, *};
+use crate::{brand::Brand, node_id::SubRangeNode, *};
 
 use super::wire::{OptionalWire, Wire, unpack, wasm_enum};
 
@@ -75,7 +78,15 @@ unsafe extern "C" {
     fn ast_truncate(ctx: u32, nodes: u32, extra: u32);
     fn ast_set_data(ctx: u32, old: u32, new: u32);
     fn ast_replace_data(ctx: u32, old: u32, new: u32);
-    fn ast_new(ptr: *const u8, len: usize) -> u32;
+    fn ast_new_in(ptr: *const u8, len: usize, allocator: u32) -> u32;
+    fn swc_ast_init_from_input_tables(
+        reserved: u32,
+        root: u32,
+        flags: u32,
+        allocator: *mut Allocator,
+    ) -> u32;
+    fn swc_ast_write_result_descriptor(ast: u32, descriptor: u32);
+    fn ast_finish_replacement(input: u32, result: u32);
     fn ast_drop(ctx: u32);
     fn ast_source(ctx: u32) -> u64;
     fn ast_get_string(ctx: u32, id: u64) -> u64;
@@ -86,6 +97,7 @@ unsafe extern "C" {
     fn ast_comment(ctx: u32, index: u32) -> Comment;
     fn ast_push_comment(ctx: u32, comment: &Comment);
     fn ast_clear_comments(ctx: u32);
+    fn ast_retain_comments(ctx: u32, keep: *const u8, len: usize);
     fn ast_set_comment_attachment(ctx: u32, index: u32, offset: u32);
 }
 
@@ -102,7 +114,7 @@ pub struct Ast<'a, B = Brand<'static>> {
     owned: bool,
     allocator: &'a Allocator,
     source: OnceCell<&'a str>,
-    comments: OnceCell<&'a [Comment]>,
+    comment_table: OnceCell<*const [Comment]>,
     _brand: PhantomData<fn(B) -> B>,
 }
 
@@ -150,12 +162,12 @@ impl<'a, B> Ast<'a, B> {
         };
         nodes.into_iter().map(move |node| {
             let (id, slot) = unpack(node);
-            (kinds[slot as usize], unsafe { node_id_from_raw(id) })
+            (kinds[slot as usize], NodeId::new(id))
         })
     }
 
     fn root_node_id(&self) -> NodeId<B> {
-        unsafe { node_id_from_raw(ast_root(self.handle)) }
+        unsafe { NodeId::new(ast_root(self.handle)) }
     }
 
     pub fn root_program(&self) -> Program<B> {
@@ -205,7 +217,7 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub fn clear_attached_comments(&mut self) {
-        self.comments.take();
+        self.comment_table.take();
         unsafe { ast_clear_comments(self.handle) };
     }
 
@@ -246,24 +258,32 @@ impl<'a, B> Ast<'a, B> {
         map
     }
 
+    /// Returns attached comments in source order.
     pub fn comments(&self) -> &[Comment] {
-        self.comments.get_or_init(|| {
+        let &comments = self.comment_table.get_or_init(|| {
             let (ptr, len) = unpack(unsafe { ast_comments(self.handle) });
             if len == 0 {
                 return &[];
             }
-            // SAFETY: The provider returns its live comment table, which stays
-            // in place until a guest comment mutation invalidates this cache.
-            let comments = unsafe { slice::from_raw_parts(ptr as *const Comment, len as usize) };
-            if self.owned {
-                // A guest-owned AST can be dropped before its allocator.
-                let mut copy = ArenaVec::with_capacity_in(comments.len(), self.allocator);
-                copy.extend_from_slice_copy(comments);
-                copy.into_bump_slice()
-            } else {
-                comments
-            }
-        })
+            std::ptr::slice_from_raw_parts(with_exposed_provenance(ptr as usize), len as usize)
+        });
+        // SAFETY: The provider table lives for this borrow of the AST. Comment
+        // mutations require exclusive access and invalidate the cached pointer.
+        unsafe { &*comments }
+    }
+
+    /// Retains only attached comments matching `predicate`, preserving source order.
+    pub fn retain_comments(&mut self, mut predicate: impl FnMut(&Comment) -> bool) {
+        let keep: Vec<u8> = self
+            .comments()
+            .iter()
+            .map(|comment| u8::from(predicate(comment)))
+            .collect();
+        if keep.contains(&0) {
+            self.comment_table.take();
+            // SAFETY: The mask has one entry per comment in provider order.
+            unsafe { ast_retain_comments(self.handle, keep.as_ptr(), keep.len()) };
+        }
     }
 
     fn comment_at(&self, index: u32) -> Comment {
@@ -274,7 +294,7 @@ impl<'a, B> Ast<'a, B> {
         &mut self,
         mut retarget: impl FnMut(CommentPosition, u32) -> Option<u32>,
     ) {
-        self.comments.take();
+        self.comment_table.take();
         let len = unsafe { ast_comment_count(self.handle) };
         for index in 0..len {
             let comment = self.comment_at(index);
@@ -306,27 +326,10 @@ impl<'a, B> Ast<'a, B> {
 
     pub fn source(&self) -> &'a str {
         self.source.get_or_init(|| {
-            let bytes = self.read_bytes(unsafe { ast_source(self.handle) });
-            // SAFETY: The provider returns the AST source as UTF-8 bytes.
-            unsafe { std::str::from_utf8_unchecked(bytes) }
+            // SAFETY: Guest-created ASTs cache the caller's source at creation.
+            // The provider owns the primary AST's UTF-8 source for this call.
+            unsafe { std::str::from_utf8_unchecked(read_bytes(ast_source(self.handle))) }
         })
-    }
-
-    fn read_bytes(&self, region: u64) -> &'a [u8] {
-        let (ptr, len) = unpack(region);
-        if len == 0 {
-            return &[];
-        }
-        // SAFETY: The range was returned by the AST provider and contains
-        // initialized immutable bytes in shared memory.
-        let bytes = unsafe { slice::from_raw_parts(ptr as *const u8, len as usize) };
-        if self.owned {
-            // An AST created by the guest can be dropped before its allocator.
-            return swc_next_allocator::CloneIn::clone_in(&bytes, self.allocator);
-        }
-        // The primary AST lives throughout the guest call, and its arena keeps
-        // previously returned strings alive when new strings are added.
-        bytes
     }
 
     pub fn add_utf8(&mut self, value: &str) -> AstUtf8<B> {
@@ -338,11 +341,15 @@ impl<'a, B> Ast<'a, B> {
         AstWtf8::decode(unsafe { ast_add_wtf8(self.handle, bytes.as_ptr(), bytes.len()) })
     }
 
+    /// Borrows immutable string bytes for the source/allocator lifetime.
+    /// The reference remains valid when strings are added or the AST is dropped.
     pub fn get_utf8(&self, id: AstUtf8<B>) -> &'a str {
         // SAFETY: A valid AstUtf8 handle refers to UTF-8 bytes in this AST.
         unsafe { std::str::from_utf8_unchecked(self.string_bytes(id.into())) }
     }
 
+    /// Borrows immutable string bytes for the source/allocator lifetime.
+    /// The reference remains valid when strings are added or the AST is dropped.
     pub fn get_wtf8(&self, id: AstWtf8<B>) -> &'a Wtf8 {
         // SAFETY: A valid AstWtf8 handle refers to WTF-8 bytes in this AST.
         unsafe { Wtf8::from_bytes_unchecked(self.string_bytes(id)) }
@@ -355,7 +362,11 @@ impl<'a, B> Ast<'a, B> {
         {
             return bytes;
         }
-        self.read_bytes(unsafe { ast_get_string(self.handle, id.encode()) })
+        // SAFETY: The provider arena keeps the primary AST's bytes alive for
+        // the call. Pooled strings in a guest-created AST are allocated in the
+        // caller's arena. The only other bytes returned here come from the
+        // primary source, since guest-created ASTs already cache their source.
+        unsafe { read_bytes(ast_get_string(self.handle, id.encode())) }
     }
 
     pub fn empty_utf8(&self) -> AstUtf8<B> {
@@ -380,6 +391,16 @@ impl<'a, B> Ast<'a, B> {
     pub fn node_kind(&self, node: NodeId<B>) -> NodeKind {
         assert!(node.index() < self.node_count(), "node index out of bounds");
         unsafe { self.node_kind_unchecked(node) }
+    }
+
+    /// Returns the kind column of the node table, indexed by raw [`NodeId`].
+    #[inline]
+    pub fn node_kinds(&self) -> &IndexSlice<NodeId, [NodeKind]> {
+        // SAFETY: The provider keeps one initialized kind per stored node.
+        // The returned borrow prevents mutation or destruction of the AST.
+        let kinds =
+            unsafe { slice::from_raw_parts(self.kinds.table.read().as_ptr(), self.node_count()) };
+        IndexSlice::new(kinds)
     }
 
     pub fn span(&self, node: NodeId<B>) -> Span {
@@ -465,14 +486,15 @@ impl<'a> Ast<'a> {
     ///
     /// The caller must uphold the handle invariants of [`Ast`].
     pub unsafe fn new(source: &'a str, allocator: &'a Allocator) -> Self {
-        let handle = unsafe { ast_new(source.as_ptr(), source.len()) };
+        let handle =
+            unsafe { ast_new_in(source.as_ptr(), source.len(), allocator.provider_handle()) };
         Self {
             handle,
             kinds: unsafe { KindSlots::for_handle(handle) },
             owned: true,
             allocator,
             source: OnceCell::from(source),
-            comments: OnceCell::new(),
+            comment_table: OnceCell::new(),
             _brand: PhantomData,
         }
     }
@@ -515,35 +537,61 @@ impl<'a> Ast<'a> {
     }
 }
 
-/// Consumes `handle` and returns ownership of the transformed AST to the host.
+/// The nonempty region must contain immutable bytes that live for `'a`.
+unsafe fn read_bytes<'a>(region: u64) -> &'a [u8] {
+    let (ptr, len) = unpack(region);
+    if len == 0 {
+        return &[];
+    }
+    unsafe { slice::from_raw_parts(with_exposed_provenance(ptr as usize), len as usize) }
+}
+
+/// Consumes the reserved input and writes the result descriptor. Returns the
+/// owned AST handle to the host.
 ///
 /// # Safety
 ///
-/// `handle` must be an owned provider AST with no other live users.
+/// `reserved_input` must be a live reserved input with valid initialized AST
+/// tables, root, and metadata. `result_descriptor` must point to writable
+/// storage allocated by the provider for the host's result descriptor.
 #[doc(hidden)]
-pub unsafe fn run(handle: u32, transform: fn(&mut AstCtx<'_>)) -> u32 {
-    let allocator = Allocator::new();
+pub unsafe fn run(
+    reserved_input: u32,
+    root: u32,
+    flags: u32,
+    result_descriptor: u32,
+    transform: for<'a> fn(&'a Allocator, &mut AstCtx<'a>),
+) -> u32 {
+    let mut allocator = MaybeUninit::uninit();
+    let handle = unsafe {
+        swc_ast_init_from_input_tables(reserved_input, root, flags, allocator.as_mut_ptr())
+    };
+    // SAFETY: The provider initializes the transparent allocator handle on return.
+    let allocator = unsafe { allocator.assume_init() };
     let mut ctx = AstCtx::from(Ast {
         handle,
         kinds: unsafe { KindSlots::for_handle(handle) },
         owned: false,
         allocator: &allocator,
         source: OnceCell::new(),
-        comments: OnceCell::new(),
+        comment_table: OnceCell::new(),
         _brand: PhantomData,
     });
-    transform(&mut ctx);
+    transform(&allocator, &mut ctx);
 
     // SAFETY: The transform preserves the AST's handle invariants.
     let mut result = unsafe { ctx.into_ast() };
     let result_handle = result.handle;
+    let replaced = result.owned;
     result.owned = false;
     drop(result);
 
-    if result_handle != handle {
-        // SAFETY: The host transferred ownership and the guest call has ended.
-        // A replacement AST owns its source copy and has a separate allocator.
-        unsafe { ast_drop(handle) };
+    if replaced {
+        // SAFETY: The transform has ended. The input is distinct from the
+        // replacement, which preserves the source and still has live borrows.
+        unsafe { ast_finish_replacement(handle, result_handle) };
     }
+    // SAFETY: The provider owns the result and the host supplied descriptor storage.
+    unsafe { swc_ast_write_result_descriptor(result_handle, result_descriptor) };
     result_handle
 }

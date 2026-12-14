@@ -57,41 +57,154 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 3] {
         .iter()
         .map(|scalar| format_ident!("{}", scalar.name))
         .collect::<Vec<_>>();
-    let handles = schema.types.iter().filter_map(|ty| match ty {
-        AstType::Struct(ast) => {
-            let name = format_ident!("{}", ast.name);
-            Some(quote!(#name<B>))
-        }
-        AstType::Enum(ast) => {
-            let name = format_ident!("{}", ast.name);
-            Some(quote!(#name<B>))
-        }
-        _ => None,
-    });
+    let handles = schema
+        .types
+        .iter()
+        .filter(|ty| matches!(ty, AstType::Struct(_) | AstType::Enum(_)))
+        .map(|ty| format_ident!("{}", ty.name()))
+        .collect::<Vec<_>>();
+    let ranges = schema
+        .types
+        .iter()
+        .filter(|ty| matches!(ty, AstType::SubRange(_)))
+        .map(|ty| ty.repr_ident(schema));
     let scalar_enums = quote! {
         wasm_enum!(#(#scalars),*);
     };
-    let node_wires = quote! {
+    let provider_wires = quote! {
         #(
-            impl<B> Wire for #handles {
+            impl Wire for #handles {
                 type Raw = u32;
 
                 fn encode(self) -> u32 {
-                    self.node_id().index() as u32
+                    self.node_id().raw()
                 }
 
                 fn decode(raw: u32) -> Self {
-                    // SAFETY: Both sides use typed handles from the same AST.
-                    unsafe {
-                        Self::from_node_id_unchecked(node_id_from_raw(raw))
-                    }
+                    // SAFETY: The guest supplies a typed handle from this AST.
+                    unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
                 }
             }
 
-            impl<B> OptionalWire for #handles {
+            impl OptionalWire for #handles {
                 const NONE: u32 = u32::MAX;
             }
         )*
+
+        #(
+            impl Wire for #ranges {
+                type Raw = u64;
+
+                fn encode(self) -> u64 {
+                    let (start, end) = storage::sub_range_bounds(self);
+                    pack(start.raw(), end.raw())
+                }
+
+                fn decode(raw: u64) -> Self {
+                    let (start, end) = crate::wire::unpack(raw);
+                    // SAFETY: The guest supplies the bounds of a typed range in this AST.
+                    unsafe {
+                        storage::sub_range_from_bounds(
+                            ExtraDataId::from_raw(start),
+                            ExtraDataId::from_raw(end),
+                        )
+                    }
+                }
+            }
+        )*
+
+        impl Wire for AstUtf8 {
+            type Raw = u64;
+
+            fn encode(self) -> u64 {
+                storage::utf8_to_raw(self)
+            }
+
+            fn decode(raw: u64) -> Self {
+                // SAFETY: The guest supplies a valid UTF-8 handle in this AST.
+                unsafe { storage::utf8_from_raw(raw) }
+            }
+        }
+
+        impl OptionalWire for AstUtf8 {
+            const NONE: u64 = u64::MAX;
+        }
+
+        impl Wire for AstWtf8 {
+            type Raw = u64;
+
+            fn encode(self) -> u64 {
+                storage::wtf8_to_raw(self)
+            }
+
+            fn decode(raw: u64) -> Self {
+                // SAFETY: The guest supplies a valid WTF-8 handle in this AST.
+                unsafe { storage::wtf8_from_raw(raw) }
+            }
+        }
+    };
+    let guest_wires = quote! {
+        #(
+            impl<B> Wire for #handles<B> {
+                type Raw = u32;
+
+                fn encode(self) -> u32 {
+                    self.node_id().raw()
+                }
+
+                fn decode(raw: u32) -> Self {
+                    // SAFETY: The provider returns a typed handle from this AST.
+                    unsafe { Self::from_node_id_unchecked(NodeId::new(raw)) }
+                }
+            }
+
+            impl<B> OptionalWire for #handles<B> {
+                const NONE: u32 = u32::MAX;
+            }
+        )*
+
+        impl<T> Wire for SubRange<T> {
+            type Raw = u64;
+
+            fn encode(self) -> u64 {
+                super::super::wire::pack(self.start.raw(), self.end.raw())
+            }
+
+            fn decode(raw: u64) -> Self {
+                let (start, end) = unpack(raw);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
+        }
+
+        impl<B> Wire for AstUtf8<B> {
+            type Raw = u64;
+
+            fn encode(self) -> u64 {
+                self.raw()
+            }
+
+            fn decode(raw: u64) -> Self {
+                let (start, end) = unpack(raw);
+                Self::new(start, end)
+            }
+        }
+
+        impl<B> OptionalWire for AstUtf8<B> {
+            const NONE: u64 = u64::MAX;
+        }
+
+        impl<B> Wire for AstWtf8<B> {
+            type Raw = u64;
+
+            fn encode(self) -> u64 {
+                self.raw()
+            }
+
+            fn decode(raw: u64) -> Self {
+                let (start, end) = unpack(raw);
+                Self::new(start, end)
+            }
+        }
     };
 
     [
@@ -99,7 +212,7 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 3] {
             path: output_path(PROVIDER_CRATE_PATH, "wasm_accessors"),
             tokens: quote! {
                 #scalar_enums
-                #node_wires
+                #provider_wires
                 #provider_nodes
             },
         }
@@ -110,7 +223,7 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 3] {
                 use super::*;
 
                 #scalar_enums
-                #node_wires
+                #guest_wires
                 #sdk_nodes
             },
         }

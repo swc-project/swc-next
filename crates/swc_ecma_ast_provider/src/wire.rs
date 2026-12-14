@@ -1,6 +1,4 @@
-use swc_next_ecma_ast::{AstUtf8, AstWtf8, ExtraDataId, ImportPhase, ScopeId, Span, SymbolId};
-
-use crate::SubRange;
+use swc_next_ecma_ast::{ImportPhase, ScopeId, Span, SymbolId};
 
 pub(super) trait Wire: Sized {
     type Raw: Copy + PartialEq;
@@ -25,23 +23,6 @@ impl<T: OptionalWire> Wire for Option<T> {
     }
 }
 
-impl<T> Wire for SubRange<T> {
-    type Raw = u64;
-
-    fn encode(self) -> u64 {
-        let (start, end) = self.raw_bounds();
-        pack(start.index() as u32, end.index() as u32)
-    }
-
-    fn decode(raw: u64) -> Self {
-        let (start, end) = unpack(raw);
-        // SAFETY: The matching module provides a typed range belonging to this AST.
-        unsafe {
-            SubRange::from_raw_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
-}
-
 impl Wire for Span {
     type Raw = u64;
 
@@ -52,36 +33,6 @@ impl Wire for Span {
     fn decode(raw: u64) -> Self {
         let (start, end) = unpack(raw);
         Self { start, end }
-    }
-}
-
-impl<B> Wire for AstUtf8<B> {
-    type Raw = u64;
-
-    fn encode(self) -> u64 {
-        self.raw()
-    }
-
-    fn decode(raw: u64) -> Self {
-        // SAFETY: String handles refer to a valid string in the shared AST.
-        unsafe { Self::from_raw_unchecked(raw) }
-    }
-}
-
-impl<B> OptionalWire for AstUtf8<B> {
-    const NONE: u64 = u64::MAX;
-}
-
-impl<B> Wire for AstWtf8<B> {
-    type Raw = u64;
-
-    fn encode(self) -> u64 {
-        self.raw()
-    }
-
-    fn decode(raw: u64) -> Self {
-        // SAFETY: String handles refer to a valid string in the shared AST.
-        unsafe { Self::from_raw_unchecked(raw) }
     }
 }
 

@@ -56,22 +56,10 @@ pub use strings::{AstUtf8, AstWtf8};
 pub use syntax::*;
 pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
 
+#[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
 #[doc(hidden)]
 pub mod __private {
-    use crate::NodeId;
-
-    #[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
     pub use crate::wasm_plugin::run_wasm_plugin;
-
-    /// Reconstructs a branded node index from raw storage.
-    ///
-    /// # Safety
-    ///
-    /// The index must refer to a live node in the AST identified by `B`.
-    #[inline(always)]
-    pub const unsafe fn node_id_from_raw<B>(raw: u32) -> NodeId<B> {
-        NodeId::new(raw)
-    }
 }
 
 pub const DUMMY_SP: Span = Span { start: 0, end: 0 };

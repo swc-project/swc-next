@@ -78,8 +78,6 @@ pub(super) fn compose(provider: &Prepared, guest_bytes: &[u8]) -> Result<Vec<u8>
         "swc_ast_abi",
         "swc_ast_allocate_descriptor",
         "swc_ast_reserve",
-        "swc_ast_init_from_input_tables",
-        "swc_ast_write_result_descriptor",
     ] {
         exports.export(name, ExportKind::Func, provider_info.defined_export(name)?);
     }

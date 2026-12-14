@@ -1,3 +1,4 @@
+use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{
     Ast, AstCtx, AstUtf8, BindingIdentifier, IdentifierName, IdentifierReference, JsxAttributeItem,
     JsxAttributeItemData, JsxAttributeNameData, JsxOpeningElement, LabelIdentifier, VisitMut,
@@ -32,7 +33,7 @@ swc_next_ecma_ast::wasm_plugin!(remove_react_properties);
 ))]
 swc_next_ecma_ast::wasm_plugin!(walk_remove_react_properties);
 
-pub fn rename(ctx: &mut AstCtx<'_>) {
+pub fn rename<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
     let program = ctx.root_program();
     // SAFETY: The visitor only changes names using a handle from this AST.
     let ast = unsafe { ctx.ast_mut() };
@@ -82,7 +83,7 @@ impl<'ast> VisitMut<'ast> for Renamer<'_, 'ast> {
     feature = "provider-walker",
     not(feature = "react-remove-properties")
 ))]
-fn walk_rename(ctx: &mut AstCtx<'_>) {
+fn walk_rename<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
     use swc_next_ecma_ast::{AstNode, NodeKind};
 
     const KINDS: [NodeKind; 4] = [
@@ -115,7 +116,7 @@ fn walk_rename(ctx: &mut AstCtx<'_>) {
     }
 }
 
-pub fn remove_react_properties(ctx: &mut AstCtx<'_>) {
+pub fn remove_react_properties<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
     let program = ctx.root_program();
     // SAFETY: The visitor rebuilds attribute lists from this AST's existing handles.
     let ast = unsafe { ctx.ast_mut() };
@@ -135,7 +136,7 @@ struct PropertyRemover<'a, 'ast> {
     feature = "provider-walker",
     feature = "react-remove-properties"
 ))]
-fn walk_remove_react_properties(ctx: &mut AstCtx<'_>) {
+fn walk_remove_react_properties<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
     use swc_next_ecma_ast::{AstNode, NodeKind};
 
     // SAFETY: The visitor retains valid handles and only edits attribute lists.
