@@ -1653,12 +1653,12 @@ impl<'a> AnalyzeInline<'a, '_> {
             self.shadow_binding_identifier(id);
         }
         self.shadow_formal_parameters(node.params(ast));
-        self.shadow_hoisted_in_body(node.body(ast).body(ast));
         if self.check_blocked {
             self.inner_nesting.push(node.node_id());
         }
         node.params(ast).visit_with(self);
         if !self.aborted {
+            self.shadow_hoisted_in_body(node.body(ast).body(ast));
             node.body(ast).visit_with(self);
         }
         if self.check_blocked {
@@ -1678,16 +1678,16 @@ impl<'a> AnalyzeInline<'a, '_> {
         let prev_active = self.active;
         self.nest_mode = mode;
         self.shadow_formal_parameters(node.params(ast));
-        if let ArrowFunctionBodyData::FunctionBody(body) =
-            ast.arrow_function_body_data(node.body(ast))
-        {
-            self.shadow_hoisted_in_body(body.body(ast));
-        }
         if self.check_blocked {
             self.inner_nesting.push(node.node_id());
         }
         node.params(ast).visit_with(self);
         if !self.aborted {
+            if let ArrowFunctionBodyData::FunctionBody(body) =
+                ast.arrow_function_body_data(node.body(ast))
+            {
+                self.shadow_hoisted_in_body(body.body(ast));
+            }
             node.body(ast).visit_with(self);
         }
         if self.check_blocked {
@@ -3769,5 +3769,30 @@ mod tests {
             &opts,
         );
         assert_eq!(out, "function f(x){return(a=>(b=>a+b+b)(get()))(x)}");
+
+        let no_iife_params = MinifierOptions {
+            compress: Some(CompressOptions {
+                iife_params: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let out = minify_stable(
+            "function f(){return(function(a){return function(b=a){var a=g();return[a,a,b]}})(1)}",
+            &no_iife_params,
+        );
+        assert_eq!(
+            out,
+            "function f(){return(a=>function(b=a){var a=g();return[a,a,b]})(1)}"
+        );
+
+        let out = minify_stable(
+            "function f(){return(function(a){return(b=a)=>{var a=g();return[a,a,b]}})(1)}",
+            &no_iife_params,
+        );
+        assert_eq!(
+            out,
+            "function f(){return(a=>(b=a)=>{var a=g();return[a,a,b]})(1)}"
+        );
     }
 }
