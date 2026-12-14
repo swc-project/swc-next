@@ -10,8 +10,9 @@ version               = "0.11.0"
 
 [features]
 internal_ffi2           = ["dep:memchr"]
-internal_raw_ast         = []
-wasm_plugin              = ["swc_next_allocator/wasm_plugin"]
+internal_raw_ast        = []
+shared_string_allocator = []
+wasm_plugin             = ["swc_next_allocator/wasm_plugin"]
 
 [dependencies]
 cow-utils        = { workspace = true }

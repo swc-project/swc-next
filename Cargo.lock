@@ -156,6 +156,7 @@ dependencies = [
 name = "ast_tools"
 version = "0.0.0"
 dependencies = [
+ "cargo_metadata",
  "convert_case",
  "indexmap",
  "phf 0.14.0",

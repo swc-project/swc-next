@@ -1,5 +1,11 @@
-use std::{env, fmt::Write, path::PathBuf};
+use std::{
+    env,
+    fmt::Write,
+    path::PathBuf,
+    process::{Command, Stdio},
+};
 
+use cargo_metadata::Message;
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -91,15 +97,40 @@ fn build_provider() -> std::io::Result<()> {
         .ok_or_else(|| std::io::Error::other("could not find the Cargo home directory"))?;
     let registry = std::path::absolute(cargo_home.join("registry"))?;
     // Panic locations can embed source paths even in a stripped Wasm module.
-    let remap_project = format!("--remap-path-prefix={}=.", project_dir.display());
-    let remap_registry = format!("--remap-path-prefix={}=/cargo/registry", registry.display());
-    let rustflags = format!(
-        "target.wasm32-unknown-unknown.rustflags = [{remap_project:?}, {remap_registry:?}]"
-    );
-    let status = std::process::Command::new(cargo)
+    let remaps = [
+        format!("--remap-path-prefix={}=.", project_dir.display()),
+        format!("--remap-path-prefix={}=/cargo/registry", registry.display()),
+    ];
+    let mut command = Command::new(cargo);
+    // Cargo gives the flag environment variables precedence over target settings.
+    let flags = env::var("CARGO_ENCODED_RUSTFLAGS").or_else(|error| match error {
+        env::VarError::NotPresent => env::var("RUSTFLAGS").map(|flags| {
+            flags
+                .split(' ')
+                .filter(|flag| !flag.is_empty())
+                .collect::<Vec<_>>()
+                .join("\x1f")
+        }),
+        error => Err(error),
+    });
+    match flags {
+        Ok(mut flags) => {
+            if !flags.is_empty() {
+                flags.push('\x1f');
+            }
+            flags.push_str(&remaps.join("\x1f"));
+            command.env("CARGO_ENCODED_RUSTFLAGS", flags);
+        }
+        Err(env::VarError::NotPresent) => {
+            command.args([
+                "--config",
+                &format!("target.wasm32-unknown-unknown.rustflags = {remaps:?}"),
+            ]);
+        }
+        Err(error) => return Err(std::io::Error::other(error)),
+    }
+    let output = command
         .args([
-            "--config",
-            &rustflags,
             "build",
             "--locked",
             "-p",
@@ -108,20 +139,34 @@ fn build_provider() -> std::io::Result<()> {
             "wasm32-unknown-unknown",
             "--profile",
             "wasm-release",
+            "--message-format=json-render-diagnostics",
         ])
-        .status()?;
-    if !status.success() {
+        .stderr(Stdio::inherit())
+        .output()?;
+    if !output.status.success() {
         return Err(std::io::Error::other(
             "failed to build the AST provider Wasm module",
         ));
     }
 
-    let source = "target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_ast_provider.wasm";
+    let mut source = None;
+    for message in Message::parse_stream(output.stdout.as_slice()) {
+        if let Message::CompilerArtifact(artifact) = message? {
+            source = artifact
+                .filenames
+                .into_iter()
+                .find(|path| path.file_name() == Some("swc_next_ecma_ast_provider.wasm"))
+                .or(source);
+        }
+    }
+    let source = source.ok_or_else(|| {
+        std::io::Error::other("cargo build did not produce swc_next_ecma_ast_provider.wasm")
+    })?;
     let destination = "crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm";
     if let Some(parent) = std::path::Path::new(destination).parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::copy(source, destination)?;
+    std::fs::copy(source.as_std_path(), destination)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
