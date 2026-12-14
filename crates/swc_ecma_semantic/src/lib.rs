@@ -94,27 +94,27 @@ pub struct Semantic<'a> {
     /// Every declaration in source order, indexed by [`DeclarationId`].
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     /// Additional declaration ids for redeclared symbols, in source order.
-    redeclarations: Redeclarations<'a>,
+    pub(crate) redeclarations: Redeclarations<'a>,
     /// Compact bitset of symbols that have entries in `redeclarations`.
     /// Empty when `redeclarations` is empty so common lookups do no hashing.
     redeclared: ArenaVec<'a, u64>,
 
     use_ids: ArenaVec<'a, ReferenceId>,
     use_ranges: ArenaIndexVec<'a, SymbolId, Range>,
-    scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
+    pub(crate) scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
     internal_names: InternalNames<'a>,
-    hoisting_variables: HoistingVariables<'a>,
+    pub(crate) hoisting_variables: HoistingVariables<'a>,
 
     /// Each node records one binding, reference, or created scope identity.
     node_semantic: ArenaIndexVec<'a, NodeId, NodeSemanticId>,
 
     /// Exported members of each merged TypeScript namespace symbol.
-    ts_namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    pub(crate) ts_namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     /// Members of each merged TypeScript enum symbol.
     ts_enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     /// Slices into [`Self::ts_containers`] for scopes that expose merged TS containers.
-    ts_scope_containers: ArenaHashMap<'a, ScopeId, Range>,
-    ts_containers: ArenaVec<'a, TsContainer>,
+    pub(crate) ts_scope_containers: ArenaHashMap<'a, ScopeId, Range>,
+    pub(crate) ts_containers: ArenaVec<'a, TsContainer>,
     /// Narrowed visibility spaces for `import X = A.B` aliases with known targets.
     ts_import_alias_spaces: ArenaHashMap<'a, SymbolId, TsSpaceMask>,
 }
