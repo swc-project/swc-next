@@ -4,7 +4,6 @@ use convert_case::{Case, Casing};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-use super::ast_visitor::should_visit_type;
 use crate::{
     AST_CRATE_PATH,
     output::{RawOutput, RustOutput, output_path, rust_fmt},
@@ -14,7 +13,7 @@ use crate::{
 
 const PROVIDER_CRATE_PATH: &str = "swc_ecma_ast_provider";
 
-pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 3] {
+pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
     let mut provider_nodes = TokenStream::new();
     let mut sdk_nodes = TokenStream::new();
     for ty in &schema.types {
@@ -228,11 +227,6 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 3] {
             },
         }
         .into(),
-        RustOutput {
-            path: output_path(PROVIDER_CRATE_PATH, "wasm_walk"),
-            tokens: wasm_walk(schema),
-        }
-        .into(),
     ]
 }
 
@@ -249,76 +243,4 @@ pub fn write_guest_wire() -> io::Result<()> {
         content: content.into_bytes(),
     }
     .write_to_file()
-}
-
-fn wasm_walk(schema: &Schema) -> TokenStream {
-    let arms = schema.types.iter().filter_map(|ty| {
-        let AstType::Struct(ast) = ty else {
-            return None;
-        };
-        let ty = format_ident!("{}", ast.name);
-        let children: TokenStream = ast
-            .fields
-            .iter()
-            .filter(|field| should_visit_type(field.type_id, schema))
-            .map(|field| {
-                let getter = safe_ident(&field.name.to_case(Case::Snake));
-                walk_child(
-                    &schema.types[field.type_id],
-                    schema,
-                    quote!(node.#getter(ast)),
-                )
-            })
-            .collect();
-        if children.is_empty() {
-            return Some(quote!(NodeKind::#ty => {}));
-        }
-        Some(quote! {
-            NodeKind::#ty => {
-                let node = unsafe { #ty::from_node_id_unchecked(id) };
-                #children
-            }
-        })
-    });
-
-    quote! {
-        use swc_next_ecma_ast::{ffi::raw as storage, *};
-
-        pub(crate) fn walk(ast: &Ast<'_>, visit: &mut impl FnMut(NodeKind, NodeId)) {
-            /// Dispatch on concrete nodes so each edge uses the same recursive loop.
-            #[inline(never)]
-            fn walk(ast: &Ast<'_>, id: NodeId, visit: &mut impl FnMut(NodeKind, NodeId)) {
-                let kind = unsafe { storage::node_kind_unchecked(ast, id) };
-                visit(kind, id);
-                match kind {
-                    #(#arms)*
-                }
-            }
-            walk(ast, storage::root(ast).expect("AST has no root"), visit);
-        }
-    }
-}
-
-fn walk_child(ty: &AstType, schema: &Schema, node: TokenStream) -> TokenStream {
-    match ty {
-        AstType::Struct(_) | AstType::Enum(_) => quote!(walk(ast, #node.node_id(), visit);),
-        AstType::Option(ty) => {
-            let walk = walk_child(&schema.types[ty.inner_type_id], schema, quote!(child));
-            quote! {
-                if let Some(child) = #node {
-                    #walk
-                }
-            }
-        }
-        AstType::SubRange(ty) => {
-            let walk = walk_child(&schema.types[ty.inner_type_id], schema, quote!(child));
-            quote! {
-                for slot in #node.iter() {
-                    let child = ast.get_node_in_sub_range(slot);
-                    #walk
-                }
-            }
-        }
-        AstType::Primitive(_) => unreachable!("non-node field in Wasm walker"),
-    }
 }

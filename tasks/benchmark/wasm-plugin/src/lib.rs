@@ -5,33 +5,11 @@ use swc_next_ecma_ast::{
     VisitMutWith,
 };
 
-#[cfg(all(
-    target_arch = "wasm32",
-    not(feature = "react-remove-properties"),
-    not(feature = "provider-walker")
-))]
+#[cfg(all(target_arch = "wasm32", not(feature = "react-remove-properties")))]
 swc_next_ecma_ast::wasm_plugin!(rename);
 
-#[cfg(all(
-    target_arch = "wasm32",
-    not(feature = "react-remove-properties"),
-    feature = "provider-walker"
-))]
-swc_next_ecma_ast::wasm_plugin!(walk_rename);
-
-#[cfg(all(
-    target_arch = "wasm32",
-    feature = "react-remove-properties",
-    not(feature = "provider-walker")
-))]
+#[cfg(all(target_arch = "wasm32", feature = "react-remove-properties"))]
 swc_next_ecma_ast::wasm_plugin!(remove_react_properties);
-
-#[cfg(all(
-    target_arch = "wasm32",
-    feature = "react-remove-properties",
-    feature = "provider-walker"
-))]
-swc_next_ecma_ast::wasm_plugin!(walk_remove_react_properties);
 
 pub fn rename<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
     let program = ctx.root_program();
@@ -78,44 +56,6 @@ impl<'ast> VisitMut<'ast> for Renamer<'_, 'ast> {
     }
 }
 
-#[cfg(all(
-    target_arch = "wasm32",
-    feature = "provider-walker",
-    not(feature = "react-remove-properties")
-))]
-fn walk_rename<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
-    use swc_next_ecma_ast::{AstNode, NodeKind};
-
-    const KINDS: [NodeKind; 4] = [
-        NodeKind::BindingIdentifier,
-        NodeKind::IdentifierName,
-        NodeKind::IdentifierReference,
-        NodeKind::LabelIdentifier,
-    ];
-    // SAFETY: The walk filters by concrete node kind and only changes names.
-    let ast = unsafe { ctx.ast_mut() };
-    let name = ast.add_utf8("a");
-    for (kind, node) in ast.walk_nodes(KINDS) {
-        unsafe {
-            match kind {
-                NodeKind::BindingIdentifier => {
-                    BindingIdentifier::from_node_id_unchecked(node).set_name(ast, name)
-                }
-                NodeKind::IdentifierName => {
-                    IdentifierName::from_node_id_unchecked(node).set_name(ast, name)
-                }
-                NodeKind::IdentifierReference => {
-                    IdentifierReference::from_node_id_unchecked(node).set_name(ast, name)
-                }
-                NodeKind::LabelIdentifier => {
-                    LabelIdentifier::from_node_id_unchecked(node).set_name(ast, name)
-                }
-                _ => unreachable!(),
-            }
-        }
-    }
-}
-
 pub fn remove_react_properties<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
     let program = ctx.root_program();
     // SAFETY: The visitor rebuilds attribute lists from this AST's existing handles.
@@ -129,26 +69,6 @@ pub fn remove_react_properties<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'
 struct PropertyRemover<'a, 'ast> {
     ast: &'a mut Ast<'ast>,
     retained: Vec<JsxAttributeItem>,
-}
-
-#[cfg(all(
-    target_arch = "wasm32",
-    feature = "provider-walker",
-    feature = "react-remove-properties"
-))]
-fn walk_remove_react_properties<'a>(_allocator: &'a Allocator, ctx: &mut AstCtx<'a>) {
-    use swc_next_ecma_ast::{AstNode, NodeKind};
-
-    // SAFETY: The visitor retains valid handles and only edits attribute lists.
-    let ast = unsafe { ctx.ast_mut() };
-    let mut visitor = PropertyRemover {
-        ast,
-        retained: Vec::new(),
-    };
-    for (_, node) in visitor.ast.walk_nodes([NodeKind::JsxOpeningElement]) {
-        // SAFETY: The walk selected only JSX opening elements.
-        visitor.remove_properties(unsafe { JsxOpeningElement::from_node_id_unchecked(node) });
-    }
 }
 
 impl<'ast> VisitMut<'ast> for PropertyRemover<'_, 'ast> {

@@ -95,9 +95,7 @@ The AST provider is bundled into `swc_next`. Regenerate it with
 build. The generator builds the provider with the default native AST backend.
 
 The Wasm worker reuses the guest AST allocator across inputs. The native path
-creates a fresh allocator for each input. Building the guest with
-`--features provider-walker` measures the provider traversal API while the
-native baseline uses the Rust visitor.
+creates a fresh allocator for each input.
 
 For `react-remove-properties`, rebuild the guest with its matching feature and
 pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.

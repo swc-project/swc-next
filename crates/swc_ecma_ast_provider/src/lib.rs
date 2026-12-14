@@ -8,10 +8,6 @@ pub mod abi;
 #[cfg(target_arch = "wasm32")]
 mod allocator;
 #[cfg(target_arch = "wasm32")]
-mod generated {
-    pub(super) mod wasm_walk;
-}
-#[cfg(target_arch = "wasm32")]
 mod provider;
 #[cfg(target_arch = "wasm32")]
 mod transfer_input;

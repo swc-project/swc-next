@@ -60,7 +60,6 @@ mod ast_accessors;
 
 #[link(wasm_import_module = "swc_ast_v1")]
 unsafe extern "C" {
-    fn ast_walk_nodes(ctx: u32, kinds: *const NodeKind, len: usize) -> u64;
     fn ast_root(ctx: u32) -> u32;
     fn ast_set_root(ctx: u32, node: u32);
     fn ast_kind_slots(ctx: u32) -> u64;
@@ -143,29 +142,6 @@ impl<B> Drop for Ast<'_, B> {
 }
 
 impl<'a, B> Ast<'a, B> {
-    /// Collects matching nodes reachable from the AST root in preorder.
-    ///
-    /// The iterator owns a snapshot of the handles, so later edits can change
-    /// reachability. Node IDs remain subject to the AST's handle invariants.
-    pub fn walk_nodes<const N: usize>(
-        &self,
-        kinds: [NodeKind; N],
-    ) -> impl Iterator<Item = (NodeKind, NodeId<B>)> + use<'a, B, N> {
-        // SAFETY: The provider reads the filter during the call and returns an
-        // owned boxed slice allocated by the guest's allocator.
-        let (ptr, len) = unpack(unsafe { ast_walk_nodes(self.handle, kinds.as_ptr(), N) });
-        let nodes = unsafe {
-            Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-                ptr as *mut u64,
-                len as usize,
-            ))
-        };
-        nodes.into_iter().map(move |node| {
-            let (id, slot) = unpack(node);
-            (kinds[slot as usize], NodeId::new(id))
-        })
-    }
-
     fn root_node_id(&self) -> NodeId<B> {
         unsafe { NodeId::new(ast_root(self.handle)) }
     }

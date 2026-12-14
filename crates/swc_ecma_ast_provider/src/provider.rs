@@ -10,7 +10,6 @@ use swc_next_ecma_ast::{ffi::raw as storage, *};
 use crate::{
     abi::{ABI_VERSION, DESCRIPTOR_WORDS, Sections},
     allocator::AstArena,
-    generated::wasm_walk,
     transfer_input::Input,
     wire::{OptionalWire, Wire, pack, wasm_enum},
 };
@@ -198,30 +197,6 @@ macro_rules! wasm_node {
 }
 
 include!("generated/wasm_accessors.rs");
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ast_walk_nodes(ctx: &OwnedAst, kinds: *const NodeKind, len: usize) -> u64 {
-    // SAFETY: The matching guest borrows its node kinds for this call.
-    let kinds = unsafe { slice::from_raw_parts(kinds, len) };
-    let ast = unsafe { ctx.ast() };
-    let mut slots = [u32::MAX; 256];
-    for (slot, kind) in kinds.iter().enumerate() {
-        slots[*kind as usize] = slot as u32;
-    }
-    let mut nodes = Vec::new();
-    if !kinds.is_empty() {
-        wasm_walk::walk(ast, &mut |kind, id| {
-            let slot = slots[kind as usize];
-            if slot != u32::MAX {
-                nodes.push(pack(id.index() as u32, slot));
-            }
-        });
-    }
-    let nodes = nodes.into_boxed_slice();
-    let len = nodes.len() as u32;
-    // The provider uses the guest's global allocator in the same memory.
-    pack(Box::into_raw(nodes) as *mut u64 as u32, len)
-}
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_root(ctx: &OwnedAst) -> u32 {

@@ -12,7 +12,6 @@ name = "benchmark-wasm-plugin"
 required-features = ["compare"]
 
 [features]
-provider-walker         = []
 react-remove-properties = []
 compare = [
     "dep:anyhow",

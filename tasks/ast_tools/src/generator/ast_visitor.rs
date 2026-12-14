@@ -1176,7 +1176,7 @@ fn generate_mut_enum_dispatch(node: &crate::schema::AstEnum, schema: &Schema) ->
     }
 }
 
-pub(super) fn should_visit_type(type_id: TypeId, schema: &Schema) -> bool {
+fn should_visit_type(type_id: TypeId, schema: &Schema) -> bool {
     match &schema.types[type_id] {
         AstType::Struct(_) | AstType::Enum(_) => true,
         AstType::SubRange(ast) => should_visit_type(ast.inner_type_id, schema),
