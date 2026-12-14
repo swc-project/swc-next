@@ -6,7 +6,10 @@ use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::*;
 
 use crate::operator::{BinaryFrame, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
-use crate::util::{next_code_point, push_code_point_escape, push_u16_escape, quote_into};
+use crate::util::{
+    next_code_point, push_code_point_escape, push_u16_escape, quote_into, quote_template_body_into,
+    try_push_clean_double_quoted,
+};
 
 use crate::{
     SourceMap,
@@ -816,6 +819,15 @@ impl<'a> Printer<'a> {
     }
 
     fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
+        if try_push_clean_double_quoted(&mut self.js, value.as_bytes(), self.options.inline_script)
+        {
+            return;
+        }
+        self.print_quoted_slow(value, allow_backtick);
+    }
+
+    #[inline(never)]
+    fn print_quoted_slow(&mut self, value: &Wtf8, allow_backtick: bool) {
         let quote = self.string_quote(value, allow_backtick);
         self.print_quoted_with(value, quote);
     }
@@ -3259,20 +3271,16 @@ impl<'a> Printer<'a> {
                 self.print_script_text(raw.as_bytes());
             } else {
                 let cooked = if quasi.is_cooked_undefined(self.ast) {
-                    Wtf8::from_str(self.ast.get_utf8(quasi.raw(self.ast)))
+                    Wtf8::from_str(raw)
                 } else {
                     self.ast.get_wtf8(quasi.cooked(self.ast))
                 };
-                let start = self.js.len();
-                quote_into(
+                quote_template_body_into(
                     &mut self.js,
                     cooked,
-                    b'`',
                     self.options.ascii_only,
                     self.options.inline_script,
                 );
-                self.js.remove(start);
-                self.js.pop();
             }
             if i < exprs.len() {
                 self.print("${");
