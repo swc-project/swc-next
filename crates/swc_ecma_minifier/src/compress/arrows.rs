@@ -21,7 +21,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::{Compressor, value::skip_parentheses};
-use crate::id_set::IdSet;
+use crate::id_set::SmallNodeSet;
 
 /// Replaces a method of an object literal that only returns a value with an
 /// arrow function, as in `{ a(b) { return b; } }` to `{ a: (b) => b }`, when
@@ -229,7 +229,7 @@ impl<'a> Visit<'a> for FunctionContext<'a, '_> {
 struct ArrowContext<'a, 'b> {
     ast: &'b Ast<'a>,
     root: NodeId,
-    converted_arrows: &'b IdSet<NodeId>,
+    converted_arrows: &'b SmallNodeSet,
     found: bool,
 }
 

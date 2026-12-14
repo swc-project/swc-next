@@ -282,7 +282,7 @@ impl Reduction {
             | ExprData::NullLiteral(_)
             | ExprData::IdentifierReference(_) => true,
             ExprData::MemberExpression(member) => {
-                context.globals_set.contains(expr.node_id())
+                context.globals_filter.contains(expr.node_id())
                     || self.has_record_candidates
                         && !member.optional(ast)
                         && self.may_inline_record_member(ast, member)
@@ -448,7 +448,7 @@ impl Reduction {
                 {
                     return Eval::Constant(constant.value(ast));
                 }
-                if context.globals_set.contains(node)
+                if context.globals_filter.contains(node)
                     && let Some(constant) = context.globals.get(&node)
                 {
                     return Eval::Constant(constant.value(ast));
@@ -471,7 +471,7 @@ impl Reduction {
                 {
                     return Eval::Constant(constant.value(ast));
                 }
-                if context.globals_set.contains(node)
+                if context.globals_filter.contains(node)
                     && let Some(constant) = context.globals.get(&node)
                 {
                     return Eval::Constant(constant.value(ast));
@@ -743,7 +743,7 @@ impl Reduction {
                 {
                     return Some(constant.value(ast));
                 }
-                if context.globals_set.contains(node)
+                if context.globals_filter.contains(node)
                     && let Some(constant) = context.globals.get(&node)
                 {
                     return Some(constant.value(ast));
@@ -757,7 +757,7 @@ impl Reduction {
                 {
                     return Some(constant.value(ast));
                 }
-                if context.globals_set.contains(node) {
+                if context.globals_filter.contains(node) {
                     context.globals.get(&node).map(|c| c.value(ast))
                 } else {
                     None
@@ -956,7 +956,7 @@ impl Reduction {
             ExprData::MemberExpression(member) => {
                 let node = expr.node_id();
                 self.inlined_set.contains(node)
-                    || context.globals_set.contains(node)
+                    || context.globals_filter.contains(node)
                     || self.has_record_candidates
                         && !member.optional(ast)
                         && self.may_inline_record_member(ast, member)
@@ -1017,7 +1017,7 @@ impl Reduction {
             ExprData::MemberExpression(member) => {
                 let node = expr.node_id();
                 self.inlined_set.contains(node)
-                    || context.globals_set.contains(node)
+                    || context.globals_filter.contains(node)
                     || self.has_record_candidates
                         && !member.optional(ast)
                         && self.may_inline_record_member(ast, member)

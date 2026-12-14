@@ -65,7 +65,9 @@ use super::{
     parameters,
     value::Value,
 };
-use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames};
+use crate::{
+    CompressOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames, node_flags::NodeFlags,
+};
 
 /// A constant that replaces the reads of an inlined binding.
 #[derive(Clone, Copy)]
@@ -261,6 +263,39 @@ pub(super) struct Reduction {
     decided_with: usize,
 }
 
+/// Fast membership filter for `Context::globals` during `Reduction::build`.
+///
+/// Most files have only a handful of global constant replacements (e.g.
+/// `undefined`, `Infinity`, `NaN`), so a small contiguous list stays in a
+/// single L1 cache line instead of streaming through the full-AST `NodeFlags`
+/// array on every expression evaluation.
+pub(super) enum GlobalsFilter<'a> {
+    Empty,
+    Small(Vec<NodeId>),
+    Flags(&'a NodeFlags),
+}
+
+impl<'a> GlobalsFilter<'a> {
+    pub(super) fn new(globals: &FxHashMap<NodeId, Constant>, flags: &'a NodeFlags) -> Self {
+        if globals.is_empty() {
+            Self::Empty
+        } else if globals.len() <= 32 {
+            Self::Small(globals.keys().copied().collect())
+        } else {
+            Self::Flags(flags)
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn contains(&self, id: NodeId) -> bool {
+        match self {
+            Self::Empty => false,
+            Self::Small(ids) => ids.contains(&id),
+            Self::Flags(flags) => flags.is_replaced(id),
+        }
+    }
+}
+
 pub(super) struct Context<'s, 'a> {
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) options: &'s CompressOptions,
@@ -270,8 +305,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) in_function: &'s IdSet<SymbolId>,
     /// Constants of global reads and property chains.
     pub(super) globals: &'s FxHashMap<NodeId, Constant>,
-    /// Keys of `globals`, tested before hashing during constant evaluation.
-    pub(super) globals_set: &'s IdSet<NodeId>,
+    /// Fast filter for keys of `globals`, tested before hashing during constant evaluation.
+    pub(super) globals_filter: GlobalsFilter<'s>,
     /// The printed length of each binding's name.
     pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
     /// The names that mangling gives.

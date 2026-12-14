@@ -393,7 +393,7 @@ impl Compressor {
         if flags & TYPEOF_MEMBER != 0 {
             let inner = skip_parentheses(ast, result);
             if matches!(ast.expr_data(inner), ExprData::IdentifierReference(_))
-                && !self.candidates.pure_reads.contains(inner.node_id())
+                && !self.candidates.flags.is_pure_read(inner.node_id())
             {
                 result = unbound_value(ast, node.span(ast), result);
             }

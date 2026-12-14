@@ -41,7 +41,14 @@ use super::{
     statements,
     value::{Value, skip_parentheses},
 };
-use crate::{dynamic::DynamicScopes, id_set::IdSet};
+use crate::{
+    dynamic::DynamicScopes,
+    id_set::IdSet,
+    node_flags::{
+        EXPR_COLLAPSE_ASSIGNABLE, EXPR_COLLAPSE_CAPTURED, EXPR_COLLAPSE_STABLE, EXPR_LOCAL_REF,
+        EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED, P_COLLAPSE_STABLE, P_STABLE_BASE,
+    },
+};
 
 /// The bindings and references that `collapse_vars` uses, decided before the
 /// traversal.
@@ -56,22 +63,9 @@ pub(super) struct Collapse {
     /// Lazily populated reverse index from each tracked read in `reads` or
     /// `pairs` to its binding, built on the first `invalidate_read` call.
     read_to_binding: Option<FxHashMap<NodeId, NodeId>>,
-    /// The keys of `reads` and `pairs`. Most bindings are neither.
-    bindings: IdSet<NodeId>,
-    /// Reads that cannot throw, of bindings that no code assigns. A value
-    /// that moves past such a read does not change what it reads.
-    stable: IdSet<NodeId>,
-    /// Reads like `stable` ones, of a `var` of an outer function. A value
-    /// that suspends its function can let the outer function run the
-    /// declarator of the `var` before the read.
-    captured: IdSet<NodeId>,
     /// Reads that a `with` object can bind to its property, which a call
     /// of the read passes as `this`.
     dynamic: IdSet<NodeId>,
-    /// Assigned references of local bindings that hold the assigned value
-    /// until the next write: not global object properties, function
-    /// expression names, constants, or imports.
-    assignable: IdSet<NodeId>,
     /// Reads of the standard global objects in `STABLE_NAMESPACES`, whose
     /// static properties, such as `Object.assign`, are data that no value
     /// changes; see `CompressOptions::pristine_globals`.
@@ -231,22 +225,6 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
 pub(super) const STABLE_NAMESPACES: usize = 9;
 
 impl Collapse {
-    /// Whether `read` cannot throw and reads a binding that no code
-    /// assigns, so code that runs before or after it cannot change it.
-    pub(super) fn is_stable(&self, read: NodeId) -> bool {
-        self.stable.contains(read)
-    }
-
-    pub(super) fn stable(&self) -> &IdSet<NodeId> {
-        &self.stable
-    }
-
-    /// Marks a cloned identifier reference as stable when its source read was
-    /// stable.
-    pub(super) fn mark_stable(&mut self, read: NodeId) {
-        self.stable.insert(read);
-    }
-
     /// Records the read of each binding whose initializer can move into it,
     /// the bindings with a second read that the traversal can remove, and
     /// uninitialized single-read bindings whose final assignment can drop.
@@ -255,13 +233,10 @@ impl Collapse {
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
         single_writes: SingleWrites,
-        node_count: usize,
+        flags: &mut NodeFlags,
     ) {
-        if !reads.is_empty() || !pairs.is_empty() {
-            self.bindings.grow_to(node_count);
-            for &binding in reads.keys().chain(pairs.keys()) {
-                self.bindings.insert(binding);
-            }
+        for &binding in reads.keys().chain(pairs.keys()) {
+            flags.set_collapse_binding(binding);
         }
         self.reads = reads;
         self.pairs = pairs;
@@ -271,7 +246,7 @@ impl Collapse {
 
     /// Invalidates any single- or two-read collapse plan targeting `read` when
     /// a rewrite duplicates `read`.
-    pub(super) fn invalidate_read(&mut self, read: NodeId) {
+    pub(super) fn invalidate_read(&mut self, read: NodeId, flags: &mut NodeFlags) {
         if !self.reads.is_empty() || !self.pairs.is_empty() {
             let reverse = self.read_to_binding.get_or_insert_with(|| {
                 let mut map = FxHashMap::with_capacity_and_hasher(
@@ -288,7 +263,7 @@ impl Collapse {
                 map
             });
             if let Some(binding) = reverse.remove(&read) {
-                self.bindings.remove(binding);
+                flags.clear_collapse_binding(binding);
                 if self.reads.remove(&binding).is_none()
                     && let Some((r1, r2)) = self.pairs.remove(&binding)
                 {
@@ -336,8 +311,6 @@ pub(super) struct Builder {
     block_scoped: Vec<BlockScopedRule>,
     /// Symbols whose writes `collapse_vars` can move.
     assignable: IdSet<SymbolId>,
-    /// Whether `Collapse::assignable` has been pre-grown to `node_count`.
-    assignable_grown: bool,
     /// Whether reads of [`stable_global_index`] globals can be stable.
     pristine_globals: bool,
     /// Reads of [`stable_global_index`] globals, with the index of the name.
@@ -493,16 +466,13 @@ impl Builder {
         &mut self,
         symbol: SymbolId,
         node: NodeId,
-        node_count: usize,
-        collapse: &mut Collapse,
+        flags_slice: &mut [u8],
+        any_assignable: &mut bool,
     ) {
         self.rules[symbol.index()] = RULE_NONE;
         if self.assignable.contains(symbol) {
-            if !self.assignable_grown {
-                collapse.assignable.grow_to(node_count);
-                self.assignable_grown = true;
-            }
-            collapse.assignable.insert(node);
+            flags_slice[node.index()] |= EXPR_COLLAPSE_ASSIGNABLE;
+            *any_assignable = true;
         }
     }
 
@@ -534,13 +504,11 @@ impl Builder {
         node_count: usize,
         patched_globals: u32,
         safe_global_reads: &IdSet<NodeId>,
+        track_stable_bases: bool,
         collapse: &mut Collapse,
-        stable_bases: &mut IdSet<NodeId>,
+        flags: &mut NodeFlags,
     ) {
         let has_globals = dynamic.is_empty() && !self.global_reads.is_empty();
-        if has_globals || self.has_init_rules {
-            collapse.stable.grow_to(node_count);
-        }
         // A direct `eval` or a `with` statement can assign any global.
         if has_globals {
             let mut written = self.written_globals | patched_globals;
@@ -552,7 +520,7 @@ impl Builder {
             let mut namespaces_grown = false;
             for (node, index) in self.global_reads {
                 if written & (1 << index) == 0 {
-                    collapse.stable.insert(node);
+                    flags.set_collapse_stable(node);
                     if index < STABLE_NAMESPACES {
                         if !namespaces_grown {
                             collapse.namespaces.grow_to(node_count);
@@ -573,10 +541,9 @@ impl Builder {
                 }
             }
         }
-        if !self.block_scoped.is_empty() {
-            stable_bases.grow_to(node_count);
-        }
-        let mut captured_grown = false;
+        let slice = flags.bulk_mut(node_count, P_COLLAPSE_STABLE);
+        let mut any_captured = false;
+        let mut any_stable_base = false;
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             if !reference.flags.is_read_only() {
@@ -587,7 +554,14 @@ impl Builder {
             };
             let rule = self.rules[symbol.index()];
             if rule == RULE_ALWAYS_STABLE {
-                collapse.stable.insert(reference.node);
+                let slot = &mut slice[reference.node.index()];
+                let prev = *slot;
+                let mut next = prev | EXPR_COLLAPSE_STABLE;
+                if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
+                    next |= EXPR_STABLE_BASE;
+                    any_stable_base = true;
+                }
+                *slot = next;
             } else if rule != RULE_NONE {
                 match rule & RULE_TAG_MASK {
                     RULE_TAG_BLOCK_SCOPED => {
@@ -604,7 +578,8 @@ impl Builder {
                             )
                         );
                         if same_boundary && order.start(reference.node) >= info.end {
-                            stable_bases.insert(reference.node);
+                            slice[reference.node.index()] |= EXPR_STABLE_BASE;
+                            any_stable_base = true;
                         }
                     }
                     RULE_TAG_VAR => {
@@ -613,22 +588,39 @@ impl Builder {
                             .enclosing_function(reference.scope)
                             .map_or(RULE_NO_FN, |id| id.index() as u32);
                         if ref_fn != RULE_NO_FN && ref_fn != declared_fn {
-                            if !captured_grown {
-                                collapse.captured.grow_to(node_count);
-                                captured_grown = true;
-                            }
-                            collapse.captured.insert(reference.node);
+                            slice[reference.node.index()] |= EXPR_COLLAPSE_CAPTURED;
+                            any_captured = true;
                         } else {
-                            collapse.stable.insert(reference.node);
+                            let slot = &mut slice[reference.node.index()];
+                            let prev = *slot;
+                            let mut next = prev | EXPR_COLLAPSE_STABLE;
+                            if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
+                                next |= EXPR_STABLE_BASE;
+                                any_stable_base = true;
+                            }
+                            *slot = next;
                         }
                     }
                     _ => {
                         if order.start(reference.node) >= rule - 1 {
-                            collapse.stable.insert(reference.node);
+                            let slot = &mut slice[reference.node.index()];
+                            let prev = *slot;
+                            let mut next = prev | EXPR_COLLAPSE_STABLE;
+                            if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
+                                next |= EXPR_STABLE_BASE;
+                                any_stable_base = true;
+                            }
+                            *slot = next;
                         }
                     }
                 }
             }
+        }
+        if any_captured {
+            flags.mark_present(P_COLLAPSE_CAPTURED);
+        }
+        if any_stable_base {
+            flags.mark_present(P_STABLE_BASE);
         }
     }
 }
@@ -971,7 +963,7 @@ impl Compressor {
                     matches!(
                         ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
                         BindingPatternData::BindingIdentifier(binding)
-                            if self.candidates.collapse.bindings.contains(binding.node_id())
+                            if self.candidates.flags.is_collapse_binding(binding.node_id())
                     )
                 })
             }
@@ -1510,10 +1502,10 @@ impl Compressor {
         ) {
             return None;
         }
-        let collapse = &self.candidates.collapse;
-        if !collapse.bindings.contains(binding.node_id()) {
+        if !self.candidates.flags.is_collapse_binding(binding.node_id()) {
             return None;
         }
+        let collapse = &self.candidates.collapse;
         let read = match collapse.reads.get(&binding.node_id()) {
             Some(&read) => read,
             // One of the two reads was removed by a branch, comparison, or switch rewrite.
@@ -1653,9 +1645,8 @@ impl Compressor {
         let span = ast.span(item.node_id());
         if !self
             .candidates
-            .collapse
-            .assignable
-            .contains(reference.node_id())
+            .flags
+            .is_collapse_assignable(reference.node_id())
             || has_comments(ast, span, span.start)
         {
             return None;
@@ -1877,9 +1868,10 @@ impl Compressor {
         }
         match ast.expr_data(expr) {
             ExprData::IdentifierReference(_) => {
-                let collapse = &self.candidates.collapse;
-                return if collapse.stable.contains(expr.node_id())
-                    || !search.suspends && collapse.captured.contains(expr.node_id())
+                return if self
+                    .candidates
+                    .flags
+                    .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
                 {
                     Walk::Clean
                 } else {

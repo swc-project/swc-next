@@ -382,7 +382,7 @@ impl Reduction {
             // `Compressor::collect_effects`.
             let scope = semantic.reference(id).scope;
             let replaced = |node: NodeId| {
-                context.globals_set.contains(node)
+                context.globals_filter.contains(node)
                     || self.inlined_set.contains(node)
                     || self.pure_local_read(ast, context, node)
                         && semantic.reference_of(node).is_some_and(|read| {
@@ -398,7 +398,8 @@ impl Reduction {
                 // The traversal keeps only the side effects of the value.
                 let mut reads = Vec::new();
                 let pure = |node| {
-                    self.pure_local_read(ast, context, node) && !context.globals_set.contains(node)
+                    self.pure_local_read(ast, context, node)
+                        && !context.globals_filter.contains(node)
                 };
                 dropped_parts(ast, value, context.options, &mut finder, &pure, &mut reads);
                 for read in reads {
@@ -647,7 +648,7 @@ impl Reduction {
         }
         // The traversal inspects the members with their replaced reads.
         let replaced =
-            |node: NodeId| context.globals_set.contains(node) || self.inlined_set.contains(node);
+            |node: NodeId| context.globals_filter.contains(node) || self.inlined_set.contains(node);
         if info.flags.contains(SymbolFlags::CLASS) {
             let class = declarations.class(symbol, declaration.node)?;
             let effects = |expr: Expr| may_have_side_effects_with(ast, expr, &replaced);

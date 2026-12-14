@@ -17,6 +17,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::{Compressor, effects, primitive_initializer, statements, value::Value};
+use crate::node_flags::{BIND_CONSTANT, BIND_UNUSED};
 
 impl Compressor {
     #[inline]
@@ -42,10 +43,11 @@ impl Compressor {
             return false;
         };
         let binding = binding.node_id();
-        if self.candidates.constant_bindings.contains(binding) {
+        let bits = self.candidates.flags.raw(binding);
+        if bits & BIND_CONSTANT != 0 {
             return true;
         }
-        if !self.candidates.unused.contains(binding) {
+        if bits & BIND_UNUSED == 0 {
             return false;
         }
         self.unused_declarator_is_removable(ast, declarator)
@@ -63,9 +65,7 @@ impl Compressor {
             // constants as constants too, and drops the reads of
             // local bindings that cannot throw; see
             // `Reduction::container`.
-            let pure = |node: NodeId| {
-                self.candidates.replaced.contains(node) || self.candidates.pure_reads.contains(node)
-            };
+            let pure = |node: NodeId| self.candidates.flags.is_replaced_or_pure_read(node);
             !effects::may_have_side_effects_with(ast, expr, &pure)
         })
     }
@@ -81,8 +81,7 @@ impl Compressor {
             return false;
         };
         let binding = binding.node_id();
-        self.candidates.unused.contains(binding)
-            && !self.candidates.constant_bindings.contains(binding)
+        self.candidates.flags.raw(binding) & (BIND_UNUSED | BIND_CONSTANT) == BIND_UNUSED
             && declarator.init(ast).is_some_and(|init| {
                 !crate::mangle::takes_name(
                     ast,
@@ -122,7 +121,7 @@ impl Compressor {
             matches!(
                 ast.kind_data(declarator.id(ast).node_id()),
                 NodeKindData::BindingIdentifier(binding)
-                    if self.candidates.unused.contains(binding.node_id())
+                    if self.candidates.flags.is_unused(binding.node_id())
             ) && declarator.init(ast).is_some()
         }) {
             return;
@@ -392,7 +391,7 @@ impl Compressor {
         class: Class,
     ) -> Option<Stmt> {
         let binding = class.id(ast)?;
-        if !self.candidates.removed_classes.contains(binding.node_id()) {
+        if !self.candidates.flags.is_removed_class(binding.node_id()) {
             return None;
         }
         let span = node.span(ast);
@@ -432,9 +431,10 @@ impl Compressor {
                 _ => None,
             };
             let (is_removable, is_extractable) = if let Some(binding) = binding_id {
-                if self.candidates.constant_bindings.contains(binding) {
+                let bits = self.candidates.flags.raw(binding);
+                if bits & BIND_CONSTANT != 0 {
                     (true, false)
-                } else if self.candidates.unused.contains(binding) {
+                } else if bits & BIND_UNUSED != 0 {
                     if self.unused_declarator_is_removable(ast, declarator) {
                         (true, false)
                     } else {

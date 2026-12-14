@@ -105,7 +105,7 @@ impl Reduction {
             let init_node = init_ident.node_id();
             if self.moved.has_moved_use(init_node)
                 || self.inlined_set.contains(init_node)
-                || context.globals_set.contains(init_node)
+                || context.globals_filter.contains(init_node)
             {
                 continue;
             }

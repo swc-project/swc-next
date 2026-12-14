@@ -73,7 +73,7 @@ impl Compressor {
                                 equiv::record_removed_expr_reads(
                                     ast,
                                     disc,
-                                    &self.candidates.local_references,
+                                    &self.candidates.flags,
                                     &mut self.removed_reads.borrow_mut(),
                                 );
                                 None
@@ -150,7 +150,7 @@ impl Compressor {
                                 equiv::record_removed_stmt_reads(
                                     ast,
                                     &body_stmts,
-                                    &self.candidates.local_references,
+                                    &self.candidates.flags,
                                     &mut self.removed_reads.borrow_mut(),
                                 );
                                 return Some(ast.stmt_empty_statement(span));
@@ -267,7 +267,7 @@ impl Compressor {
                     equiv::record_removed_expr_reads(
                         ast,
                         test,
-                        &self.candidates.local_references,
+                        &self.candidates.flags,
                         &mut removed,
                     );
                 }
@@ -280,7 +280,7 @@ impl Compressor {
                     equiv::record_removed_stmt_reads(
                         ast,
                         &dropped,
-                        &self.candidates.local_references,
+                        &self.candidates.flags,
                         &mut removed,
                     );
                 }
@@ -407,26 +407,24 @@ impl Compressor {
                         ast.expr_this_expression(disc_inner.span(ast))
                     }
                     ExprData::IdentifierReference(ident)
-                        if (self.candidates.stable_bases.contains(disc_inner.node_id())
-                            || (self
-                                .candidates
-                                .local_references
-                                .contains(disc_inner.node_id())
+                        if (self.candidates.flags.is_stable_base(disc_inner.node_id())
+                            || (self.candidates.flags.is_local_ref(disc_inner.node_id())
                                 && !may_have_side_effects(ast, t0)))
                             && ident.name(ast).len() <= 10 =>
                     {
                         let orig_id = disc_inner.node_id();
-                        self.candidates.collapse.invalidate_read(orig_id);
+                        self.candidates
+                            .collapse
+                            .invalidate_read(orig_id, &mut self.candidates.flags);
                         let dup =
                             ast.expr_identifier_reference(disc_inner.span(ast), ident.name(ast));
                         let dup_id = dup.node_id();
                         self.candidates.inline.record_cloned_read(orig_id, dup_id);
-                        if self.candidates.local_references.contains(orig_id) {
-                            self.candidates.local_references.insert(dup_id);
-                        }
-                        if self.candidates.collapse.is_stable(orig_id) {
-                            self.candidates.collapse.mark_stable(dup_id);
-                        }
+                        self.candidates.flags.copy_expr_flags(
+                            orig_id,
+                            dup_id,
+                            crate::node_flags::EXPR_CLONE_SWITCH,
+                        );
                         dup
                     }
                     _ => return None,
@@ -504,7 +502,7 @@ impl Compressor {
                 equiv::record_removed_stmt_reads(
                     ast,
                     &stmts,
-                    &self.candidates.local_references,
+                    &self.candidates.flags,
                     &mut self.removed_reads.borrow_mut(),
                 );
             }
