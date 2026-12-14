@@ -4,6 +4,13 @@ use swc_next_formatter_core::{Doc, PrintOptions};
 
 use crate::{DocumentProducer, FormatContext};
 
+/// One replacement in the original source. Offsets are half-open UTF-8 byte offsets.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FormatEdit {
+    pub source_range: Range<usize>,
+    pub replacement: String,
+}
+
 /// A language producer that can select a single replacement in its original input.
 pub trait RangeDocumentProducer: DocumentProducer {
     type RangeError;

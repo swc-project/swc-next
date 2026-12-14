@@ -2227,6 +2227,133 @@ fn json_ignore() {
     assert!(format("// prettier-ignore\n[1,,2]", jsonc, Default::default()).is_err());
 }
 
+fn json_edit(
+    source: &str,
+    selected: &str,
+    kind: swc_next_formatter::json::SourceKind,
+    options: swc_next_formatter::json::FormatOptions,
+) -> Option<FormatEdit> {
+    use swc_next_formatter::json::{JsonDocumentProducer, format_range};
+
+    let start = source.find(selected).unwrap();
+    let range = start..start + selected.len();
+    let edit = format_range(source, range.clone(), kind, options).unwrap();
+    let session = FormatSession::new(options.layout);
+    let producer = JsonDocumentProducer::new(kind);
+    let printed = session
+        .produce_range(&producer, source, range, &options.syntax)
+        .unwrap()
+        .map(|doc| FormatEdit {
+            source_range: doc.source_range(),
+            replacement: doc.print(options.layout),
+        })
+        .filter(|edit| source[edit.source_range.clone()] != edit.replacement);
+    assert_eq!(edit, printed);
+    edit
+}
+
+#[test]
+fn json_range_values() {
+    use swc_next_formatter::json::{FormatOptions, SourceKind};
+
+    let json = SourceKind::Json;
+    let options = FormatOptions::default();
+    let source = "{\"a\": [1,2]  ,\"b\":[3,4]}";
+    let edit = json_edit(source, " [1,2]  ", json, options).unwrap();
+    assert_eq!(&source[edit.source_range.clone()], "[1,2]");
+    assert_eq!(apply_edit(source, edit), "{\"a\": [1, 2]  ,\"b\":[3,4]}");
+
+    let source = "// config\n{\"a\":[1,2,],}";
+    let edit = json_edit(source, "[1,2,]", json, options).unwrap();
+    assert_eq!(apply_edit(source, edit), "// config\n{\"a\":[1, 2],}");
+
+    let source = "[{\"a\":1,\"b\":2},{\"c\":3}]";
+    let edit = json_edit(source, "1,\"b\"", json, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "[{ \"a\": 1, \"b\": 2 },{\"c\":3}]"
+    );
+
+    let source = "[[1,  2],[3,4]]";
+    let edit = json_edit(source, "  ", json, options).unwrap();
+    assert_eq!(apply_edit(source, edit), "[[1, 2],[3,4]]");
+
+    let source = "[1,  -0.500E+3,4]";
+    let edit = json_edit(source, "500", json, options).unwrap();
+    assert_eq!(apply_edit(source, edit), "[1,  -0.5e3,4]");
+
+    let source = "{\"a\":[1, 2],\"b\":3}";
+    assert_eq!(json_edit(source, "[1, 2]", json, options), None);
+
+    let source = "{\n// prettier-ignore\n\"a\":[1,2],\"b\":[3,4]}";
+    assert_eq!(json_edit(source, "1,2", json, options), None);
+
+    let edit = json_edit(source, "3,4", json, options).unwrap();
+    assert_eq!(edit.replacement, "[3, 4]");
+
+    let edit = json_edit("\u{feff} \t\n", "\t", json, options).unwrap();
+    assert_eq!(edit.replacement, "\u{feff}");
+}
+
+#[test]
+fn json_range_layout() {
+    use swc_next_formatter::json::{FormatOptions, SourceKind, format};
+
+    let jsonc = SourceKind::Jsonc;
+    let options = FormatOptions {
+        layout: PrintOptions {
+            line_width: 16,
+            line_ending: LineEnding::CrLf,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let source = "{\r\n  \"longKey\": [1,2], // keep\r\n\"b\":2,\r\n}\r\n";
+    let edit = json_edit(source, "[1,2]", jsonc, options).unwrap();
+    assert_eq!(&source[edit.source_range], "[1,2]");
+    assert_eq!(edit.replacement, "[\r\n    1, 2,\r\n  ]");
+
+    let source = "{\"a\":[1, // note\n2,],\"b\":3}";
+    let edit = json_edit(source, "note", jsonc, options).unwrap();
+    assert_eq!(&source[edit.source_range], "[1, // note\n2,]");
+    assert_eq!(edit.replacement, "[\r\n  1, // note\r\n  2,\r\n]");
+
+    let source = "\u{feff}// info\n{\"x\":1}  \n\n";
+    let edit = json_edit(source, "info", jsonc, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "\u{feff}// info\r\n{ \"x\": 1 }  \n\n"
+    );
+
+    let edit = json_edit(source, source, jsonc, options).unwrap();
+    assert_eq!(edit.source_range, 0..source.len());
+    assert_eq!(edit.replacement, format(source, jsonc, options).unwrap());
+}
+
+#[test]
+fn json_range_validation() {
+    use swc_next_formatter::json::{FormatOptions, FormatRangeError, SourceKind, format_range};
+
+    let json = SourceKind::Json;
+    let options = FormatOptions::default();
+    let source = "[\"😀\",1]";
+    assert_eq!(format_range(source, 1..1, json, options).unwrap(), None);
+
+    let split = format_range(source, 2..3, json, options);
+    assert!(matches!(split, Err(FormatRangeError::InvalidRange { .. })));
+
+    let beyond = format_range(source, 0..source.len() + 1, json, options);
+    assert!(matches!(beyond, Err(FormatRangeError::InvalidRange { .. })));
+
+    let invalid = format_range("[[1,2],,]", 1..6, json, options);
+    assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
+
+    let source = "[/* prettier-ignore */[1,2],,";
+    let start = source.find('1').unwrap();
+    let invalid = format_range(source, start..start + 1, SourceKind::Jsonc, options);
+    assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
+}
+
 #[test]
 fn markdown_json_fences() {
     use swc_next_formatter::markdown::{FormatOptions, format};

@@ -2,8 +2,8 @@
 
 Build layout documents from JSON and JSONC source for SWC Next formatting sessions.
 
-Use [`swc_next_formatter::json::format`](../swc_formatter/README.md) to
-format a complete file. In a custom host, pass a `JsonDocumentProducer` to
-`FormatSession::produce`. See the [crate API](src/lib.rs) for syntax options.
+Use the [JSON formatting API](../swc_formatter/README.md) for a complete
+file or a selection. In a custom host, pass a `JsonDocumentProducer` to
+`FormatSession::produce` or `FormatSession::produce_range`.
 
 Run `cargo test -p swc_next_formatter --test api json` to test JSON formatting.

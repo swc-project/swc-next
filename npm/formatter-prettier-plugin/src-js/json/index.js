@@ -1,6 +1,9 @@
+import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { options as common } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
-import { documentBuffer, withLocation } from "../result.js";
+import { getRangeNodes, printRange, requestedRange } from "../range.js";
+import { withLocation } from "../result.js";
+import { formatJsonDoc } from "./format.js";
 
 const astFormat = "SWCFMT_JSON";
 
@@ -49,24 +52,42 @@ export const printers = {
       ) {
         throw new Error("SWC JSON does not support pragma options");
       }
-      const { formatJsonDocBufferSync } = await import("../binding.js");
-      const { source, jsonc } = node;
-      const result = formatJsonDocBufferSync(
-        source,
-        jsonc,
-        options.bracketSpacing,
-        options.objectWrap === "preserve",
-        options.trailingComma !== "none",
-      );
+      const binding = await import("../binding.js");
+      const requested = options[requestedRange];
+      const source = requested?.root.source ?? node.source;
       try {
-        const { doc } = decodeDoc(documentBuffer(result, source), options);
-        return { ...node, doc };
+        const buffer = formatJsonDoc(
+          binding,
+          source,
+          node.jsonc,
+          {
+            bracketSpacing: options.bracketSpacing,
+            objectWrap: options.objectWrap,
+            trailingCommas: options.trailingComma,
+          },
+          requested,
+        );
+        const { doc, labelData } = decodeDoc(buffer, options);
+        const bounds = requested && decodeRangeRecord(labelData, source.length);
+        return { ...node, doc, bounds };
       } catch (error) {
         throw withLocation(error, source, /\r\n?|\n/u);
       }
     },
+    getRangeNodes,
     getVisitorKeys: () => [],
     massageAstNode: () => true,
-    print: ({ node }) => node.doc,
+    print({ node }, options) {
+      const requested = options[requestedRange];
+      return requested
+        ? printRange(
+            requested.root.source,
+            node.source.length,
+            node.doc,
+            node.bounds,
+            options,
+          )
+        : node.doc;
+    },
   },
 };

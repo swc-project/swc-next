@@ -28,7 +28,7 @@ pub use embedded::{
     EmbeddedOptions, FallbackReason, InputKind, TemplateDocument, TemplateLayout, TemplateQuasi,
     TemplateRequest, TextRequest,
 };
-pub use range::{RangeDocument, RangeDocumentProducer};
+pub use range::{FormatEdit, RangeDocument, RangeDocumentProducer};
 
 /// A language-specific source-to-document implementation.
 ///

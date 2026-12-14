@@ -87,6 +87,9 @@ export declare function formatJsNativeRangeDocBufferSync(source: string, parser:
 /** Produces a JSON or JSONC document with normalized decimal numbers. */
 export declare function formatJsonDocBufferSync(source: string, jsonc: boolean, bracketSpacing: boolean, preserveObjectBreaks: boolean, trailingCommas: boolean): Uint8Array
 
+/** Produces a JSON or JSONC selection with its actual UTF-16 bounds. */
+export declare function formatJsonRangeDocBufferSync(source: string, jsonc: boolean, bracketSpacing: boolean, preserveObjectBreaks: boolean, trailingCommas: boolean, start: number, end: number): Uint8Array
+
 /** Produces a range document for one half-open UTF-16 selection. */
 export declare function formatJsRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, includeEmbeds: boolean): Uint8Array
 

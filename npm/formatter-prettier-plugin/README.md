@@ -34,7 +34,7 @@ Prettier formats these embedded languages. SWC formats the surrounding JavaScrip
 
 Set `embeddedLanguageFormatting: "off"` to preserve template text. If a guest parser fails or its document loses or reorders an interpolation, SWC uses the ordinary JS template layout.
 
-Range formatting in the JavaScript and Markdown plugins requires a Prettier host with the proposed `printer.getRangeNodes` hook. Prettier 3.10.1 returns the original source unchanged for a range request. [Prettier proposal](https://github.com/prettier/prettier/pull/20264)
+Range formatting through Prettier requires a host with the proposed [`printer.getRangeNodes` hook](https://github.com/prettier/prettier/pull/20264). Prettier 3.10.1 returns the original source unchanged for a range request.
 
 On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Selecting a block delimiter or only whitespace between statements normally selects the whole block. For a class static block, selecting a delimiter selects the enclosing statement, while selecting whitespace between statements selects the braced body. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.
 
@@ -66,6 +66,12 @@ const text = await prettier.format('{"items":[1,2,]}', {
 The plugin infers `swc-json` from `.json` and `swc-jsonc` from `.jsonc`.
 Both accept comments and trailing commas and support `bracketSpacing` and
 `objectWrap`. JSON omits trailing commas in the output. JSONC follows `trailingComma`.
+
+On a Prettier host with `printer.getRangeNodes`, `rangeStart` and `rangeEnd`
+select the smallest complete value covering the range. For native or Wasm,
+import `formatRange` from `@swc-next/formatter-prettier-plugin/json/native`
+and pass its result to `printRange` from `@swc-next/formatter`. Use
+`{ lang: "jsonc" }` to enable JSONC.
 
 ### Markdown
 

@@ -5,6 +5,7 @@
 
 mod ignore;
 mod numeric_array;
+mod range;
 
 use swc_next_formatter_core::{
     Doc, GroupRequest, GroupScope, IndentScope, PrintOptions, Writer, format_number,
@@ -17,6 +18,8 @@ use swc_next_json_parser::{
 
 use ignore::{Action, Ignore};
 use numeric_array::NumericPrefix;
+use range::Position;
+pub use range::{FormatRangeError, format_range};
 
 /// Both formats accept comments and trailing commas around a JSON value.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -65,8 +68,7 @@ pub fn format(source: &str, kind: SourceKind, options: FormatOptions) -> Result<
     let session = FormatSession::new(options.layout);
     let context = session.context();
     let producer = JsonDocumentProducer::new(kind);
-    let writer = producer.write(context, source, options.syntax)?;
-    let mut output = writer.with_doc(|doc| doc.print_with_capacity(options.layout, source.len()));
+    let mut output = producer.print(context, source, options.syntax, None)?;
     if source.starts_with('\u{feff}') {
         output.insert(0, '\u{feff}');
     }
@@ -93,6 +95,16 @@ impl JsonDocumentProducer {
         options
     }
 
+    fn print<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+        position: Option<Position<'a>>,
+    ) -> Result<String, Error> {
+        Formatter::print(context, source, self.kind, self.syntax(syntax), position)
+    }
+
     /// Write layout instructions in source order, stopping on the first error.
     pub fn write<'a>(
         &self,
@@ -100,7 +112,7 @@ impl JsonDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
-        Formatter::write(context, source, self.kind, self.syntax(options))
+        Formatter::write(context, source, self.kind, self.syntax(options), true)
     }
 }
 
@@ -177,7 +189,12 @@ impl<'a> DocBuilder<'a> {
         }
     }
 
-    fn finish(mut self, result: Result<(), Error>, kind: SourceKind) -> Result<Writer<'a>, Error> {
+    fn finish(
+        mut self,
+        result: Result<(), Error>,
+        kind: SourceKind,
+        final_line: bool,
+    ) -> Result<Writer<'a>, Error> {
         if let Err(error) = result {
             // Until the first value, file comments are still pending. A missing
             // value inside a container must always remain a syntax error.
@@ -195,7 +212,9 @@ impl<'a> DocBuilder<'a> {
             }
             self.formatter.comments_only(&self.separator.comments);
         }
-        self.formatter.writer.hard_line();
+        if final_line {
+            self.formatter.writer.hard_line();
+        }
         Ok(self.formatter.writer)
     }
 
@@ -256,10 +275,29 @@ impl<'a> Formatter<'a> {
         source: &'a str,
         kind: SourceKind,
         options: SyntaxOptions,
+        final_line: bool,
     ) -> Result<Writer<'a>, Error> {
         let mut doc = DocBuilder::new(context, source, options);
         let result = parse_with(source, ParseOptions::JSONC, &mut doc);
-        doc.finish(result, kind)
+        doc.finish(result, kind, final_line)
+    }
+
+    fn print(
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        kind: SourceKind,
+        syntax: SyntaxOptions,
+        position: Option<Position<'a>>,
+    ) -> Result<String, Error> {
+        let layout = context.print_options();
+        let writer = Self::write(context, source, kind, syntax, position.is_none())?;
+        Ok(match position {
+            Some(position) => writer
+                .finish()
+                .print_with_line_prefix(position.prefix, position.indent, layout)
+                .expect("JSON documents contain no cursor markers"),
+            None => writer.with_doc(|doc| doc.print_with_capacity(layout, source.len())),
+        })
     }
 
     /// The next key, value or closing delimiter decides whether the comma is

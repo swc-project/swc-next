@@ -10,8 +10,6 @@
 //! Enable `serde` for camelCase configuration deserialization.
 //! The `bridge` feature enables the internal binary transport helpers.
 
-use std::ops::Range;
-
 use swc_next_formatter_core::{Doc, InvalidIndentWidth, PrintOptions};
 use swc_next_formatter_host::RangeDocument;
 
@@ -22,12 +20,7 @@ pub mod markdown;
 
 pub use builtins::BuiltinFormatters;
 
-/// One replacement in the original source. Offsets are half-open UTF-8 byte offsets.
-#[derive(Debug, PartialEq, Eq)]
-pub struct FormatEdit {
-    pub source_range: Range<usize>,
-    pub replacement: String,
-}
+pub use swc_next_formatter_host::FormatEdit;
 
 fn printed_edit(source: &str, doc: RangeDocument<'_>, options: PrintOptions) -> Option<FormatEdit> {
     let source_range = doc.source_range();

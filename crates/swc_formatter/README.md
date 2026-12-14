@@ -29,7 +29,8 @@ printing. Templates without a guest use ordinary JavaScript formatting.
 
 `json::format` accepts comments and trailing commas in both JSON and JSONC.
 `SourceKind::Json` omits trailing commas in the output.
-`SourceKind::Jsonc` follows the `trailing_commas` option.
+`SourceKind::Jsonc` follows the `trailing_commas` option. Use
+`json::format_range` for a single selection in UTF-8 byte offsets.
 
 ```rust
 use swc_next_formatter::json::{self, SourceKind};
