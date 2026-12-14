@@ -981,36 +981,65 @@ mod tests {
 
     #[test]
     fn line_offset_tables_boundaries() {
+        let line_starts = |src: &str| generate_line_offset_tables(src.as_bytes()).line_starts;
+
+        assert_eq!(line_starts(""), reference_line_starts(b""));
+
+        assert_eq!(line_starts("\n"), reference_line_starts(b"\n"));
+
+        assert_eq!(line_starts("\r"), reference_line_starts(b"\r"));
+
+        assert_eq!(line_starts("\r\n"), reference_line_starts(b"\r\n"));
+
+        assert_eq!(
+            line_starts("a\r\nb\rc\nd\n"),
+            reference_line_starts(b"a\r\nb\rc\nd\n")
+        );
+
+        assert_eq!(
+            line_starts("é\né"),
+            reference_line_starts("é\né".as_bytes())
+        );
+
+        assert_eq!(
+            line_starts("é\r\na"),
+            reference_line_starts("é\r\na".as_bytes())
+        );
+
+        assert_eq!(
+            line_starts("abc\u{2028}def\u{2029}ghi"),
+            reference_line_starts("abc\u{2028}def\u{2029}ghi".as_bytes())
+        );
+
         let crlf_at_63 = format!("{}\r\n{}é\r\nend", "a".repeat(63), "b".repeat(10));
+        assert_eq!(
+            line_starts(&crlf_at_63),
+            reference_line_starts(crlf_at_63.as_bytes())
+        );
+
         let unicode_at_63 = format!("{}é{}\n{}", "a".repeat(63), "c".repeat(70), "d".repeat(64));
+        assert_eq!(
+            line_starts(&unicode_at_63),
+            reference_line_starts(unicode_at_63.as_bytes())
+        );
+
         let sep_lines = format!(
             "{}\u{2028}mid\u{2029}🍕{}\r\r\nlast",
             "x".repeat(62),
             "y".repeat(65)
         );
+        assert_eq!(
+            line_starts(&sep_lines),
+            reference_line_starts(sep_lines.as_bytes())
+        );
+
         let trailing_cr_64 = format!("{}\r", "z".repeat(63));
-        let cases: &[&str] = &[
-            "",
-            "\n",
-            "\r",
-            "\r\n",
-            "a\r\nb\rc\nd\n",
-            "é\né",
-            "é\r\na",
-            "abc\u{2028}def\u{2029}ghi",
-            &crlf_at_63,
-            &unicode_at_63,
-            &sep_lines,
-            &trailing_cr_64,
-        ];
+        assert_eq!(
+            line_starts(&trailing_cr_64),
+            reference_line_starts(trailing_cr_64.as_bytes())
+        );
 
-        for &src in cases {
-            let tables = generate_line_offset_tables(src.as_bytes());
-            assert_eq!(tables.line_starts, reference_line_starts(src.as_bytes()));
-        }
-
-        let emoji = "a🍕b\nc";
-        let tables = generate_line_offset_tables(emoji.as_bytes());
+        let tables = generate_line_offset_tables("a🍕b\nc".as_bytes());
         assert_eq!(tables.non_ascii_column(0, 0), 0);
         assert_eq!(tables.non_ascii_column(0, 1), 1);
         assert_eq!(tables.non_ascii_column(0, 5), 3);
@@ -1032,28 +1061,72 @@ mod tests {
             (line, starts[line], starts[line + 1])
         };
 
-        let probe_locs = [
-            -1,
-            0,
-            5,
-            starts[1],
-            starts[2],
-            starts[3],
-            starts[4],
-            starts[5] + 2,
-            starts[17],
-            starts[64] + 3,
-            starts[199],
-            starts[num_lines - 1],
-            i32::MAX,
+        let states = [
+            (0usize, false),
+            (0, true),
+            (1, true),
+            (2, true),
+            (10, true),
+            (64, true),
+            (198, true),
+            (num_lines - 1, true),
         ];
-        for &prev in &[0usize, 1, 2, 10, 64, 198, num_lines - 1] {
-            for &loc in &probe_locs {
-                assert_eq!(tables.find_line(loc, prev, true), expected(loc));
-            }
-        }
-        for &loc in &probe_locs {
-            assert_eq!(tables.find_line(loc, 0, false), expected(loc));
+        for (prev, has_prev) in states {
+            assert_eq!(tables.find_line(-1, prev, has_prev), expected(-1));
+
+            assert_eq!(tables.find_line(0, prev, has_prev), expected(0));
+
+            assert_eq!(tables.find_line(5, prev, has_prev), expected(5));
+
+            assert_eq!(
+                tables.find_line(starts[1], prev, has_prev),
+                expected(starts[1])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[2], prev, has_prev),
+                expected(starts[2])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[3], prev, has_prev),
+                expected(starts[3])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[4], prev, has_prev),
+                expected(starts[4])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[5] + 2, prev, has_prev),
+                expected(starts[5] + 2)
+            );
+
+            assert_eq!(
+                tables.find_line(starts[17], prev, has_prev),
+                expected(starts[17])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[64] + 3, prev, has_prev),
+                expected(starts[64] + 3)
+            );
+
+            assert_eq!(
+                tables.find_line(starts[199], prev, has_prev),
+                expected(starts[199])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[num_lines - 1], prev, has_prev),
+                expected(starts[num_lines - 1])
+            );
+
+            assert_eq!(
+                tables.find_line(i32::MAX, prev, has_prev),
+                expected(i32::MAX)
+            );
         }
 
         let single = generate_line_offset_tables(b"hello");
@@ -1064,31 +1137,52 @@ mod tests {
 
     #[test]
     fn vlq_encoding_edges() {
-        let values = [
-            0,
-            1,
-            -1,
-            15,
-            -15,
-            16,
-            -16,
-            511,
-            -511,
-            512,
-            -512,
-            16383,
-            -16383,
-            16384,
-            -16384,
-            1_000_000,
-            -1_000_000,
-            i32::MAX,
-            i32::MIN,
-        ];
-        for v in values {
-            let expected = reference_vlq(v);
-            assert_eq!(encode_vlq::<false>(v), expected);
-            assert_eq!(encode_vlq::<true>(v), expected);
+        for fast_3byte in [false, true] {
+            let encode = |v| {
+                if fast_3byte {
+                    encode_vlq::<true>(v)
+                } else {
+                    encode_vlq::<false>(v)
+                }
+            };
+
+            assert_eq!(encode(0), reference_vlq(0));
+
+            assert_eq!(encode(1), reference_vlq(1));
+
+            assert_eq!(encode(-1), reference_vlq(-1));
+
+            assert_eq!(encode(15), reference_vlq(15));
+
+            assert_eq!(encode(-15), reference_vlq(-15));
+
+            assert_eq!(encode(16), reference_vlq(16));
+
+            assert_eq!(encode(-16), reference_vlq(-16));
+
+            assert_eq!(encode(511), reference_vlq(511));
+
+            assert_eq!(encode(-511), reference_vlq(-511));
+
+            assert_eq!(encode(512), reference_vlq(512));
+
+            assert_eq!(encode(-512), reference_vlq(-512));
+
+            assert_eq!(encode(16383), reference_vlq(16383));
+
+            assert_eq!(encode(-16383), reference_vlq(-16383));
+
+            assert_eq!(encode(16384), reference_vlq(16384));
+
+            assert_eq!(encode(-16384), reference_vlq(-16384));
+
+            assert_eq!(encode(1_000_000), reference_vlq(1_000_000));
+
+            assert_eq!(encode(-1_000_000), reference_vlq(-1_000_000));
+
+            assert_eq!(encode(i32::MAX), reference_vlq(i32::MAX));
+
+            assert_eq!(encode(i32::MIN), reference_vlq(i32::MIN));
         }
     }
 
