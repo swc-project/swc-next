@@ -119,6 +119,18 @@ pub(super) fn compress(
     } else {
         IdSet::default()
     };
+    let has_complex_params =
+        candidates.scanned_nodes == 0 || !candidates.complex_params.is_known_empty();
+    let mut call_param_filter = NodeFilter::default();
+    for &id in candidates.trimmed_args.keys() {
+        call_param_filter.insert(id);
+    }
+    for &id in candidates.wrapper_calls.keys() {
+        call_param_filter.insert(id);
+    }
+    for &id in candidates.parameters.keys() {
+        call_param_filter.insert(id);
+    }
     candidates
         .moved
         .extend_declarators_into(&mut candidates.constant_bindings);
@@ -138,6 +150,7 @@ pub(super) fn compress(
         candidates,
         has_moved_uses,
         moved_use_nodes,
+        has_complex_params,
         deleted_globals: IdSet::default(),
         deleted_reads: IdSet::default(),
         primitive_bindings: IdSet::default(),
@@ -166,6 +179,7 @@ pub(super) fn compress(
         arrow_track: ARROW_TRACK_OFF,
         last_clean_arrow_fn: None,
         nesting: Vec::new(),
+        call_param_filter,
     };
     compressor.walk_program(ast, program);
     annotations::drop_stale_annotations(ast);
@@ -183,6 +197,37 @@ const ARROW_TRACK_OFF: u8 = 0;
 const ARROW_TRACK_CLEAN: u8 = 1;
 const ARROW_TRACK_BLOCKED: u8 = 2;
 
+/// Fixed-size 512-bit (one cache line) blocked Bloom filter over `NodeId`s.
+///
+/// Gates rare `FxHashMap<NodeId, _>` probes (`trimmed_args`, `wrapper_calls`,
+/// `parameters`) with a single L1-resident word load and zero heap allocation.
+#[derive(Default)]
+struct NodeFilter {
+    words: [u64; 8],
+}
+
+impl NodeFilter {
+    #[inline]
+    fn hash_word_mask(id: NodeId) -> (usize, u64) {
+        let h = (id.index() as u32).wrapping_mul(0x9e37_79b9);
+        let word = (h >> 29) as usize;
+        let mask = (1u64 << ((h >> 23) & 63)) | (1u64 << ((h >> 17) & 63));
+        (word, mask)
+    }
+
+    #[inline]
+    fn insert(&mut self, id: NodeId) {
+        let (word, mask) = Self::hash_word_mask(id);
+        self.words[word] |= mask;
+    }
+
+    #[inline]
+    fn may_contain(&self, id: NodeId) -> bool {
+        let (word, mask) = Self::hash_word_mask(id);
+        (self.words[word] & mask) == mask
+    }
+}
+
 /// Compression and mangling state for one direct bottom-up traversal.
 ///
 /// Children are compressed and renamed before their parent's exit logic, so
@@ -197,6 +242,9 @@ struct Compressor {
     /// inline bitset without extra allocations or pointer indirection).
     has_moved_uses: bool,
     moved_use_nodes: IdSet<NodeId>,
+    /// Whether any function or arrow in the AST may require walking its
+    /// `FormalParameters` (`scanned_nodes == 0 || !complex_params.is_known_empty()`).
+    has_complex_params: bool,
     /// Global reads and property chains that are `delete` operands, which
     /// are kept. Reads inside the operands, such as computed keys, are
     /// replaced.
@@ -273,6 +321,9 @@ struct Compressor {
     /// first. Used by `iife::Blocked` to allow inlining calls that remain
     /// nested relative to a blocked read's declaration container.
     nesting: Vec<NodeId>,
+    /// Single-cache-line filter over keys of `candidates.trimmed_args`,
+    /// `candidates.wrapper_calls`, and `candidates.parameters`.
+    call_param_filter: NodeFilter,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -949,7 +1000,7 @@ impl Compressor {
         let list = self.statement_list.compress(
             ast,
             &self.options,
-            branches,
+            &branches,
             async_generator,
             list,
             hoist_functions,
@@ -2247,6 +2298,7 @@ impl Compressor {
             }
         }
         if !self.candidates.parameters.is_empty()
+            && self.call_param_filter.may_contain(node.node_id())
             && let Some(&kept) = self.candidates.parameters.get(&node.node_id())
         {
             parameters::trim(ast, node.params(ast), kept);
@@ -2276,11 +2328,13 @@ impl Compressor {
         let prev_derived_this = self.derived_this;
         self.derived_this = is_derived_ctor;
         self.nesting.push(node.node_id());
-        let params = node.params(ast);
-        if self.needs_walk_params(params) {
-            self.walk_formal_parameters(ast, params);
-        } else if self.arrow_track == ARROW_TRACK_CLEAN {
-            self.note_simple_params_arrow(ast, params);
+        if self.has_complex_params || self.arrow_track == ARROW_TRACK_CLEAN {
+            let params = node.params(ast);
+            if self.has_complex_params && self.needs_walk_params(params) {
+                self.walk_formal_parameters(ast, params);
+            } else if self.arrow_track == ARROW_TRACK_CLEAN {
+                self.note_simple_params_arrow(ast, params);
+            }
         }
         self.walk_function_body(ast, node.body(ast));
         self.nesting.pop();
@@ -2504,16 +2558,11 @@ impl Compressor {
 
     #[inline]
     fn needs_walk_params(&self, params: FormalParameters) -> bool {
-        if self.candidates.scanned_nodes == 0 {
-            return true;
-        }
-        if self.candidates.complex_params.is_known_empty() {
-            return false;
-        }
         let id = params.node_id();
         id.index() >= self.candidates.scanned_nodes || self.candidates.complex_params.contains(id)
     }
 
+    #[inline(never)]
     fn walk_formal_parameters(&mut self, ast: &mut Ast<'_>, params: FormalParameters) {
         for slot in params.items(ast).iter() {
             let item = ast.get_node_in_sub_range(slot);
@@ -3093,8 +3142,9 @@ impl Compressor {
                 let mut callee = call.callee(ast);
                 let mut callee_data = ast.expr_data(callee);
                 let mut arguments = call.arguments(ast);
-                if !arguments.is_empty()
-                    && !self.candidates.trimmed_args.is_empty()
+                if !self.candidates.trimmed_args.is_empty()
+                    && self.call_param_filter.may_contain(id)
+                    && !arguments.is_empty()
                     && !matches!(callee_data, ExprData::MemberExpression(_))
                     && let Some(&trimmed) = self.candidates.trimmed_args.get(&id)
                 {
@@ -3154,6 +3204,7 @@ impl Compressor {
                             )
                         } else if self.options.inline
                             && !self.candidates.wrapper_calls.is_empty()
+                            && self.call_param_filter.may_contain(id)
                             && let Some(&body) = self.candidates.wrapper_calls.get(&id)
                         {
                             Some(self.inline_wrapper_call_expr(ast, node, call, body, ctx))
@@ -3992,6 +4043,7 @@ impl Compressor {
     #[inline(never)]
     fn walk_arrow_function_expr(&mut self, ast: &mut Ast<'_>, arrow: ArrowFunctionExpression) {
         if !self.candidates.parameters.is_empty()
+            && self.call_param_filter.may_contain(arrow.node_id())
             && let Some(&kept) = self.candidates.parameters.get(&arrow.node_id())
         {
             parameters::trim(ast, arrow.params(ast), kept);
@@ -4004,11 +4056,13 @@ impl Compressor {
             0
         };
         self.nesting.push(arrow.node_id());
-        let params = arrow.params(ast);
-        if self.needs_walk_params(params) {
-            self.walk_formal_parameters(ast, params);
-        } else if self.arrow_track == ARROW_TRACK_CLEAN {
-            self.note_simple_params_arrow(ast, params);
+        if self.has_complex_params || self.arrow_track == ARROW_TRACK_CLEAN {
+            let params = arrow.params(ast);
+            if self.has_complex_params && self.needs_walk_params(params) {
+                self.walk_formal_parameters(ast, params);
+            } else if self.arrow_track == ARROW_TRACK_CLEAN {
+                self.note_simple_params_arrow(ast, params);
+            }
         }
         match ast.arrow_function_body_data(arrow.body(ast)) {
             ArrowFunctionBodyData::FunctionBody(body) => {
@@ -4448,6 +4502,7 @@ impl Compressor {
         // kept: substituting an outer call's argument can make the call
         // inlinable when its ancestors are compressed again.
         let value = if !self.candidates.wrapper_calls.is_empty()
+            && self.call_param_filter.may_contain(call.node_id())
             && let Some(&body) = self.candidates.wrapper_calls.get(&call.node_id())
         {
             self.inline_wrapper_call(ast, call, body)
@@ -4862,6 +4917,7 @@ impl Compressor {
                             self.compress_builtin_ident_call(ast, node, call, ident, context)
                         } else if self.options.inline
                             && !self.candidates.wrapper_calls.is_empty()
+                            && self.call_param_filter.may_contain(call.node_id())
                             && let Some(&body) = self.candidates.wrapper_calls.get(&call.node_id())
                         {
                             let value = self.inline_wrapper_call(ast, call, body);
