@@ -1,9 +1,14 @@
 minifier_snapshot * swc
 ========================
-Positive Passed: 179/864 (20.72%)
+Positive Passed: 179/870 (20.57%)
 Negative Passed: 97/104 (93.27%)
-Panicked: 0/968 (0.00%)
-Skipped: 57/968 (5.89%)
+Panicked: 0/974 (0.00%)
+Skipped: 57/974 (5.85%)
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/destructuring-for-in-redeclare/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/exported-bindings/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/iife-number-member-object/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/iife-script-top-level/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/labeled-continue-nested-block/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/check/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/collapse-vars/cascade-statement/bailouts/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/collapse-vars/cascade-statement/execution/input.js - output differs from reference output
@@ -216,6 +221,7 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12797/outer-c
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12797/runtime/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12797/sloppy-assign/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12797/static-accessor/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12891/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2011/actual/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2028/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2044/full/input.js - output differs from reference output

@@ -15,8 +15,8 @@
 
 use swc_next_ecma_ast::{
     AssignmentOperator, Ast, BinaryOperator, ConditionalExpression, Expr, ExprData, GetSpan,
-    LogicalExpression, LogicalOperator, MemberExpression, NodeId, PropertyKeyData, ReturnStatement,
-    SetSpan, SimpleAssignmentTargetData, Span, Stmt, StmtData, SymbolId,
+    LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKindData, PropertyKeyData,
+    ReturnStatement, SetSpan, SimpleAssignmentTargetData, Span, Stmt, SymbolId,
 };
 
 use super::{
@@ -207,7 +207,7 @@ pub(super) fn plan_return_guards(
         let mut iter = info.list.iter().peekable();
         while let Some(id) = iter.next() {
             let stmt = ast.get_node_in_sub_range(id);
-            let StmtData::IfStatement(branch) = ast.stmt_data(stmt) else {
+            let NodeKindData::IfStatement(branch) = ast.kind_data(stmt.node_id()) else {
                 continue;
             };
             let Some(cons_ret) = single_return(ast, branch.consequent(ast)) else {
@@ -238,7 +238,8 @@ pub(super) fn plan_return_guards(
             }
             if let Some(&next_id) = iter.peek() {
                 let next_stmt = ast.get_node_in_sub_range(next_id);
-                let StmtData::ReturnStatement(next_ret) = ast.stmt_data(next_stmt) else {
+                let NodeKindData::ReturnStatement(next_ret) = ast.kind_data(next_stmt.node_id())
+                else {
                     continue;
                 };
                 let alt_arg = next_ret.argument(ast);
@@ -280,9 +281,9 @@ pub(super) fn plan_return_guards(
 
 fn single_return(ast: &Ast<'_>, mut stmt: Stmt) -> Option<ReturnStatement> {
     loop {
-        match ast.stmt_data(stmt) {
-            StmtData::ReturnStatement(ret) => return Some(ret),
-            StmtData::BlockStatement(block) => {
+        match ast.kind_data(stmt.node_id()) {
+            NodeKindData::ReturnStatement(ret) => return Some(ret),
+            NodeKindData::BlockStatement(block) => {
                 let body = block.body(ast);
                 if body.len() != 1 {
                     return None;

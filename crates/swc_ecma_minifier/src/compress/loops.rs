@@ -16,9 +16,9 @@
 
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BlockStatement, BreakStatement, CallExpression, Class,
-    ContinueStatement, DeclData, DoWhileStatement, Expr, ForInStatement, ForOfStatement,
-    ForStatement, Function, GetSpan, IdentifierReference, LogicalOperator, Stmt, StmtData,
-    SwitchStatement, VariableDeclaration, VariableKind, Visit, VisitWith, WhileStatement,
+    ContinueStatement, DoWhileStatement, Expr, ForInStatement, ForOfStatement, ForStatement,
+    Function, GetSpan, IdentifierReference, LogicalOperator, NodeKindData, Stmt, SwitchStatement,
+    VariableDeclaration, VariableKind, Visit, VisitWith, WhileStatement,
 };
 
 use super::{
@@ -34,8 +34,8 @@ impl Compressor {
     /// loop test, a `for (;;)` loop that ends in `if (a) break;` becomes a
     /// `do` loop, and `do a; while (false)` becomes `a`.
     pub(super) fn compress_loop(&mut self, ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
-        match ast.stmt_data(node) {
-            StmtData::WhileStatement(statement) => {
+        match ast.kind_data(node.node_id()) {
+            NodeKindData::WhileStatement(statement) => {
                 let body = statement.body(ast);
                 let test = statement.test(ast);
                 if is_true(ast, test) {
@@ -50,11 +50,11 @@ impl Compressor {
                 }
                 None
             }
-            StmtData::ForStatement(statement) => {
+            NodeKindData::ForStatement(statement) => {
                 let replacement = self.compress_for(ast, statement);
                 (replacement != node).then_some(replacement)
             }
-            StmtData::DoWhileStatement(statement) => self.compress_do_while(ast, statement),
+            NodeKindData::DoWhileStatement(statement) => self.compress_do_while(ast, statement),
             _ => None,
         }
     }
@@ -89,9 +89,9 @@ impl Compressor {
         test: Option<Expr>,
         body: Stmt,
     ) -> Option<(Option<Expr>, Stmt)> {
-        let block = match ast.stmt_data(body) {
-            StmtData::BlockStatement(block) => Some(block),
-            StmtData::IfStatement(_) => None,
+        let block = match ast.kind_data(body.node_id()) {
+            NodeKindData::BlockStatement(block) => Some(block),
+            NodeKindData::IfStatement(_) => None,
             _ => return None,
         };
         let first = match block {
@@ -125,7 +125,7 @@ impl Compressor {
                 continue;
             };
             inserted = true;
-            match ast.stmt_data(rest) {
+            match ast.kind_data(rest.node_id()) {
                 // A function declaration in a branch is scoped like one in a
                 // block.
                 _ if is_lexical(ast, rest) => {
@@ -133,7 +133,7 @@ impl Compressor {
                     let list = ast.add_sub_range([rest]);
                     statements.insert(0, ast.stmt_block_statement(span, list));
                 }
-                StmtData::BlockStatement(inner)
+                NodeKindData::BlockStatement(inner)
                     if self.options.blocks && !statements::declares_lexical(ast, inner) =>
                 {
                     let inner: Vec<_> = inner
@@ -218,7 +218,7 @@ struct Exit {
 /// break;` into the test that ends the loop and the statement that runs
 /// otherwise.
 fn leading_break(ast: &Ast<'_>, statement: Stmt) -> Option<Exit> {
-    let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
+    let NodeKindData::IfStatement(branch) = ast.kind_data(statement.node_id()) else {
         return None;
     };
     let test = branch.test(ast);
@@ -251,7 +251,7 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
     {
         return None;
     }
-    let StmtData::BlockStatement(block) = ast.stmt_data(statement.body(ast)) else {
+    let NodeKindData::BlockStatement(block) = ast.kind_data(statement.body(ast).node_id()) else {
         return None;
     };
     let list = block.body(ast);
@@ -260,7 +260,7 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
         return None;
     }
     let last = list.get_node(ast, count - 1)?;
-    let StmtData::IfStatement(branch) = ast.stmt_data(last) else {
+    let NodeKindData::IfStatement(branch) = ast.kind_data(last.node_id()) else {
         return None;
     };
     if branch.alternate(ast).is_some() || !is_unlabeled_break(ast, branch.consequent(ast)) {
@@ -300,11 +300,8 @@ fn lexical_names<'a>(ast: &Ast<'a>, block: BlockStatement) -> Option<Vec<&'a str
         if !is_lexical(ast, statement) {
             continue;
         }
-        let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
-            return None;
-        };
-        match ast.decl_data(declaration) {
-            DeclData::VariableDeclaration(declaration) => {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
                 if !matches!(
                     declaration.kind(ast),
                     VariableKind::Let | VariableKind::Const
@@ -313,8 +310,10 @@ fn lexical_names<'a>(ast: &Ast<'a>, block: BlockStatement) -> Option<Vec<&'a str
                 }
                 names.extend(bound_names(ast, declaration));
             }
-            DeclData::Function(function) => names.push(ast.get_utf8(function.id(ast)?.name(ast))),
-            DeclData::Class(class) => names.push(ast.get_utf8(class.id(ast)?.name(ast))),
+            NodeKindData::Function(function) => {
+                names.push(ast.get_utf8(function.id(ast)?.name(ast)));
+            }
+            NodeKindData::Class(class) => names.push(ast.get_utf8(class.id(ast)?.name(ast))),
             _ => return None,
         }
     }
