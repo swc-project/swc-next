@@ -1,4 +1,6 @@
 tasks/testsuite/snapshots/*.snap text=auto eol=lf
+tasks/benchmark/fixtures/json/*.json -text
+tasks/benchmark/fixtures/json/*.jsonc -text
 tasks/benchmark/fixtures/markdown/*.md -text
 
 # Generated files
