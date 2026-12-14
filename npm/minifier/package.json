@@ -1,6 +1,6 @@
 {
   "name": "@swc-next/minifier",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "The focused JavaScript source minifier for SWC Next",
   "repository": {
     "type": "git",
