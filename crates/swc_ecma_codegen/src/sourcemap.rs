@@ -484,17 +484,9 @@ pub(crate) fn make_chunk_builder<'a>(
     line_offset_tables: LineOffsetTables,
     source_len: usize,
 ) -> ChunkBuilder<'a> {
-    let est_names = if source_len > 0 {
-        (source_len >> 8).min(4096)
-    } else {
-        0
-    };
+    let est_names = ((source_len >> 9) + (source_len >> 10)).min(32768);
     ChunkBuilder {
-        source_map: if source_len > 0 {
-            Vec::with_capacity(source_len / 2)
-        } else {
-            Vec::new()
-        },
+        source_map: Vec::with_capacity(source_len - (source_len >> 2)),
         quoted_names: Vec::with_capacity(est_names),
         names_map: FxHashMap::with_capacity_and_hasher(est_names, Default::default()),
         line_offset_tables,
@@ -556,9 +548,9 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_original_name = original_name;
 
         let original_loc_i32 = original_loc as i32;
-        let original_line =
+        let (original_line, original_line_delta) =
             if original_loc_i32 >= self.prev_line_start && original_loc_i32 < self.prev_line_end {
-                self.prev_state.original_line as usize
+                (self.prev_state.original_line as usize, 0)
             } else {
                 let (line, start, end) = self.line_offset_tables.find_line(
                     original_loc_i32,
@@ -575,7 +567,7 @@ impl<'a> ChunkBuilder<'a> {
                         .get(&(line as u32))
                         .map_or(i32::MAX, |info| info.byte_offset_to_first_non_ascii)
                 };
-                line
+                (line, line as i32 - self.prev_state.original_line)
             };
         let mut original_column = original_loc_i32 - self.prev_line_start;
         if original_column >= self.prev_line_non_ascii_start {
@@ -587,13 +579,11 @@ impl<'a> ChunkBuilder<'a> {
         self.update_generated_line_and_column(output);
 
         let gen_col = self.generated_column;
-        let original_line_i32 = original_line as i32;
         let gen_col_delta = gen_col - self.prev_state.generated_column;
-        let orig_line_delta = original_line_i32 - self.prev_state.original_line;
         let orig_col_delta = original_column - self.prev_state.original_column;
 
         self.prev_state.generated_column = gen_col;
-        self.prev_state.original_line = original_line_i32;
+        self.prev_state.original_line = original_line as i32;
         self.prev_state.original_column = original_column;
         self.prev_state.has_original_name = HAS_NAME;
         self.has_prev_state = true;
@@ -614,6 +604,7 @@ impl<'a> ChunkBuilder<'a> {
             0
         };
 
+        debug_assert_eq!(self.prev_state.source_index, 0);
         debug_assert_eq!(
             self.has_mapping_on_line,
             matches!(self.source_map.last(), Some(&b) if b != b';')
@@ -639,13 +630,13 @@ impl<'a> ChunkBuilder<'a> {
             ptr = encode_vlq_ptr(ptr, gen_col_delta);
 
             // `source_index` is always 0 within a single-source chunk, so `source_delta == 0`.
-            if orig_line_delta == 0 {
+            if original_line_delta == 0 {
                 ptr.cast::<[u8; 2]>().write(*b"AA");
                 ptr = ptr.add(2);
             } else {
                 ptr.write(b'A');
                 ptr = ptr.add(1);
-                ptr = encode_vlq_ptr(ptr, orig_line_delta);
+                ptr = encode_vlq_ptr(ptr, original_line_delta);
             }
 
             ptr = encode_vlq_ptr(ptr, orig_col_delta);
@@ -835,6 +826,7 @@ mod tests {
 
     fn encode_vlq(value: i32) -> Vec<u8> {
         let mut buf = [0u8; 7];
+        // SAFETY: `buf` has 7 writable bytes.
         let len = unsafe {
             let start = buf.as_mut_ptr();
             let end = encode_vlq_ptr(start, value);
@@ -844,42 +836,55 @@ mod tests {
     }
 
     #[test]
-    fn encode_vlq_ptr_matches_reference_across_boundaries() {
+    fn encode_vlq_matches_spec() {
         for value in -1024..=1024 {
             assert_eq!(encode_vlq(value), encode_vlq_ref(value));
         }
 
-        for value in [
-            -16384,
-            -16383,
-            16383,
-            16384,
-            -524_288,
-            -524_287,
-            524_287,
-            524_288,
-            i32::MIN,
-            i32::MIN + 1,
-            i32::MAX - 1,
-            i32::MAX,
-        ] {
-            assert_eq!(encode_vlq(value), encode_vlq_ref(value));
-        }
-
         assert_eq!(encode_vlq(0), b"A");
+
+        assert_eq!(encode_vlq(1), b"C");
+
+        assert_eq!(encode_vlq(-1), b"D");
+
         assert_eq!(encode_vlq(15), b"e");
+
         assert_eq!(encode_vlq(-15), b"f");
+
         assert_eq!(encode_vlq(16), b"gB");
+
         assert_eq!(encode_vlq(-16), b"hB");
+
         assert_eq!(encode_vlq(511), b"+f");
+
         assert_eq!(encode_vlq(-511), b"/f");
+
         assert_eq!(encode_vlq(512), b"ggB");
+
         assert_eq!(encode_vlq(-512), b"hgB");
+
         assert_eq!(encode_vlq(16383), b"+/f");
+
         assert_eq!(encode_vlq(-16383), b"//f");
+
         assert_eq!(encode_vlq(16384), b"gggB");
+
         assert_eq!(encode_vlq(-16384), b"hggB");
+
+        assert_eq!(encode_vlq(524_287), encode_vlq_ref(524_287));
+
+        assert_eq!(encode_vlq(-524_287), encode_vlq_ref(-524_287));
+
+        assert_eq!(encode_vlq(524_288), encode_vlq_ref(524_288));
+
+        assert_eq!(encode_vlq(-524_288), encode_vlq_ref(-524_288));
+
+        assert_eq!(encode_vlq(i32::MAX - 1), encode_vlq_ref(i32::MAX - 1));
+
+        assert_eq!(encode_vlq(i32::MIN + 1), encode_vlq_ref(i32::MIN + 1));
+
         assert_eq!(encode_vlq(i32::MAX), b"+/////D");
+
         assert_eq!(encode_vlq(i32::MIN), b"hgggggE");
     }
 
