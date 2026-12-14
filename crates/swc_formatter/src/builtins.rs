@@ -1,7 +1,5 @@
 mod markdown_template;
 
-use swc_next_ecma_ast::{Lang, SourceType};
-use swc_next_ecma_parser::Options as ParserOptions;
 use swc_next_formatter_core::Doc;
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, FallbackReason, FormatContext, InputKind,
@@ -33,26 +31,16 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         if context.input_kind() != InputKind::Document {
             return Ok(unsupported);
         }
-        let (lang, source_type) = match request.language.to_ascii_lowercase().as_str() {
-            "md" | "markdown" => {
-                return context
-                    .produce(&MarkdownDocumentProducer, request.source, &self.markdown)
-                    .map(DispatchOutcome::Formatted);
-            }
-            "js" | "javascript" | "jsx" => (Lang::Jsx, SourceType::Unambiguous),
-            "mjs" => (Lang::Jsx, SourceType::Module),
-            "cjs" => (Lang::Jsx, SourceType::CommonJs),
-            "ts" | "typescript" | "angular-ts" => (Lang::Ts, SourceType::Unambiguous),
-            "mts" => (Lang::Ts, SourceType::Module),
-            "cts" => (Lang::Ts, SourceType::CommonJs),
-            "tsx" => (Lang::Tsx, SourceType::Unambiguous),
-            _ => return Ok(unsupported),
+        let language = request.language.to_ascii_lowercase();
+        if matches!(language.as_str(), "md" | "markdown") {
+            return context
+                .produce(&MarkdownDocumentProducer, request.source, &self.markdown)
+                .map(DispatchOutcome::Formatted);
+        }
+        let Some(parser) = crate::js::parser_options_for_language(&language) else {
+            return Ok(unsupported);
         };
-        let producer = EcmaDocumentProducer::new(ParserOptions {
-            lang,
-            source_type,
-            ..Default::default()
-        });
+        let producer = EcmaDocumentProducer::new(parser);
         match context
             .produce(&producer, request.source, &self.js)
             .map_err(FormatError::into_kind)

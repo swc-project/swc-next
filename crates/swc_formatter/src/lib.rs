@@ -9,6 +9,7 @@
 //! Provides JavaScript, TypeScript and Markdown source formatting and configuration.
 //! Enable `serde` for camelCase configuration deserialization.
 //! The `bridge` feature enables the internal binary transport helpers.
+//! The default `wasm` feature exposes Wasm formatter plugins on native targets.
 
 use std::ops::Range;
 
@@ -20,6 +21,8 @@ pub mod js;
 pub mod markdown;
 
 pub use builtins::BuiltinFormatters;
+#[cfg(all(feature = "wasm", not(target_family = "wasm")))]
+pub use swc_next_formatter_host::wasm;
 
 /// One replacement in the original source. Offsets are half-open UTF-8 byte offsets.
 #[derive(Debug, PartialEq, Eq)]
@@ -332,6 +335,9 @@ pub mod bridge {
             assert_eq!(configured.indent_style, IndentStyle::Tab);
             assert_eq!(configured.indent_width.value(), 4);
             assert_eq!(configured.line_ending, LineEnding::CrLf);
+
+            let frame = swc_next_formatter_host::protocol::encode_print_options(configured);
+            assert_eq!(options(&frame), Some(configured));
 
             let omitted = options(&[]).unwrap();
             assert_eq!(omitted, PrintOptions::default());

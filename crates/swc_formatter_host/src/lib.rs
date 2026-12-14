@@ -9,13 +9,19 @@
 //! [`Writer::write_doc`](swc_next_formatter_core::Writer::write_doc) before printing.
 //! Applications supply an [`EmbeddedDispatcher`]; the host controls nested calls
 //! through [`FormatContext`] without recognizing language syntax.
+//!
+//! The default `wasm` feature enables SWC and dprint Wasm producers on native
+//! targets. Disable default features for a host without Wasmtime.
 
 #![deny(clippy::all)]
 #![deny(unused)]
 
 mod context;
 mod embedded;
+pub mod protocol;
 mod range;
+#[cfg(all(feature = "wasm", not(target_family = "wasm")))]
+pub mod wasm;
 
 use std::{fmt, ops::Range};
 

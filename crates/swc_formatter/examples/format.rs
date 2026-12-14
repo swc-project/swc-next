@@ -59,8 +59,14 @@ impl InputFormat {
     fn resolve(path: Option<&Path>, parser: Option<InputParser>) -> Result<Self> {
         let filename = path
             .and_then(Path::file_name)
-            .map(|filename| filename.to_string_lossy().to_ascii_lowercase())
+            .map(OsStr::to_string_lossy)
             .unwrap_or_default();
+        if parser.is_none()
+            && let Some(options) = js::parser_options_from_path(&filename)
+        {
+            return Ok(Self::Ecma(options));
+        }
+        let filename = filename.to_ascii_lowercase();
         let extension = Path::new(&filename).extension().and_then(OsStr::to_str);
         let lang = match (parser, extension) {
             (Some(InputParser::Markdown), _)
@@ -70,13 +76,11 @@ impl InputFormat {
             ) => {
                 return Ok(Self::Markdown);
             }
-            (Some(InputParser::Js | InputParser::Jsx), _)
-            | (None, Some("js" | "jsx" | "mjs" | "cjs")) => Lang::Jsx,
+            (Some(InputParser::Js | InputParser::Jsx), _) => Lang::Jsx,
             (Some(InputParser::Ts), _) if Lang::from_path(&filename) == Lang::Dts => Lang::Dts,
             (Some(InputParser::Ts), _) => Lang::Ts,
             (Some(InputParser::Tsx), _) => Lang::Tsx,
             (Some(InputParser::Dts), _) => Lang::Dts,
-            (None, Some("ts" | "tsx" | "mts" | "cts")) => Lang::from_path(&filename),
             (None, _) => bail!("cannot infer a parser from this path. Specify --parser"),
         };
         Ok(Self::Ecma(ParserOptions {

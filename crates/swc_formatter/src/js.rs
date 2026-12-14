@@ -9,12 +9,14 @@
 
 mod range;
 
+use std::path::Path;
+
 pub use range::{
     FormatEdit, FormatRangeError, format_ast_range, format_ast_range_with_dispatcher, format_range,
     format_range_with_dispatcher,
 };
 
-use swc_next_ecma_ast::AstCtx;
+use swc_next_ecma_ast::{AstCtx, Lang, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedOptions, FormatSession};
 use swc_next_formatter_js::{self as formatter, EcmaDocumentProducer, InvalidIndentWidth};
@@ -22,6 +24,37 @@ use swc_next_formatter_js::{self as formatter, EcmaDocumentProducer, InvalidInde
 pub use swc_next_formatter_js::{FormatError, FormatErrorKind, FormatOptions};
 
 use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_source_document};
+
+/// Infer formatter syntax from a file name or a virtual path such as
+/// `embedded.typescript`. JavaScript files accept JSX. TypeScript declaration
+/// files retain their declaration grammar and module kind.
+pub fn parser_options_from_path(path: &str) -> Option<ParserOptions> {
+    let filename = Path::new(path).file_name()?.to_str()?.to_ascii_lowercase();
+    let extension = Path::new(&filename).extension()?.to_str()?;
+    let mut options = parser_options_for_language(extension)?;
+    if Lang::from_path(&filename) == Lang::Dts {
+        options.lang = Lang::Dts;
+    }
+    Some(options)
+}
+
+pub(crate) fn parser_options_for_language(language: &str) -> Option<ParserOptions> {
+    let (lang, source_type) = match language {
+        "js" | "javascript" | "jsx" => (Lang::Jsx, SourceType::Unambiguous),
+        "mjs" => (Lang::Jsx, SourceType::Module),
+        "cjs" => (Lang::Jsx, SourceType::CommonJs),
+        "ts" | "typescript" | "angular-ts" => (Lang::Ts, SourceType::Unambiguous),
+        "mts" => (Lang::Ts, SourceType::Module),
+        "cts" => (Lang::Ts, SourceType::CommonJs),
+        "tsx" => (Lang::Tsx, SourceType::Unambiguous),
+        _ => return None,
+    };
+    Some(ParserOptions {
+        lang,
+        source_type,
+        ..Default::default()
+    })
+}
 
 fn builtins(options: FormatOptions) -> BuiltinFormatters {
     BuiltinFormatters {
@@ -370,10 +403,9 @@ pub mod bridge {
     use swc_next_ecma_ast::Severity;
     use swc_next_ecma_parser::Options as ParserOptions;
     use swc_next_formatter_core::Writer;
-    use swc_next_formatter_host::FormatSession;
+    use swc_next_formatter_host::{FormatSession, protocol::SourceDiagnostic};
     use swc_next_formatter_js::{
-        DOCUMENT_FORMAT_VERSION, EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions,
-        FormatRangeError,
+        EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, FormatRangeError,
     };
 
     use super::{
@@ -403,14 +435,7 @@ pub mod bridge {
                     start,
                     end,
                     message,
-                } => {
-                    let mut output = b"SWCE".to_vec();
-                    output.extend(DOCUMENT_FORMAT_VERSION.to_le_bytes());
-                    output.extend(start.to_le_bytes());
-                    output.extend(end.to_le_bytes());
-                    output.extend(message.as_bytes());
-                    output
-                }
+                } => SourceDiagnostic::new(start..end, message).encode(),
             }
         }
     }
@@ -506,23 +531,30 @@ pub mod bridge {
 
     impl FormatDocOutput {
         fn from_error(error: FormatError) -> Result<Self, String> {
-            let (span, message) = match error.kind() {
-                FormatErrorKind::Parse(diagnostics) => {
-                    let diagnostic = diagnostics
-                        .iter()
-                        .find(|d| d.severity == Severity::Error)
-                        .ok_or("formatter returned parse failure without error diagnostic")?;
-                    (diagnostic.span, diagnostic.message.to_string())
-                }
-                FormatErrorKind::Unsupported { span, .. } => (*span, error.to_string()),
-                FormatErrorKind::Embedded(_) => return Err(error.to_string()),
-            };
+            let diagnostic = source_diagnostic(error)?;
             Ok(FormatDocOutput::Error {
-                start: span.start,
-                end: span.end,
-                message,
+                start: diagnostic.range.start,
+                end: diagnostic.range.end,
+                message: diagnostic.message,
             })
         }
+    }
+
+    /// Select the source diagnostic shared by JS bindings and Wasm producers.
+    /// Operational errors have no source span.
+    pub fn source_diagnostic(error: FormatError) -> Result<SourceDiagnostic, String> {
+        let (span, message) = match error.kind() {
+            FormatErrorKind::Parse(diagnostics) => {
+                let diagnostic = diagnostics
+                    .iter()
+                    .find(|d| d.severity == Severity::Error)
+                    .ok_or("formatter returned parse failure without error diagnostic")?;
+                (diagnostic.span, diagnostic.message.to_string())
+            }
+            FormatErrorKind::Unsupported { span, .. } => (*span, error.to_string()),
+            FormatErrorKind::Embedded(_) => return Err(error.to_string()),
+        };
+        Ok(SourceDiagnostic::new(span.start..span.end, message))
     }
 
     #[bridge]
