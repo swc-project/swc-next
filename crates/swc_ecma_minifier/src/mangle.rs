@@ -445,8 +445,11 @@ impl<'a> Reserved<'a> {
                 .filter(|name| name.len() >= 4)
                 .collect();
             for entry in semantic.iter_references() {
-                if entry.reference.symbol.is_none() && entry.reference.name.len() >= 4 {
-                    set.insert(ast.get_utf8(entry.reference.name).as_bytes());
+                if entry.reference.symbol.is_none() {
+                    let name = semantic.reference_names()[entry.id];
+                    if name.len() >= 4 {
+                        set.insert(ast.get_utf8(name).as_bytes());
+                    }
                 }
             }
             for entry in semantic.iter_symbols() {
@@ -1361,8 +1364,9 @@ fn assign_single_scope_slots_u16(
     for entry in semantic.iter_references() {
         let reference = entry.reference;
         let Some(symbol) = reference.symbol else {
-            if reference.name.len() <= 3 {
-                reserved.insert_short(ast.get_utf8(reference.name).as_bytes());
+            let name = semantic.reference_names()[entry.id];
+            if name.len() <= 3 {
+                reserved.insert_short(ast.get_utf8(name).as_bytes());
             }
             continue;
         };
@@ -1561,8 +1565,9 @@ fn mark_and_assign_slots_u16(
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             let Some(symbol) = reference.symbol else {
-                if reference.name.len() <= 3 {
-                    reserved.insert_short(ast.get_utf8(reference.name).as_bytes());
+                let name = semantic.reference_names()[entry.id];
+                if name.len() <= 3 {
+                    reserved.insert_short(ast.get_utf8(name).as_bytes());
                 }
                 continue;
             };
@@ -2001,8 +2006,9 @@ fn collect_and_assign_u32(
     for entry in semantic.iter_references() {
         let reference = entry.reference;
         let Some(symbol) = reference.symbol else {
-            if reference.name.len() <= 3 {
-                reserved.insert_short(ast.get_utf8(reference.name).as_bytes());
+            let name = semantic.reference_names()[entry.id];
+            if name.len() <= 3 {
+                reserved.insert_short(ast.get_utf8(name).as_bytes());
             }
             continue;
         };
@@ -2455,8 +2461,9 @@ fn scan_references_chunked_u16(
     for entry in semantic.iter_references() {
         let reference = entry.reference;
         let Some(symbol) = reference.symbol else {
-            if reference.name.len() <= 3 {
-                insert_short_utf8_cold(ast, reference.name, reserved);
+            let name = semantic.reference_names()[entry.id];
+            if name.len() <= 3 {
+                insert_short_utf8_cold(ast, name, reserved);
             }
             continue;
         };

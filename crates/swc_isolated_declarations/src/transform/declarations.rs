@@ -386,8 +386,9 @@ impl<'ast> Transformer<'_, 'ast> {
                 .map(|entry| ast.get_wtf8(entry.symbol.name).as_bytes());
             let references = self
                 .semantic
-                .iter_references()
-                .map(|entry| ast.get_utf8(entry.reference.name).as_bytes());
+                .reference_names()
+                .iter()
+                .map(|&name| ast.get_utf8(name).as_bytes());
             symbols
                 .chain(references)
                 .filter(|name| name.starts_with(b"_default"))

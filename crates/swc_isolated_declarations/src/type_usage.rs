@@ -212,7 +212,7 @@ impl<'visit, 'ast> TypeUsageAnalyzer<'visit, 'ast> {
                 })
         });
         if private_name && let Some(source) = self.source {
-            let name = self.ast.get_utf8(reference.name);
+            let name = self.ast.get_utf8(semantic.reference_names()[id]);
             self.diagnostics.push((source, Diagnostic {
                 severity: Severity::Error,
                 message: format!("Type containing private name '{name}' can't be used with --isolatedDeclarations.").into(),

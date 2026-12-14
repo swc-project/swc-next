@@ -25,8 +25,8 @@ impl MultiPassTransformer<'_, '_> {
         for entry in semantic.iter_symbols() {
             uid.observe_wtf8(ast, interner, entry.symbol.name);
         }
-        for entry in semantic.iter_references() {
-            uid.observe_utf8(ast, interner, entry.reference.name);
+        for &name in semantic.reference_names() {
+            uid.observe_utf8(ast, interner, name);
         }
         for name in bindings.implicit_roots().into_iter().flatten() {
             uid.observe_str(interner, name);

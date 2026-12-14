@@ -870,11 +870,12 @@ impl Candidates {
                     }
                 }
                 NameResolution::Unresolved => {
-                    let name_len = reference.name.len() as usize;
+                    let ref_name = semantic.reference_names()[entry.id];
+                    let name_len = ref_name.len() as usize;
                     if !has_defines && !(3..=17).contains(&name_len) {
                         continue;
                     }
-                    let name = ast.get_utf8(reference.name);
+                    let name = ast.get_utf8(ref_name);
                     let first = name.as_bytes().first().copied().unwrap_or(0);
                     if !has_defines
                         && !first.is_ascii_uppercase()
@@ -939,12 +940,16 @@ impl Candidates {
                     }
                 }
                 NameResolution::Uncertain { .. } => {
-                    if find_arguments
-                        && reference.name.len() == 9
-                        && ast.get_utf8(reference.name) == "arguments"
-                    {
-                        has_own_arguments |=
-                            add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+                    if find_arguments {
+                        let ref_name = semantic.reference_names()[entry.id];
+                        if ref_name.len() == 9 && ast.get_utf8(ref_name) == "arguments" {
+                            has_own_arguments |= add_own_arguments(
+                                ast,
+                                &semantic,
+                                reference.scope,
+                                &mut own_arguments,
+                            );
+                        }
                     }
                     if !read_only {
                         let is_write = reference.flags.is_write();
@@ -1429,12 +1434,14 @@ impl Candidates {
             let mut has_pure_roots = false;
             for entry in semantic.iter_references() {
                 let reference = entry.reference;
-                let name = ast.get_utf8(reference.name);
-                if !reference.flags.is_read_only()
-                    || !options
-                        .pure_funcs
-                        .iter()
-                        .any(|callee| callee.split('.').next() == Some(name))
+                if !reference.flags.is_read_only() {
+                    continue;
+                }
+                let name = ast.get_utf8(semantic.reference_names()[entry.id]);
+                if !options
+                    .pure_funcs
+                    .iter()
+                    .any(|callee| callee.split('.').next() == Some(name))
                 {
                     continue;
                 }

@@ -3,7 +3,6 @@ use std::{
     str,
 };
 
-use memchr::memchr2;
 use rustc_hash::FxHashMap;
 use swc_next_simd::prelude::*;
 
@@ -190,7 +189,7 @@ pub(crate) struct MappingsBuffer {
 #[allow(dead_code)] // The single-source adapter only consumes part of a chunk.
 pub(crate) struct Chunk<'a> {
     pub(crate) buffer: MappingsBuffer,
-    pub(crate) quoted_names: Vec<&'a [u8]>,
+    pub(crate) quoted_names: Vec<&'a str>,
 
     // This end state is used to rewrite the start of a following source map
     // chunk so the delta-encoded VLQ numbers are preserved.
@@ -209,14 +208,6 @@ impl<'a> Chunk<'a> {
             quoted_names: names,
             ..
         } = self;
-        let names = names
-            .into_iter()
-            .map(|name| {
-                debug_assert!(str::from_utf8(name).is_ok());
-                // SAFETY: `names` originate from `&str` inside this crate.
-                unsafe { str::from_utf8_unchecked(name) }
-            })
-            .collect();
         debug_assert!(str::from_utf8(&mappings).is_ok());
         // SAFETY: `mappings` contains only ASCII VLQ characters, `,`, and `;`.
         let mappings = unsafe { String::from_utf8_unchecked(mappings) };
@@ -249,18 +240,61 @@ impl LineOffsetTables {
     ) -> (usize, i32, i32) {
         let starts = self.line_starts.as_slice();
         // `starts` ends with an `i32::MAX` sentinel, so `starts[line + 1]` is always valid.
-        let line = if has_prev_state
-            && let Some(&next_end) = starts.get(previous_line + 2)
-            && starts[previous_line + 1] <= original_loc
-            && original_loc < next_end
-        {
-            previous_line + 1
+        let num_lines = starts.len() - 1;
+        let line = if has_prev_state {
+            let next = previous_line + 1;
+            if next < num_lines && starts[next] <= original_loc {
+                if original_loc < starts[next + 1] {
+                    next
+                } else {
+                    Self::gallop_forward(starts, num_lines, next, original_loc)
+                }
+            } else if original_loc < starts[previous_line] {
+                Self::gallop_backward(starts, previous_line, original_loc)
+            } else {
+                previous_line
+            }
+        } else if original_loc < starts[1] {
+            0
         } else {
-            starts[..starts.len() - 1]
-                .partition_point(|&start| start <= original_loc)
-                .saturating_sub(1)
+            Self::gallop_forward(starts, num_lines, 0, original_loc)
         };
         (line, starts[line], starts[line + 1])
+    }
+
+    #[inline]
+    fn gallop_forward(starts: &[i32], num_lines: usize, base: usize, original_loc: i32) -> usize {
+        let mut lo = base + 1;
+        if lo >= num_lines {
+            return num_lines - 1;
+        }
+        let mut step = 1usize;
+        while step < num_lines - lo && starts[lo + step] <= original_loc {
+            lo += step;
+            step <<= 1;
+        }
+        let hi = lo.saturating_add(step).min(num_lines);
+        lo + starts[lo + 1..hi].partition_point(|&start| start <= original_loc)
+    }
+
+    #[cold]
+    fn gallop_backward(starts: &[i32], previous_line: usize, original_loc: i32) -> usize {
+        if previous_line == 0 {
+            return 0;
+        }
+        let mut hi = previous_line - 1;
+        if starts[hi] <= original_loc {
+            return hi;
+        }
+        let mut step = 1usize;
+        while step < hi && starts[hi - step] > original_loc {
+            hi -= step;
+            step <<= 1;
+        }
+        let lo = hi.saturating_sub(step);
+        lo + starts[lo..hi]
+            .partition_point(|&start| start <= original_loc)
+            .saturating_sub(1)
     }
 
     #[cold]
@@ -274,80 +308,144 @@ impl LineOffsetTables {
     }
 }
 
+#[inline(always)]
+fn mask4_to_bitmask(m0: mask8x16, m1: mask8x16, m2: mask8x16, m3: mask8x16) -> u64 {
+    let lanes = [
+        m0.to_simd().to_array(),
+        m1.to_simd().to_array(),
+        m2.to_simd().to_array(),
+        m3.to_simd().to_array(),
+    ];
+    // SAFETY: Each `mask8x16` contains only 0 or -1 lanes, and `lanes.as_flattened()` has length 64.
+    unsafe { mask8x64::from_simd_unchecked(Simd::from_slice(lanes.as_flattened())) }.to_bitmask()
+}
+
 pub(crate) fn generate_line_offset_tables(contents: &[u8]) -> LineOffsetTables {
-    if contents.is_ascii() {
-        return generate_line_offset_tables_ascii(contents);
-    }
-    generate_line_offset_tables_unicode(contents)
-}
-
-fn generate_line_offset_tables_ascii(contents: &[u8]) -> LineOffsetTables {
     let mut line_starts = Vec::with_capacity((contents.len() >> 5).max(16));
-    let mut line_start = 0usize;
-    let mut index = 0usize;
-    while let Some(pos) = memchr2(b'\n', b'\r', &contents[index..]) {
-        let nl = index + pos;
-        line_starts.push(line_start as i32);
-        index = nl + 1;
-        if contents[nl] == b'\r' && contents.get(index) == Some(&b'\n') {
-            index += 1;
-        }
-        line_start = index;
-    }
-    line_starts.push(line_start as i32);
-    line_starts.push(i32::MAX);
-    LineOffsetTables {
-        line_starts,
-        non_ascii: FxHashMap::default(),
-    }
-}
-
-#[cold]
-fn generate_line_offset_tables_unicode(contents: &[u8]) -> LineOffsetTables {
-    let mut line_starts = Vec::with_capacity((contents.len() >> 5).max(16));
+    line_starts.push(0);
     let mut non_ascii = FxHashMap::default();
-    let mut line_byte_offset = 0usize;
-    let mut index = 0usize;
-    let len = contents.len();
 
-    while index < len {
-        let next_nl = memchr2(b'\n', b'\r', &contents[index..]).map(|pos| index + pos);
-        let seg_end = next_nl.unwrap_or(len);
-        let seg = &contents[line_byte_offset..seg_end];
-        if seg.is_ascii() {
-            if let Some(nl) = next_nl {
-                line_starts.push(line_byte_offset as i32);
-                index = nl + 1;
-                if contents[nl] == b'\r' && contents.get(index) == Some(&b'\n') {
-                    index += 1;
-                }
-                line_byte_offset = index;
-            } else {
-                break;
-            }
-        } else {
-            let first_non_ascii = seg.iter().position(|&b| b >= 0x80).unwrap();
-            if let Some(next_start) = scan_non_ascii_line(
+    let len = contents.len();
+    let mut index = 0usize;
+    let lf = u8x16::splat(b'\n');
+    let cr = u8x16::splat(b'\r');
+    let ascii_max = u8x16::splat(0x7f);
+
+    while let Some(block) = contents[index..].first_chunk::<64>() {
+        let (chunks, _) = block.as_chunks::<16>();
+        let v0 = u8x16::from_array(chunks[0]);
+        let v1 = u8x16::from_array(chunks[1]);
+        let v2 = u8x16::from_array(chunks[2]);
+        let v3 = u8x16::from_array(chunks[3]);
+
+        if ((v0 | v1) | (v2 | v3)).simd_gt(ascii_max).any() {
+            index = scan_unicode_region(
                 contents,
-                line_byte_offset,
-                line_byte_offset + first_non_ascii,
+                index,
+                index + 64,
                 &mut line_starts,
                 &mut non_ascii,
-            ) {
-                index = next_start;
-                line_byte_offset = index;
-            } else {
-                break;
+            );
+            continue;
+        }
+
+        let lf0 = v0.simd_eq(lf);
+        let lf1 = v1.simd_eq(lf);
+        let lf2 = v2.simd_eq(lf);
+        let lf3 = v3.simd_eq(lf);
+
+        let cr0 = v0.simd_eq(cr);
+        let cr1 = v1.simd_eq(cr);
+        let cr2 = v2.simd_eq(cr);
+        let cr3 = v3.simd_eq(cr);
+
+        if ((cr0 | cr1) | (cr2 | cr3)).any() {
+            let mut mask = mask4_to_bitmask(lf0 | cr0, lf1 | cr1, lf2 | cr2, lf3 | cr3);
+            line_starts.reserve(64);
+            let mut out_len = line_starts.len();
+            let ptr = line_starts.as_mut_ptr();
+            while mask != 0 {
+                let tz = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let nl = index + tz;
+                if contents[nl] != b'\r' || contents.get(nl + 1) != Some(&b'\n') {
+                    // SAFETY: `reserve(64)` guarantees space for up to 64 entries.
+                    unsafe {
+                        ptr.add(out_len).write((nl + 1) as i32);
+                    }
+                    out_len += 1;
+                }
+            }
+            // SAFETY: All elements up to `out_len` are initialized.
+            unsafe {
+                line_starts.set_len(out_len);
+            }
+        } else {
+            let mut mask = mask4_to_bitmask(lf0, lf1, lf2, lf3);
+            if mask != 0 {
+                line_starts.reserve(64);
+                let mut out_len = line_starts.len();
+                let ptr = line_starts.as_mut_ptr();
+                while mask != 0 {
+                    let tz = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    // SAFETY: `reserve(64)` guarantees space for up to 64 entries.
+                    unsafe {
+                        ptr.add(out_len).write((index + tz + 1) as i32);
+                    }
+                    out_len += 1;
+                }
+                // SAFETY: All elements up to `out_len` are initialized.
+                unsafe {
+                    line_starts.set_len(out_len);
+                }
             }
         }
+
+        index += 64;
     }
 
-    line_starts.push(line_byte_offset as i32);
+    if index < len {
+        scan_unicode_region(contents, index, len, &mut line_starts, &mut non_ascii);
+    }
+
     line_starts.push(i32::MAX);
     LineOffsetTables {
         line_starts,
         non_ascii,
     }
+}
+
+#[cold]
+fn scan_unicode_region(
+    contents: &[u8],
+    mut index: usize,
+    end: usize,
+    line_starts: &mut Vec<i32>,
+    non_ascii: &mut FxHashMap<u32, NonAsciiLine>,
+) -> usize {
+    while index < end {
+        let b = contents[index];
+        if b == b'\n' {
+            index += 1;
+            line_starts.push(index as i32);
+        } else if b == b'\r' {
+            index += 1;
+            if contents.get(index) == Some(&b'\n') {
+                index += 1;
+            }
+            line_starts.push(index as i32);
+        } else if b >= 0x80 {
+            let line_byte_offset = *line_starts.last().unwrap() as usize;
+            match scan_non_ascii_line(contents, line_byte_offset, index, line_starts, non_ascii) {
+                Some(next_start) => index = next_start,
+                None => return contents.len(),
+            }
+        } else {
+            index += 1;
+        }
+    }
+    index
 }
 
 #[cold]
@@ -380,8 +478,8 @@ fn scan_non_ascii_line(
                     continue;
                 }
                 columns.extend(std::iter::repeat_n(column, width - 1));
-                let line_idx = line_starts.len() as u32;
-                line_starts.push(line_byte_offset as i32);
+                let line_idx = (line_starts.len() - 1) as u32;
+                line_starts.push((index + width) as i32);
                 non_ascii.insert(
                     line_idx,
                     NonAsciiLine {
@@ -402,7 +500,7 @@ fn scan_non_ascii_line(
         columns.push(column);
         column_byte_offset += 1;
     }
-    let line_idx = line_starts.len() as u32;
+    let line_idx = (line_starts.len() - 1) as u32;
     non_ascii.insert(
         line_idx,
         NonAsciiLine {
@@ -419,7 +517,32 @@ struct NameKey<'a>(&'a [u8]);
 impl Hash for NameKey<'_> {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.hash(state);
+        let bytes = self.0;
+        let len = bytes.len();
+        if len <= 16 {
+            if len >= 9 {
+                let a0 = u64::from_ne_bytes(bytes[..8].try_into().unwrap());
+                let a1 = u64::from_ne_bytes(bytes[len - 8..].try_into().unwrap());
+                let mixed = ((a0 ^ 0x243f_6a88_85a3_08d3) as u128)
+                    .wrapping_mul((a1 ^ 0x1319_8a2e_0370_7344) as u128);
+                state.write_u64((mixed as u64) ^ ((mixed >> 64) as u64) ^ (len as u64));
+            } else if len >= 4 {
+                let a0 = u32::from_ne_bytes(bytes[..4].try_into().unwrap()) as u64;
+                let a1 = u32::from_ne_bytes(bytes[len - 4..].try_into().unwrap()) as u64;
+                state.write_u64(a0 | ((len as u64) << 32));
+                state.write_u64(a1);
+            } else if len > 0 {
+                let v = (bytes[0] as u64)
+                    | ((bytes[len >> 1] as u64) << 8)
+                    | ((bytes[len - 1] as u64) << 16)
+                    | ((len as u64) << 24);
+                state.write_u64(v);
+            } else {
+                state.write_u64(0);
+            }
+        } else {
+            state.write(bytes);
+        }
     }
 }
 
@@ -463,10 +586,10 @@ impl Eq for NameKey<'_> {}
 
 pub(crate) struct ChunkBuilder<'a> {
     source_map: Vec<u8>,
-    quoted_names: Vec<&'a [u8]>,
+    quoted_names: Vec<&'a str>,
     names_map: FxHashMap<NameKey<'a>, u32>,
     line_offset_tables: LineOffsetTables,
-    prev_original_name: &'a [u8],
+    prev_original_name: &'a str,
     prev_state: SourceMapState,
     prev_line_start: i32,
     prev_line_end: i32,
@@ -490,7 +613,7 @@ pub(crate) fn make_chunk_builder<'a>(
         quoted_names: Vec::with_capacity(est_names),
         names_map: FxHashMap::with_capacity_and_hasher(est_names, Default::default()),
         line_offset_tables,
-        prev_original_name: &[],
+        prev_original_name: "",
         prev_state: SourceMapState::default(),
         prev_line_start: 0,
         prev_line_end: 0,
@@ -508,34 +631,44 @@ pub(crate) fn make_chunk_builder<'a>(
 impl<'a> ChunkBuilder<'a> {
     #[inline]
     pub(crate) fn add_source_mapping(&mut self, original_loc: u32, output: &[u8]) {
-        self.add_source_mapping_inner::<false>(original_loc, &[], output);
+        self.add_source_mapping_inner::<false>(original_loc, "", output);
     }
 
     #[inline]
     pub(crate) fn add_source_mapping_for_name(
         &mut self,
         original_loc: u32,
-        original_name: &'a [u8],
+        original_name: &'a str,
         output: &[u8],
     ) {
         if original_name.is_empty() {
-            self.add_source_mapping_inner::<false>(original_loc, &[], output);
+            self.add_source_mapping_inner::<false>(original_loc, "", output);
         } else {
             self.add_source_mapping_inner::<true>(original_loc, original_name, output);
         }
     }
 
+    #[cold]
+    #[inline(never)]
+    fn insert_name(&mut self, original_name: &'a str) -> i32 {
+        let index = self.quoted_names.len() as u32;
+        self.quoted_names.push(original_name);
+        self.names_map
+            .insert(NameKey(original_name.as_bytes()), index);
+        index as i32
+    }
+
     fn add_source_mapping_inner<const HAS_NAME: bool>(
         &mut self,
         original_loc: u32,
-        original_name: &'a [u8],
+        original_name: &'a str,
         output: &[u8],
     ) {
         if self.prev_original_loc == original_loc
             && self.has_prev_state
             && (self.prev_generated_len == output.len()
                 || if HAS_NAME {
-                    NameKey(self.prev_original_name) == NameKey(original_name)
+                    NameKey(self.prev_original_name.as_bytes()) == NameKey(original_name.as_bytes())
                 } else {
                     self.prev_original_name.is_empty()
                 })
@@ -589,14 +722,12 @@ impl<'a> ChunkBuilder<'a> {
         self.has_prev_state = true;
 
         let orig_name_delta = if HAS_NAME {
-            let name_index = *self
-                .names_map
-                .entry(NameKey(original_name))
-                .or_insert_with(|| {
-                    let index = self.quoted_names.len() as u32;
-                    self.quoted_names.push(original_name);
-                    index
-                }) as i32;
+            let name_index =
+                if let Some(&index) = self.names_map.get(&NameKey(original_name.as_bytes())) {
+                    index as i32
+                } else {
+                    self.insert_name(original_name)
+                };
             let delta = name_index - self.prev_state.original_name;
             self.prev_state.original_name = name_index;
             delta
@@ -627,7 +758,7 @@ impl<'a> ChunkBuilder<'a> {
             ptr = ptr.add(usize::from(self.has_mapping_on_line));
             self.has_mapping_on_line = true;
 
-            ptr = encode_vlq_ptr(ptr, gen_col_delta);
+            ptr = encode_vlq_ptr::<false>(ptr, gen_col_delta);
 
             // `source_index` is always 0 within a single-source chunk, so `source_delta == 0`.
             if original_line_delta == 0 {
@@ -636,17 +767,17 @@ impl<'a> ChunkBuilder<'a> {
             } else {
                 ptr.write(b'A');
                 ptr = ptr.add(1);
-                ptr = encode_vlq_ptr(ptr, original_line_delta);
+                ptr = encode_vlq_ptr::<false>(ptr, original_line_delta);
             }
 
-            ptr = encode_vlq_ptr(ptr, orig_col_delta);
+            ptr = encode_vlq_ptr::<false>(ptr, orig_col_delta);
 
             if HAS_NAME {
                 if self.first_name_offset.is_none() {
                     self.first_name_offset =
                         Some((orig_len + ptr.offset_from(base) as usize) as u32);
                 }
-                ptr = encode_vlq_ptr(ptr, orig_name_delta);
+                ptr = encode_vlq_ptr::<true>(ptr, orig_name_delta);
             }
 
             self.source_map
@@ -765,7 +896,7 @@ fn reserve_mapping_capacity(buf: &mut Vec<u8>) {
 /// # Safety
 /// `ptr` must have at least 7 writable bytes available.
 #[inline(always)]
-unsafe fn encode_vlq_ptr(ptr: *mut u8, value: i32) -> *mut u8 {
+unsafe fn encode_vlq_ptr<const FAST_3BYTE: bool>(ptr: *mut u8, value: i32) -> *mut u8 {
     let vlq = (u64::from(value.unsigned_abs()) << 1) | u64::from((value as u32) >> 31);
 
     unsafe {
@@ -773,6 +904,14 @@ unsafe fn encode_vlq_ptr(ptr: *mut u8, value: i32) -> *mut u8 {
             ptr.cast::<[u8; 2]>()
                 .write(*VLQ_2BYTE.get_unchecked(vlq as usize));
             return ptr.add(1 + usize::from(vlq >= 32));
+        }
+        if FAST_3BYTE && vlq < 32768 {
+            ptr.write(*BASE64.get_unchecked((vlq & 31) as usize | 32));
+            ptr.add(1)
+                .write(*BASE64.get_unchecked(((vlq >> 5) & 31) as usize | 32));
+            ptr.add(2)
+                .write(*BASE64.get_unchecked((vlq >> 10) as usize));
+            return ptr.add(3);
         }
 
         encode_vlq_ptr_slow(ptr, vlq)
@@ -802,9 +941,37 @@ unsafe fn encode_vlq_ptr_slow(mut ptr: *mut u8, mut vlq: u64) -> *mut u8 {
 
 #[cfg(test)]
 mod tests {
+    use std::hash::BuildHasher;
+
+    use rustc_hash::FxBuildHasher;
+
     use super::*;
 
-    fn encode_vlq_ref(value: i32) -> Vec<u8> {
+    fn reference_line_starts(contents: &[u8]) -> Vec<i32> {
+        let mut starts = vec![0i32];
+        let mut i = 0;
+        while i < contents.len() {
+            let (cp, width) = next_code_point(contents, i);
+            match cp {
+                0x0d => {
+                    i += width;
+                    if contents.get(i) == Some(&b'\n') {
+                        i += 1;
+                    }
+                    starts.push(i as i32);
+                }
+                0x0a | 0x2028 | 0x2029 => {
+                    i += width;
+                    starts.push(i as i32);
+                }
+                _ => i += width,
+            }
+        }
+        starts.push(i32::MAX);
+        starts
+    }
+
+    fn reference_vlq(value: i32) -> Vec<u8> {
         let mut vlq = if value < 0 {
             ((-(value as i64)) << 1 | 1) as u64
         } else {
@@ -824,68 +991,266 @@ mod tests {
         }
     }
 
-    fn encode_vlq(value: i32) -> Vec<u8> {
+    fn encode_vlq<const FAST_3BYTE: bool>(value: i32) -> Vec<u8> {
         let mut buf = [0u8; 7];
         // SAFETY: `buf` has 7 writable bytes.
         let len = unsafe {
             let start = buf.as_mut_ptr();
-            let end = encode_vlq_ptr(start, value);
+            let end = encode_vlq_ptr::<FAST_3BYTE>(start, value);
             end.offset_from(start) as usize
         };
         buf[..len].to_vec()
     }
 
     #[test]
-    fn encode_vlq_matches_spec() {
-        for value in -1024..=1024 {
-            assert_eq!(encode_vlq(value), encode_vlq_ref(value));
+    fn line_offset_tables_boundaries() {
+        let line_starts = |src: &str| generate_line_offset_tables(src.as_bytes()).line_starts;
+
+        assert_eq!(line_starts(""), reference_line_starts(b""));
+
+        assert_eq!(line_starts("\n"), reference_line_starts(b"\n"));
+
+        assert_eq!(line_starts("\r"), reference_line_starts(b"\r"));
+
+        assert_eq!(line_starts("\r\n"), reference_line_starts(b"\r\n"));
+
+        assert_eq!(
+            line_starts("a\r\nb\rc\nd\n"),
+            reference_line_starts(b"a\r\nb\rc\nd\n")
+        );
+
+        assert_eq!(
+            line_starts("é\né"),
+            reference_line_starts("é\né".as_bytes())
+        );
+
+        assert_eq!(
+            line_starts("é\r\na"),
+            reference_line_starts("é\r\na".as_bytes())
+        );
+
+        assert_eq!(
+            line_starts("abc\u{2028}def\u{2029}ghi"),
+            reference_line_starts("abc\u{2028}def\u{2029}ghi".as_bytes())
+        );
+
+        let crlf_at_63 = format!("{}\r\n{}é\r\nend", "a".repeat(63), "b".repeat(10));
+        assert_eq!(
+            line_starts(&crlf_at_63),
+            reference_line_starts(crlf_at_63.as_bytes())
+        );
+
+        let unicode_at_63 = format!("{}é{}\n{}", "a".repeat(63), "c".repeat(70), "d".repeat(64));
+        assert_eq!(
+            line_starts(&unicode_at_63),
+            reference_line_starts(unicode_at_63.as_bytes())
+        );
+
+        let sep_lines = format!(
+            "{}\u{2028}mid\u{2029}🍕{}\r\r\nlast",
+            "x".repeat(62),
+            "y".repeat(65)
+        );
+        assert_eq!(
+            line_starts(&sep_lines),
+            reference_line_starts(sep_lines.as_bytes())
+        );
+
+        let trailing_cr_64 = format!("{}\r", "z".repeat(63));
+        assert_eq!(
+            line_starts(&trailing_cr_64),
+            reference_line_starts(trailing_cr_64.as_bytes())
+        );
+
+        let tables = generate_line_offset_tables("a🍕b\nc".as_bytes());
+        assert_eq!(tables.non_ascii_column(0, 0), 0);
+        assert_eq!(tables.non_ascii_column(0, 1), 1);
+        assert_eq!(tables.non_ascii_column(0, 5), 3);
+    }
+
+    #[test]
+    fn find_line_galloping() {
+        let mut src = String::new();
+        for i in 0..200 {
+            src.push_str(&format!("line {i:03}\n"));
+        }
+        let tables = generate_line_offset_tables(src.as_bytes());
+        let starts = &tables.line_starts;
+        let num_lines = starts.len() - 1;
+        let expected = |loc: i32| {
+            let line = starts[..num_lines]
+                .partition_point(|&s| s <= loc)
+                .saturating_sub(1);
+            (line, starts[line], starts[line + 1])
+        };
+
+        let states = [
+            (0usize, false),
+            (0, true),
+            (1, true),
+            (2, true),
+            (10, true),
+            (64, true),
+            (198, true),
+            (num_lines - 1, true),
+        ];
+        for (prev, has_prev) in states {
+            assert_eq!(tables.find_line(-1, prev, has_prev), expected(-1));
+
+            assert_eq!(tables.find_line(0, prev, has_prev), expected(0));
+
+            assert_eq!(tables.find_line(5, prev, has_prev), expected(5));
+
+            assert_eq!(
+                tables.find_line(starts[1], prev, has_prev),
+                expected(starts[1])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[2], prev, has_prev),
+                expected(starts[2])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[3], prev, has_prev),
+                expected(starts[3])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[4], prev, has_prev),
+                expected(starts[4])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[5] + 2, prev, has_prev),
+                expected(starts[5] + 2)
+            );
+
+            assert_eq!(
+                tables.find_line(starts[17], prev, has_prev),
+                expected(starts[17])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[64] + 3, prev, has_prev),
+                expected(starts[64] + 3)
+            );
+
+            assert_eq!(
+                tables.find_line(starts[199], prev, has_prev),
+                expected(starts[199])
+            );
+
+            assert_eq!(
+                tables.find_line(starts[num_lines - 1], prev, has_prev),
+                expected(starts[num_lines - 1])
+            );
+
+            assert_eq!(
+                tables.find_line(i32::MAX, prev, has_prev),
+                expected(i32::MAX)
+            );
         }
 
-        assert_eq!(encode_vlq(0), b"A");
+        let single = generate_line_offset_tables(b"hello");
+        assert_eq!(single.find_line(-1, 0, false), (0, 0, i32::MAX));
+        assert_eq!(single.find_line(3, 0, true), (0, 0, i32::MAX));
+        assert_eq!(single.find_line(i32::MAX, 0, true), (0, 0, i32::MAX));
+    }
 
-        assert_eq!(encode_vlq(1), b"C");
+    #[test]
+    fn vlq_encoding_edges() {
+        for fast_3byte in [false, true] {
+            let encode = |v| {
+                if fast_3byte {
+                    encode_vlq::<true>(v)
+                } else {
+                    encode_vlq::<false>(v)
+                }
+            };
 
-        assert_eq!(encode_vlq(-1), b"D");
+            for value in -1024..=1024 {
+                assert_eq!(encode(value), reference_vlq(value));
+            }
 
-        assert_eq!(encode_vlq(15), b"e");
+            assert_eq!(encode(0), b"A");
 
-        assert_eq!(encode_vlq(-15), b"f");
+            assert_eq!(encode(1), b"C");
 
-        assert_eq!(encode_vlq(16), b"gB");
+            assert_eq!(encode(-1), b"D");
 
-        assert_eq!(encode_vlq(-16), b"hB");
+            assert_eq!(encode(15), b"e");
 
-        assert_eq!(encode_vlq(511), b"+f");
+            assert_eq!(encode(-15), b"f");
 
-        assert_eq!(encode_vlq(-511), b"/f");
+            assert_eq!(encode(16), b"gB");
 
-        assert_eq!(encode_vlq(512), b"ggB");
+            assert_eq!(encode(-16), b"hB");
 
-        assert_eq!(encode_vlq(-512), b"hgB");
+            assert_eq!(encode(511), b"+f");
 
-        assert_eq!(encode_vlq(16383), b"+/f");
+            assert_eq!(encode(-511), b"/f");
 
-        assert_eq!(encode_vlq(-16383), b"//f");
+            assert_eq!(encode(512), b"ggB");
 
-        assert_eq!(encode_vlq(16384), b"gggB");
+            assert_eq!(encode(-512), b"hgB");
 
-        assert_eq!(encode_vlq(-16384), b"hggB");
+            assert_eq!(encode(16383), b"+/f");
 
-        assert_eq!(encode_vlq(524_287), encode_vlq_ref(524_287));
+            assert_eq!(encode(-16383), b"//f");
 
-        assert_eq!(encode_vlq(-524_287), encode_vlq_ref(-524_287));
+            assert_eq!(encode(16384), b"gggB");
 
-        assert_eq!(encode_vlq(524_288), encode_vlq_ref(524_288));
+            assert_eq!(encode(-16384), b"hggB");
 
-        assert_eq!(encode_vlq(-524_288), encode_vlq_ref(-524_288));
+            assert_eq!(encode(524_287), reference_vlq(524_287));
 
-        assert_eq!(encode_vlq(i32::MAX - 1), encode_vlq_ref(i32::MAX - 1));
+            assert_eq!(encode(-524_287), reference_vlq(-524_287));
 
-        assert_eq!(encode_vlq(i32::MIN + 1), encode_vlq_ref(i32::MIN + 1));
+            assert_eq!(encode(524_288), reference_vlq(524_288));
 
-        assert_eq!(encode_vlq(i32::MAX), b"+/////D");
+            assert_eq!(encode(-524_288), reference_vlq(-524_288));
 
-        assert_eq!(encode_vlq(i32::MIN), b"hgggggE");
+            assert_eq!(encode(1_000_000), reference_vlq(1_000_000));
+
+            assert_eq!(encode(-1_000_000), reference_vlq(-1_000_000));
+
+            assert_eq!(encode(i32::MAX - 1), reference_vlq(i32::MAX - 1));
+
+            assert_eq!(encode(i32::MIN + 1), reference_vlq(i32::MIN + 1));
+
+            assert_eq!(encode(i32::MAX), b"+/////D");
+
+            assert_eq!(encode(i32::MIN), b"hgggggE");
+        }
+    }
+
+    #[test]
+    fn name_key_and_builder_edges() {
+        let hasher = FxBuildHasher;
+        let samples: Vec<String> = (0..=24).map(|len| "a".repeat(len)).collect();
+        for s in &samples {
+            let k1 = NameKey(s.as_bytes());
+            let owned = s.clone();
+            let k2 = NameKey(owned.as_bytes());
+            assert!(k1 == k2);
+            assert_eq!(hasher.hash_one(k1), hasher.hash_one(k2));
+        }
+
+        let src = "line0\nline1\nline2\nline3\n";
+        let tables = generate_line_offset_tables(src.as_bytes());
+        let mut builder = make_chunk_builder(tables, src.len());
+        let mut out = Vec::new();
+        builder.add_source_mapping_for_name(12, "", &out);
+        out.extend_from_slice(b"foo");
+        builder.add_source_mapping_for_name(18, "foo", &out);
+        out.extend_from_slice(b"\n");
+        builder.add_source_mapping_for_name(0, "bar", &out);
+        out.extend_from_slice(b"bar");
+        builder.add_source_mapping_for_name(6, "foo", &out);
+        let map = builder.generate_chunk(&out).finalize("test.js".to_owned());
+        assert_eq!(map.names, vec!["foo", "bar"]);
+        assert_eq!(map.mappings, "AAEA,GACAA;AAHAC,GACAD");
     }
 
     #[test]
@@ -899,11 +1264,11 @@ mod tests {
         // Duplicate at same output length is skipped.
         builder.add_source_mapping(0, &output);
         output.extend_from_slice(b"let ");
-        builder.add_source_mapping_for_name(4, b"a", &output);
+        builder.add_source_mapping_for_name(4, "a", &output);
         output.extend_from_slice(b"a = 1;\n");
         builder.add_source_mapping(11, &output);
         output.extend_from_slice(b"let ");
-        builder.add_source_mapping_for_name(15, b"b", &output);
+        builder.add_source_mapping_for_name(15, "b", &output);
         output.extend_from_slice(b"b = 2;\n");
 
         let map = builder.generate_chunk(&output).finalize("test.js".into());
