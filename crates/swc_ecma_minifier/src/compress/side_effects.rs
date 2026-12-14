@@ -81,7 +81,7 @@ impl Compressor {
             | ExprData::Function(_)
             | ExprData::ArrowFunctionExpression(_) => Some(None),
             ExprData::IdentifierReference(_) => {
-                Some((!self.candidates.pure_reads.contains(expr.node_id())).then_some(expr))
+                Some((!self.candidates.flags.is_pure_read(expr.node_id())).then_some(expr))
             }
             _ => None,
         }
@@ -299,7 +299,7 @@ impl Compressor {
             | ExprData::Function(_)
             | ExprData::ArrowFunctionExpression(_) => {}
             ExprData::IdentifierReference(_) => {
-                if !self.candidates.pure_reads.contains(expr.node_id()) {
+                if !self.candidates.flags.is_pure_read(expr.node_id()) {
                     effects.push(expr);
                 }
             }
@@ -338,7 +338,7 @@ impl Compressor {
                         ) =>
                     {
                         let id = value::skip_parentheses(ast, argument).node_id();
-                        if !self.candidates.pure_reads.contains(id) {
+                        if !self.candidates.flags.is_pure_read(id) {
                             effects.push(expr);
                         }
                     }

@@ -239,9 +239,7 @@ impl Compressor {
         Branches {
             booleans: self.options.booleans,
             sequences: self.options.sequences,
-            local_references: &self.candidates.local_references,
-            stable_bases: &self.candidates.stable_bases,
-            two_use_functions: &self.candidates.two_use_functions,
+            flags: &self.candidates.flags,
             this_stable: self.this_stable(),
             removed_reads: &self.removed_reads,
             single_writes: &self.candidates.collapse.single_writes,
@@ -838,8 +836,8 @@ fn factor_member(
                 Some(None)
             }
             (ExprData::IdentifierReference(_), ExprData::IdentifierReference(_))
-                if branches.stable_bases.contains(left_obj.node_id())
-                    && same_read(ast, branches.local_references, left_obj, right_obj) =>
+                if branches.flags.is_stable_base(left_obj.node_id())
+                    && same_read(ast, branches.flags, left_obj, right_obj) =>
             {
                 Some(Some(right_obj.node_id()))
             }
@@ -913,7 +911,7 @@ fn is_reorder_safe_before_test(ast: &Ast<'_>, branches: &Branches<'_>, expr: Exp
     }
     match data {
         ExprData::ThisExpression(_) => branches.this_stable,
-        ExprData::IdentifierReference(_) => branches.stable_bases.contains(expr.node_id()),
+        ExprData::IdentifierReference(_) => branches.flags.is_stable_base(expr.node_id()),
         _ => false,
     }
 }
@@ -976,10 +974,11 @@ fn factor_call(
     let (right_callee, right_callee_data) = skip_parentheses_data(ast, right.callee(ast));
     match (left_callee_data, right_callee_data) {
         (ExprData::IdentifierReference(ident), ExprData::IdentifierReference(_))
-            if branches.stable_bases.contains(left_callee.node_id())
-                && !branches.two_use_functions.contains(left_callee.node_id())
+            if branches
+                .flags
+                .is_stable_base_non_two_use(left_callee.node_id())
                 && ast.get_utf8(ident.name(ast)) != "eval"
-                && same_read(ast, branches.local_references, left_callee, right_callee) =>
+                && same_read(ast, branches.flags, left_callee, right_callee) =>
         {
             let left_args = left.arguments(ast);
             let right_args = right.arguments(ast);
@@ -993,12 +992,7 @@ fn factor_call(
                         && let ArgumentData::Expr(arg) =
                             ast.argument_data(ast.get_node_in_sub_range(r_id))
                     {
-                        equiv::record_removed_expr_reads(
-                            ast,
-                            arg,
-                            branches.local_references,
-                            &mut removed,
-                        );
+                        equiv::record_removed_expr_reads(ast, arg, branches.flags, &mut removed);
                     }
                 }
             }
@@ -1060,12 +1054,7 @@ fn factor_call(
                     if let ArgumentData::Expr(arg) =
                         ast.argument_data(ast.get_node_in_sub_range(r_id))
                     {
-                        equiv::record_removed_expr_reads(
-                            ast,
-                            arg,
-                            branches.local_references,
-                            &mut removed,
-                        );
+                        equiv::record_removed_expr_reads(ast, arg, branches.flags, &mut removed);
                     }
                 }
             }
@@ -1094,9 +1083,10 @@ fn factor_new(
     }
     let left_callee = skip_parentheses(ast, left.callee(ast));
     let right_callee = skip_parentheses(ast, right.callee(ast));
-    if !branches.stable_bases.contains(left_callee.node_id())
-        || branches.two_use_functions.contains(left_callee.node_id())
-        || !same_read(ast, branches.local_references, left_callee, right_callee)
+    if !branches
+        .flags
+        .is_stable_base_non_two_use(left_callee.node_id())
+        || !same_read(ast, branches.flags, left_callee, right_callee)
     {
         return None;
     }
@@ -1110,7 +1100,7 @@ fn factor_new(
             if i != diff_idx
                 && let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(r_id))
             {
-                equiv::record_removed_expr_reads(ast, arg, branches.local_references, &mut removed);
+                equiv::record_removed_expr_reads(ast, arg, branches.flags, &mut removed);
             }
         }
     }
@@ -1188,7 +1178,7 @@ fn factor_trailing_effect(
     {
         let mut removed = branches.removed_reads.borrow_mut();
         for &expr in dropped_tail {
-            equiv::record_removed_expr_reads(ast, expr, branches.local_references, &mut removed);
+            equiv::record_removed_expr_reads(ast, expr, branches.flags, &mut removed);
         }
     }
 
@@ -1340,7 +1330,7 @@ fn stable_member_base<'a>(
     match data {
         ExprData::ThisExpression(_) if branches.this_stable => Some((StableBase::This, None)),
         ExprData::IdentifierReference(reference)
-            if branches.stable_bases.contains(reference.node_id()) =>
+            if branches.flags.is_stable_base(reference.node_id()) =>
         {
             Some((
                 StableBase::Ident(ast.get_utf8(reference.name(ast))),
@@ -1383,7 +1373,7 @@ fn is_effect_free_test(ast: &Ast<'_>, branches: &Branches<'_>, expr: Expr, depth
     }
     match data {
         ExprData::ThisExpression(_) => branches.this_stable,
-        ExprData::IdentifierReference(_) => branches.local_references.contains(expr.node_id()),
+        ExprData::IdentifierReference(_) => branches.flags.is_local_ref(expr.node_id()),
         ExprData::UnaryExpression(unary) => match unary.operator(ast) {
             UnaryOperator::LogicalNot | UnaryOperator::Typeof | UnaryOperator::Void => {
                 is_effect_free_test(ast, branches, unary.argument(ast), depth + 1)
@@ -1437,8 +1427,8 @@ fn assigned_target<'a>(
     };
     let node = reference.node_id();
     branches
-        .local_references
-        .contains(node)
+        .flags
+        .is_local_ref(node)
         .then(|| (ast.get_utf8(reference.name(ast)), node))
 }
 

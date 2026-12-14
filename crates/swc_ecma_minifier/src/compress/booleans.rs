@@ -30,6 +30,7 @@ use super::{
     types::{PrimitiveType, primitive_type},
     value::{Value, skip_parentheses, skip_parentheses_data},
 };
+use crate::node_flags::NodeFlags;
 
 /// Context and position flags passed through `Compressor::traverse_expr`,
 /// `collapse_vars`, and `iife::Substitute`.
@@ -278,15 +279,9 @@ pub(super) struct Branches<'a> {
     pub(super) booleans: bool,
     /// Factor common trailing effects out of conditional branches.
     pub(super) sequences: bool,
-    /// References to local bindings. A read may be removed after a read of
-    /// the same binding; see `read_branch`.
-    pub(super) local_references: &'a IdSet<NodeId>,
-    /// Local identifier references whose value is initialized and never
-    /// reassigned, safe to evaluate before a conditional test.
-    pub(super) stable_bases: &'a IdSet<NodeId>,
-    /// References to movable local functions that have exactly two live uses,
-    /// so dropping one call would trigger `reduce_funcs` only on a second pass.
-    pub(super) two_use_functions: &'a IdSet<NodeId>,
+    /// Packed per-node analysis flags (`local_references`, `stable_bases`,
+    /// `two_use_functions`).
+    pub(super) flags: &'a NodeFlags,
     /// Whether `this` is initialized in the current function (false inside a
     /// derived class constructor and arrows nested in it).
     pub(super) this_stable: bool,
@@ -406,7 +401,7 @@ fn read_branch(
             && same_ident_name(ast, rhs_ident, alt_ident)
         {
             let dropped = rhs.node_id();
-            if branches.local_references.contains(dropped) {
+            if branches.flags.is_local_ref(dropped) {
                 branches.removed_reads.borrow_mut().push(dropped);
             }
             let left = logical.left(ast);
@@ -430,18 +425,18 @@ fn read_branch(
     let ExprData::IdentifierReference(test_ident) = test_data else {
         return None;
     };
-    let local_references = branches.local_references;
-    if !local_references.contains(test_inner.node_id()) {
+    let flags = branches.flags;
+    if !flags.is_local_ref(test_inner.node_id()) {
         return None;
     }
     let (operator, other, removed) = if let Some(cons_ident) = cons_ident
         && same_ident_name(ast, test_ident, cons_ident)
-        && local_references.contains(cons_inner.node_id())
+        && flags.is_local_ref(cons_inner.node_id())
     {
         (LogicalOperator::Or, alternate, cons_inner.node_id())
     } else if let Some(alt_ident) = alt_ident
         && same_ident_name(ast, test_ident, alt_ident)
-        && local_references.contains(alt_inner.node_id())
+        && flags.is_local_ref(alt_inner.node_id())
     {
         (LogicalOperator::And, consequent, alt_inner.node_id())
     } else {
@@ -460,12 +455,7 @@ fn same_ident_name(ast: &Ast<'_>, a: IdentifierReference, b: IdentifierReference
 }
 
 /// Whether `left` and `right` are reads of the same local binding.
-pub(super) fn same_read(
-    ast: &Ast<'_>,
-    local_references: &IdSet<NodeId>,
-    left: Expr,
-    right: Expr,
-) -> bool {
+pub(super) fn same_read(ast: &Ast<'_>, flags: &NodeFlags, left: Expr, right: Expr) -> bool {
     let (left, left_data) = skip_parentheses_data(ast, left);
     let ExprData::IdentifierReference(a) = left_data else {
         return false;
@@ -479,7 +469,7 @@ pub(super) fn same_read(
     if a_name.len() != b_name.len() {
         return false;
     }
-    if !local_references.contains(left.node_id()) || !local_references.contains(right.node_id()) {
+    if !flags.is_local_ref(left.node_id()) || !flags.is_local_ref(right.node_id()) {
         return false;
     }
     a_name == b_name || ast.get_utf8(a_name) == ast.get_utf8(b_name)

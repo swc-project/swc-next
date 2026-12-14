@@ -6,6 +6,7 @@
 use std::marker::PhantomData;
 
 use swc_next_allocator::Idx;
+use swc_next_ecma_ast::NodeId;
 
 pub(crate) struct IdSet<I> {
     words: Vec<u64>,
@@ -83,47 +84,11 @@ impl<I: Idx> IdSet<I> {
         self.words.get(word).is_some_and(|word| word & bit != 0)
     }
 
-    pub(crate) fn extend(&mut self, other: &Self) {
-        let mut last = other.words.len();
-        while last > 0 && other.words[last - 1] == 0 {
-            last -= 1;
-        }
-        if last == 0 {
-            return;
-        }
-        if self.words.len() < last {
-            self.words.resize(last, 0);
-        }
-        for (word, &other) in self.words[..last].iter_mut().zip(&other.words[..last]) {
-            *word |= other;
-        }
-    }
-
     /// Fast conservative check: returns `true` when no backing words have been
     /// allocated yet (so the set is guaranteed empty).
     #[inline]
     pub(crate) fn is_known_empty(&self) -> bool {
         self.words.is_empty()
-    }
-
-    /// Adds all members present in both `a` and `b`.
-    pub(crate) fn extend_intersection(&mut self, a: &Self, b: &Self) {
-        let mut last = a.words.len().min(b.words.len());
-        while last > 0 && (a.words[last - 1] & b.words[last - 1]) == 0 {
-            last -= 1;
-        }
-        if last == 0 {
-            return;
-        }
-        if self.words.len() < last {
-            self.words.resize(last, 0);
-        }
-        for (dst, (&x, &y)) in self.words[..last]
-            .iter_mut()
-            .zip(a.words[..last].iter().zip(&b.words[..last]))
-        {
-            *dst |= x & y;
-        }
     }
 
     /// Removes all members.
@@ -177,11 +142,128 @@ fn position<I: Idx>(id: I) -> (usize, u64) {
     (index / 64, 1 << (index % 64))
 }
 
+/// Compact set of `NodeId`s for sparse flags (typically 0 to a few hundred
+/// entries).
+///
+/// Stores 0 or 1 id inline with zero heap allocation, up to `MAX_SMALL` ids
+/// in a sorted `Vec<NodeId>` that stays in L1 cache instead of allocating a
+/// full-AST bitset, and falls back to a boxed [`IdSet`] for larger sets.
+#[derive(Default)]
+pub(crate) enum SmallNodeSet {
+    #[default]
+    Empty,
+    One(NodeId),
+    Small(Vec<NodeId>),
+    Large(Box<IdSet<NodeId>>),
+}
+
+impl SmallNodeSet {
+    const MAX_SMALL: usize = 64;
+
+    #[inline]
+    pub(crate) fn insert(&mut self, id: NodeId) -> bool {
+        match self {
+            Self::Empty => {
+                *self = Self::One(id);
+                true
+            }
+            Self::One(first) => {
+                let first = *first;
+                if first == id {
+                    return false;
+                }
+                *self = Self::Small(if id < first {
+                    vec![id, first]
+                } else {
+                    vec![first, id]
+                });
+                true
+            }
+            Self::Small(ids) => {
+                if ids.last().is_none_or(|&last| id > last) {
+                    if ids.len() < Self::MAX_SMALL {
+                        ids.push(id);
+                        return true;
+                    }
+                    self.promote_and_insert(id)
+                } else {
+                    match ids.binary_search(&id) {
+                        Ok(_) => false,
+                        Err(pos) => {
+                            if ids.len() < Self::MAX_SMALL {
+                                ids.insert(pos, id);
+                                true
+                            } else {
+                                self.promote_and_insert(id)
+                            }
+                        }
+                    }
+                }
+            }
+            Self::Large(set) => set.insert(id),
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn promote_and_insert(&mut self, id: NodeId) -> bool {
+        let mut set = IdSet::default();
+        if let Self::Small(ids) = self {
+            for &existing in ids.iter() {
+                set.insert(existing);
+            }
+        }
+        let inserted = set.insert(id);
+        *self = Self::Large(Box::new(set));
+        inserted
+    }
+
+    #[inline]
+    pub(crate) fn remove(&mut self, id: NodeId) -> bool {
+        match self {
+            Self::Empty => false,
+            Self::One(first) => {
+                if *first == id {
+                    *self = Self::Empty;
+                    true
+                } else {
+                    false
+                }
+            }
+            Self::Small(ids) => {
+                if let Ok(pos) = ids.binary_search(&id) {
+                    ids.remove(pos);
+                    true
+                } else {
+                    false
+                }
+            }
+            Self::Large(set) => set.remove(id),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn contains(&self, id: NodeId) -> bool {
+        match self {
+            Self::Empty => false,
+            Self::One(first) => *first == id,
+            Self::Small(ids) => {
+                if ids.len() <= 16 {
+                    ids.contains(&id)
+                } else {
+                    ids.binary_search(&id).is_ok()
+                }
+            }
+            Self::Large(set) => set.contains(id),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use swc_next_ecma_ast::NodeId;
 
-    use super::IdSet;
+    use super::{IdSet, SmallNodeSet};
 
     #[test]
     fn membership() {
@@ -198,25 +280,36 @@ mod tests {
         assert!(set.contains(NodeId::from_usize(500)));
         assert!(!set.contains(NodeId::from_usize(201)));
 
-        let mut other = IdSet::default();
-        other.insert(NodeId::from_usize(64));
-        set.extend(&other);
         let members: Vec<_> = set.iter().map(|id| id.index()).collect();
-        assert_eq!(members, [3, 64, 200, 500]);
-
-        let mut inter = IdSet::default();
-        inter.insert(NodeId::from_usize(1));
-        let mut rhs = IdSet::default();
-        rhs.insert(NodeId::from_usize(64));
-        rhs.insert(NodeId::from_usize(500));
-        rhs.insert(NodeId::from_usize(999));
-        inter.extend_intersection(&set, &rhs);
-        let inter_members: Vec<_> = inter.iter().map(|id| id.index()).collect();
-        assert_eq!(inter_members, [1, 64, 500]);
+        assert_eq!(members, [3, 200, 500]);
 
         assert!(set.remove(NodeId::from_usize(200)));
         assert!(!set.contains(NodeId::from_usize(200)));
         set.clear();
         assert!(set.is_empty());
+    }
+
+    #[test]
+    fn small_node_set() {
+        let mut set = SmallNodeSet::default();
+        assert!(!set.contains(NodeId::from_usize(5)));
+        assert!(!set.remove(NodeId::from_usize(5)));
+
+        assert!(set.insert(NodeId::from_usize(10)));
+        assert!(!set.insert(NodeId::from_usize(10)));
+        assert!(set.contains(NodeId::from_usize(10)));
+        assert!(set.remove(NodeId::from_usize(10)));
+        assert!(!set.contains(NodeId::from_usize(10)));
+
+        for i in (0..80).rev() {
+            assert!(set.insert(NodeId::from_usize(i * 3)));
+        }
+        assert!(!set.insert(NodeId::from_usize(9)));
+        for i in 0..80 {
+            assert!(set.contains(NodeId::from_usize(i * 3)));
+            assert!(!set.contains(NodeId::from_usize(i * 3 + 1)));
+        }
+        assert!(set.remove(NodeId::from_usize(12)));
+        assert!(!set.contains(NodeId::from_usize(12)));
     }
 }

@@ -170,12 +170,7 @@ impl Compressor {
         if left.matches == right.matches && left.matches != Nullish::Both {
             return None;
         }
-        if !same_read(
-            ast,
-            &self.candidates.local_references,
-            left.operand,
-            right.operand,
-        ) {
+        if !same_read(ast, &self.candidates.flags, left.operand, right.operand) {
             return None;
         }
         let null = Expr::NullLiteral(ast.null_literal(span));
@@ -220,12 +215,7 @@ impl Compressor {
         else {
             return;
         };
-        if !same_read(
-            ast,
-            &self.candidates.local_references,
-            typeof_arg,
-            rhs_operand,
-        ) {
+        if !same_read(ast, &self.candidates.flags, typeof_arg, rhs_operand) {
             return;
         }
         let span = logical.right(ast).span(ast);
