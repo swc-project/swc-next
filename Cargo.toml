@@ -32,7 +32,7 @@ encoding_rs      = { version = "0.8.44", default-features = false }
 getrandom        = "0.4.4"
 hashbrown        = "0.17.2"
 html-escape      = { version = "0.3.1", default-features = false }
-indexmap         = "2.14.2"
+indexmap         = "2.15.0"
 memchr           = "2.8.4"
 num-bigint       = "0.5.1"
 oxc_index        = { version = "5.0.1", features = ["nonmax"] }
@@ -51,7 +51,7 @@ unicode-width    = { version = "0.2.3", default-features = false }
 zmij_ecma        = "1.0.23"
 
 # SWC
-swc_core = { version = "=86.0.1", features = [
+swc_core = { version = "=86.0.2", features = [
     "ecma_ast",
     "ecma_codegen",
     "__ecma",
@@ -65,7 +65,7 @@ swc_core = { version = "=86.0.1", features = [
 # 3.16.3 adds 31-42 KiB to the stripped Linux x64 bindings through namespace registration and native borrow tracking.
 napi        = { version = "=3.16.2", default-features = false, features = ["dyn-symbols", "napi3"] }
 napi-build  = "2.7.0"
-napi-derive = "3.7.2"
+napi-derive = "3.8.0"
 
 # Bridge tooling
 cargo_metadata = "0.23.1"

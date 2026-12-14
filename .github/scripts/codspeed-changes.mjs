@@ -40,7 +40,7 @@ import { pathToFileURL } from 'node:url'
 import { ROOT, changedPackages, readChanges, workspacePackages } from './cargo-changes.mjs'
 
 const PACKAGE = 'benchmark'
-export const TARGETS = ['parser', 'visit', 'semantic', 'minifier', 'codegen', 'markdown']
+export const TARGETS = ['parser', 'visit', 'semantic', 'minifier', 'codegen', 'formatter', 'markdown']
 
 // Changes to these files can change the result of every benchmark.
 const ALL_FILES = [
