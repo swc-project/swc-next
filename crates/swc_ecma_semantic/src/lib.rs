@@ -22,7 +22,7 @@
 use swc_next_allocator::{
     Idx, IndexSlice,
     boxed::Box as ArenaBox,
-    hash_map::{HashMap as ArenaHashMap, Values},
+    hash_map::HashMap as ArenaHashMap,
     vec::{ArenaIndexVec, ArenaVec},
 };
 use swc_next_ecma_ast::{Ast, AstCtx, AstUtf8, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId};
@@ -38,6 +38,7 @@ mod builder;
 mod ecmascript;
 pub mod scope;
 mod scope_model;
+mod scope_table;
 mod syntax_checks;
 
 pub use binder::{
@@ -59,7 +60,7 @@ type Scopes = IndexSlice<ScopeId, [scope::Scope]>;
 // Internal names survive replacement of their scope's ordinary binding.
 type InternalNames<'a> = ArenaHashMap<'a, (ScopeId, AstWtf8), SymbolId>;
 
-type ScopeMap<'a> = ArenaHashMap<'a, &'a [u8], SymbolId>;
+use scope_table::{ScopeMap, ScopeMapValues};
 type ScopeMaps<'a> = IndexSlice<ScopeId, [ScopeMap<'a>]>;
 // Most scopes have no var declarations hoisting through them.
 // Keep the var declaration, since its symbol may also contain functions.
@@ -534,7 +535,6 @@ impl<'a> Semantic<'a> {
     pub fn binding(&self, scope_id: ScopeId, name: &[u8]) -> Option<SymbolId> {
         self.scope_maps[scope_id]
             .get(name)
-            .copied()
             .or_else(|| {
                 if self.hoisting_variables.is_empty() {
                     return None;
@@ -767,7 +767,7 @@ impl Iterator for ScopeIterator<'_> {
 impl std::iter::FusedIterator for ScopeIterator<'_> {}
 
 pub struct BindingIterator<'a> {
-    inner: Values<'a, &'a [u8], SymbolId>,
+    inner: ScopeMapValues<'a>,
     source: Option<binder::TsSourceBindingIterator<'a>>,
 }
 
@@ -776,10 +776,7 @@ impl Iterator for BindingIterator<'_> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner
-            .next()
-            .copied()
-            .or_else(|| self.source.as_mut()?.next())
+        self.inner.next().or_else(|| self.source.as_mut()?.next())
     }
 }
 

@@ -21,21 +21,21 @@ use swc_next_ecma_ast::{
     FunctionType, IdentifierName, IdentifierReference, IfStatement, ImportDeclaration,
     ImportOrExportKind, ImportSpecifier, JsxClosingElement, JsxIdentifier, JsxOpeningElement,
     JsxText, Label, MemberExpression, MethodDefinition, NodeId, NodeKind, NodeKindData,
-    ObjectPattern, ParenthesizedExpression, PropertyDefinition, PropertyKey, PropertyKeyData,
-    ScopeId, Severity, Span, StaticBlock, SwitchStatement, ThisExpression, TsArrayType,
-    TsAsExpression, TsCallSignatureDeclaration, TsClassImplements, TsConditionalType,
-    TsConstructSignatureDeclaration, TsConstructorType, TsEnumBody, TsEnumDeclaration,
-    TsEnumMember, TsExportAssignment, TsFunction, TsFunctionType, TsGlobalDeclaration,
-    TsImportEqualsDeclaration, TsImportType, TsIndexSignature, TsIndexedAccessType, TsInferType,
-    TsInterfaceBody, TsInterfaceDeclaration, TsInterfaceHeritage, TsIntersectionType,
-    TsJsDocNonNullableType, TsJsDocNullableType, TsJsDocUnknownType, TsLiteralType, TsMappedType,
-    TsMethodDefinition, TsMethodSignature, TsModuleBlock, TsModuleDeclaration, TsModuleNameData,
-    TsNamedTupleMember, TsNamespaceExportDeclaration, TsNonNullExpression, TsOptionalType,
-    TsParenthesizedType, TsPropertySignature, TsQualifiedName, TsRestType, TsSatisfiesExpression,
-    TsTemplateLiteralType, TsThisParameter, TsTupleType, TsType, TsTypeAliasDeclaration,
-    TsTypeAnnotation, TsTypeAssertion, TsTypeLiteral, TsTypeOperator, TsTypeParameter,
-    TsTypeParameterDeclaration, TsTypeParameterInstantiation, TsTypePredicate, TsTypeQuery,
-    TsTypeReference, TsUnionType, UnaryExpression, UnaryOperator, UpdateExpression,
+    ObjectExpression, ObjectPattern, ParenthesizedExpression, Program, PropertyDefinition,
+    PropertyKey, PropertyKeyData, ScopeId, Severity, Span, StaticBlock, SwitchStatement,
+    ThisExpression, TsArrayType, TsAsExpression, TsCallSignatureDeclaration, TsClassImplements,
+    TsConditionalType, TsConstructSignatureDeclaration, TsConstructorType, TsEnumBody,
+    TsEnumDeclaration, TsEnumMember, TsExportAssignment, TsFunction, TsFunctionType,
+    TsGlobalDeclaration, TsImportEqualsDeclaration, TsImportType, TsIndexSignature,
+    TsIndexedAccessType, TsInferType, TsInterfaceBody, TsInterfaceDeclaration, TsInterfaceHeritage,
+    TsIntersectionType, TsJsDocNonNullableType, TsJsDocNullableType, TsJsDocUnknownType,
+    TsLiteralType, TsMappedType, TsMethodDefinition, TsMethodSignature, TsModuleBlock,
+    TsModuleDeclaration, TsModuleNameData, TsNamedTupleMember, TsNamespaceExportDeclaration,
+    TsNonNullExpression, TsOptionalType, TsParenthesizedType, TsPropertySignature, TsQualifiedName,
+    TsRestType, TsSatisfiesExpression, TsTemplateLiteralType, TsThisParameter, TsTupleType, TsType,
+    TsTypeAliasDeclaration, TsTypeAnnotation, TsTypeAssertion, TsTypeLiteral, TsTypeOperator,
+    TsTypeParameter, TsTypeParameterDeclaration, TsTypeParameterInstantiation, TsTypePredicate,
+    TsTypeQuery, TsTypeReference, TsUnionType, UnaryExpression, UnaryOperator, UpdateExpression,
     VariableDeclaration, VariableKind, Visit, VisitWith, WithStatement,
 };
 
@@ -65,6 +65,8 @@ pub struct SemanticBuilder<'traverse, 'a> {
     catch_shared_body: Option<NodeId>,
     decorator_class_type: Option<ClassType>,
     current_export_named: Option<ExportNamedDeclaration>,
+    ts_return_annotation: Option<NodeId>,
+    ts_infer_type_param: Option<NodeId>,
 }
 
 impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
@@ -98,6 +100,8 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             catch_shared_body: None,
             decorator_class_type: None,
             current_export_named: None,
+            ts_return_annotation: None,
+            ts_infer_type_param: None,
         }
     }
 
@@ -217,6 +221,25 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     fn push_scope(&mut self, kind: ScopeKind, node: NodeId, flags: ScopeFlags) {
         self.current_scope = self.scope.push_scope(self.current_scope, kind, node, flags);
         self.symbols.record_scope(node, self.current_scope);
+    }
+
+    #[inline(always)]
+    fn push_block_scope(&mut self, node: NodeId) -> ScopeId {
+        let saved = self.current_scope;
+        let parent = self.scope.get(saved);
+        let id = self.scope.push_scope_with_hoist(
+            saved,
+            ScopeKind::Block,
+            node,
+            ScopeFlags {
+                strict: parent.flags.strict,
+                arguments_barrier: false,
+            },
+            parent.hoist_target,
+        );
+        self.current_scope = id;
+        self.symbols.record_scope(node, id);
+        saved
     }
 
     #[inline]
@@ -507,7 +530,26 @@ impl<'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool> std::ops::Deref
 impl<'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool>
     BuilderVisitor<'_, 'traverse, 'a, CHECK_SYNTAX, IS_TS>
 {
-    const TRACK_PATH: bool = CHECK_SYNTAX || IS_TS;
+    const TRACK_PATH: bool = CHECK_SYNTAX;
+    /// When `CHECK_SYNTAX` is false and `IS_TS` is true, only push container
+    /// and block nodes needed by `TsExpandoBindingSite` onto `self.path`
+    /// instead of pushing/popping every AST node.
+    const TRACK_TS_EXPANDO_PATH: bool = !CHECK_SYNTAX && IS_TS;
+
+    #[inline(always)]
+    fn enter_ts_container(&mut self, node: NodeId) {
+        if Self::TRACK_TS_EXPANDO_PATH {
+            self.path.push(node);
+        }
+    }
+
+    #[inline(always)]
+    fn leave_ts_container(&mut self, node: NodeId) {
+        if Self::TRACK_TS_EXPANDO_PATH {
+            let current = self.path.pop();
+            debug_assert_eq!(current, Some(node));
+        }
+    }
 
     #[inline(always)]
     fn take_reference_flags(&mut self) -> ReferenceFlags {
@@ -638,6 +680,8 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn enter_node(&mut self, node: NodeKindData) {
         if Self::TRACK_PATH {
             self.path.push(node.node_id());
+        }
+        if CHECK_SYNTAX || IS_TS {
             self.reference_flags = self.default_reference_flags;
         }
     }
@@ -646,11 +690,27 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn leave_node(&mut self, node: NodeKindData) {
         if CHECK_SYNTAX {
             self.check(node);
-        }
-        if Self::TRACK_PATH {
             let current = self.path.pop();
             debug_assert_eq!(current, Some(node.node_id()));
         }
+    }
+
+    #[inline]
+    fn visit_program(&mut self, node: Program) {
+        self.enter_ts_container(node.node_id());
+        self.enter_node(node.node_id());
+        node.visit_children_with(self);
+        self.leave_node(NodeKindData::Program(node));
+        self.leave_ts_container(node.node_id());
+    }
+
+    #[inline]
+    fn visit_object_expression(&mut self, node: ObjectExpression) {
+        self.enter_ts_container(node.node_id());
+        self.enter_node(node.node_id());
+        node.visit_children_with(self);
+        self.leave_node(NodeKindData::ObjectExpression(node));
+        self.leave_ts_container(node.node_id());
     }
 
     #[inline]
@@ -684,11 +744,64 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     }
 
     #[inline]
-    fn visit_member_expression(&mut self, node: MemberExpression) {
+    fn visit_expr(&mut self, node: Expr) {
+        if !CHECK_SYNTAX {
+            let tree = self.ast;
+            match tree.kind_data(node.node_id()) {
+                NodeKindData::IdentifierReference(ident) => {
+                    let flags = self.take_reference_flags();
+                    self.record_identifier_reference(ident, flags);
+                    return;
+                }
+                NodeKindData::NumericLiteral(_)
+                | NodeKindData::StringLiteral(_)
+                | NodeKindData::BooleanLiteral(_)
+                | NodeKindData::NullLiteral(_)
+                | NodeKindData::ThisExpression(_)
+                | NodeKindData::BigIntLiteral(_)
+                | NodeKindData::RegExpLiteral(_)
+                | NodeKindData::Super(_)
+                | NodeKindData::MetaProperty(_) => {
+                    self.take_reference_flags();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        node.visit_children_with(self);
+    }
+
+    #[inline]
+    fn visit_member_expression(&mut self, mut node: MemberExpression) {
         let node_flags = self.enter_node(node.node_id());
         // Assignment writes the property, not its base. Both the base and a
         // computed property are evaluated as reads.
         let object_flags = self.flags_with_space(node_flags.space);
+        if !CHECK_SYNTAX {
+            let tree = self.ast;
+            loop {
+                if node.computed(tree) {
+                    self.visit_with_reference_flags(node.object(tree), object_flags);
+                    node.property(tree).visit_with(self);
+                    return;
+                }
+                let object = node.object(tree);
+                match tree.kind_data(object.node_id()) {
+                    NodeKindData::MemberExpression(inner) => {
+                        node = inner;
+                    }
+                    NodeKindData::IdentifierReference(ident) => {
+                        self.record_identifier_reference(ident, object_flags);
+                        return;
+                    }
+                    NodeKindData::ThisExpression(_) => return,
+                    _ => {
+                        self.visit_with_reference_flags(object, object_flags);
+                        return;
+                    }
+                }
+            }
+        }
         self.visit_with_reference_flags(node.object(self.ast), object_flags);
         if CHECK_SYNTAX || node.computed(self.ast) {
             node.property(self.ast).visit_with(self);
@@ -1018,14 +1131,17 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             let flags = self.inherit_strict_flag();
             self.push_scope(ScopeKind::Block, node.node_id(), flags);
         }
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         node.visit_children_with(self);
         self.current_scope = saved_scope;
         self.leave_node(NodeKindData::BlockStatement(node));
+        self.leave_ts_container(node.node_id());
     }
 
     /// Per section 14.12, the CaseBlock grammar permits at most one DefaultClause.
     fn visit_switch_statement(&mut self, node: SwitchStatement) {
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let tree = self.ast;
         // One case-block scope per switch, shared by every case and
@@ -1043,6 +1159,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             cases.visit_with(self);
         }
         self.leave_node(NodeKindData::SwitchStatement(node));
+        self.leave_ts_container(node.node_id());
         self.current_scope = saved_scope;
     }
 
@@ -1050,10 +1167,12 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let saved_scope = self.current_scope;
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         node.visit_children_with(self);
         self.current_scope = saved_scope;
         self.leave_node(NodeKindData::ForStatement(node));
+        self.leave_ts_container(node.node_id());
     }
 
     /// <https://tc39.es/ecma262/#sec-for-in-and-for-of-statements-static-semantics-early-errors>
@@ -1061,12 +1180,14 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let saved_scope = self.current_scope;
         let scope_flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), scope_flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let flags = self.assignment_reference_flags(false);
         self.visit_with_reference_flags(node.left(self.ast), flags);
         node.right(self.ast).visit_with(self);
         node.body(self.ast).visit_with(self);
         self.leave_node(NodeKindData::ForInStatement(node));
+        self.leave_ts_container(node.node_id());
         self.current_scope = saved_scope;
     }
 
@@ -1075,12 +1196,14 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let saved_scope = self.current_scope;
         let scope_flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), scope_flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let flags = self.assignment_reference_flags(false);
         self.visit_with_reference_flags(node.left(self.ast), flags);
         node.right(self.ast).visit_with(self);
         node.body(self.ast).visit_with(self);
         self.leave_node(NodeKindData::ForOfStatement(node));
+        self.leave_ts_container(node.node_id());
         self.current_scope = saved_scope;
     }
 
@@ -1089,6 +1212,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let saved_scope = self.current_scope;
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let current = self.current_scope;
         let saved_ctx = self.symbols.enter_catch_clause(current);
@@ -1111,6 +1235,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.symbols.restore_context(saved_ctx);
         self.current_scope = saved_scope;
         self.leave_node(NodeKindData::CatchClause(node));
+        self.leave_ts_container(node.node_id());
     }
 
     fn visit_with_statement(&mut self, node: WithStatement) {
@@ -1157,6 +1282,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             ..ScopeFlags::default()
         };
         self.push_function_scope(node.node_id(), flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
@@ -1177,12 +1303,15 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         params.visit_with(self);
         let has_param_expr = (!params.items(tree).is_empty() || params.rest(tree).is_some())
             && ecmascript::find_parameter_expression(tree, params).is_some();
-        if IS_TS {
-            node.return_type(tree).visit_with(self);
+        if IS_TS && let Some(return_type) = node.return_type(tree) {
+            let prev = self.ts_return_annotation.replace(return_type.node_id());
+            return_type.visit_with(self);
+            self.ts_return_annotation = prev;
         }
         self.visit_function_body_with_params(body, has_param_expr);
         self.symbols.restore_context(saved_ctx);
         self.leave_node(NodeKindData::Function(node));
+        self.leave_ts_container(node.node_id());
         self.current_scope = saved_scope;
     }
 
@@ -1190,6 +1319,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let saved_scope = self.current_scope;
         let flags = self.inherit_strict_flag();
         self.push_function_scope(node.node_id(), flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
@@ -1205,10 +1335,15 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         node.this_param(self.ast).visit_with(self);
         let flags = self.flags_with_space(ReferenceSpace::Typeof);
         self.visit_with_reference_context(node.params(self.ast), flags);
-        node.return_type(self.ast).visit_with(self);
+        if let Some(return_type) = node.return_type(self.ast) {
+            let prev = self.ts_return_annotation.replace(return_type.node_id());
+            return_type.visit_with(self);
+            self.ts_return_annotation = prev;
+        }
         self.symbols.restore_context(saved_ctx);
         self.current_scope = saved_scope;
         self.leave_node(NodeKindData::TsFunction(node));
+        self.leave_ts_container(node.node_id());
     }
 
     fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
@@ -1226,6 +1361,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         };
         self.push_scope(ScopeKind::Function, node.node_id(), flags);
         let export_state = self.symbols.enter_arrow_function_expression();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         if IS_TS {
             node.type_parameters(tree).visit_with(self);
@@ -1235,8 +1371,10 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let has_param_expr = function_body.is_some()
             && (!params.items(tree).is_empty() || params.rest(tree).is_some())
             && ecmascript::find_parameter_expression(tree, params).is_some();
-        if IS_TS {
-            node.return_type(tree).visit_with(self);
+        if IS_TS && let Some(return_type) = node.return_type(tree) {
+            let prev = self.ts_return_annotation.replace(return_type.node_id());
+            return_type.visit_with(self);
+            self.ts_return_annotation = prev;
         }
         if let Some(body) = function_body {
             self.visit_function_body_with_params(body, has_param_expr);
@@ -1246,6 +1384,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.symbols.exit_arrow_function_expression(export_state);
         self.current_scope = saved_scope;
         self.leave_node(NodeKindData::ArrowFunctionExpression(node));
+        self.leave_ts_container(node.node_id());
     }
 
     fn visit_ts_this_parameter(&mut self, node: TsThisParameter) {
@@ -1293,6 +1432,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             ..ScopeFlags::default()
         };
         self.push_scope(ScopeKind::Class, node.node_id(), flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
@@ -1319,6 +1459,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::Class(node));
+        self.leave_ts_container(node.node_id());
     }
 
     /// 15.7.1 Static Semantics: Early Errors.
@@ -1369,10 +1510,12 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::StaticBlock, node.node_id(), flags);
         self.current_scope_mut().flags.arguments_barrier = true;
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         node.visit_children_with(self);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::StaticBlock(node));
+        self.leave_ts_container(node.node_id());
     }
 
     fn visit_decorator(&mut self, node: Decorator) {
@@ -1537,6 +1680,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     }
 
     fn visit_ts_enum_declaration(&mut self, node: TsEnumDeclaration) {
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
@@ -1555,6 +1699,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.symbols.exit_ts_enum_members(owner);
         self.symbols.restore_context(saved_ctx);
         self.leave_node(NodeKindData::TsEnumDeclaration(node));
+        self.leave_ts_container(node.node_id());
     }
 
     fn visit_ts_enum_body(&mut self, node: TsEnumBody) {
@@ -1621,6 +1766,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.ts_namespace_depth += 1;
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::TsModule, node.node_id(), flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let current = self.current_scope;
         self.symbols.enter_ts_module_block(current);
@@ -1629,6 +1775,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.exit_scope(node.node_id());
         self.ts_namespace_depth -= 1;
         self.leave_node(NodeKindData::TsModuleBlock(node));
+        self.leave_ts_container(node.node_id());
     }
 
     fn visit_ts_global_declaration(&mut self, node: TsGlobalDeclaration) {
@@ -1659,6 +1806,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_ts_type_alias_declaration(&mut self, node: TsTypeAliasDeclaration) {
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
@@ -1673,11 +1821,13 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsTypeAliasDeclaration(node));
+        self.leave_ts_container(node.node_id());
     }
 
     fn visit_ts_interface_declaration(&mut self, node: TsInterfaceDeclaration) {
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
@@ -1692,6 +1842,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsInterfaceDeclaration(node));
+        self.leave_ts_container(node.node_id());
     }
 
     #[inline]
@@ -1714,20 +1865,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
 
     #[inline]
     fn visit_ts_type_annotation(&mut self, node: TsTypeAnnotation) {
-        let signature_return = self.current_node().is_some_and(|parent| {
-            matches!(
-                self.ast.node_kind(parent),
-                NodeKind::Function
-                    | NodeKind::TsFunction
-                    | NodeKind::ArrowFunctionExpression
-                    | NodeKind::TsFunctionType
-                    | NodeKind::TsConstructorType
-                    | NodeKind::TsMethodSignature
-                    | NodeKind::TsCallSignatureDeclaration
-                    | NodeKind::TsConstructSignatureDeclaration
-                    | NodeKind::TsIndexSignature
-            )
-        });
+        let signature_return = self.ts_return_annotation == Some(node.node_id());
         let view = signature_return.then_some(ScopeKind::TsSignatureReturn);
         if let Some(view) = view {
             self.enter_ts_lookup_view(node.node_id(), view);
@@ -1798,20 +1936,18 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_ts_type_parameter(&mut self, node: TsTypeParameter) {
         let type_position = self.enter_type_position();
         self.enter_node(node.node_id());
-        let parent = self.parent();
+        let in_infer_type = self.ts_infer_type_param == Some(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
             builder.symbols.enter_ts_type_parameter(
                 builder.ast,
-                parent,
+                in_infer_type,
                 &builder.scope,
                 builder.current_scope,
             )
         };
         node.name(self.ast).visit_with(self);
-        let infer =
-            parent.is_some_and(|parent| self.ast.node_kind(parent) == NodeKind::TsInferType);
-        if infer {
+        if in_infer_type {
             self.enter_ts_lookup_view(node.node_id(), ScopeKind::TsInferConstraint);
             let builder = &mut *self.0;
             builder.symbols.expose_ts_infer_parameter(
@@ -1823,7 +1959,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         }
         node.constraint(self.ast).visit_with(self);
         node.default(self.ast).visit_with(self);
-        if infer {
+        if in_infer_type {
             self.exit_ts_lookup_view(node.node_id());
         }
         self.symbols.restore_context(saved_ctx);
@@ -1978,7 +2114,10 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_ts_infer_type(&mut self, node: TsInferType) {
         let type_position = self.enter_type_position();
         self.enter_node(node.node_id());
+        let param_id = node.type_parameter(self.ast).node_id();
+        let prev = self.ts_infer_type_param.replace(param_id);
         node.visit_children_with(self);
+        self.ts_infer_type_param = prev;
         self.leave_node(NodeKindData::TsInferType(node));
         self.exit_type_position(type_position);
     }
@@ -2004,9 +2143,11 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     #[inline]
     fn visit_ts_type_literal(&mut self, node: TsTypeLiteral) {
         let type_position = self.enter_type_position();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         node.visit_children_with(self);
         self.leave_node(NodeKindData::TsTypeLiteral(node));
+        self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
     }
 
@@ -2058,13 +2199,18 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
         let type_position = self.enter_type_position();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let current = self.current_scope;
         let saved_ctx = self.symbols.enter_ts_function_type(current);
+        let return_id = node.return_type(self.ast).node_id();
+        let prev = self.ts_return_annotation.replace(return_id);
         node.visit_children_with(self);
+        self.ts_return_annotation = prev;
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsFunctionType(node));
+        self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
     }
 
@@ -2072,13 +2218,18 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
         let type_position = self.enter_type_position();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let current = self.current_scope;
         let saved_ctx = self.symbols.enter_ts_constructor_type(current);
+        let return_id = node.return_type(self.ast).node_id();
+        let prev = self.ts_return_annotation.replace(return_id);
         node.visit_children_with(self);
+        self.ts_return_annotation = prev;
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsConstructorType(node));
+        self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
     }
 
@@ -2086,13 +2237,13 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
         let type_position = self.enter_type_position();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
-        let parent = self.parent();
+        let in_infer_type = self.ts_infer_type_param == Some(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
             builder.symbols.enter_ts_mapped_type(
-                builder.ast,
-                parent,
+                in_infer_type,
                 &builder.scope,
                 builder.current_scope,
             )
@@ -2101,11 +2252,13 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsMappedType(node));
+        self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
     }
 
     fn visit_ts_method_signature(&mut self, node: TsMethodSignature) {
         let type_position = self.enter_type_position();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         self.visit_type_member_key(node.key(self.ast), node.computed(self.ast));
         let flags = self.inherit_strict_flag();
@@ -2115,10 +2268,15 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         node.type_parameters(self.ast).visit_with(self);
         node.this_param(self.ast).visit_with(self);
         node.params(self.ast).visit_with(self);
-        node.return_type(self.ast).visit_with(self);
+        if let Some(return_type) = node.return_type(self.ast) {
+            let prev = self.ts_return_annotation.replace(return_type.node_id());
+            return_type.visit_with(self);
+            self.ts_return_annotation = prev;
+        }
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsMethodSignature(node));
+        self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
     }
 
@@ -2126,13 +2284,18 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
         let type_position = self.enter_type_position();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let current = self.current_scope;
         let saved_ctx = self.symbols.enter_ts_call_signature_declaration(current);
+        let return_id = node.return_type(self.ast).map(|ret| ret.node_id());
+        let prev = std::mem::replace(&mut self.ts_return_annotation, return_id);
         node.visit_children_with(self);
+        self.ts_return_annotation = prev;
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsCallSignatureDeclaration(node));
+        self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
     }
 
@@ -2140,15 +2303,20 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
         let type_position = self.enter_type_position();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let current = self.current_scope;
         let saved_ctx = self
             .symbols
             .enter_ts_construct_signature_declaration(current);
+        let return_id = node.return_type(self.ast).map(|ret| ret.node_id());
+        let prev = std::mem::replace(&mut self.ts_return_annotation, return_id);
         node.visit_children_with(self);
+        self.ts_return_annotation = prev;
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsConstructSignatureDeclaration(node));
+        self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
     }
 
@@ -2156,13 +2324,18 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
         let type_position = self.enter_type_position();
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let current = self.current_scope;
         let saved_ctx = self.symbols.enter_ts_index_signature(current);
+        let return_id = node.type_annotation(self.ast).node_id();
+        let prev = self.ts_return_annotation.replace(return_id);
         node.visit_children_with(self);
+        self.ts_return_annotation = prev;
         self.symbols.restore_context(saved_ctx);
         self.exit_scope(node.node_id());
         self.leave_node(NodeKindData::TsIndexSignature(node));
+        self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
     }
 
@@ -2194,6 +2367,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     }
 
     fn visit_jsx_opening_element(&mut self, node: JsxOpeningElement) {
+        self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         {
             let builder = &mut *self.0;
@@ -2205,6 +2379,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         }
         node.visit_children_with(self);
         self.leave_node(NodeKindData::JsxOpeningElement(node));
+        self.leave_ts_container(node.node_id());
     }
 
     fn visit_jsx_closing_element(&mut self, node: JsxClosingElement) {

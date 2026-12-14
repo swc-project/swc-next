@@ -197,7 +197,7 @@ impl<'a> ScopeModel<'a> {
     /// and TypeScript source-export and member views are not retained by this model.
     #[inline]
     pub fn binding(&self, scope: ScopeId, name: &[u8]) -> Option<SymbolId> {
-        self.scope_maps[scope].get(name).copied()
+        self.scope_maps[scope].get(name)
     }
 
     /// Every lexical symbol owned directly by `scope`. A hoisting `var`

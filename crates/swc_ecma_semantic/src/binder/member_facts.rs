@@ -15,6 +15,7 @@ use crate::{
     Scopes,
     ecmascript::unwrap_parentheses,
     scope::{ScopeKind, ScopeTree},
+    scope_table::NameQuery,
 };
 
 /// The two containers TS7 checks when binding an expando assignment.
@@ -183,13 +184,13 @@ impl TsMemberFactsLookup<'_, '_> {
     }
 
     fn container_binding(&self, name: &[u8], scope: ScopeId) -> Option<SymbolId> {
-        let hash = FxBuildHasher.hash_one(name);
+        let name_query = NameQuery::new(name);
         // TS has one locals table for a function, including its body when
         // ECMAScript needs separate parameter and body environments.
         let body = self.scopes[scope].function_body;
         let local = body
-            .and_then(|body| lookup_scope_name(&self.tracker.scope_maps, body, name, hash))
-            .or_else(|| lookup_scope_name(&self.tracker.scope_maps, scope, name, hash));
+            .and_then(|body| lookup_scope_name(&self.tracker.scope_maps, body, &name_query))
+            .or_else(|| lookup_scope_name(&self.tracker.scope_maps, scope, &name_query));
         if let Some(symbol) = local {
             let symbol = self
                 .tracker
@@ -201,6 +202,10 @@ impl TsMemberFactsLookup<'_, '_> {
             .scope_views
             .map_or_else(Range::default, |views| views.ranges[scope]);
         let start = range.start as usize;
+        if range.len == 0 {
+            return None;
+        }
+        let hash = FxBuildHasher.hash_one(name);
         let ts = self.tracker.ts();
         for view in &ts.member_views[start..start + range.len as usize] {
             if let Some(candidate) = view.candidates(&ts.member_environments, hash, name)
