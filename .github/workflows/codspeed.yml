@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: codspeed-${{ github.event.pull_request.number || github.sha }}
+  group: codspeed-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -66,18 +66,16 @@ jobs:
     name: Measure walltime (${{ matrix.arch }})
     needs: changes
     if: needs.changes.outputs.bench-args != ''
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'x86_64' && 'codspeed-macro-x64-ryzen-9950x-ubuntu-24-04' || 'codspeed-macro-arm64-graviton-ubuntu-22-04' }}
     timeout-minutes: 45
     # Keep each architecture on its own machine. Results are comparable only
-    # when they come from the same machine.
+    # when they come from the same machine. Skip x86_64 on `push` to `main` so
+    # the single-concurrency x86_64 runner stays available for pull requests;
+    # manual (`workflow_dispatch`) runs still measure both architectures.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: x86_64
-            runner: codspeed-macro-x64-ryzen-9950x-ubuntu-24-04
-          - arch: arm64
-            runner: codspeed-macro-arm64-graviton-ubuntu-22-04
+        arch: ${{ fromJSON(github.event_name == 'push' && '["arm64"]' || '["x86_64","arm64"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
