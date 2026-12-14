@@ -22,7 +22,7 @@ use crate::{
         HandleTokenMode, Lexer, LexerState, LexicalError, lexical_error_help, lexical_error_message,
     },
     number::parse_number_literal,
-    token::{Token, TokenTag, flag_mask},
+    token::{ASSIGN_OP_ID_BASE, BIN_OP_ID_BASE, Token, TokenTag, flag_mask},
     util::{decode_identifier_escapes, decode_string_escapes},
 };
 
@@ -9611,7 +9611,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     ) -> Option<Expr> {
         let tag = self.current_token.tag();
         if (tag.precedence() >= Precedence::Call
-            || (is_angle_open(tag) || tag == TokenTag::LogicalNot) && self.lang.is_typescript())
+            || tag.is_ts_postfix_start() && self.lang.is_typescript())
             && left_max_prec >= Precedence::Call
         {
             left = self.parse_postfix_expression::<false>(left)?;
@@ -15085,86 +15085,29 @@ fn assertion_erasure_changes_binary_grouping(
 
 #[inline]
 fn is_angle_open(tag: TokenTag) -> bool {
-    matches!(tag, TokenTag::LessThan | TokenTag::LeftShift)
+    tag.is_angle_open()
 }
 
 #[inline(always)]
 fn is_angle_close(tag: TokenTag) -> bool {
-    matches!(
-        tag,
-        TokenTag::GreaterThan
-            | TokenTag::RightShift
-            | TokenTag::UnsignedRightShift
-            | TokenTag::GreaterThanEqual
-            | TokenTag::RightShiftAssign
-            | TokenTag::UnsignedRightShiftAssign
-    )
+    tag.is_angle_close()
 }
 
 #[inline]
 fn may_start_function_or_constructor_type(tag: TokenTag) -> bool {
-    matches!(
-        tag,
-        TokenTag::New | TokenTag::Abstract | TokenTag::LeftParen
-    ) || is_angle_open(tag)
+    tag.may_start_function_or_constructor_type()
 }
 
 #[inline]
 fn is_start_of_type(tag: TokenTag) -> bool {
-    matches!(
-        tag,
-        TokenTag::Function
-            | TokenTag::Any
-            | TokenTag::Bigint
-            | TokenTag::Boolean
-            | TokenTag::Never
-            | TokenTag::NullLiteral
-            | TokenTag::Number
-            | TokenTag::Object
-            | TokenTag::String
-            | TokenTag::Symbol
-            | TokenTag::This
-            | TokenTag::Undefined
-            | TokenTag::Unknown
-            | TokenTag::Void
-            | TokenTag::True
-            | TokenTag::False
-            | TokenTag::StringLiteral
-            | TokenTag::NumericLiteral
-            | TokenTag::HexLiteral
-            | TokenTag::OctalLiteral
-            | TokenTag::BinaryLiteral
-            | TokenTag::BigIntLiteral
-            | TokenTag::NoSubstitutionTemplate
-            | TokenTag::TemplateHead
-            | TokenTag::Minus
-            | TokenTag::LeftParen
-            | TokenTag::LeftBracket
-            | TokenTag::LeftBrace
-            | TokenTag::LessThan
-            | TokenTag::LeftShift
-            | TokenTag::Keyof
-            | TokenTag::Unique
-            | TokenTag::Readonly
-            | TokenTag::Infer
-            | TokenTag::Typeof
-            | TokenTag::Import
-            | TokenTag::New
-            | TokenTag::Abstract
-            | TokenTag::Asserts
-            | TokenTag::Question
-            | TokenTag::LogicalNot
-            | TokenTag::Spread
-            | TokenTag::BitwiseAnd
-            | TokenTag::BitwiseOr
-    ) || tag.is_identifier_candidate()
+    tag.is_start_of_type()
 }
 
 /// A candidate for recovery, never proof that a grammar alternative is valid.
 /// Committed entries still diagnose reserved names through their start check.
 #[inline]
 fn can_parse_type_for_recovery(tag: TokenTag) -> bool {
-    is_start_of_type(tag) || tag.is_identifier_like()
+    tag.can_parse_type_for_recovery()
 }
 
 #[inline]
@@ -15278,102 +15221,34 @@ fn can_follow_type_arguments_in_expression(token: Token) -> bool {
 
 #[inline]
 fn is_binary_operator_like(tag: TokenTag) -> bool {
-    tag.is_binary_operator()
-        || tag.is_logical_operator()
-        || tag.is_assignment_operator()
-        || matches!(
-            tag,
-            TokenTag::Comma | TokenTag::Question | TokenTag::As | TokenTag::Satisfies
-        )
+    tag.is_binary_operator_like()
 }
 
 #[inline]
 fn is_start_of_expression(tag: TokenTag) -> bool {
-    matches!(
-        tag,
-        TokenTag::This
-            | TokenTag::Super
-            | TokenTag::True
-            | TokenTag::False
-            | TokenTag::NullLiteral
-            | TokenTag::Function
-            | TokenTag::Class
-            | TokenTag::New
-            | TokenTag::Import
-            | TokenTag::Identifier
-            | TokenTag::PrivateIdentifier
-            | TokenTag::StringLiteral
-            | TokenTag::NoSubstitutionTemplate
-            | TokenTag::TemplateHead
-            | TokenTag::RegexLiteral
-            | TokenTag::LeftParen
-            | TokenTag::LeftBracket
-            | TokenTag::LeftBrace
-            | TokenTag::Plus
-            | TokenTag::Minus
-            | TokenTag::LogicalNot
-            | TokenTag::BitwiseNot
-            | TokenTag::Increment
-            | TokenTag::Decrement
-            | TokenTag::Spread
-            | TokenTag::At
-            | TokenTag::Slash
-            | TokenTag::SlashAssign
-    ) || tag.is_identifier_candidate()
-        || tag.is_unary_operator()
-        || tag.is_numeric_literal()
+    tag.is_start_of_expression()
 }
 
 #[inline]
 fn binary_operator(tag: TokenTag) -> BinaryOperator {
-    match tag {
-        TokenTag::Equal => BinaryOperator::Equal,
-        TokenTag::NotEqual => BinaryOperator::NotEqual,
-        TokenTag::StrictEqual => BinaryOperator::StrictEqual,
-        TokenTag::StrictNotEqual => BinaryOperator::StrictNotEqual,
-        TokenTag::LessThan => BinaryOperator::LessThan,
-        TokenTag::LessThanEqual => BinaryOperator::LessThanOrEqual,
-        TokenTag::GreaterThan => BinaryOperator::GreaterThan,
-        TokenTag::GreaterThanEqual => BinaryOperator::GreaterThanOrEqual,
-        TokenTag::Plus => BinaryOperator::Add,
-        TokenTag::Minus => BinaryOperator::Subtract,
-        TokenTag::Star => BinaryOperator::Multiply,
-        TokenTag::Slash => BinaryOperator::Divide,
-        TokenTag::Percent => BinaryOperator::Modulo,
-        TokenTag::Exponent => BinaryOperator::Exponent,
-        TokenTag::BitwiseOr => BinaryOperator::BitwiseOr,
-        TokenTag::BitwiseXor => BinaryOperator::BitwiseXor,
-        TokenTag::BitwiseAnd => BinaryOperator::BitwiseAnd,
-        TokenTag::LeftShift => BinaryOperator::LeftShift,
-        TokenTag::RightShift => BinaryOperator::RightShift,
-        TokenTag::UnsignedRightShift => BinaryOperator::UnsignedRightShift,
-        TokenTag::In => BinaryOperator::In,
-        TokenTag::Instanceof => BinaryOperator::Instanceof,
-        _ => unreachable!(),
-    }
+    debug_assert!(tag.is_binary_operator());
+    let offset = (tag as u32 as u8).wrapping_sub(BIN_OP_ID_BASE);
+    debug_assert!(offset <= BinaryOperator::Instanceof as u8);
+    // SAFETY: Compile-time assertions in `token.rs` verify that every
+    // `IS_BINARY_OP` `TokenTag` has low-byte ID `BIN_OP_ID_BASE + (op as u8)`
+    // matching `#[repr(u8)] BinaryOperator`.
+    unsafe { mem::transmute::<u8, BinaryOperator>(offset) }
 }
 
 #[inline]
 fn assignment_operator(tag: TokenTag) -> AssignmentOperator {
-    match tag {
-        TokenTag::Assign => AssignmentOperator::Assign,
-        TokenTag::PlusAssign => AssignmentOperator::AddAssign,
-        TokenTag::MinusAssign => AssignmentOperator::SubtractAssign,
-        TokenTag::StarAssign => AssignmentOperator::MultiplyAssign,
-        TokenTag::SlashAssign => AssignmentOperator::DivideAssign,
-        TokenTag::PercentAssign => AssignmentOperator::ModuloAssign,
-        TokenTag::ExponentAssign => AssignmentOperator::ExponentAssign,
-        TokenTag::LeftShiftAssign => AssignmentOperator::LeftShiftAssign,
-        TokenTag::RightShiftAssign => AssignmentOperator::RightShiftAssign,
-        TokenTag::UnsignedRightShiftAssign => AssignmentOperator::UnsignedRightShiftAssign,
-        TokenTag::BitwiseOrAssign => AssignmentOperator::BitwiseOrAssign,
-        TokenTag::BitwiseXorAssign => AssignmentOperator::BitwiseXorAssign,
-        TokenTag::BitwiseAndAssign => AssignmentOperator::BitwiseAndAssign,
-        TokenTag::LogicalOrAssign => AssignmentOperator::LogicalOrAssign,
-        TokenTag::LogicalAndAssign => AssignmentOperator::LogicalAndAssign,
-        TokenTag::NullishAssign => AssignmentOperator::NullishAssign,
-        _ => unreachable!(),
-    }
+    debug_assert!(tag.is_assignment_operator());
+    let offset = (tag as u32 as u8).wrapping_sub(ASSIGN_OP_ID_BASE);
+    debug_assert!(offset <= AssignmentOperator::NullishAssign as u8);
+    // SAFETY: Compile-time assertions in `token.rs` verify that every
+    // `IS_ASSIGNMENT_OP` `TokenTag` has low-byte ID `ASSIGN_OP_ID_BASE + (op as u8)`
+    // matching `#[repr(u8)] AssignmentOperator`.
+    unsafe { mem::transmute::<u8, AssignmentOperator>(offset) }
 }
 
 fn strip_parenthesized_nodes(ast: &mut Ast<'_>, comments: &mut [Comment]) {
@@ -21839,5 +21714,141 @@ mod tests {
 
         let has_errors = errors("namespace N { await using x = null; }");
         assert!(has_errors);
+    }
+
+    #[test]
+    fn operator_token_tag_mapping() {
+        assert_eq!(binary_operator(TokenTag::Equal), BinaryOperator::Equal);
+        assert_eq!(
+            binary_operator(TokenTag::NotEqual),
+            BinaryOperator::NotEqual
+        );
+        assert_eq!(
+            binary_operator(TokenTag::StrictEqual),
+            BinaryOperator::StrictEqual
+        );
+        assert_eq!(
+            binary_operator(TokenTag::StrictNotEqual),
+            BinaryOperator::StrictNotEqual
+        );
+        assert_eq!(
+            binary_operator(TokenTag::LessThan),
+            BinaryOperator::LessThan
+        );
+        assert_eq!(
+            binary_operator(TokenTag::LessThanEqual),
+            BinaryOperator::LessThanOrEqual
+        );
+        assert_eq!(
+            binary_operator(TokenTag::GreaterThan),
+            BinaryOperator::GreaterThan
+        );
+        assert_eq!(
+            binary_operator(TokenTag::GreaterThanEqual),
+            BinaryOperator::GreaterThanOrEqual
+        );
+        assert_eq!(binary_operator(TokenTag::Plus), BinaryOperator::Add);
+        assert_eq!(binary_operator(TokenTag::Minus), BinaryOperator::Subtract);
+        assert_eq!(binary_operator(TokenTag::Star), BinaryOperator::Multiply);
+        assert_eq!(binary_operator(TokenTag::Slash), BinaryOperator::Divide);
+        assert_eq!(binary_operator(TokenTag::Percent), BinaryOperator::Modulo);
+        assert_eq!(
+            binary_operator(TokenTag::Exponent),
+            BinaryOperator::Exponent
+        );
+        assert_eq!(
+            binary_operator(TokenTag::BitwiseOr),
+            BinaryOperator::BitwiseOr
+        );
+        assert_eq!(
+            binary_operator(TokenTag::BitwiseXor),
+            BinaryOperator::BitwiseXor
+        );
+        assert_eq!(
+            binary_operator(TokenTag::BitwiseAnd),
+            BinaryOperator::BitwiseAnd
+        );
+        assert_eq!(
+            binary_operator(TokenTag::LeftShift),
+            BinaryOperator::LeftShift
+        );
+        assert_eq!(
+            binary_operator(TokenTag::RightShift),
+            BinaryOperator::RightShift
+        );
+        assert_eq!(
+            binary_operator(TokenTag::UnsignedRightShift),
+            BinaryOperator::UnsignedRightShift
+        );
+        assert_eq!(binary_operator(TokenTag::In), BinaryOperator::In);
+        assert_eq!(
+            binary_operator(TokenTag::Instanceof),
+            BinaryOperator::Instanceof
+        );
+
+        assert_eq!(
+            assignment_operator(TokenTag::Assign),
+            AssignmentOperator::Assign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::PlusAssign),
+            AssignmentOperator::AddAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::MinusAssign),
+            AssignmentOperator::SubtractAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::StarAssign),
+            AssignmentOperator::MultiplyAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::SlashAssign),
+            AssignmentOperator::DivideAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::PercentAssign),
+            AssignmentOperator::ModuloAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::ExponentAssign),
+            AssignmentOperator::ExponentAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::LeftShiftAssign),
+            AssignmentOperator::LeftShiftAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::RightShiftAssign),
+            AssignmentOperator::RightShiftAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::UnsignedRightShiftAssign),
+            AssignmentOperator::UnsignedRightShiftAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::BitwiseOrAssign),
+            AssignmentOperator::BitwiseOrAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::BitwiseXorAssign),
+            AssignmentOperator::BitwiseXorAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::BitwiseAndAssign),
+            AssignmentOperator::BitwiseAndAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::LogicalOrAssign),
+            AssignmentOperator::LogicalOrAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::LogicalAndAssign),
+            AssignmentOperator::LogicalAndAssign
+        );
+        assert_eq!(
+            assignment_operator(TokenTag::NullishAssign),
+            AssignmentOperator::NullishAssign
+        );
     }
 }

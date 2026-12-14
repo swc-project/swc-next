@@ -229,7 +229,7 @@ pub(in crate::compress) struct Declarations {
     pub(in crate::compress) typeof_vars: Vec<(SymbolId, NodeId)>,
     /// `FormalParameters` nodes that have decorators, default initializers,
     /// destructuring patterns, or TS parameter properties.
-    pub(in crate::compress) complex_params: IdSet<NodeId>,
+    pub(in crate::compress) complex_params: Vec<NodeId>,
     /// Scopes of `catch` clauses that declare a parameter binding.
     pub(in crate::compress) catch_scopes: Vec<ScopeId>,
 }
@@ -486,6 +486,18 @@ impl Declarations {
         self.symbol_decls
             .get(symbol.index())
             .is_some_and(|&slot| slot & DECL_TAG_MASK == DECL_TAG_FUNC_DECLARATOR)
+    }
+
+    /// Whether `symbol` has a single recorded function declaration or
+    /// function-initialized variable declarator.
+    #[inline]
+    pub(super) fn is_pure_callee_candidate(&self, symbol: SymbolId) -> bool {
+        self.symbol_decls.get(symbol.index()).is_some_and(|&slot| {
+            matches!(
+                slot & DECL_TAG_MASK,
+                DECL_TAG_FUNCTION | DECL_TAG_FUNC_DECLARATOR
+            )
+        })
     }
 
     #[inline]

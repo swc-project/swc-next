@@ -1,9 +1,9 @@
 transform_v2 * babel
 ========================
-Positive Passed: 641/4421 (14.50%)
+Positive Passed: 643/4461 (14.41%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/4421 (0.00%)
-Skipped: 3689/4421 (83.44%)
+Panicked: 0/4461 (0.00%)
+Skipped: 3723/4461 (83.46%)
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-external/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map-same-location/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-core/test/fixtures/transformation/source-maps/input-source-map/input.js - transformed output differs from expected output
@@ -23,6 +23,7 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/ty
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/instantiation-expression-callee-tag-parentheses/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/instantiation-expression-new-callee-minified/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-generator/test/fixtures/typescript/types-union-single-member/input.ts - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-helper-fixtures/test/fixtures/task-files/suite/with-output/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-class-static-block/test/fixtures/class-static-block/class-inferred-name/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/catch-clause/param-type/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/class/accessor-allowDeclareFields-false/input.ts - transformed output differs from expected output
@@ -84,6 +85,7 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescrip
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/namespace/undeclared/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/custom-values-exported/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/custom-values/input.ts - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/declare-member-access/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/declare/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/export-const-enum-type-and-value/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/export-const-enum-type-no-deopt/input.ts - transformed output differs from expected output
@@ -91,7 +93,9 @@ Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescrip
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/exported/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/local-shadowed/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/local/input.ts - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/merged-exported-reference/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/merged-exported/input.ts - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/merged-reference/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/merged/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/optimize-const-enums/namespace/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/babel/packages/babel-plugin-transform-typescript/test/fixtures/regression/15768/input.ts - transformed output differs from expected output

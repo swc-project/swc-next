@@ -45,8 +45,15 @@ use super::{
     reduce::{self, Constant, Declarations, Reduction},
 };
 use crate::{
-    CompressOptions, MangleOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames,
+    CompressOptions, MangleOptions,
+    dynamic::DynamicScopes,
+    id_set::IdSet,
+    mangle::Renames,
     mangle_props::PropertyRenames,
+    node_flags::{
+        EXPR_LOCAL_REF, EXPR_PURE_READ, EXPR_REPLACED, NodeFlags, P_COLLAPSE_ASSIGNABLE,
+        P_LOCAL_REF, P_PURE_READ, P_REPLACED,
+    },
 };
 
 /// Compact map from reference `NodeId` to `SymbolId` for resolved references
@@ -326,14 +333,15 @@ pub(super) struct Candidates {
     /// chain.
     pub(super) globals: FxHashMap<NodeId, Constant>,
     pub(super) typeofs: TypeofBindings,
+    /// Packed per-node analysis flags consolidated into one byte per node.
+    pub(super) flags: NodeFlags,
+    /// Tight 1-bit-per-node filter for `IdentifierReference` fast-path actions
+    /// (`moved` uses or `replaced` globals/inlined constants), kept at 1 bit/node
+    /// so hot traversal scans stay L2-resident on large files.
+    pub(super) ident_action: IdSet<NodeId>,
     /// Reads of the global constructors in `builtins::constructor_index` that
     /// no binding, assignment, `eval`, or `with` statement can change.
     pub(super) constructors: IdSet<NodeId>,
-    /// `FormalParameters` nodes that have decorators, default initializers,
-    /// destructuring patterns, or TS parameter properties. Nodes with index
-    /// `< scanned_nodes` absent from this set consist solely of plain
-    /// `BindingIdentifier` parameters and need no parameter walk.
-    pub(super) complex_params: IdSet<NodeId>,
     /// Number of AST nodes present when `Declarations::scan` ran, or `0` if
     /// the scan did not run.
     pub(super) scanned_nodes: usize,
@@ -353,42 +361,16 @@ pub(super) struct Candidates {
     /// Whether the program mentions `Array.prototype`, so that array methods
     /// may not be the built-in ones.
     pub(super) array_prototype_used: bool,
-    pub(super) unused: IdSet<NodeId>,
-    /// Names of function declarations that are removed.
-    pub(super) removed_functions: IdSet<NodeId>,
-    /// Unused names of function and class expressions that are removed.
-    pub(super) unused_names: IdSet<NodeId>,
     /// Assignments to dead bindings or their properties, replaced with their values.
     pub(super) dropped_writes: IdSet<NodeId>,
-    /// Names of class declarations that are replaced with their heritage.
-    pub(super) removed_classes: IdSet<NodeId>,
     /// Classes that their heritage keeps; see `reduce::keeps_heritage`.
     pub(super) kept_heritage: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
-    /// Removed bindings whose initializers are constants that are not
-    /// folded yet, or are in code that a decided branch skips.
-    pub(super) constant_bindings: IdSet<NodeId>,
-    /// Reads that cannot throw and whose removal cannot make a declaration
-    /// removable.
-    pub(super) pure_reads: IdSet<NodeId>,
-    /// References to bindings declared in functions and not visible to
-    /// dynamic lookup. Reading such a binding again right after a read
-    /// cannot throw or run code, and resolving it has no effects.
-    pub(super) local_references: IdSet<NodeId>,
-    /// Local identifier references whose binding is initialized and never
-    /// reassigned, safe as a hoisted member assignment base.
-    pub(super) stable_bases: IdSet<NodeId>,
-    /// References to movable local functions with exactly two live uses.
-    pub(super) two_use_functions: IdSet<NodeId>,
-    /// Reads in `globals` or `inlined`, which most reads are not.
-    pub(super) replaced: IdSet<NodeId>,
-    /// Whether `replaced` contains any `MemberExpression` nodes (from chain
-    /// `defines`), so `MemberExpression` traversal can skip `replaced` probes
+    /// Whether `EXPR_REPLACED` contains any `MemberExpression` nodes (from chain
+    /// `defines`), so `MemberExpression` traversal can skip `flags` probes
     /// in the common case.
     pub(super) has_replaced_members: bool,
-    /// Bindings of `const` declarations that cannot become `let`.
-    pub(super) kept_consts: IdSet<NodeId>,
     /// The parameters that each function keeps, by function node.
     pub(super) parameters: FxHashMap<NodeId, parameters::Kept>,
     /// The arguments that each call keeps after trimming unused pure trailing
@@ -408,11 +390,6 @@ pub(super) struct Candidates {
     pub(super) branches: FxHashMap<NodeId, bool>,
     /// Calls of `pure_funcs`, found before their callees are renamed.
     pub(super) pure_calls: IdSet<NodeId>,
-    /// Function bodies in strict code, whose `"use strict"` directives have
-    /// no effect.
-    pub(super) strict_bodies: IdSet<NodeId>,
-    /// The bindings of `catch` clauses without uses, which are removed.
-    pub(super) unused_catch_params: IdSet<NodeId>,
     /// Functions whose calls become their values; see `iife`.
     pub(super) inline: iife::Inline,
     /// Statements after a jump that the traversal removes; see
@@ -495,13 +472,17 @@ impl Candidates {
             || options.dead_code
             || !options.keep_fargs
             || track_globals;
+        let node_count = ast.node_count();
+        candidates.flags = NodeFlags::with_initial_len(node_count);
         let (mut declarations, order) = if positions {
             Declarations::scan(ast, &semantic, options, track_globals)
         } else {
             Default::default()
         };
-        candidates.complex_params = std::mem::take(&mut declarations.complex_params);
-        candidates.scanned_nodes = if positions { ast.node_count() } else { 0 };
+        for id in declarations.complex_params.drain(..) {
+            candidates.flags.set_complex_params(id);
+        }
+        candidates.scanned_nodes = if positions { node_count } else { 0 };
         let scope_info = ScopeInfo::build(
             ast,
             &semantic,
@@ -509,11 +490,10 @@ impl Candidates {
             options.collapse_vars || options.conditionals,
             options.conditionals,
             positions.then_some(&declarations),
-            &mut candidates.strict_bodies,
+            &mut candidates.flags,
             &mut candidates.kept_heritage,
         );
         let symbol_count = semantic.iter_symbols().len();
-        let node_count = ast.node_count();
         let mut collapse = (options.collapse_vars || options.conditionals)
             .then(|| collapse::Builder::new(track_globals, symbol_count));
         let mut starts =
@@ -662,7 +642,7 @@ impl Candidates {
                     first_decl,
                     has_multiple_decls,
                     !uses.is_empty(),
-                    &mut candidates.kept_consts,
+                    &mut candidates.flags,
                     &mut check_consts,
                 ) {
                     has_check_consts = true;
@@ -719,7 +699,7 @@ impl Candidates {
                     || !options.keep_class_names && flags.contains(SymbolFlags::CLASS_EXPRESSION))
             {
                 if uses.is_empty() {
-                    candidates.unused_names.insert(declaration.node);
+                    candidates.flags.set_unused_name(declaration.node);
                 } else {
                     expression_names.push((entry.id, declaration.node));
                 }
@@ -788,7 +768,7 @@ impl Candidates {
                     if flags.contains(SymbolFlags::BLOCK_SCOPED_VAR) {
                         unused_lexical.push((entry.symbol.name, declaration.node));
                     } else {
-                        candidates.unused.insert(declaration.node);
+                        candidates.flags.set_unused(declaration.node);
                     }
                 }
             }
@@ -800,9 +780,6 @@ impl Candidates {
         let track_local_refs =
             (options.booleans || options.conditionals || options.comparisons || options.evaluate)
                 && has_in_function;
-        if track_local_refs {
-            candidates.local_references = IdSet::with_capacity(node_count);
-        }
         let mut stable_sorted = true;
         let mut last_stable_node = NodeId::from_usize(0);
         let mut kept_const_symbols = IdSet::default();
@@ -823,6 +800,13 @@ impl Candidates {
         } else {
             IdSet::default()
         };
+        let mut any_assignable = false;
+        let mut any_replaced = false;
+        let mut ref_flags = (track_local_refs || collapse.is_some()).then(|| {
+            candidates
+                .flags
+                .bulk_mut(node_count, if track_local_refs { P_LOCAL_REF } else { 0 })
+        });
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             let read_only = reference.flags.is_read_only();
@@ -838,12 +822,14 @@ impl Candidates {
                     if !read_only {
                         not_read_only.insert(symbol);
                         if reference.flags.is_write() {
-                            if let Some(collapse) = &mut collapse {
+                            if let Some(collapse) = &mut collapse
+                                && let Some(slice) = ref_flags.as_deref_mut()
+                            {
                                 collapse.record_write(
                                     symbol,
                                     reference.node,
-                                    node_count,
-                                    &mut candidates.collapse,
+                                    slice,
+                                    &mut any_assignable,
                                 );
                             }
                             if has_immutable_candidates {
@@ -876,8 +862,11 @@ impl Candidates {
                             .entries
                             .push((reference.node, symbol));
                     }
-                    if track_local_refs && in_function.contains(symbol) {
-                        candidates.local_references.insert(reference.node);
+                    if track_local_refs
+                        && in_function.contains(symbol)
+                        && let Some(slice) = ref_flags.as_deref_mut()
+                    {
+                        slice[reference.node.index()] |= EXPR_LOCAL_REF;
                     }
                 }
                 NameResolution::Unresolved => {
@@ -943,7 +932,10 @@ impl Candidates {
                                 }
                             };
                         candidates.globals.insert(reference.node, global);
-                        candidates.replaced.insert(reference.node);
+                        if let Some(slice) = ref_flags.as_deref_mut() {
+                            slice[reference.node.index()] |= EXPR_REPLACED;
+                            any_replaced = true;
+                        }
                     }
                 }
                 NameResolution::Uncertain { .. } => {
@@ -987,10 +979,21 @@ impl Candidates {
                 }
             }
         }
+        let had_ref_flags = ref_flags.is_some();
+        if any_assignable {
+            candidates.flags.mark_present(P_COLLAPSE_ASSIGNABLE);
+        }
+        if any_replaced {
+            candidates.flags.mark_present(P_REPLACED);
+        } else if !had_ref_flags && !candidates.globals.is_empty() {
+            for &node in candidates.globals.keys() {
+                candidates.flags.set_replaced(node);
+            }
+        }
         candidates.stable_bindings.finish(stable_sorted);
         for symbol in kept_const_symbols.iter() {
             for declaration in semantic.declarations(symbol) {
-                candidates.kept_consts.insert(declaration.node);
+                candidates.flags.set_kept_const(declaration.node);
             }
         }
         candidates.string_prototype_used =
@@ -1007,8 +1010,13 @@ impl Candidates {
         } else {
             builtins::NUMERIC_GLOBALS_MASK
         };
+        let mut constructors_grown = false;
         for (node, index) in constructor_reads {
             if written_constructors & (1u32 << index) == 0 {
+                if !constructors_grown {
+                    candidates.constructors.grow_to(node_count);
+                    constructors_grown = true;
+                }
                 candidates.constructors.insert(node);
                 let index = usize::from(index);
                 if index == builtins::NUMBER && !declarations.safe_global_reads.contains(node) {
@@ -1039,6 +1047,7 @@ impl Candidates {
                 .all(|&node| declarations.safe_global_reads.contains(node))
         {
             candidates.has_math_reads = true;
+            candidates.math_reads.grow_to(node_count);
             for node in math_candidates {
                 candidates.math_reads.insert(node);
             }
@@ -1054,21 +1063,16 @@ impl Candidates {
                 node_count,
                 declarations.patched_globals,
                 &declarations.safe_global_reads,
+                options.conditionals,
                 &mut candidates.collapse,
-                &mut candidates.stable_bases,
+                &mut candidates.flags,
             );
-            if options.conditionals {
-                candidates.stable_bases.extend_intersection(
-                    &candidates.local_references,
-                    candidates.collapse.stable(),
-                );
-            }
         }
 
         if !defines.chains.is_empty() {
             for (node, constant) in defines.chain_reads(ast, &chain_roots) {
                 candidates.globals.insert(node, constant);
-                candidates.replaced.insert(node);
+                candidates.flags.set_replaced(node);
                 candidates.has_replaced_members = true;
             }
         }
@@ -1078,7 +1082,7 @@ impl Candidates {
         if !options.defines.is_empty() {
             for node in defines::kept_reads(ast) {
                 if candidates.globals.remove(&node).is_some() {
-                    candidates.replaced.remove(node);
+                    candidates.flags.clear_replaced(node);
                 }
             }
         }
@@ -1147,7 +1151,7 @@ impl Candidates {
             options,
             in_function: &in_function,
             globals: &candidates.globals,
-            globals_set: &candidates.replaced,
+            globals_filter: reduce::GlobalsFilter::new(&candidates.globals, &candidates.flags),
             name_length: &name_length,
             renames: &renames,
             removed_code: &removed_code,
@@ -1157,6 +1161,7 @@ impl Candidates {
             order: &order,
             not_read_only: &not_read_only,
             scopes: &scope_info,
+            flags: &candidates.flags,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
         if has_stable_symbols && !reduction.alias_reads.is_empty() {
@@ -1172,7 +1177,7 @@ impl Candidates {
             reduction.collect_collapse_candidates(ast, &context, &declarations, options.unused);
         }
         if collect_pure {
-            let mut grew = false;
+            let pure_slice = candidates.flags.bulk_mut(node_count, P_PURE_READ);
             let drop_fn_expr_names = options.unused && !options.keep_fn_names;
             for entry in semantic.iter_symbols() {
                 let flags = entry.symbol.flags;
@@ -1248,17 +1253,13 @@ impl Candidates {
                         }
                     }
                 };
-                if !grew {
-                    reduction.dropped_reads.grow_to(node_count);
-                    grew = true;
-                }
                 if start == 0 {
                     for &ref_id in uses {
                         let reference = semantic.reference(ref_id);
                         if reference.resolution() == NameResolution::Resolved(entry.id)
                             && reference.flags.is_read_only()
                         {
-                            reduction.dropped_reads.insert(reference.node);
+                            pure_slice[reference.node.index()] |= EXPR_PURE_READ;
                         }
                     }
                 } else {
@@ -1268,15 +1269,13 @@ impl Candidates {
                             && reference.flags.is_read_only()
                             && order.start(reference.node) >= start
                         {
-                            reduction.dropped_reads.insert(reference.node);
+                            pure_slice[reference.node.index()] |= EXPR_PURE_READ;
                         }
                     }
                 }
                 if let Some(extra) = reduction.alias_target_reads.get(&entry.id) {
                     for &ref_id in extra {
-                        reduction
-                            .dropped_reads
-                            .insert(semantic.reference(ref_id).node);
+                        pure_slice[semantic.reference(ref_id).node.index()] |= EXPR_PURE_READ;
                     }
                 }
             }
@@ -1322,24 +1321,24 @@ impl Candidates {
                 };
                 if let (Some(a), Some(b), None) = (a, b, c) {
                     candidates
-                        .two_use_functions
-                        .insert(semantic.reference(a).node);
+                        .flags
+                        .set_two_use_func(semantic.reference(a).node);
                     candidates
-                        .two_use_functions
-                        .insert(semantic.reference(b).node);
+                        .flags
+                        .set_two_use_func(semantic.reference(b).node);
                 }
             }
         }
         for (name, node) in unused_lexical {
             if !declarations.blocks_function(ast, name) {
-                candidates.unused.insert(node);
+                candidates.flags.set_unused(node);
             }
         }
         // A name whose uses are all in removed code, such as the `console`
         // calls that `drop_console` removes, is unused.
         for (symbol, node) in expression_names {
             if !reduction.is_used(&semantic, symbol) {
-                candidates.unused_names.insert(node);
+                candidates.flags.set_unused_name(node);
             }
         }
         for symbol in catch_params.iter() {
@@ -1347,25 +1346,69 @@ impl Candidates {
                 && let Some(declaration) = semantic.declarations(symbol).next()
                 && !redeclares_catch_param(ast, &semantic, symbol, declaration.scope)
             {
-                candidates.unused_catch_params.insert(declaration.node);
+                candidates.flags.set_unused_catch_param(declaration.node);
             }
         }
         if options.inline {
             candidates.inline = iife::Inline::build(ast, &declarations, &reduction);
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
-        candidates.removed_functions = reduction.functions;
+        candidates
+            .moved
+            .write_declarator_flags(&mut candidates.flags);
+        if candidates.moved.uses_len() != 0
+            || !candidates.globals.is_empty()
+            || !reduction.inlined.is_empty()
+        {
+            candidates.ident_action = IdSet::with_capacity(node_count);
+            for &id in candidates.globals.keys() {
+                candidates.ident_action.insert(id);
+            }
+            for &id in reduction.inlined.keys() {
+                candidates.ident_action.insert(id);
+            }
+            candidates.moved.for_each_use_node(|id| {
+                candidates.ident_action.insert(id);
+            });
+        }
+        if !reduction.functions.is_known_empty() {
+            for id in reduction.functions.iter() {
+                candidates.flags.set_removed_function(id);
+            }
+        }
         candidates.dropped_writes = std::mem::take(&mut reduction.dropped_writes);
-        candidates.removed_classes = std::mem::take(&mut reduction.classes);
+        if !reduction.classes.is_known_empty() {
+            for id in reduction.classes.iter() {
+                candidates.flags.set_removed_class(id);
+            }
+        }
         // The analysis removed these reads with the unused values that hold
         // them.
-        candidates.pure_reads = std::mem::take(&mut reduction.dropped_reads);
-        candidates.unused.extend(&reduction.removed);
-        candidates.unused.extend(&reduction.extracted);
-        candidates.replaced.extend(&reduction.inlined_set);
+        if !reduction.dropped_reads.is_known_empty() {
+            for id in reduction.dropped_reads.iter() {
+                candidates.flags.set_pure_read(id);
+            }
+        }
+        if !reduction.removed.is_known_empty() {
+            for id in reduction.removed.iter() {
+                candidates.flags.set_unused(id);
+            }
+        }
+        if !reduction.extracted.is_known_empty() {
+            for id in reduction.extracted.iter() {
+                candidates.flags.set_unused(id);
+            }
+        }
+        for &id in reduction.inlined.keys() {
+            candidates.flags.set_replaced(id);
+        }
         candidates.has_replaced_members |= reduction.has_inlined_members;
         candidates.inlined = reduction.inlined;
-        candidates.constant_bindings = reduction.constant_bindings;
+        if !reduction.constant_bindings.is_known_empty() {
+            for id in reduction.constant_bindings.iter() {
+                candidates.flags.set_constant_binding(id);
+            }
+        }
         candidates.branches = std::mem::take(&mut reduction.branches);
         candidates.unreachable = std::mem::take(&mut reduction.unreachable);
         for node in removed_returns {
@@ -1378,7 +1421,7 @@ impl Candidates {
             reduction.collapse_reads,
             reduction.collapse_pairs,
             reduction.single_writes,
-            node_count,
+            &mut candidates.flags,
         );
 
         if !options.pure_funcs.is_empty() {
@@ -1754,7 +1797,7 @@ impl ScopeInfo {
         track_generators: bool,
         track_switches: bool,
         scanned: Option<&Declarations>,
-        strict_bodies: &mut IdSet<NodeId>,
+        flags: &mut NodeFlags,
         kept_heritage: &mut IdSet<NodeId>,
     ) -> Self {
         let root_program = ast.root_program().node_id();
@@ -1857,7 +1900,7 @@ impl ScopeInfo {
                                 .parent
                                 .is_some_and(|p| entries[p.index()].flags & SCOPE_STRICT != 0)
                         {
-                            strict_bodies.insert(body_node);
+                            flags.set_strict_body(body_node);
                         }
                     }
                 }
@@ -1906,7 +1949,7 @@ impl ScopeInfo {
                                 if parent_strict {
                                     let body = function.body(ast);
                                     if !body.directives(ast).is_empty() {
-                                        strict_bodies.insert(body.node_id());
+                                        flags.set_strict_body(body.node_id());
                                     }
                                 }
                             }
@@ -1915,7 +1958,7 @@ impl ScopeInfo {
                                     ast.arrow_function_body_data(arrow.body(ast))
                                     && !body.directives(ast).is_empty()
                                 {
-                                    strict_bodies.insert(body.node_id());
+                                    flags.set_strict_body(body.node_id());
                                 }
                             }
                             _ => {}

@@ -33,7 +33,7 @@ use super::{
     reduce::{Context, Declarations, Declarator, FunctionLikeDecl, keeps_left, reads_follow},
     value::{Value, skip_parentheses},
 };
-use crate::{id_set::IdSet, mangle::Renames};
+use crate::{id_set::IdSet, mangle::Renames, node_flags::NodeFlags};
 
 /// The uses of a binding outside removed code.
 #[derive(Clone, Copy)]
@@ -182,23 +182,25 @@ impl MovedFunctions {
             .map(|inner| (&inner.use_nodes, &inner.uses))
     }
 
-    /// Takes `use_nodes` for the compressor's hot identifier lookup when moved
-    /// uses are present.
+    /// Records removed moved-function declarator bindings into `flags`.
     #[inline]
-    pub(super) fn take_use_nodes(&mut self) -> IdSet<NodeId> {
-        self.inner
-            .as_deref_mut()
-            .filter(|inner| !inner.uses.is_empty())
-            .map_or_else(IdSet::default, |inner| std::mem::take(&mut inner.use_nodes))
-    }
-
-    /// Copies moved declarator bindings into `target`.
-    #[inline]
-    pub(super) fn extend_declarators_into(&self, target: &mut IdSet<NodeId>) {
+    pub(super) fn write_declarator_flags(&self, flags: &mut NodeFlags) {
         if let Some(inner) = self.inner.as_deref()
             && !inner.declarators.is_known_empty()
         {
-            target.extend(&inner.declarators);
+            for node in inner.declarators.iter() {
+                flags.set_constant_binding(node);
+            }
+        }
+    }
+
+    /// Calls `f` with each moved reference node.
+    #[inline]
+    pub(super) fn for_each_use_node(&self, mut f: impl FnMut(NodeId)) {
+        if let Some(inner) = self.inner.as_deref() {
+            for &node in inner.uses.keys() {
+                f(node);
+            }
         }
     }
 
@@ -317,6 +319,20 @@ impl MovedFunctions {
         self.inner
             .as_deref()
             .is_some_and(|inner| !inner.candidates.is_empty())
+    }
+
+    /// Number of collected single-use function candidates.
+    #[inline]
+    pub(super) fn candidates_len(&self) -> usize {
+        self.inner
+            .as_deref()
+            .map_or(0, |inner| inner.candidates.len())
+    }
+
+    /// Number of symbols still pending a future `update`.
+    #[inline]
+    pub(super) fn pending_len(&self) -> usize {
+        self.inner.as_deref().map_or(0, |inner| inner.pending.len())
     }
 
     /// Whether any single-use variable-declared function is currently eligible

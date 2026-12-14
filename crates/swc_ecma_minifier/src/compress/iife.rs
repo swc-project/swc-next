@@ -37,7 +37,7 @@ use super::{
     undefined,
     value::{Value, skip_parentheses},
 };
-use crate::id_set::IdSet;
+use crate::{id_set::IdSet, node_flags::EXPR_CLONE_MOVABLE};
 
 /// Precomputed state for `inline` that cannot be derived locally at a call
 /// site: kept IIFE initializers and reads blocked from moving out of their
@@ -682,15 +682,9 @@ impl Compressor {
                 self.candidates
                     .inline
                     .record_cloned_blocked(orig_id, new_id);
-                if self.candidates.pure_reads.contains(orig_id) {
-                    self.candidates.pure_reads.insert(new_id);
-                }
-                if self.candidates.local_references.contains(orig_id) {
-                    self.candidates.local_references.insert(new_id);
-                }
-                if self.candidates.collapse.is_stable(orig_id) {
-                    self.candidates.collapse.mark_stable(new_id);
-                }
+                self.candidates
+                    .flags
+                    .copy_expr_flags(orig_id, new_id, EXPR_CLONE_MOVABLE);
                 Expr::IdentifierReference(cloned)
             }
             ExprData::StringLiteral(literal) => {
@@ -723,7 +717,7 @@ impl Compressor {
         let argument = skip_parentheses(ast, argument);
         match ast.expr_data(argument) {
             ExprData::IdentifierReference(_) => {
-                self.candidates.collapse.is_stable(argument.node_id())
+                self.candidates.flags.is_collapse_stable(argument.node_id())
             }
             _ => is_constant(ast, argument),
         }

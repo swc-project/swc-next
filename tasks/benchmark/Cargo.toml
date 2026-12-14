@@ -28,7 +28,7 @@ criterion  = { workspace = true }
 gungraun   = { workspace = true }
 mimalloc   = { workspace = true }
 rustc-hash = { workspace = true }
-self_cell  = "1.2.2"
+self_cell  = "1.3.0"
 
 [[bench]]
 harness = false
@@ -53,6 +53,18 @@ name    = "type_strip"
 [[bench]]
 harness = false
 name    = "minifier"
+
+[[bench]]
+harness = false
+name    = "codegen"
+
+[[bench]]
+harness = false
+name    = "formatter"
+
+[[bench]]
+harness = false
+name    = "markdown"
 
 [[bench]]
 harness = false
