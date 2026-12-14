@@ -294,6 +294,130 @@ impl Reduction {
         }
     }
 
+    /// Re-collects dropped inline candidates inside `recheck_extents` after
+    /// `apply_undefined` inlines unpassed IIFE or moved-function parameters.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn recollect_inline_candidates_in_extents(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let semantic = context.semantic;
+        let mut present = IdSet::default();
+        for candidate in &self.inline_candidates {
+            present.insert(candidate.symbol);
+        }
+        if let Some(dormant) = self.dormant_written.as_deref() {
+            for candidate in &dormant.candidates {
+                present.insert(candidate.symbol);
+            }
+        }
+        let mut added = false;
+        let mut restored = IdSet::default();
+        for &(symbol, binding, declarator) in &declarations.declarator_list {
+            if declarator.in_loop_head
+                || declarator.init.is_none()
+                || !self
+                    .recheck_extents
+                    .iter()
+                    .any(|extent| extent.contains_start(declarator.extent.start))
+            {
+                continue;
+            }
+            if present.contains(symbol)
+                || self.removed_symbols.contains(symbol)
+                || self.inlined_symbols.contains(symbol)
+                || self.record_candidate_symbols.contains(symbol)
+                || !context.in_function.contains(symbol)
+            {
+                continue;
+            }
+            let flags = semantic.symbol(symbol).flags;
+            if !flags.intersects(
+                SymbolFlags::FUNCTION_SCOPED_VAR
+                    | SymbolFlags::BLOCK_SCOPED_VAR
+                    | SymbolFlags::CONST_VAR,
+            ) || flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+            {
+                continue;
+            }
+            let mut iter = semantic.declarations(symbol);
+            let (Some(declaration), None) = (iter.next(), iter.next()) else {
+                continue;
+            };
+            if declaration.node != binding {
+                continue;
+            }
+            let Some(init) = declarator.init else {
+                continue;
+            };
+            let name = semantic.symbol(symbol).name;
+            if semantic.uses(symbol).is_empty()
+                || matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__")
+            {
+                continue;
+            }
+            if context.not_read_only.contains(symbol)
+                && !semantic.uses(symbol).iter().all(|&use_id| {
+                    self.removed_references.contains(use_id)
+                        || semantic.reference(use_id).flags.is_read_only()
+                })
+            {
+                continue;
+            }
+            let holder = declarator.holder.node_id();
+            let (dominates, var_holder) = match declarator.kind {
+                VariableKind::Var => (declarations.joinable(holder), Some(holder)),
+                VariableKind::Let | VariableKind::Const => {
+                    let scope = semantic.scope(declaration.scope);
+                    (
+                        ast.node_kind(scope.node) != NodeKind::SwitchStatement
+                            && !declarations.blocks_function(ast, name),
+                        None,
+                    )
+                }
+                _ => (false, None),
+            };
+            if !dominates || !self.may_become_constant_init(ast, context, declarations, init) {
+                continue;
+            }
+            self.inline_candidate_symbols.insert(symbol);
+            self.inline_candidates.push(InlineCandidate {
+                holder: var_holder,
+                declarator: declarator.node,
+                extent: declarator.extent,
+                symbol,
+                binding: declaration.node,
+                scope: declaration.scope,
+                init,
+            });
+            if context.options.dead_code {
+                for &use_id in semantic.uses(symbol) {
+                    let reference = semantic.reference(use_id);
+                    if reference.resolution() == NameResolution::Resolved(symbol) {
+                        self.inline_candidate_reads.insert(reference.node);
+                    }
+                }
+            }
+            restored.insert(symbol);
+            added = true;
+        }
+        if added {
+            if let Some(dormant) = self.dormant_written.as_deref_mut()
+                && !dormant.dropped.is_empty()
+            {
+                dormant.dropped.retain(|c| !restored.contains(c.symbol));
+            }
+            self.inline_candidates
+                .sort_unstable_by_key(|candidate| candidate.extent.start);
+            self.has_inline_candidates = true;
+            self.compared_reads_computed = false;
+            self.compared_reads.clear();
+        }
+    }
+
     /// Lazily finds equality comparisons between remaining inline candidates
     /// and constant expressions.
     fn collect_compared_reads<'a>(
@@ -421,7 +545,16 @@ impl Reduction {
                 continue;
             }
             // Cheap checks first: most initializers are not constant.
-            let value = match self.eval::<true, true, false>(ast, context, declarations, init) {
+            // When `dead_code` is enabled, `inline_candidate_reads` avoids
+            // touching `Semantic` per identifier; any candidate depending on an
+            // unpassed IIFE/moved parameter is re-collected via `recheck_extents`
+            // if `apply_undefined` actually inlines one.
+            let eval_result = if context.options.dead_code {
+                self.eval::<true, false, false>(ast, context, declarations, init)
+            } else {
+                self.eval::<true, true, false>(ast, context, declarations, init)
+            };
+            let value = match eval_result {
                 Eval::Constant(value) => value,
                 Eval::Pending => {
                     candidates[write] = candidate;
