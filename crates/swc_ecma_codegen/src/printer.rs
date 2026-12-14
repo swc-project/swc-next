@@ -6,11 +6,14 @@ use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::*;
 
 use crate::operator::{BinaryFrame, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
-use crate::util::{next_code_point, push_code_point_escape, push_u16_escape, quote_into};
+use crate::util::{
+    next_code_point, push_code_point_escape, push_u16_escape, quote_into, quote_template_body_into,
+    try_push_clean_double_quoted,
+};
 
 use crate::{
     SourceMap,
-    sourcemap::{ChunkBuilder, LineOffsetTables, generate_line_offset_tables, make_chunk_builder},
+    sourcemap::{ChunkBuilder, generate_line_offset_tables, make_chunk_builder},
 };
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
@@ -120,10 +123,9 @@ struct Printer<'a> {
     js: Vec<u8>,
     comments: &'a [Comment],
     binary_stack: Vec<BinaryFrame>,
-    builder: ChunkBuilder<'a>,
+    builder: Option<Box<ChunkBuilder<'a>>>,
     next_comment: usize,
     next_comment_end: u32,
-    has_source_map: bool,
     indent: usize,
     print_next_indent_as_space: bool,
     needs_semicolon: bool,
@@ -196,34 +198,41 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 
 impl<'a> Printer<'a> {
     fn init(ast: &'a Ast<'a>, options: Options) -> Self {
-        let has_source_map = options.source_map_path.is_some();
-        let (line_offset_tables, source_map_hint) = if has_source_map {
-            let source_bytes = ast.source().as_bytes();
-            (
-                generate_line_offset_tables(source_bytes),
-                source_bytes.len(),
-            )
+        let source_len = ast.source().len();
+        let builder = if options.source_map_path.is_some() {
+            let line_offset_tables = generate_line_offset_tables(ast.source().as_bytes());
+            Some(Box::new(make_chunk_builder(line_offset_tables, source_len)))
         } else {
-            (LineOffsetTables::default(), 0)
+            None
+        };
+        let js_capacity = if options.minify {
+            source_len
+        } else {
+            source_len.saturating_add(source_len >> 3)
         };
         let comments = if options.comments {
             ast.comments()
         } else {
             &[]
         };
+        debug_assert!(
+            comments
+                .windows(2)
+                .all(|pair| pair[0].span.end <= pair[1].span.end),
+            "attached comments must be ordered by span end"
+        );
         let next_comment_end = comments
             .first()
             .map_or(u32::MAX, |comment| comment.span.end);
         Self {
             ast,
             options,
-            js: Vec::with_capacity(ast.source().len()),
+            js: Vec::with_capacity(js_capacity),
             comments,
             binary_stack: Vec::new(),
-            builder: make_chunk_builder(line_offset_tables, source_map_hint),
+            builder,
             next_comment: 0,
             next_comment_end,
-            has_source_map,
             indent: 0,
             print_next_indent_as_space: false,
             needs_semicolon: false,
@@ -251,7 +260,7 @@ impl<'a> Printer<'a> {
             builder,
             ..
         } = self;
-        let map = if let Some(path) = options.source_map_path {
+        let map = if let (Some(path), Some(builder)) = (options.source_map_path, builder) {
             let path = path
                 .into_os_string()
                 .into_string()
@@ -262,13 +271,13 @@ impl<'a> Printer<'a> {
             None
         };
 
-        let code = String::from_utf8(js).expect("generated code must be valid UTF-8");
-        let legal_comments = ast
-            .comments()
-            .iter()
-            .filter(|comment| is_legal_comment(ast, **comment))
-            .copied()
-            .collect();
+        debug_assert!(std::str::from_utf8(&js).is_ok());
+        // SAFETY: Every write to `js` appends valid UTF-8 (`&str`, ASCII bytes,
+        // `quote_into` which escapes lone UTF-16 surrogates from WTF-8, or UTF-8
+        // slices split only at ASCII or U+2028/U+2029 boundaries), and every
+        // removal pops or removes an ASCII byte (`b' '` or `b'`'`).
+        let code = unsafe { String::from_utf8_unchecked(js) };
+        let legal_comments = collect_legal_comments(ast);
 
         GenerateResult {
             code,
@@ -279,17 +288,17 @@ impl<'a> Printer<'a> {
 
     #[inline]
     fn add_source_mapping(&mut self, original_offset: u32) {
-        if self.has_source_map {
-            self.builder
-                .add_source_mapping(original_offset, self.js.as_slice());
+        if let Some(builder) = self.builder.as_deref_mut() {
+            builder.add_source_mapping(original_offset, self.js.as_slice());
         }
     }
 
     #[inline]
     fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
-        if self.has_source_map && !span.is_dummy() {
-            self.builder
-                .add_source_mapping_for_name(span.start, original_name, self.js.as_slice());
+        if let Some(builder) = self.builder.as_deref_mut()
+            && !span.is_dummy()
+        {
+            builder.add_source_mapping_for_name(span.start, original_name, self.js.as_slice());
         }
     }
 
@@ -513,14 +522,21 @@ impl<'a> Printer<'a> {
         }
 
         let mut start = 0;
-        for index in 0..text.len().saturating_sub(7) {
-            if text[index] == b'<'
-                && text[index + 1] == b'/'
-                && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
+        let mut search = 0;
+        let limit = text.len().saturating_sub(7);
+        while search < limit {
+            let Some(relative) = memchr(b'<', &text[search..limit]) else {
+                break;
+            };
+            let index = search + relative;
+            if text[index + 1] == b'/' && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
             {
                 self.print_bytes(&text[start..index + 1]);
                 self.print("\\");
                 start = index + 1;
+                search = index + 8;
+            } else {
+                search = index + 1;
             }
         }
         self.print_bytes(&text[start..]);
@@ -533,25 +549,43 @@ impl<'a> Printer<'a> {
         }
 
         let mut start = 0;
-        for index in 0..text.len().saturating_sub(7) {
-            if text[index..index + 8].eq_ignore_ascii_case(b"</script") {
+        let mut search = 0;
+        let limit = text.len().saturating_sub(7);
+        while search < limit {
+            let Some(relative) = memchr(b'<', &text[search..limit]) else {
+                break;
+            };
+            let index = search + relative;
+            if text[index + 1] == b'/' && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
+            {
                 self.print_bytes(&text[start..index]);
                 self.print("&lt;");
                 start = index + 1;
+                search = index + 8;
+            } else {
+                search = index + 1;
             }
         }
         self.print_bytes(&text[start..]);
     }
 
+    #[inline]
     fn print_attached_trailing_comments(&mut self, attached_to: u32) {
+        if self.next_comment_end == u32::MAX || attached_to == 0 {
+            return;
+        }
+        self.print_attached_trailing_comments_slow(attached_to);
+    }
+
+    #[cold]
+    fn print_attached_trailing_comments_slow(&mut self, attached_to: u32) {
         let mut trim_trailing_space = false;
-        while attached_to != 0
-            && let Some(comment) = self.comments.get(self.next_comment).copied()
-        {
+        while self.next_comment_end != u32::MAX {
+            let comment = self.comments[self.next_comment];
             if comment.position != CommentPosition::Trailing || comment.attached_to != attached_to {
                 break;
             }
-            self.print_comments_before(comment.span.end, false, true);
+            self.print_comments_before_slow(comment.span.end, false, true);
             trim_trailing_space =
                 comment.kind == CommentKind::Block && !self.comment_has_line_terminator(comment);
         }
@@ -561,8 +595,9 @@ impl<'a> Printer<'a> {
     }
 
     fn discard_comments_before_trailing_comma(&mut self, close_offset: u32) {
-        while let Some(comment) = self.comments.get(self.next_comment).copied() {
-            if comment.span.end > close_offset || is_legal_comment(self.ast, comment) {
+        while self.next_comment_end <= close_offset {
+            let comment = self.comments[self.next_comment];
+            if is_legal_comment(self.ast, comment) {
                 break;
             }
             if !self.ast.source()[comment.span.end as usize..close_offset as usize].contains(',') {
@@ -577,6 +612,9 @@ impl<'a> Printer<'a> {
         args: impl Iterator<Item = Argument> + Clone,
         close_offset: u32,
     ) -> bool {
+        if self.next_comment_end > close_offset {
+            return false;
+        }
         self.comments[self.next_comment..]
             .iter()
             .take_while(|comment| comment.span.end <= close_offset)
@@ -813,6 +851,15 @@ impl<'a> Printer<'a> {
     }
 
     fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
+        if try_push_clean_double_quoted(&mut self.js, value.as_bytes(), self.options.inline_script)
+        {
+            return;
+        }
+        self.print_quoted_slow(value, allow_backtick);
+    }
+
+    #[inline(never)]
+    fn print_quoted_slow(&mut self, value: &Wtf8, allow_backtick: bool) {
         let quote = self.string_quote(value, allow_backtick);
         self.print_quoted_with(value, quote);
     }
@@ -914,10 +961,8 @@ impl<'a> Printer<'a> {
             }
             StmtData::ExpressionStatement(s) => {
                 let expression = s.expression(self.ast);
-                if self
-                    .comments
-                    .get(self.next_comment)
-                    .is_some_and(|comment| comment.span.end <= expression.span(self.ast).end)
+                if self.next_comment_end != u32::MAX
+                    && self.next_comment_end <= expression.span(self.ast).end
                 {
                     let first_token = self.expr_first_token_offset(expression);
                     self.print_comments_before(first_token, true, true);
@@ -953,16 +998,14 @@ impl<'a> Printer<'a> {
                 self.print_space();
                 self.print("(");
                 let left = s.left(self.ast);
-                let leading_comment_end = self.comments[self.next_comment..]
-                    .first()
-                    .filter(|comment| comment.span.end <= left.span(self.ast).end)
-                    .map(|comment| comment.span.end);
                 if !self.options.minify
-                    && let Some(comment_end) = leading_comment_end
+                    && self.next_comment_end != u32::MAX
+                    && self.next_comment_end <= left.span(self.ast).end
                 {
+                    let comment_end = self.next_comment_end;
                     self.print_newline();
                     self.indent += 1;
-                    self.print_comments_before(comment_end, true, true);
+                    self.print_comments_before_slow(comment_end, true, true);
                     self.print_indent();
                     self.for_init_start = self.js.len();
                     self.print_for_left(left);
@@ -999,16 +1042,14 @@ impl<'a> Printer<'a> {
                 self.print_space();
                 self.print("(");
                 let left = s.left(self.ast);
-                let leading_comment_end = self.comments[self.next_comment..]
-                    .first()
-                    .filter(|comment| comment.span.end <= left.span(self.ast).end)
-                    .map(|comment| comment.span.end);
                 if !self.options.minify
-                    && let Some(comment_end) = leading_comment_end
+                    && self.next_comment_end != u32::MAX
+                    && self.next_comment_end <= left.span(self.ast).end
                 {
+                    let comment_end = self.next_comment_end;
                     self.print_newline();
                     self.indent += 1;
-                    self.print_comments_before(comment_end, true, true);
+                    self.print_comments_before_slow(comment_end, true, true);
                     self.print_indent();
                     self.for_of_init_start = self.js.len();
                     self.for_init_start = self.js.len();
@@ -1195,10 +1236,11 @@ impl<'a> Printer<'a> {
             self.print_block(block);
             self.print_newline();
         } else {
-            while self.next_comment < self.comments.len()
-                && self.comments[self.next_comment].span.end <= body.span(self.ast).start
-            {
-                self.advance_comment();
+            if self.next_comment_end != u32::MAX {
+                let body_start = body.span(self.ast).start;
+                while self.next_comment_end <= body_start {
+                    self.advance_comment();
+                }
             }
             self.print_next_indent_as_space = true;
             self.print_stmt(body);
@@ -1211,20 +1253,17 @@ impl<'a> Printer<'a> {
         let body = block.body(self.ast);
         if body.is_empty() {
             let close_offset = block.span(self.ast).end.saturating_sub(1);
-            if self.comments[self.next_comment..]
-                .iter()
-                .any(|comment| comment.span.end <= close_offset)
-            {
+            if self.next_comment_end <= close_offset {
                 self.print_newline();
                 self.indent += 1;
-                self.print_comments_before(close_offset, true, true);
+                self.print_comments_before_slow(close_offset, true, true);
                 self.indent -= 1;
                 self.print_indent();
             } else if !self.options.minify {
                 self.print_newline();
                 self.print_indent();
             }
-            self.add_source_mapping(block.span(self.ast).end.saturating_sub(1));
+            self.add_source_mapping(close_offset);
             self.print("}");
             return;
         }
@@ -1249,20 +1288,17 @@ impl<'a> Printer<'a> {
         let statements = body.body(self.ast);
         if directives.is_empty() && statements.is_empty() {
             let close_offset = body.span(self.ast).end.saturating_sub(1);
-            if self.comments[self.next_comment..]
-                .iter()
-                .any(|comment| comment.span.end <= close_offset)
-            {
+            if self.next_comment_end <= close_offset {
                 self.print_newline();
                 self.indent += 1;
-                self.print_comments_before(close_offset, true, true);
+                self.print_comments_before_slow(close_offset, true, true);
                 self.indent -= 1;
                 self.print_indent();
             } else if !self.options.minify {
                 self.print_newline();
                 self.print_indent();
             }
-            self.add_source_mapping(body.span(self.ast).end.saturating_sub(1));
+            self.add_source_mapping(close_offset);
             self.print("}");
             return;
         }
@@ -1839,18 +1875,40 @@ impl<'a> Printer<'a> {
         if comment.kind == CommentKind::Line {
             return true;
         }
-        self.ast
+        let value = self
+            .ast
             .get_utf8(comment.value(self.ast.source().as_bytes()))
-            .chars()
-            .any(|c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+            .as_bytes();
+        let mut search = 0;
+        while let Some(relative) = memchr3(b'\n', b'\r', 0xe2, &value[search..]) {
+            let pos = search + relative;
+            match value[pos] {
+                b'\n' | b'\r' => return true,
+                0xe2 if value.get(pos + 1) == Some(&0x80)
+                    && matches!(value.get(pos + 2), Some(0xa8 | 0xa9)) =>
+                {
+                    return true;
+                }
+                _ => search = pos + 1,
+            }
+        }
+        false
     }
 
+    #[inline]
     fn has_leading_line_terminator_before(&self, offset: u32) -> bool {
-        self.options.comments
-            && self.comments[self.next_comment..]
-                .iter()
-                .take_while(|comment| comment.span.end <= offset)
-                .any(|comment| self.comment_has_line_terminator(*comment))
+        if self.next_comment_end > offset {
+            return false;
+        }
+        self.has_leading_line_terminator_before_slow(offset)
+    }
+
+    #[cold]
+    fn has_leading_line_terminator_before_slow(&self, offset: u32) -> bool {
+        self.comments[self.next_comment..]
+            .iter()
+            .take_while(|comment| comment.span.end <= offset)
+            .any(|comment| self.comment_has_line_terminator(*comment))
     }
 
     fn simple_assignment_target_expression(&self, target: SimpleAssignmentTarget) -> Expr {
@@ -2010,6 +2068,9 @@ impl<'a> Printer<'a> {
     }
 
     fn expr_has_leading_line_terminator(&self, expr: Expr) -> bool {
+        if self.next_comment_end == u32::MAX {
+            return false;
+        }
         // Locate the first token before scanning comments. Scanning at every
         // node on the left spine would make deep expressions quadratic.
         let offset = self.expr_first_token_offset(expr);
@@ -2965,6 +3026,7 @@ impl<'a> Printer<'a> {
         self.print("(");
         let multiline = !self.options.minify
             && !empty
+            && self.next_comment_end <= close_offset
             && self.has_direct_argument_comments(args.clone(), close_offset);
         if multiline {
             self.indent += 1;
@@ -3064,10 +3126,7 @@ impl<'a> Printer<'a> {
             }
         }
         let close_offset = e.span(self.ast).end.saturating_sub(1);
-        if self
-            .comments
-            .get(self.next_comment)
-            .is_some_and(|comment| comment.span.end <= close_offset)
+        if self.next_comment_end <= close_offset
             && let Some(id) = props.last()
         {
             match self
@@ -3256,20 +3315,16 @@ impl<'a> Printer<'a> {
                 self.print_script_text(raw.as_bytes());
             } else {
                 let cooked = if quasi.is_cooked_undefined(self.ast) {
-                    Wtf8::from_str(self.ast.get_utf8(quasi.raw(self.ast)))
+                    Wtf8::from_str(raw)
                 } else {
                     self.ast.get_wtf8(quasi.cooked(self.ast))
                 };
-                let start = self.js.len();
-                quote_into(
+                quote_template_body_into(
                     &mut self.js,
                     cooked,
-                    b'`',
                     self.options.ascii_only,
                     self.options.inline_script,
                 );
-                self.js.remove(start);
-                self.js.pop();
             }
             if i < exprs.len() {
                 self.print("${");
@@ -3332,20 +3387,12 @@ impl<'a> Printer<'a> {
                 if old_forbid_in && !wrap {
                     self.forbid_in = true;
                 }
-                if self.options.comments {
+                if self.next_comment_end != u32::MAX {
                     let span = value.span(self.ast);
-                    if self
-                        .comments
-                        .get(self.next_comment)
-                        .is_some_and(|comment| comment.span.end <= span.start)
-                    {
-                        self.print_comments_before(span.start, false, true);
+                    if self.next_comment_end <= span.start {
+                        self.print_comments_before_slow(span.start, false, true);
                     }
-                    if self
-                        .comments
-                        .get(self.next_comment)
-                        .is_some_and(|comment| comment.span.end <= span.end)
-                    {
+                    if self.next_comment_end != u32::MAX && self.next_comment_end <= span.end {
                         let first_token_offset = self.expr_first_token_offset(value);
                         self.print_comments_before(first_token_offset, false, true);
                     }
@@ -5516,14 +5563,10 @@ impl<'a> Printer<'a> {
             }
             JsxExpressionData::JsxEmptyExpression(_) => {
                 let close_offset = c.span(self.ast).end.saturating_sub(1);
-                if !self.options.minify
-                    && self.comments[self.next_comment..]
-                        .iter()
-                        .any(|comment| comment.span.end <= close_offset)
-                {
+                if !self.options.minify && self.next_comment_end <= close_offset {
                     self.print_newline();
                     self.indent += 1;
-                    self.print_comments_before(close_offset, true, true);
+                    self.print_comments_before_slow(close_offset, true, true);
                     self.indent -= 1;
                     self.print_indent();
                 }
@@ -5597,18 +5640,57 @@ impl Printer<'_> {
     }
 }
 
-fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
+fn collect_legal_comments(ast: &Ast) -> Vec<Comment> {
+    let comments = ast.comments();
+    if comments.is_empty() {
+        return Vec::new();
+    }
     let source = ast.source().as_bytes();
-    if source
-        .get(comment.span.start as usize..comment.span.start as usize + 3)
-        .is_some_and(|prefix| prefix == b"/*!" || prefix == b"//!")
-    {
+    comments
+        .iter()
+        .filter(|comment| is_legal_comment_in_source(source, **comment))
+        .copied()
+        .collect()
+}
+
+#[inline]
+fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
+    is_legal_comment_in_source(ast.source().as_bytes(), comment)
+}
+
+#[inline]
+fn is_legal_comment_in_source(source: &[u8], comment: Comment) -> bool {
+    let start = comment.span.start as usize;
+    let end = comment.span.end as usize;
+    let Some(raw) = source.get(start..end) else {
+        return false;
+    };
+    if raw.len() >= 3 && (&raw[..3] == b"/*!" || &raw[..3] == b"//!") {
         return true;
     }
 
-    let value = ast.get_utf8(comment.value(source)).as_bytes();
+    let head = match raw.first() {
+        Some(&b'<') => 4,
+        Some(&b'-') => 3,
+        _ => 2,
+    };
+    let tail = if comment.kind == CommentKind::Block {
+        2
+    } else {
+        0
+    };
+    let Some(value) = raw.get(head..raw.len().saturating_sub(tail)) else {
+        return false;
+    };
+    if value.len() < 8 {
+        return false;
+    }
     let mut offset = 0;
-    while let Some(pos) = memchr(b'@', &value[offset..]) {
+    let limit = value.len() - 7;
+    while offset < limit {
+        let Some(pos) = memchr(b'@', &value[offset..limit]) else {
+            break;
+        };
         let rest = &value[offset + pos + 1..];
         if rest.starts_with(b"license") || rest.starts_with(b"preserve") {
             return true;

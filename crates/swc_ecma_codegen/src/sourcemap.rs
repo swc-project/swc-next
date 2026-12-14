@@ -590,17 +590,9 @@ pub(crate) fn make_chunk_builder<'a>(
     line_offset_tables: LineOffsetTables,
     source_len: usize,
 ) -> ChunkBuilder<'a> {
-    let est_names = if source_len > 0 {
-        (source_len >> 8).min(4096)
-    } else {
-        0
-    };
+    let est_names = ((source_len >> 9) + (source_len >> 10)).min(32768);
     ChunkBuilder {
-        source_map: if source_len > 0 {
-            Vec::with_capacity(source_len / 2)
-        } else {
-            Vec::new()
-        },
+        source_map: Vec::with_capacity(source_len - (source_len >> 2)),
         quoted_names: Vec::with_capacity(est_names),
         names_map: FxHashMap::with_capacity_and_hasher(est_names, Default::default()),
         line_offset_tables,
@@ -671,9 +663,9 @@ impl<'a> ChunkBuilder<'a> {
         self.prev_original_name = original_name;
 
         let original_loc_i32 = original_loc as i32;
-        let original_line =
+        let (original_line, original_line_delta) =
             if original_loc_i32 >= self.prev_line_start && original_loc_i32 < self.prev_line_end {
-                self.prev_state.original_line as usize
+                (self.prev_state.original_line as usize, 0)
             } else {
                 let (line, start, end) = self.line_offset_tables.find_line(
                     original_loc_i32,
@@ -690,7 +682,7 @@ impl<'a> ChunkBuilder<'a> {
                         .get(&(line as u32))
                         .map_or(i32::MAX, |info| info.byte_offset_to_first_non_ascii)
                 };
-                line
+                (line, line as i32 - self.prev_state.original_line)
             };
         let mut original_column = original_loc_i32 - self.prev_line_start;
         if original_column >= self.prev_line_non_ascii_start {
@@ -713,6 +705,7 @@ impl<'a> ChunkBuilder<'a> {
         self.append_mapping_without_remapping::<HAS_NAME>(
             self.generated_column,
             original_line as i32,
+            original_line_delta,
             original_column,
             original_name_index,
         );
@@ -824,9 +817,12 @@ impl<'a> ChunkBuilder<'a> {
         &mut self,
         generated_column: i32,
         original_line: i32,
+        original_line_delta: i32,
         original_column: i32,
         original_name: i32,
     ) {
+        debug_assert_eq!(self.prev_state.source_index, 0);
+
         let buffer = &mut self.source_map;
         // At most 1 comma + 1 'A' + 4 VLQ-encoded i32 values (up to 7 bytes each) = 30 bytes.
         buffer.reserve(30);
@@ -843,9 +839,14 @@ impl<'a> ChunkBuilder<'a> {
 
             ptr = encode_vlq_ptr::<false>(ptr, generated_column - self.prev_state.generated_column);
             // Single-source chunk builder: `source_index` is always 0, so delta is always 0 ('A').
-            ptr.write(b'A');
-            ptr = ptr.add(1);
-            ptr = encode_vlq_ptr::<false>(ptr, original_line - self.prev_state.original_line);
+            if original_line_delta == 0 {
+                ptr.copy_from_nonoverlapping(b"AA".as_ptr(), 2);
+                ptr = ptr.add(2);
+            } else {
+                ptr.write(b'A');
+                ptr = ptr.add(1);
+                ptr = encode_vlq_ptr::<false>(ptr, original_line_delta);
+            }
             ptr = encode_vlq_ptr::<false>(ptr, original_column - self.prev_state.original_column);
 
             if HAS_NAME {
@@ -873,7 +874,7 @@ impl<'a> ChunkBuilder<'a> {
 /// `ptr` must have at least 7 writable bytes available.
 #[inline(always)]
 unsafe fn encode_vlq_ptr<const FAST_3BYTE: bool>(ptr: *mut u8, value: i32) -> *mut u8 {
-    let vlq = ((value.unsigned_abs() as u64) << 1) | (((value as u32) >> 31) as u64);
+    let vlq = (u64::from(value.unsigned_abs()) << 1) | u64::from((value as u32) >> 31);
 
     unsafe {
         if vlq < 32 {
