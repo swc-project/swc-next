@@ -61,6 +61,8 @@ pub(super) struct WrapperCandidate {
     binding: NodeId,
     function: Function,
     kind: WrapperKind,
+    /// Whether `iife::uses_function_context` has already been verified false.
+    context_checked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -153,35 +155,44 @@ impl Reduction {
             {
                 continue;
             }
-            let kind = match returned_value {
-                None => WrapperKind::Empty,
-                Some(value) => {
-                    let kind = classify_wrapper_value(
+            // A wrapper can only be inlined if at least two live uses are
+            // direct non-noinline calls; uses are only ever removed.
+            let mut qualifying_callees = 0usize;
+            for use_id in self.live_uses(semantic, symbol) {
+                let reference = semantic.reference(use_id);
+                let node = reference.node;
+                if reference.resolution() == NameResolution::Resolved(symbol)
+                    && declarations.callees.contains(node)
+                    && !declarations.noinline.contains(node)
+                {
+                    qualifying_callees += 1;
+                    if qualifying_callees >= 2 {
+                        break;
+                    }
+                }
+            }
+            if qualifying_callees < 2 {
+                continue;
+            }
+            let (kind, context_checked) = match returned_value {
+                None => (WrapperKind::Empty, true),
+                Some(value) => (
+                    classify_wrapper_value(
                         ast,
                         semantic,
                         param_list,
                         &declarations.param_symbols,
                         value,
-                    );
-                    if let WrapperKind::Expr(expr) = kind
-                        && matches!(
-                            self.eval::<true, false, true>(ast, context, declarations, expr),
-                            Eval::Never | Eval::Constant(Value::BigInt)
-                        )
-                    {
-                        continue;
-                    }
-                    if iife::uses_function_context(ast, function) {
-                        continue;
-                    }
-                    kind
-                }
+                    ),
+                    false,
+                ),
             };
             self.wrapper_candidates.push(WrapperCandidate {
                 symbol,
                 binding: name,
                 function,
                 kind,
+                context_checked,
             });
         }
     }
@@ -205,8 +216,34 @@ impl Reduction {
             let mut round_changed = false;
             remaining.clear();
             for idx in 0..current.len() {
-                let candidate = current[idx];
+                let mut candidate = current[idx];
                 if self.removed_symbols.contains(candidate.symbol) {
+                    continue;
+                }
+                if self.live_use_count(semantic, candidate.symbol) < 2 {
+                    continue;
+                }
+                // Check direct-callee eligibility before running constant
+                // evaluation or walking the function body for context reads.
+                let mut all_callees = true;
+                let mut callee_count = 0usize;
+                for use_id in self.live_uses(semantic, candidate.symbol) {
+                    let reference = semantic.reference(use_id);
+                    let use_node = reference.node;
+                    if reference.resolution() == NameResolution::Resolved(candidate.symbol)
+                        && declarations.callees.contains(use_node)
+                        && !declarations.noinline.contains(use_node)
+                    {
+                        callee_count += 1;
+                    } else {
+                        all_callees = false;
+                    }
+                }
+                if callee_count < 2 {
+                    continue;
+                }
+                if !all_callees {
+                    remaining.push(candidate);
                     continue;
                 }
                 let body = match candidate.kind {
@@ -236,20 +273,13 @@ impl Reduction {
                         }
                     }
                 };
+                if !candidate.context_checked {
+                    if iife::uses_function_context(ast, candidate.function) {
+                        continue;
+                    }
+                    candidate.context_checked = true;
+                }
                 let uses: Vec<ReferenceId> = self.live_uses(semantic, candidate.symbol).collect();
-                if uses.len() < 2 {
-                    continue;
-                }
-                if !uses.iter().all(|&use_id| {
-                    let reference = semantic.reference(use_id);
-                    let use_node = reference.node;
-                    reference.resolution() == NameResolution::Resolved(candidate.symbol)
-                        && declarations.callees.contains(use_node)
-                        && !declarations.noinline.contains(use_node)
-                }) {
-                    remaining.push(candidate);
-                    continue;
-                }
                 if !self.wrapper_callee_calls_built {
                     let mut wanted = IdSet::default();
                     for &c in remaining.iter().chain(&current[idx..]) {
