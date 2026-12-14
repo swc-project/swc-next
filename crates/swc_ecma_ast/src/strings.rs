@@ -101,6 +101,10 @@ macro_rules! define_ast_string {
                 $name::new(self.start, self.end)
             }
 
+            #[cfg(any(
+                feature = "internal_raw_ast",
+                all(target_arch = "wasm32", feature = "wasm_plugin")
+            ))]
             #[inline]
             pub(crate) const fn raw(self) -> u64 {
                 self.start as u64 | ((self.end as u64) << 32)

@@ -20,13 +20,14 @@ compare = [
     "dep:serde_json",
     "dep:sha2",
     "dep:swc_next",
-    "dep:swc_next_allocator",
     "dep:swc_next_ecma_codegen",
     "dep:swc_next_ecma_parser",
 ]
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
+[dependencies]
 swc_next_allocator = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 swc_next_ecma_ast = { workspace = true, features = ["wasm_plugin"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -35,7 +36,6 @@ mimalloc              = { workspace = true, optional = true, features = ["v2"] }
 serde_json            = { workspace = true, optional = true }
 sha2                  = { workspace = true, optional = true }
 swc_next              = { workspace = true, optional = true, features = ["wasm_plugin"] }
-swc_next_allocator    = { workspace = true, optional = true }
 swc_next_ecma_ast     = { workspace = true }
 swc_next_ecma_codegen = { workspace = true, optional = true }
 swc_next_ecma_parser  = { workspace = true, optional = true }
