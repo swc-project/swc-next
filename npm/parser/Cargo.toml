@@ -5,6 +5,7 @@ homepage.workspace    = true
 keywords.workspace    = true
 license.workspace     = true
 name                  = "swc_next_parser_bridge"
+publish               = false
 repository.workspace  = true
 version               = "0.10.1"
 
@@ -15,12 +16,7 @@ crate-type = ["cdylib"]
 swc_next          = { workspace = true, features = ["bridge", "js_parser"] }
 swc_next_bridge   = { workspace = true }
 swc_next_ecma_ast = { workspace = true }
-
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
-mimalloc = { workspace = true, features = ["v2"] }
-
-[target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { workspace = true, features = ["v2", "local_dynamic_tls"] }
+swc_next_malloc   = { workspace = true }
 
 [build-dependencies]
 napi-build = { workspace = true }

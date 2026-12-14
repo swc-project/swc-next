@@ -1,2 +1,14 @@
 [target.wasm32-unknown-unknown]
 rustflags = ["--cfg", "getrandom_backend=\"custom\""]
+
+[env]
+# Build options of the C code of mimalloc (`swc_next_malloc`). The build
+# script of mimalloc reads them.
+#
+# - `MI_PROFILE=0` removes the heap profiler and the allocation sampling of
+#   mimalloc. Without the sampling, the allocation path does less work.
+# - `MI_STATS=0` keeps only the essential statistics of mimalloc.
+#
+# The benchmarks link the same mimalloc, so they measure the allocator of the
+# bindings.
+MIMALLOC_DEFINES = "MI_PROFILE=0 MI_STATS=0"

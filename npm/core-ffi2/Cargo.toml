@@ -20,12 +20,7 @@ swc_next_ecma_ast        = { workspace = true, features = ["internal_ffi2"] }
 swc_next_ecma_codegen    = { workspace = true }
 swc_next_ecma_parser     = { workspace = true }
 swc_next_ecma_semantic   = { workspace = true }
-
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
-mimalloc = { workspace = true, features = ["v2"] }
-
-[target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { workspace = true, features = ["v2", "local_dynamic_tls"] }
+swc_next_malloc          = { workspace = true }
 
 [build-dependencies]
 napi-build = { workspace = true }

@@ -1459,15 +1459,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "libmimalloc-sys"
-version = "0.1.49"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1542,11 +1533,20 @@ dependencies = [
 
 [[package]]
 name = "mimalloc"
-version = "0.1.52"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
+version = "3.7.2"
+source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.2#d152301e379fd5040408a9a1f60b4b0db9811ab4"
 dependencies = [
- "libmimalloc-sys",
+ "mimalloc-sys",
+ "rustversion",
+]
+
+[[package]]
+name = "mimalloc-sys"
+version = "3.7.2"
+source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.2#d152301e379fd5040408a9a1f60b4b0db9811ab4"
+dependencies = [
+ "cc",
+ "rustversion",
 ]
 
 [[package]]
@@ -3781,18 +3781,17 @@ dependencies = [
 name = "swc_next_core_bridge"
 version = "0.10.1"
 dependencies = [
- "mimalloc",
  "napi-build",
  "swc_next",
  "swc_next_bridge",
  "swc_next_ecma_ast",
+ "swc_next_malloc",
 ]
 
 [[package]]
 name = "swc_next_core_ffi2_bridge"
 version = "0.0.0"
 dependencies = [
- "mimalloc",
  "napi-build",
  "swc_next",
  "swc_next_allocator",
@@ -3801,6 +3800,7 @@ dependencies = [
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
  "swc_next_ecma_semantic",
+ "swc_next_malloc",
 ]
 
 [[package]]
@@ -4042,6 +4042,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_malloc"
+version = "0.0.0"
+dependencies = [
+ "mimalloc",
+]
+
+[[package]]
 name = "swc_next_markdown_parser"
 version = "0.10.1"
 dependencies = [
@@ -4057,21 +4064,21 @@ dependencies = [
 name = "swc_next_minifier_bridge"
 version = "0.10.1"
 dependencies = [
- "mimalloc",
  "napi-build",
  "swc_next",
  "swc_next_bridge",
+ "swc_next_malloc",
 ]
 
 [[package]]
 name = "swc_next_parser_bridge"
 version = "0.10.1"
 dependencies = [
- "mimalloc",
  "napi-build",
  "swc_next",
  "swc_next_bridge",
  "swc_next_ecma_ast",
+ "swc_next_malloc",
 ]
 
 [[package]]
@@ -4082,10 +4089,10 @@ version = "0.10.1"
 name = "swc_next_transformer_bridge"
 version = "0.10.1"
 dependencies = [
- "mimalloc",
  "napi-build",
  "swc_next",
  "swc_next_bridge",
+ "swc_next_malloc",
 ]
 
 [[package]]

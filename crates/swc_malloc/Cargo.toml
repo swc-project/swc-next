@@ -1,0 +1,22 @@
+[package]
+description.workspace = true
+edition               = "2024"
+license.workspace     = true
+name                  = "swc_next_malloc"
+publish               = false
+repository.workspace  = true
+version               = "0.0.0"
+
+# mimalloc v3 on every target except WebAssembly, where the default allocator
+# of Rust stays.
+#
+# The crate is the official Rust crate of mimalloc. It is not on crates.io,
+# so only private crates can depend on this crate.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+mimalloc = { workspace = true }
+
+# A Node.js addon is a shared library that the process loads at runtime. On
+# Linux, each copy of mimalloc must use the dynamic TLS model to avoid
+# exhausting the static TLS space when several addons load.
+[target.'cfg(any(target_env = "musl", all(target_os = "linux", target_env = "gnu")))'.dependencies]
+mimalloc = { workspace = true, features = ["local_dynamic_tls"] }

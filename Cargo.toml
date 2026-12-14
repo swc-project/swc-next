@@ -101,6 +101,7 @@ swc_next_markdown_parser       = { version = "0.10.1", path = "crates/swc_markdo
 swc_next_simd                  = { version = "0.10.1", path = "crates/swc_simd" }
 swc_next_type_strip            = { version = "0.10.1", path = "crates/swc_type_strip" }
 swc_next_helpers               = { version = "0.10.1", path = "packages/helpers" }
+swc_next_malloc                = { path = "crates/swc_malloc" }
 
 # Dev
 anyhow        = "1.0.105"
@@ -110,7 +111,10 @@ gungraun      = "0.20.1"
 insta         = "1.49.0"
 jwalk         = "0.9.0"
 jsonc-parser  = { version = "0.34.2", features = ["serde"] }
-mimalloc      = "0.1.52"
+# The official Rust crate of mimalloc, in `contrib/rust` of the mimalloc
+# repository. It is not on crates.io: the name `mimalloc` there belongs to
+# another crate (mimalloc_rust).
+mimalloc      = { git = "https://github.com/microsoft/mimalloc", tag = "v3.7.2" }
 oxc           = { version = "0.162.0", features = ["ast_visit", "semantic"] }
 oxc_allocator = "0.162.0"
 rquickjs      = { version = "0.15.0", features = ["loader"] }

@@ -1,6 +1,4 @@
-#[cfg(not(target_family = "wasm"))]
-#[global_allocator]
-static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+use swc_next_malloc as _;
 
 pub mod generator;
 pub mod parser;
