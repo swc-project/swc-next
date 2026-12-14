@@ -85,7 +85,7 @@ fn create_cache_dir(path: &Path) -> std::io::Result<()> {
     builder.recursive(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::DirBuilderExt;
+        use std::os::unix::fs::DirBuilderExt as _;
         builder.mode(0o700);
     }
     builder.create(path)
@@ -94,7 +94,7 @@ fn create_cache_dir(path: &Path) -> std::io::Result<()> {
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
+    use std::fmt::Write as _;
 
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
