@@ -133,6 +133,8 @@ struct Printer<'a> {
     builder: Option<Box<ChunkBuilder<'a>>>,
     next_comment: usize,
     next_comment_end: u32,
+    check_ident_ascii: bool,
+    needs_column_scan: bool,
     indent: usize,
     print_next_indent_as_space: bool,
     needs_semicolon: bool,
@@ -206,7 +208,9 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 impl<'a> Printer<'a> {
     fn init(ast: &'a Ast<'a>, options: Options) -> Self {
         let source_len = ast.source().len();
-        let builder = if options.source_map_path.is_some() {
+        let has_source_map = options.source_map_path.is_some();
+        let check_ident_ascii = options.ascii_only || has_source_map;
+        let builder = if has_source_map {
             let line_offset_tables = generate_line_offset_tables(ast.source().as_bytes());
             Some(Box::new(make_chunk_builder(line_offset_tables, source_len)))
         } else {
@@ -240,6 +244,8 @@ impl<'a> Printer<'a> {
             builder,
             next_comment: 0,
             next_comment_end,
+            check_ident_ascii,
+            needs_column_scan: false,
             indent: 0,
             print_next_indent_as_space: false,
             needs_semicolon: false,
@@ -265,6 +271,7 @@ impl<'a> Printer<'a> {
             options,
             js,
             builder,
+            mut needs_column_scan,
             ..
         } = self;
         let map = if let (Some(path), Some(builder)) = (options.source_map_path, builder) {
@@ -272,7 +279,7 @@ impl<'a> Printer<'a> {
                 .into_os_string()
                 .into_string()
                 .expect("source map path must be valid UTF-8");
-            let chunk = builder.generate_chunk(js.as_slice());
+            let chunk = builder.generate_chunk(js.as_slice(), &mut needs_column_scan);
             Some(chunk.finalize(path))
         } else {
             None
@@ -296,7 +303,11 @@ impl<'a> Printer<'a> {
     #[inline]
     fn add_source_mapping(&mut self, original_offset: u32) {
         if let Some(builder) = self.builder.as_deref_mut() {
-            builder.add_source_mapping(original_offset, self.js.as_slice());
+            builder.add_source_mapping(
+                original_offset,
+                self.js.as_slice(),
+                &mut self.needs_column_scan,
+            );
         }
     }
 
@@ -305,25 +316,60 @@ impl<'a> Printer<'a> {
         if let Some(builder) = self.builder.as_deref_mut()
             && !span.is_dummy()
         {
-            builder.add_source_mapping_for_name(span.start, original_name, self.js.as_slice());
+            builder.add_source_mapping_for_name(
+                span.start,
+                original_name,
+                self.js.as_slice(),
+                &mut self.needs_column_scan,
+            );
         }
     }
 
     #[inline(always)]
     fn print(&mut self, text: &str) {
+        debug_assert!(
+            text.bytes().all(|b| b < 0x80 && b != b'\n' && b != b'\r'),
+            "print() called with newline or non-ASCII: {text:?}"
+        );
         self.js.extend_from_slice(text.as_bytes());
     }
 
+    #[inline(always)]
+    fn print_ascii_bytes(&mut self, text: impl AsRef<[u8]>) {
+        let bytes = text.as_ref();
+        debug_assert!(
+            bytes.iter().all(|&b| b < 0x80 && b != b'\n' && b != b'\r'),
+            "print_ascii_bytes() called with newline or non-ASCII: {:?}",
+            String::from_utf8_lossy(bytes)
+        );
+        self.js.extend_from_slice(bytes);
+    }
+
     #[inline]
-    fn print_bytes(&mut self, text: impl AsRef<[u8]>) {
+    fn print_raw_bytes(&mut self, text: impl AsRef<[u8]>) {
+        self.needs_column_scan = true;
         self.js.extend_from_slice(text.as_ref());
+    }
+
+    #[inline]
+    fn print_hard_newline(&mut self) {
+        self.js.push(b'\n');
+        self.needs_column_scan = true;
+    }
+
+    #[inline]
+    fn print_jsx_identifier(&mut self, name: &str) {
+        if self.builder.is_some() && !name.is_ascii() {
+            self.needs_column_scan = true;
+        }
+        self.js.extend_from_slice(name.as_bytes());
     }
 
     fn print_program(&mut self, program: Program) {
         if let Some(hashbang) = program.hashbang(self.ast) {
             self.print("#!");
             self.print_script_text(self.ast.get_utf8(hashbang.value(self.ast)).as_bytes());
-            self.print("\n");
+            self.print_hard_newline();
         }
         for id in program.directives(self.ast).iter() {
             let directive = self.ast.get_node_in_sub_range(id);
@@ -372,7 +418,7 @@ impl<'a> Printer<'a> {
         let has_escape = raw.as_bytes().contains(&b'\\');
         let keep_raw = !self.options.minify || has_escape;
         if keep_raw && raw_is_safe && (!self.options.ascii_only || raw.is_ascii()) {
-            self.print_bytes(raw);
+            self.print_raw_bytes(raw);
             return;
         }
         if value == "use strict" && has_escape {
@@ -433,7 +479,7 @@ impl<'a> Printer<'a> {
                     self.print(" ");
                 }
                 self.print("/* ");
-                self.print_bytes(trimmed);
+                self.print_ascii_bytes(trimmed);
                 self.print(" */ ");
                 continue;
             }
@@ -458,7 +504,7 @@ impl<'a> Printer<'a> {
                     }
                     self.print("//");
                     self.print_script_text(value);
-                    self.print("\n");
+                    self.print_hard_newline();
                     if !statement {
                         self.print_indent();
                     }
@@ -498,7 +544,7 @@ impl<'a> Printer<'a> {
                 }
             };
             self.print_script_text(&value[start..end]);
-            self.print("\n");
+            self.print_hard_newline();
             self.print_indent();
             start = end + newline_width;
             let whitespace_start = start;
@@ -523,8 +569,9 @@ impl<'a> Printer<'a> {
     }
 
     fn print_script_text(&mut self, text: &[u8]) {
+        self.needs_column_scan = true;
         if !self.options.inline_script {
-            self.print_bytes(text);
+            self.js.extend_from_slice(text);
             return;
         }
 
@@ -538,7 +585,7 @@ impl<'a> Printer<'a> {
             let index = search + relative;
             if text[index + 1] == b'/' && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
             {
-                self.print_bytes(&text[start..index + 1]);
+                self.js.extend_from_slice(&text[start..index + 1]);
                 self.print("\\");
                 start = index + 1;
                 search = index + 8;
@@ -546,12 +593,13 @@ impl<'a> Printer<'a> {
                 search = index + 1;
             }
         }
-        self.print_bytes(&text[start..]);
+        self.js.extend_from_slice(&text[start..]);
     }
 
     fn print_jsx_script_text(&mut self, text: &[u8]) {
+        self.needs_column_scan = true;
         if !self.options.inline_script {
-            self.print_bytes(text);
+            self.js.extend_from_slice(text);
             return;
         }
 
@@ -565,7 +613,7 @@ impl<'a> Printer<'a> {
             let index = search + relative;
             if text[index + 1] == b'/' && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
             {
-                self.print_bytes(&text[start..index]);
+                self.js.extend_from_slice(&text[start..index]);
                 self.print("&lt;");
                 start = index + 1;
                 search = index + 8;
@@ -573,7 +621,7 @@ impl<'a> Printer<'a> {
                 search = index + 1;
             }
         }
-        self.print_bytes(&text[start..]);
+        self.js.extend_from_slice(&text[start..]);
     }
 
     #[inline]
@@ -598,6 +646,7 @@ impl<'a> Printer<'a> {
         }
         if trim_trailing_space && self.js.last() == Some(&b' ') {
             self.js.pop();
+            self.needs_column_scan = true;
         }
     }
 
@@ -674,6 +723,7 @@ impl<'a> Printer<'a> {
     fn print_newline(&mut self) {
         if !self.options.minify {
             self.js.push(b'\n');
+            self.needs_column_scan = true;
         }
     }
 
@@ -759,7 +809,8 @@ impl<'a> Printer<'a> {
         if self.options.minify {
             self.needs_semicolon = true;
         } else {
-            self.print(";\n");
+            self.js.extend_from_slice(b";\n");
+            self.needs_column_scan = true;
             self.needs_semicolon = false;
         }
     }
@@ -792,10 +843,21 @@ impl<'a> Printer<'a> {
 
     #[inline]
     fn print_identifier_text(&mut self, name: &str) {
-        if !self.options.ascii_only || name.is_ascii() {
-            self.print_bytes(name);
+        if !self.check_ident_ascii || name.is_ascii() {
+            self.js.extend_from_slice(name.as_bytes());
         } else {
+            self.print_identifier_non_ascii(name);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn print_identifier_non_ascii(&mut self, name: &str) {
+        if self.options.ascii_only {
             self.print_identifier_ascii_only(name);
+        } else {
+            self.needs_column_scan = true;
+            self.js.extend_from_slice(name.as_bytes());
         }
     }
 
@@ -807,6 +869,9 @@ impl<'a> Printer<'a> {
             let (cp, size) = next_code_point(name, i);
             i += size;
             if cp <= 0x7e {
+                if matches!(cp, 10 | 13) {
+                    self.needs_column_scan = true;
+                }
                 self.js.push(cp as u8);
             } else if cp <= 0xffff {
                 push_u16_escape(&mut self.js, cp as u16);
@@ -872,7 +937,7 @@ impl<'a> Printer<'a> {
     }
 
     fn print_quoted_with(&mut self, value: &Wtf8, quote: u8) {
-        quote_into(
+        self.needs_column_scan |= quote_into(
             &mut self.js,
             value,
             quote,
@@ -2210,9 +2275,9 @@ impl<'a> Printer<'a> {
                 }
                 self.add_source_mapping(expr.span(self.ast).start);
                 self.print("/");
-                self.print_bytes(self.ast.get_utf8(e.pattern(self.ast)));
+                self.print_raw_bytes(self.ast.get_utf8(e.pattern(self.ast)));
                 self.print("/");
-                self.print_bytes(self.ast.get_utf8(e.flags(self.ast)));
+                self.print_raw_bytes(self.ast.get_utf8(e.flags(self.ast)));
 
                 // The next identifier needs a separator or it would become
                 // part of the regular expression flags.
@@ -3317,7 +3382,7 @@ impl<'a> Printer<'a> {
             let quasi = self.ast.get_node_in_sub_range(id);
             let raw = self.ast.get_utf8(quasi.raw(self.ast));
             if is_tagged {
-                self.print_bytes(raw);
+                self.print_raw_bytes(raw);
             } else if !self.options.minify && !self.options.ascii_only && !raw.is_empty() {
                 self.print_script_text(raw.as_bytes());
             } else {
@@ -3326,7 +3391,7 @@ impl<'a> Printer<'a> {
                 } else {
                     self.ast.get_wtf8(quasi.cooked(self.ast))
                 };
-                quote_template_body_into(
+                self.needs_column_scan |= quote_template_body_into(
                     &mut self.js,
                     cooked,
                     self.options.ascii_only,
@@ -3778,6 +3843,10 @@ impl<'a> Printer<'a> {
 
     fn print_bigint_literal(&mut self, literal: BigIntLiteral) {
         let raw = self.ast.get_utf8(literal.raw(self.ast));
+        debug_assert!(
+            raw.bytes().all(|b| b < 0x80 && b != b'\n' && b != b'\r'),
+            "bigint raw literal contained newline or non-ASCII: {raw:?}"
+        );
         for byte in raw.bytes() {
             if byte != b'_' {
                 self.js.push(byte);
@@ -3828,7 +3897,7 @@ impl<'a> Printer<'a> {
         let raw = self.ast.get_utf8(raw);
 
         self.print_space_before_identifier();
-        self.print_bytes(raw);
+        self.print_ascii_bytes(raw);
         self.mark_raw_number_before_dot(raw);
         true
     }
@@ -3910,7 +3979,7 @@ impl<'a> Printer<'a> {
         }
         self.print_signed_finite_number(value, level, |printer| {
             printer.print(prefix);
-            printer.print_bytes(&digits[start..]);
+            printer.print_ascii_bytes(&digits[start..]);
             for _ in 0..trailing_zero_digits {
                 printer.print("0");
             }
@@ -3947,7 +4016,7 @@ impl<'a> Printer<'a> {
 
         let mut buffer = zmij_ecma::Buffer::new();
         let formatted = buffer.format_finite(value);
-        self.print_bytes(formatted);
+        self.print_ascii_bytes(formatted);
         if formatted.bytes().all(|byte| byte.is_ascii_digit()) {
             self.need_space_before_dot = self.js.len();
         }
@@ -4233,7 +4302,7 @@ impl<'a> Printer<'a> {
             }
         }
 
-        self.print_bytes(&result);
+        self.print_ascii_bytes(&result);
 
         // A following "." needs a separator if it could be parsed as a decimal
         // point.
@@ -5575,13 +5644,13 @@ impl<'a> Printer<'a> {
             JsxElementNameData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
                 self.add_source_mapping_for_name(n.span(self.ast), name);
-                self.print_bytes(name)
+                self.print_jsx_identifier(name)
             }
             JsxElementNameData::JsxNamespacedName(x) => {
                 self.add_source_mapping(n.span(self.ast).start);
-                self.print_bytes(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
+                self.print_jsx_identifier(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
                 self.print(":");
-                self.print_bytes(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
+                self.print_jsx_identifier(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
             }
             JsxElementNameData::JsxMemberExpression(m) => self.print_jsx_member(m),
         }
@@ -5595,7 +5664,7 @@ impl<'a> Printer<'a> {
             JsxMemberExpressionObjectData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
                 self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_bytes(name)
+                self.print_jsx_identifier(name)
             }
             JsxMemberExpressionObjectData::JsxMemberExpression(m) => self.print_jsx_member(m),
         }
@@ -5603,7 +5672,7 @@ impl<'a> Printer<'a> {
         let property = m.property(self.ast);
         let name = self.ast.get_utf8(property.name(self.ast));
         self.add_source_mapping_for_name(property.span(self.ast), name);
-        self.print_bytes(name);
+        self.print_jsx_identifier(name);
     }
 
     fn print_jsx_attr_name(&mut self, n: JsxAttributeName) {
@@ -5611,13 +5680,13 @@ impl<'a> Printer<'a> {
             JsxAttributeNameData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
                 self.add_source_mapping_for_name(n.span(self.ast), name);
-                self.print_bytes(name)
+                self.print_jsx_identifier(name)
             }
             JsxAttributeNameData::JsxNamespacedName(x) => {
                 self.add_source_mapping(n.span(self.ast).start);
-                self.print_bytes(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
+                self.print_jsx_identifier(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
                 self.print(":");
-                self.print_bytes(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
+                self.print_jsx_identifier(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
             }
         }
     }

@@ -630,8 +630,13 @@ pub(crate) fn make_chunk_builder<'a>(
 
 impl<'a> ChunkBuilder<'a> {
     #[inline]
-    pub(crate) fn add_source_mapping(&mut self, original_loc: u32, output: &[u8]) {
-        self.add_source_mapping_inner::<false>(original_loc, "", output);
+    pub(crate) fn add_source_mapping(
+        &mut self,
+        original_loc: u32,
+        output: &[u8],
+        needs_column_scan: &mut bool,
+    ) {
+        self.add_source_mapping_inner::<false>(original_loc, "", output, needs_column_scan);
     }
 
     #[inline]
@@ -640,11 +645,17 @@ impl<'a> ChunkBuilder<'a> {
         original_loc: u32,
         original_name: &'a str,
         output: &[u8],
+        needs_column_scan: &mut bool,
     ) {
         if original_name.is_empty() {
-            self.add_source_mapping_inner::<false>(original_loc, "", output);
+            self.add_source_mapping_inner::<false>(original_loc, "", output, needs_column_scan);
         } else {
-            self.add_source_mapping_inner::<true>(original_loc, original_name, output);
+            self.add_source_mapping_inner::<true>(
+                original_loc,
+                original_name,
+                output,
+                needs_column_scan,
+            );
         }
     }
 
@@ -663,6 +674,7 @@ impl<'a> ChunkBuilder<'a> {
         original_loc: u32,
         original_name: &'a str,
         output: &[u8],
+        needs_column_scan: &mut bool,
     ) {
         if self.prev_original_loc == original_loc
             && self.has_prev_state
@@ -709,7 +721,7 @@ impl<'a> ChunkBuilder<'a> {
                 .non_ascii_column(original_line, original_column);
         }
 
-        self.update_generated_line_and_column(output);
+        self.update_generated_line_and_column(output, needs_column_scan);
 
         let gen_col = self.generated_column;
         let gen_col_delta = gen_col - self.prev_state.generated_column;
@@ -785,8 +797,12 @@ impl<'a> ChunkBuilder<'a> {
         }
     }
 
-    pub(crate) fn generate_chunk(mut self, output: &[u8]) -> Chunk<'a> {
-        self.update_generated_line_and_column(output);
+    pub(crate) fn generate_chunk(
+        mut self,
+        output: &[u8],
+        needs_column_scan: &mut bool,
+    ) -> Chunk<'a> {
+        self.update_generated_line_and_column(output, needs_column_scan);
         let should_ignore = !self.has_prev_state;
         Chunk {
             buffer: MappingsBuffer {
@@ -801,7 +817,35 @@ impl<'a> ChunkBuilder<'a> {
     }
 
     #[inline]
-    fn update_generated_line_and_column(&mut self, output: &[u8]) {
+    fn update_generated_line_and_column(&mut self, output: &[u8], needs_column_scan: &mut bool) {
+        let len = output.len();
+        let index = self.last_generated_update;
+        if !*needs_column_scan {
+            #[cfg(debug_assertions)]
+            {
+                debug_assert!(
+                    len >= index,
+                    "generated output shrank below last_generated_update ({len} < {index})"
+                );
+                debug_assert!(
+                    output[index..len]
+                        .iter()
+                        .all(|&b| b < 0x80 && b != b'\n' && b != b'\r'),
+                    "needs_column_scan was false but output contained newline or non-ASCII: {:?}",
+                    String::from_utf8_lossy(&output[index..len]),
+                );
+            }
+            self.generated_column += (len - index) as i32;
+            self.last_generated_update = len;
+            return;
+        }
+        *needs_column_scan = false;
+        self.update_generated_line_and_column_slow(output);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn update_generated_line_and_column_slow(&mut self, output: &[u8]) {
         let len = output.len();
         let mut index = self.last_generated_update;
         if index == len {
@@ -1241,14 +1285,18 @@ mod tests {
         let tables = generate_line_offset_tables(src.as_bytes());
         let mut builder = make_chunk_builder(tables, src.len());
         let mut out = Vec::new();
-        builder.add_source_mapping_for_name(12, "", &out);
+        let mut needs_column_scan = false;
+        builder.add_source_mapping_for_name(12, "", &out, &mut needs_column_scan);
         out.extend_from_slice(b"foo");
-        builder.add_source_mapping_for_name(18, "foo", &out);
+        builder.add_source_mapping_for_name(18, "foo", &out, &mut needs_column_scan);
         out.extend_from_slice(b"\n");
-        builder.add_source_mapping_for_name(0, "bar", &out);
+        needs_column_scan = true;
+        builder.add_source_mapping_for_name(0, "bar", &out, &mut needs_column_scan);
         out.extend_from_slice(b"bar");
-        builder.add_source_mapping_for_name(6, "foo", &out);
-        let map = builder.generate_chunk(&out).finalize("test.js".to_owned());
+        builder.add_source_mapping_for_name(6, "foo", &out, &mut needs_column_scan);
+        let map = builder
+            .generate_chunk(&out, &mut needs_column_scan)
+            .finalize("test.js".to_owned());
         assert_eq!(map.names, vec!["foo", "bar"]);
         assert_eq!(map.mappings, "AAEA,GACAA;AAHAC,GACAD");
     }
@@ -1260,18 +1308,23 @@ mod tests {
         let mut builder = make_chunk_builder(tables, source.len());
 
         let mut output = Vec::new();
-        builder.add_source_mapping(0, &output);
+        let mut needs_column_scan = false;
+        builder.add_source_mapping(0, &output, &mut needs_column_scan);
         // Duplicate at same output length is skipped.
-        builder.add_source_mapping(0, &output);
+        builder.add_source_mapping(0, &output, &mut needs_column_scan);
         output.extend_from_slice(b"let ");
-        builder.add_source_mapping_for_name(4, "a", &output);
+        builder.add_source_mapping_for_name(4, "a", &output, &mut needs_column_scan);
         output.extend_from_slice(b"a = 1;\n");
-        builder.add_source_mapping(11, &output);
+        needs_column_scan = true;
+        builder.add_source_mapping(11, &output, &mut needs_column_scan);
         output.extend_from_slice(b"let ");
-        builder.add_source_mapping_for_name(15, "b", &output);
+        builder.add_source_mapping_for_name(15, "b", &output, &mut needs_column_scan);
         output.extend_from_slice(b"b = 2;\n");
+        needs_column_scan = true;
 
-        let map = builder.generate_chunk(&output).finalize("test.js".into());
+        let map = builder
+            .generate_chunk(&output, &mut needs_column_scan)
+            .finalize("test.js".into());
         assert_eq!(map.names, vec!["a", "b"]);
         assert_eq!(map.mappings, "AAAA,IAAIA;AACJ,IAAIC;");
     }
