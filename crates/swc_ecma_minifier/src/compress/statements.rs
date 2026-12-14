@@ -54,6 +54,10 @@ pub(super) struct StatementList {
     /// Whether the list is in an async generator; see `join_returns`.
     async_generator: bool,
     changed: bool,
+    /// Whether `compress` exposed an assignment from a split branch or
+    /// absorbed expressions into a lexical `for...in` head, which may create
+    /// a new collapsing opportunity in a leading sequence.
+    pub(super) exposed_sequence_candidate: bool,
     /// Whether function declarations of the list move before an open run;
     /// see `compress`.
     hoist_functions: bool,
@@ -148,6 +152,7 @@ impl StatementList {
         self.hoist_functions = hoist_functions;
         self.joined = None;
         self.hoist_vars = hoist_vars;
+        self.exposed_sequence_candidate = false;
         debug_assert!(self.statements.is_empty() && !self.changed);
         self.async_generator = async_generator;
         for id in list.iter() {
@@ -276,6 +281,7 @@ impl StatementList {
                     && let Some((first, rest)) = split_jump_else(ast, statement) =>
             {
                 self.changed = true;
+                self.exposed_sequence_candidate = true;
                 self.push(ast, options, branches, first);
                 self.push(ast, options, branches, rest);
             }
@@ -485,6 +491,12 @@ impl StatementList {
             StmtData::ForInStatement(statement)
                 if for_in_can_absorb(ast, statement, &self.expressions) =>
             {
+                if let ForStatementLeftData::VariableDeclaration(decl) =
+                    ast.for_statement_left_data(statement.left(ast))
+                    && matches!(decl.kind(ast), VariableKind::Let | VariableKind::Const)
+                {
+                    self.exposed_sequence_candidate = true;
+                }
                 Some(statement.right(ast))
             }
             StmtData::ForStatement(statement) => match statement
