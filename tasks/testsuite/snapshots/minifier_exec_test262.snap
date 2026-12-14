@@ -1,9 +1,9 @@
 minifier_exec * test262
 ========================
-Positive Passed: 72284/91723 (78.81%)
+Positive Passed: 72323/91805 (78.78%)
 Negative Passed: 64/64 (100.00%)
-Panicked: 0/91787 (0.00%)
-Skipped: 19417/91787 (21.15%)
+Panicked: 0/91869 (0.00%)
+Skipped: 19460/91869 (21.18%)
 Failed: fixtures/test262/test/language/expressions/class/heritage-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/expressions/class/heritage-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/expressions/class/heritage-async-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all

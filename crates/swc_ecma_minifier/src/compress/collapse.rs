@@ -41,7 +41,14 @@ use super::{
     statements,
     value::{Value, skip_parentheses},
 };
-use crate::{dynamic::DynamicScopes, id_set::IdSet};
+use crate::{
+    dynamic::DynamicScopes,
+    id_set::IdSet,
+    node_flags::{
+        EXPR_COLLAPSE_ASSIGNABLE, EXPR_COLLAPSE_CAPTURED, EXPR_COLLAPSE_STABLE, EXPR_LOCAL_REF,
+        EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED, P_COLLAPSE_STABLE, P_STABLE_BASE,
+    },
+};
 
 /// The bindings and references that `collapse_vars` uses, decided before the
 /// traversal.
@@ -53,25 +60,12 @@ pub(super) struct Collapse {
     /// The two reads of each binding whose initializer can move into the
     /// first read once the traversal removed the second, by binding.
     pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
-    /// Lazily populated reverse index from each tracked read in `reads` or
-    /// `pairs` to its binding, built on the first `invalidate_read` call.
-    read_to_binding: Option<FxHashMap<NodeId, NodeId>>,
-    /// The keys of `reads` and `pairs`. Most bindings are neither.
-    bindings: IdSet<NodeId>,
-    /// Reads that cannot throw, of bindings that no code assigns. A value
-    /// that moves past such a read does not change what it reads.
-    stable: IdSet<NodeId>,
-    /// Reads like `stable` ones, of a `var` of an outer function. A value
-    /// that suspends its function can let the outer function run the
-    /// declarator of the `var` before the read.
-    captured: IdSet<NodeId>,
+    /// Reads duplicated by a rewrite, whose single- or two-read collapse plans
+    /// are no longer valid.
+    invalidated_reads: IdSet<NodeId>,
     /// Reads that a `with` object can bind to its property, which a call
     /// of the read passes as `this`.
     dynamic: IdSet<NodeId>,
-    /// Assigned references of local bindings that hold the assigned value
-    /// until the next write: not global object properties, function
-    /// expression names, constants, or imports.
-    assignable: IdSet<NodeId>,
     /// Reads of the standard global objects in `STABLE_NAMESPACES`, whose
     /// static properties, such as `Object.assign`, are data that no value
     /// changes; see `CompressOptions::pristine_globals`.
@@ -231,22 +225,6 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
 pub(super) const STABLE_NAMESPACES: usize = 9;
 
 impl Collapse {
-    /// Whether `read` cannot throw and reads a binding that no code
-    /// assigns, so code that runs before or after it cannot change it.
-    pub(super) fn is_stable(&self, read: NodeId) -> bool {
-        self.stable.contains(read)
-    }
-
-    pub(super) fn stable(&self) -> &IdSet<NodeId> {
-        &self.stable
-    }
-
-    /// Marks a cloned identifier reference as stable when its source read was
-    /// stable.
-    pub(super) fn mark_stable(&mut self, read: NodeId) {
-        self.stable.insert(read);
-    }
-
     /// Records the read of each binding whose initializer can move into it,
     /// the bindings with a second read that the traversal can remove, and
     /// uninitialized single-read bindings whose final assignment can drop.
@@ -255,17 +233,17 @@ impl Collapse {
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
         single_writes: SingleWrites,
-        node_count: usize,
+        flags: &mut NodeFlags,
     ) {
-        if !reads.is_empty() || !pairs.is_empty() {
-            self.bindings.grow_to(node_count);
-            for &binding in reads.keys().chain(pairs.keys()) {
-                self.bindings.insert(binding);
-            }
+        for &binding in reads.keys() {
+            flags.set_collapse_binding(binding);
+        }
+        for &binding in pairs.keys() {
+            flags.set_collapse_pair_binding(binding);
         }
         self.reads = reads;
         self.pairs = pairs;
-        self.read_to_binding = None;
+        self.invalidated_reads = IdSet::default();
         self.single_writes = RefCell::new(single_writes);
     }
 
@@ -273,29 +251,7 @@ impl Collapse {
     /// a rewrite duplicates `read`.
     pub(super) fn invalidate_read(&mut self, read: NodeId) {
         if !self.reads.is_empty() || !self.pairs.is_empty() {
-            let reverse = self.read_to_binding.get_or_insert_with(|| {
-                let mut map = FxHashMap::with_capacity_and_hasher(
-                    self.reads.len() + self.pairs.len() * 2,
-                    Default::default(),
-                );
-                for (&binding, &r) in &self.reads {
-                    map.insert(r, binding);
-                }
-                for (&binding, &(r1, r2)) in &self.pairs {
-                    map.insert(r1, binding);
-                    map.insert(r2, binding);
-                }
-                map
-            });
-            if let Some(binding) = reverse.remove(&read) {
-                self.bindings.remove(binding);
-                if self.reads.remove(&binding).is_none()
-                    && let Some((r1, r2)) = self.pairs.remove(&binding)
-                {
-                    let other = if r1 == read { r2 } else { r1 };
-                    reverse.remove(&other);
-                }
-            }
+            self.invalidated_reads.insert(read);
         }
         self.single_writes.get_mut().invalidate_read(read);
     }
@@ -336,8 +292,6 @@ pub(super) struct Builder {
     block_scoped: Vec<BlockScopedRule>,
     /// Symbols whose writes `collapse_vars` can move.
     assignable: IdSet<SymbolId>,
-    /// Whether `Collapse::assignable` has been pre-grown to `node_count`.
-    assignable_grown: bool,
     /// Whether reads of [`stable_global_index`] globals can be stable.
     pristine_globals: bool,
     /// Reads of [`stable_global_index`] globals, with the index of the name.
@@ -493,16 +447,13 @@ impl Builder {
         &mut self,
         symbol: SymbolId,
         node: NodeId,
-        node_count: usize,
-        collapse: &mut Collapse,
+        flags_slice: &mut [u8],
+        any_assignable: &mut bool,
     ) {
         self.rules[symbol.index()] = RULE_NONE;
         if self.assignable.contains(symbol) {
-            if !self.assignable_grown {
-                collapse.assignable.grow_to(node_count);
-                self.assignable_grown = true;
-            }
-            collapse.assignable.insert(node);
+            flags_slice[node.index()] |= EXPR_COLLAPSE_ASSIGNABLE;
+            *any_assignable = true;
         }
     }
 
@@ -534,13 +485,11 @@ impl Builder {
         node_count: usize,
         patched_globals: u32,
         safe_global_reads: &IdSet<NodeId>,
+        track_stable_bases: bool,
         collapse: &mut Collapse,
-        stable_bases: &mut IdSet<NodeId>,
+        flags: &mut NodeFlags,
     ) {
         let has_globals = dynamic.is_empty() && !self.global_reads.is_empty();
-        if has_globals || self.has_init_rules {
-            collapse.stable.grow_to(node_count);
-        }
         // A direct `eval` or a `with` statement can assign any global.
         if has_globals {
             let mut written = self.written_globals | patched_globals;
@@ -552,7 +501,7 @@ impl Builder {
             let mut namespaces_grown = false;
             for (node, index) in self.global_reads {
                 if written & (1 << index) == 0 {
-                    collapse.stable.insert(node);
+                    flags.set_collapse_stable(node);
                     if index < STABLE_NAMESPACES {
                         if !namespaces_grown {
                             collapse.namespaces.grow_to(node_count);
@@ -573,10 +522,9 @@ impl Builder {
                 }
             }
         }
-        if !self.block_scoped.is_empty() {
-            stable_bases.grow_to(node_count);
-        }
-        let mut captured_grown = false;
+        let slice = flags.bulk_mut(node_count, P_COLLAPSE_STABLE);
+        let mut any_captured = false;
+        let mut any_stable_base = false;
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             if !reference.flags.is_read_only() {
@@ -587,7 +535,14 @@ impl Builder {
             };
             let rule = self.rules[symbol.index()];
             if rule == RULE_ALWAYS_STABLE {
-                collapse.stable.insert(reference.node);
+                let slot = &mut slice[reference.node.index()];
+                let prev = *slot;
+                let mut next = prev | EXPR_COLLAPSE_STABLE;
+                if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
+                    next |= EXPR_STABLE_BASE;
+                    any_stable_base = true;
+                }
+                *slot = next;
             } else if rule != RULE_NONE {
                 match rule & RULE_TAG_MASK {
                     RULE_TAG_BLOCK_SCOPED => {
@@ -604,7 +559,8 @@ impl Builder {
                             )
                         );
                         if same_boundary && order.start(reference.node) >= info.end {
-                            stable_bases.insert(reference.node);
+                            slice[reference.node.index()] |= EXPR_STABLE_BASE;
+                            any_stable_base = true;
                         }
                     }
                     RULE_TAG_VAR => {
@@ -613,22 +569,39 @@ impl Builder {
                             .enclosing_function(reference.scope)
                             .map_or(RULE_NO_FN, |id| id.index() as u32);
                         if ref_fn != RULE_NO_FN && ref_fn != declared_fn {
-                            if !captured_grown {
-                                collapse.captured.grow_to(node_count);
-                                captured_grown = true;
-                            }
-                            collapse.captured.insert(reference.node);
+                            slice[reference.node.index()] |= EXPR_COLLAPSE_CAPTURED;
+                            any_captured = true;
                         } else {
-                            collapse.stable.insert(reference.node);
+                            let slot = &mut slice[reference.node.index()];
+                            let prev = *slot;
+                            let mut next = prev | EXPR_COLLAPSE_STABLE;
+                            if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
+                                next |= EXPR_STABLE_BASE;
+                                any_stable_base = true;
+                            }
+                            *slot = next;
                         }
                     }
                     _ => {
                         if order.start(reference.node) >= rule - 1 {
-                            collapse.stable.insert(reference.node);
+                            let slot = &mut slice[reference.node.index()];
+                            let prev = *slot;
+                            let mut next = prev | EXPR_COLLAPSE_STABLE;
+                            if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
+                                next |= EXPR_STABLE_BASE;
+                                any_stable_base = true;
+                            }
+                            *slot = next;
                         }
                     }
                 }
             }
+        }
+        if any_captured {
+            flags.mark_present(P_COLLAPSE_CAPTURED);
+        }
+        if any_stable_base {
+            flags.mark_present(P_STABLE_BASE);
         }
     }
 }
@@ -720,8 +693,13 @@ enum Walk {
     Clean,
     /// The expression may have such effects.
     Dirty,
-    /// The read cannot be replaced.
+    /// The read cannot be replaced because an earlier expression may have
+    /// observable effects.
     Fail,
+    /// The read was refused by a position-specific constraint (such as
+    /// `typeof` on an identifier), so cleanliness of the expression is
+    /// unknown.
+    Refused,
 }
 
 /// Reusable buffers of a statement list or sequence scan.
@@ -752,6 +730,9 @@ pub(super) struct Buffers {
     /// static block, whose function declarations are initialized when the
     /// scope is entered.
     scope_list: bool,
+    /// Whether `collapse_leading` rewrote an `if` statement into a
+    /// `BlockStatement` that `StatementList::compress` can merge.
+    exposed_block: bool,
     /// Item indices of uninitialized declarators tracked by `single_writes`
     /// that appeared earlier in this statement list, by declarator node id.
     uninitialized: FxHashMap<NodeId, usize>,
@@ -766,6 +747,7 @@ impl Buffers {
         self.pure.clear();
         self.pure_unsorted = false;
         self.kept.clear();
+        self.exposed_block = false;
         self.uninitialized.clear();
     }
 
@@ -832,6 +814,9 @@ impl Compressor {
         list: SubRange<Stmt>,
         scope_list: bool,
     ) -> Option<SubRange<Stmt>> {
+        if !self.candidates.flags.has_collapse_work() {
+            return None;
+        }
         // One statement can only move values between its own items.
         if list.len() < 2
             && list.first().is_none_or(|id| {
@@ -840,18 +825,17 @@ impl Compressor {
         {
             return None;
         }
-        let mut start = self.first_pending(ast, list)?;
-        if start > 0 {
-            start = self.earliest_uninit_before(ast, list, start);
-        }
+        let start = self.first_pending(ast, list)?;
         let mut buffers = std::mem::take(&mut self.collapse_buffers);
         buffers.clear();
         buffers.scope_list = scope_list;
         self.flatten_from(ast, list, start, &mut buffers.statements);
         let mut changed = false;
-        for index in 0..buffers.statements.len() {
-            changed |= self.collapse_statement(ast, &mut buffers, index);
+        let stmt_len = buffers.statements.len();
+        for index in 0..stmt_len {
+            changed |= self.collapse_statement(ast, &mut buffers, index, index + 1 == stmt_len);
         }
+        self.collapse_exposed_block |= buffers.exposed_block;
         let list = changed.then(|| rebuild(ast, list, start, self.options.blocks, &mut buffers));
         self.collapse_buffers = buffers;
         // A declaration whose declarators all moved is removed, so the `var`
@@ -872,6 +856,9 @@ impl Compressor {
     /// `if (a) b = c; else return; if (b) d()` and joining the assignment
     /// into the next test builds `if (b = c, b) d()`.
     pub(super) fn collapse_leading_sequences(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) {
+        if !self.candidates.flags.has_collapse_assignable() {
+            return;
+        }
         for id in list.iter() {
             let statement = ast.get_node_in_sub_range(id);
             let (expr, flags) = match ast.stmt_data(statement) {
@@ -925,41 +912,91 @@ impl Compressor {
         }
     }
 
-    /// Returns the index in `list` of the first statement that holds a value
-    /// that later code can take, or `None` when none does.
+    /// Returns the remaining live read of a two-read binding in `Collapse::pairs`
+    /// if the traversal has removed the other read and neither read has been
+    /// invalidated.
+    #[inline]
+    fn active_pair_read(&self, binding: NodeId) -> Option<NodeId> {
+        let collapse = &self.candidates.collapse;
+        let &(first, second) = collapse.pairs.get(&binding)?;
+        if !collapse.invalidated_reads.is_known_empty()
+            && (collapse.invalidated_reads.contains(first)
+                || collapse.invalidated_reads.contains(second))
+        {
+            return None;
+        }
+        let removed = self.removed_reads.borrow();
+        if removed.contains(second) {
+            Some(first)
+        } else if removed.contains(first) {
+            Some(second)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the index in `list` from which the collapse scan must start:
+    /// the earliest statement before the first pending statement that holds an
+    /// uninitialized declarator tracked by `single_writes`, or the index of
+    /// the first pending statement itself; `None` when no statement holds a
+    /// pending value.
     fn first_pending(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<usize> {
         let len = list.len();
+        let has_removed = self.removed_reads.borrow().len() > 0;
+        let single_writes = self.candidates.collapse.single_writes.borrow();
+        let track_uninit = !single_writes.is_empty();
+        let mut earliest_uninit: Option<usize> = None;
         for (index, id) in list.iter().enumerate() {
             let statement = ast.get_node_in_sub_range(id);
-            if self.stmt_has_pending(ast, statement, index + 1 == len) {
-                return Some(index);
+            let need_uninit = track_uninit && earliest_uninit.is_none();
+            let (pending, has_uninit) = self.scan_stmt_for_pending(
+                ast,
+                statement,
+                index + 1 == len,
+                has_removed,
+                need_uninit.then_some(&*single_writes),
+            );
+            if pending {
+                return Some(earliest_uninit.unwrap_or(index));
+            }
+            if has_uninit {
+                earliest_uninit = Some(index);
             }
         }
         None
     }
 
-    /// Whether `statement` holds a value that later code can take. When
-    /// `is_tail` is true, `statement` ends the whole list, so a trailing
-    /// expression statement or final declarator has nothing after it to
-    /// collapse into.
-    fn stmt_has_pending(&self, ast: &Ast<'_>, statement: Stmt, is_tail: bool) -> bool {
+    /// Checks whether `statement` holds a value that later code can take, and
+    /// when `single_writes` is `Some`, also whether it holds an uninitialized
+    /// declarator tracked by `single_writes`. When `is_tail` is true,
+    /// `statement` ends the whole list, so a trailing expression statement or
+    /// final declarator has nothing after it to collapse into.
+    fn scan_stmt_for_pending(
+        &self,
+        ast: &Ast<'_>,
+        statement: Stmt,
+        is_tail: bool,
+        has_removed: bool,
+        single_writes: Option<&SingleWrites>,
+    ) -> (bool, bool) {
         match ast.stmt_data(statement) {
             StmtData::ExpressionStatement(expression_statement) => {
                 if is_tail {
-                    return false;
+                    return (false, false);
                 }
                 let expression = expression_statement.expression(ast);
-                match ast.expr_data(expression) {
+                let pending = match ast.expr_data(expression) {
                     ExprData::SequenceExpression(sequence) => sequence
                         .expressions(ast)
                         .iter()
                         .any(|id| self.is_pending_assignment(ast, ast.get_node_in_sub_range(id))),
                     _ => self.is_pending_assignment(ast, expression),
-                }
+                };
+                (pending, false)
             }
             StmtData::Declaration(declaration) => {
                 let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
-                    return false;
+                    return (false, false);
                 };
                 let declarators = declaration.declarators(ast);
                 let count = if is_tail {
@@ -967,78 +1004,60 @@ impl Compressor {
                 } else {
                     declarators.len()
                 };
-                declarators.iter().take(count).any(|id| {
-                    matches!(
-                        ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
-                        BindingPatternData::BindingIdentifier(binding)
-                            if self.candidates.collapse.bindings.contains(binding.node_id())
-                    )
-                })
+                let flags = &self.candidates.flags;
+                let mut has_uninit = false;
+                for (i, id) in declarators.iter().enumerate() {
+                    let declarator = ast.get_node_in_sub_range(id);
+                    if i < count
+                        && let BindingPatternData::BindingIdentifier(binding) =
+                            ast.binding_pattern_data(declarator.id(ast))
+                    {
+                        let binding_id = binding.node_id();
+                        if flags.is_collapse_binding(binding_id)
+                            || (has_removed
+                                && flags.is_collapse_pair_binding(binding_id)
+                                && self.active_pair_read(binding_id).is_some())
+                        {
+                            return (true, has_uninit);
+                        }
+                    }
+                    if !has_uninit
+                        && let Some(sw) = single_writes
+                        && sw.has_declarator(declarator.node_id())
+                        && declarator.init(ast).is_none()
+                        && !declaration.declare(ast)
+                        && matches!(
+                            declaration.kind(ast),
+                            VariableKind::Var | VariableKind::Let | VariableKind::Const
+                        )
+                    {
+                        has_uninit = true;
+                    }
+                }
+                (false, has_uninit)
             }
             StmtData::BlockStatement(block)
                 if self.options.blocks && !statements::declares_lexical(ast, block) =>
             {
                 let body = block.body(ast);
                 let body_len = body.len();
-                body.iter().enumerate().any(|(i, id)| {
-                    self.stmt_has_pending(
+                let mut has_uninit = false;
+                for (i, id) in body.iter().enumerate() {
+                    let (pending, uninit) = self.scan_stmt_for_pending(
                         ast,
                         ast.get_node_in_sub_range(id),
                         is_tail && i + 1 == body_len,
-                    )
-                })
+                        has_removed,
+                        if has_uninit { None } else { single_writes },
+                    );
+                    if pending {
+                        return (true, has_uninit);
+                    }
+                    has_uninit |= uninit;
+                }
+                (false, has_uninit)
             }
-            _ => false,
-        }
-    }
-
-    /// If any statement in `list[..start]` (or a merged block within it)
-    /// contains an uninitialized declarator tracked by `single_writes`,
-    /// returns the index of the earliest such statement so `buffers.uninitialized`
-    /// records it before later assignments run.
-    fn earliest_uninit_before(&self, ast: &Ast<'_>, list: SubRange<Stmt>, start: usize) -> usize {
-        let single_writes = self.candidates.collapse.single_writes.borrow();
-        if single_writes.is_empty() {
-            return start;
-        }
-        for (index, id) in list.iter().take(start).enumerate() {
-            if self.stmt_has_tracked_uninit(ast, ast.get_node_in_sub_range(id), &single_writes) {
-                return index;
-            }
-        }
-        start
-    }
-
-    fn stmt_has_tracked_uninit(
-        &self,
-        ast: &Ast<'_>,
-        statement: Stmt,
-        single_writes: &SingleWrites,
-    ) -> bool {
-        match ast.stmt_data(statement) {
-            StmtData::Declaration(declaration) => {
-                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
-                    return false;
-                };
-                !declaration.declare(ast)
-                    && matches!(
-                        declaration.kind(ast),
-                        VariableKind::Var | VariableKind::Let | VariableKind::Const
-                    )
-                    && declaration.declarators(ast).iter().any(|id| {
-                        let declarator = ast.get_node_in_sub_range(id);
-                        declarator.init(ast).is_none()
-                            && single_writes.has_declarator(declarator.node_id())
-                    })
-            }
-            StmtData::BlockStatement(block)
-                if self.options.blocks && !statements::declares_lexical(ast, block) =>
-            {
-                block.body(ast).iter().any(|id| {
-                    self.stmt_has_tracked_uninit(ast, ast.get_node_in_sub_range(id), single_writes)
-                })
-            }
-            _ => false,
+            _ => (false, false),
         }
     }
 
@@ -1071,6 +1090,7 @@ impl Compressor {
         ast: &mut Ast<'_>,
         buffers: &mut Buffers,
         index: usize,
+        is_tail: bool,
     ) -> bool {
         let Some(statement) = buffers.statements[index] else {
             return false;
@@ -1083,9 +1103,9 @@ impl Compressor {
                     && matches!(ast.decl_data(declaration), DeclData::Function(_)) => {}
             StmtData::ExpressionStatement(expression_statement) => {
                 let expression = expression_statement.expression(ast);
-                if let Some(collapsed) =
-                    self.collapse_into(ast, buffers, expression, TRUTHY | UNUSED)
-                {
+                let (collapsed, known_clean) =
+                    self.collapse_into(ast, buffers, expression, TRUTHY | UNUSED);
+                let (expression, known_clean) = if let Some(collapsed) = collapsed {
                     changed = true;
                     if collapsed != expression {
                         expression_statement.set_expression(ast, collapsed);
@@ -1098,13 +1118,17 @@ impl Compressor {
                         buffers.statements[index] = Some(replacement);
                         return true;
                     }
+                    let final_expr = expression_statement.expression(ast);
+                    (
+                        final_expr,
+                        (final_expr == collapsed).then_some(known_clean).flatten(),
+                    )
+                } else {
+                    (expression, known_clean)
+                };
+                if !is_tail {
+                    self.push_expression_items(ast, buffers, index, expression, known_clean);
                 }
-                self.push_expression_items(
-                    ast,
-                    buffers,
-                    index,
-                    expression_statement.expression(ast),
-                );
             }
             StmtData::Declaration(declaration)
                 if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
@@ -1114,15 +1138,19 @@ impl Compressor {
                     )
                     && !declaration.declare(ast) =>
             {
-                for id in declaration.declarators(ast).iter() {
+                let declarators = declaration.declarators(ast);
+                let decl_len = declarators.len();
+                for (decl_idx, id) in declarators.iter().enumerate() {
                     let declarator = ast.get_node_in_sub_range(id);
-                    if let Some(init) = declarator.init(ast)
-                        && let Some(collapsed) =
-                            self.collapse_into(ast, buffers, init, NAMING_POSITION)
+                    let mut init = declarator.init(ast);
+                    if let Some(expr) = init
+                        && let (Some(collapsed), _) =
+                            self.collapse_into(ast, buffers, expr, NAMING_POSITION)
                     {
                         changed = true;
-                        if collapsed != init {
+                        if collapsed != expr {
                             declarator.set_init(ast, Some(collapsed));
+                            init = Some(collapsed);
                         }
                         // An unused binding whose initializer lost its side
                         // effects is removed, as a later pass would.
@@ -1132,12 +1160,18 @@ impl Compressor {
                             continue;
                         }
                     }
+                    if is_tail && decl_idx + 1 == decl_len {
+                        if decl_len > 1 {
+                            buffers.push(ast, Item::Declarator(declarator), index, None);
+                        }
+                        continue;
+                    }
                     let pending = self
-                        .pending_declarator(ast, declaration, declarator)
+                        .pending_declarator(ast, declaration, declarator, init)
                         .map(|search| search.map(|search| (search, None)));
                     let item_index = buffers.items.len();
                     buffers.push(ast, Item::Declarator(declarator), index, pending);
-                    if declarator.init(ast).is_none()
+                    if init.is_none()
                         && self
                             .candidates
                             .collapse
@@ -1161,14 +1195,23 @@ impl Compressor {
                     return false;
                 }
                 changed = self.collapse_leading(ast, buffers, index, statement);
-                // A rewritten `if` can become an expression statement.
+                // A rewritten `if` can become an expression statement or block.
                 if let Some(replacement) = buffers.statements[index]
                     && replacement != statement
-                    && let StmtData::ExpressionStatement(expression_statement) =
-                        ast.stmt_data(replacement)
                 {
-                    let expression = expression_statement.expression(ast);
-                    self.push_expression_items(ast, buffers, index, expression);
+                    if let StmtData::ExpressionStatement(expression_statement) =
+                        ast.stmt_data(replacement)
+                    {
+                        if !is_tail {
+                            let expression = expression_statement.expression(ast);
+                            self.push_expression_items(ast, buffers, index, expression, None);
+                        }
+                    } else {
+                        if matches!(ast.stmt_data(replacement), StmtData::BlockStatement(_)) {
+                            buffers.exposed_block = true;
+                        }
+                        buffers.clear_pending();
+                    }
                 } else {
                     buffers.clear_pending();
                 }
@@ -1185,16 +1228,21 @@ impl Compressor {
         buffers: &mut Buffers,
         index: usize,
         expression: Expr,
+        known_clean: Option<bool>,
     ) {
         if let ExprData::SequenceExpression(sequence) = ast.expr_data(expression) {
             for id in sequence.expressions(ast).iter() {
                 let item = ast.get_node_in_sub_range(id);
-                let pending = self.pending_item(ast, buffers, item);
+                let pending = self.pending_item(ast, buffers, item, None);
                 buffers.push(ast, Item::Expr(item), index, pending);
             }
         } else {
-            let pending = self.pending_item(ast, buffers, expression);
-            buffers.push(ast, Item::Expr(expression), index, pending);
+            let pending = self.pending_item(ast, buffers, expression, known_clean);
+            match pending {
+                Some(Some(_)) => buffers.push(ast, Item::Expr(expression), index, pending),
+                Some(None) => {}
+                None => buffers.strict.clear(),
+            }
         }
     }
 
@@ -1210,7 +1258,7 @@ impl Compressor {
         match ast.stmt_data(statement) {
             StmtData::IfStatement(if_statement) => {
                 let test = if_statement.test(ast);
-                let Some(collapsed) = self.collapse_into(ast, buffers, test, TRUTHY) else {
+                let (Some(collapsed), _) = self.collapse_into(ast, buffers, test, TRUTHY) else {
                     return false;
                 };
                 if collapsed != test {
@@ -1234,7 +1282,7 @@ impl Compressor {
                 let Some(argument) = return_statement.argument(ast) else {
                     return false;
                 };
-                let Some(collapsed) = self.collapse_into(ast, buffers, argument, 0) else {
+                let (Some(collapsed), _) = self.collapse_into(ast, buffers, argument, 0) else {
                     return false;
                 };
                 return_statement.set_argument(ast, Some(collapsed));
@@ -1242,7 +1290,7 @@ impl Compressor {
             }
             StmtData::ThrowStatement(throw_statement) => {
                 let argument = throw_statement.argument(ast);
-                let Some(collapsed) = self.collapse_into(ast, buffers, argument, 0) else {
+                let (Some(collapsed), _) = self.collapse_into(ast, buffers, argument, 0) else {
                     return false;
                 };
                 throw_statement.set_argument(ast, collapsed);
@@ -1250,7 +1298,7 @@ impl Compressor {
             }
             StmtData::SwitchStatement(switch_statement) => {
                 let discriminant = switch_statement.discriminant(ast);
-                let Some(collapsed) = self.collapse_into(ast, buffers, discriminant, 0) else {
+                let (Some(collapsed), _) = self.collapse_into(ast, buffers, discriminant, 0) else {
                     return false;
                 };
                 switch_statement.set_discriminant(ast, collapsed);
@@ -1262,7 +1310,7 @@ impl Compressor {
                     .map(|init| ast.for_statement_init_data(init))
                 {
                     Some(ForStatementInitData::Expr(init)) => {
-                        let Some(collapsed) =
+                        let (Some(collapsed), _) =
                             self.collapse_into(ast, buffers, init, TRUTHY | UNUSED)
                         else {
                             return false;
@@ -1285,7 +1333,7 @@ impl Compressor {
                     return false;
                 }
                 let right = for_in.right(ast);
-                let Some(collapsed) = self.collapse_into(ast, buffers, right, 0) else {
+                let (Some(collapsed), _) = self.collapse_into(ast, buffers, right, 0) else {
                     return false;
                 };
                 for_in.set_right(ast, collapsed);
@@ -1296,7 +1344,7 @@ impl Compressor {
                     return false;
                 }
                 let right = for_of.right(ast);
-                let Some(collapsed) = self.collapse_into(ast, buffers, right, 0) else {
+                let (Some(collapsed), _) = self.collapse_into(ast, buffers, right, 0) else {
                     return false;
                 };
                 for_of.set_right(ast, collapsed);
@@ -1325,7 +1373,8 @@ impl Compressor {
                 }
                 return false;
             };
-            let Some(collapsed) = self.collapse_into(ast, buffers, init, NAMING_POSITION) else {
+            let (Some(collapsed), _) = self.collapse_into(ast, buffers, init, NAMING_POSITION)
+            else {
                 return false;
             };
             declarator.set_init(ast, Some(collapsed));
@@ -1335,7 +1384,10 @@ impl Compressor {
     }
 
     /// Moves the pending values into reads in `target`. Returns the
-    /// expression that replaces `target` if a value moved.
+    /// expression that replaces `target` if a value moved, together with a
+    /// known cleanliness result for the final expression when a strict pending
+    /// walk already determined it (avoiding a second `is_clean` walk in
+    /// `pending_item`).
     ///
     /// Values without side effects and reads move first, as if an earlier
     /// pass had moved them. The others move most recent first: a value that
@@ -1349,9 +1401,9 @@ impl Compressor {
         buffers: &mut Buffers,
         target: Expr,
         flags: Flags,
-    ) -> Option<Expr> {
+    ) -> (Option<Expr>, Option<bool>) {
         if buffers.is_empty() {
-            return None;
+            return (None, None);
         }
         let mut current = target;
         let mut collapsed = false;
@@ -1442,7 +1494,9 @@ impl Compressor {
         }
         // A value that stays runs before `target`, so an older value
         // cannot move past it.
+        let mut known_clean: Option<bool> = None;
         while let Some(&pending) = buffers.strict.last() {
+            debug_assert!(pending.search.strict);
             // Moved values come from code before `target`, so a read after
             // its end is not in it, unless the span is inverted as above.
             let span = ast.span(current.node_id());
@@ -1469,6 +1523,19 @@ impl Compressor {
                 }
                 other => other,
             }) else {
+                // `pending` stays in `buffers.strict`, so its `walk` result on
+                // `current` already tells whether `current` is clean for the
+                // remaining strict stack.
+                known_clean = match walk {
+                    Walk::Dirty | Walk::Fail => Some(false),
+                    Walk::Clean
+                        if pending.search.suspends
+                            || !buffers.strict.iter().any(|p| p.search.suspends) =>
+                    {
+                        Some(true)
+                    }
+                    _ => None,
+                };
                 break;
             };
             collapsed = true;
@@ -1481,7 +1548,7 @@ impl Compressor {
                 buffers.items[declarator] = None;
             }
         }
-        collapsed.then_some(current)
+        (collapsed.then_some(current), known_clean)
     }
 
     /// The value of a declarator that a later read can take: `Some(None)`
@@ -1492,14 +1559,33 @@ impl Compressor {
         ast: &Ast<'_>,
         declaration: VariableDeclaration,
         declarator: VariableDeclarator,
+        init: Option<Expr>,
     ) -> Option<Option<Search>> {
         let BindingPatternData::BindingIdentifier(binding) =
             ast.binding_pattern_data(declarator.id(ast))
         else {
             return None;
         };
-        let Some(init) = declarator.init(ast) else {
+        let Some(init) = init else {
             return (declaration.kind(ast) == VariableKind::Var).then_some(None);
+        };
+        let collapse = &self.candidates.collapse;
+        let flags = &self.candidates.flags;
+        let binding_id = binding.node_id();
+        let read = if flags.is_collapse_binding(binding_id) {
+            let &read = collapse.reads.get(&binding_id)?;
+            if !collapse.invalidated_reads.is_known_empty()
+                && collapse.invalidated_reads.contains(read)
+            {
+                return None;
+            }
+            read
+        } else if flags.is_collapse_pair_binding(binding_id)
+            && self.removed_reads.borrow().len() > 0
+        {
+            self.active_pair_read(binding_id)?
+        } else {
+            return None;
         };
         // An anonymous function or class takes its name from the binding.
         if crate::mangle::takes_name(
@@ -1510,25 +1596,6 @@ impl Compressor {
         ) {
             return None;
         }
-        let collapse = &self.candidates.collapse;
-        if !collapse.bindings.contains(binding.node_id()) {
-            return None;
-        }
-        let read = match collapse.reads.get(&binding.node_id()) {
-            Some(&read) => read,
-            // One of the two reads was removed by a branch, comparison, or switch rewrite.
-            None => {
-                let &(first, second) = collapse.pairs.get(&binding.node_id())?;
-                let removed = self.removed_reads.borrow();
-                if removed.contains(second) {
-                    first
-                } else if removed.contains(first) {
-                    second
-                } else {
-                    return None;
-                }
-            }
-        };
         let start = ast.span(declaration.node_id()).start;
         if has_comments(ast, ast.span(declarator.node_id()), start) {
             return None;
@@ -1554,6 +1621,7 @@ impl Compressor {
         ast: &mut Ast<'_>,
         buffers: &Buffers,
         item: Expr,
+        known_clean: Option<bool>,
     ) -> Option<Option<(Search, Option<usize>)>> {
         if let Some((search, declarator)) = self.pending_droppable_assignment(ast, buffers, item) {
             return Some(Some((search, Some(declarator))));
@@ -1562,9 +1630,17 @@ impl Compressor {
             return Some(Some((search, None)));
         }
         // Only values that must run first stop at an item.
-        let waiting = !buffers.strict.is_empty();
-        let suspends = buffers.strict.iter().any(|pending| pending.search.suspends);
-        (waiting && self.is_clean(ast, item, suspends)).then_some(None)
+        if buffers.strict.is_empty() {
+            return None;
+        }
+        let clean = match known_clean {
+            Some(clean) => clean,
+            None => {
+                let suspends = buffers.strict.iter().any(|pending| pending.search.suspends);
+                self.is_clean(ast, item, suspends)
+            }
+        };
+        clean.then_some(None)
     }
 
     /// If `item` is the sole remaining plain assignment to an uninitialized
@@ -1653,9 +1729,8 @@ impl Compressor {
         let span = ast.span(item.node_id());
         if !self
             .candidates
-            .collapse
-            .assignable
-            .contains(reference.node_id())
+            .flags
+            .is_collapse_assignable(reference.node_id())
             || has_comments(ast, span, span.start)
         {
             return None;
@@ -1692,6 +1767,9 @@ impl Compressor {
         node: Expr,
         context: Context,
     ) -> Option<Expr> {
+        if !self.candidates.flags.has_collapse_assignable() {
+            return None;
+        }
         let ExprData::SequenceExpression(sequence) = ast.expr_data(node) else {
             return None;
         };
@@ -1721,16 +1799,22 @@ impl Compressor {
         };
         for (index, id) in expressions.iter().enumerate() {
             let mut item = ast.get_node_in_sub_range(id);
-            let item_flags = if unused || index + 1 < count {
+            let is_last = index + 1 == count;
+            let item_flags = if unused || !is_last {
                 TRUTHY | UNUSED
             } else {
                 last_flags
             };
-            if let Some(collapsed) = self.collapse_into(ast, &mut buffers, item, item_flags) {
+            let (collapsed, known_clean) = self.collapse_into(ast, &mut buffers, item, item_flags);
+            if let Some(collapsed) = collapsed {
                 changed = true;
                 item = collapsed;
             }
-            let pending = self.pending_item(ast, &buffers, item);
+            let pending = if is_last {
+                None
+            } else {
+                self.pending_item(ast, &buffers, item, known_clean)
+            };
             buffers.push(ast, Item::Expr(item), 0, pending);
         }
         let result = if changed {
@@ -1837,6 +1921,7 @@ impl Compressor {
                     // A value without effects moves past effects.
                     Walk::Clean => {}
                     Walk::Dirty if !search.strict => {}
+                    Walk::Refused => return Walk::Refused,
                     _ => return Walk::Fail,
                 }
             };
@@ -1877,9 +1962,10 @@ impl Compressor {
         }
         match ast.expr_data(expr) {
             ExprData::IdentifierReference(_) => {
-                let collapse = &self.candidates.collapse;
-                return if collapse.stable.contains(expr.node_id())
-                    || !search.suspends && collapse.captured.contains(expr.node_id())
+                return if self
+                    .candidates
+                    .flags
+                    .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
                 {
                     Walk::Clean
                 } else {
@@ -1931,7 +2017,7 @@ impl Compressor {
                             ExprData::IdentifierReference(_)
                         )
                     }) {
-                        return Walk::Fail;
+                        return Walk::Refused;
                     }
                     visit!(unary.argument(ast), REFERENCE_POSITION | TYPEOF_MEMBER, new => unary.set_argument(ast, new));
                 }

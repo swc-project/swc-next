@@ -18,6 +18,8 @@
 //! }
 //! ```
 
+use std::cell::Cell;
+
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, CallExpression, Class, Expr, ExprData, Function, IdentifierReference,
@@ -36,7 +38,7 @@ use crate::{
     compress::{
         effects::{
             class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
-            pure_arguments,
+            may_have_side_effects_with_calls, pure_arguments,
         },
         order::Extent,
         parameters_end,
@@ -382,7 +384,7 @@ impl Reduction {
             // `Compressor::collect_effects`.
             let scope = semantic.reference(id).scope;
             let replaced = |node: NodeId| {
-                context.globals_set.contains(node)
+                context.globals_filter.contains(node)
                     || self.inlined_set.contains(node)
                     || self.pure_local_read(ast, context, node)
                         && semantic.reference_of(node).is_some_and(|read| {
@@ -398,7 +400,8 @@ impl Reduction {
                 // The traversal keeps only the side effects of the value.
                 let mut reads = Vec::new();
                 let pure = |node| {
-                    self.pure_local_read(ast, context, node) && !context.globals_set.contains(node)
+                    self.pure_local_read(ast, context, node)
+                        && !context.globals_filter.contains(node)
                 };
                 dropped_parts(ast, value, context.options, &mut finder, &pure, &mut reads);
                 for read in reads {
@@ -647,7 +650,7 @@ impl Reduction {
         }
         // The traversal inspects the members with their replaced reads.
         let replaced =
-            |node: NodeId| context.globals_set.contains(node) || self.inlined_set.contains(node);
+            |node: NodeId| context.globals_filter.contains(node) || self.inlined_set.contains(node);
         if info.flags.contains(SymbolFlags::CLASS) {
             let class = declarations.class(symbol, declaration.node)?;
             let effects = |expr: Expr| may_have_side_effects_with(ast, expr, &replaced);
@@ -662,20 +665,34 @@ impl Reduction {
         // read.
         let pure = |node: NodeId| replaced(node) || self.pure_local_read(ast, context, node);
         let constant = match declarator.init {
-            Some(init) if may_have_side_effects_with(ast, init, &pure) => {
-                if self.constant(ast, context, declarations, init).is_none() {
+            Some(init) => {
+                // An initializer whose calls only return values has no side
+                // effects, but the traversal does not know these calls; see
+                // `is_pure_call`.
+                let used_pure_call = Cell::new(false);
+                let has_effects = if context.options.side_effects {
+                    may_have_side_effects_with_calls(ast, init, &pure, &|call| {
+                        let is_pure = self.is_pure_call(ast, context, declarations, call);
+                        if is_pure {
+                            used_pure_call.set(true);
+                        }
+                        is_pure
+                    })
+                } else {
+                    may_have_side_effects_with(ast, init, &pure)
+                };
+                if has_effects {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it
                     // removes the skipped code, so that `hoist_vars` does not
                     // declare the name.
-                    return self
-                        .dead
-                        .contains(declarator.node.node_id())
-                        .then_some((container, true));
+                    let removed = self.dead.contains(declarator.node.node_id())
+                        || self.constant(ast, context, declarations, init).is_some();
+                    return removed.then_some((container, true));
                 }
-                true
+                used_pure_call.get()
             }
-            _ => false,
+            None => false,
         };
         Some((container, constant))
     }

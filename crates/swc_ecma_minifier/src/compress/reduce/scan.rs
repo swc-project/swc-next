@@ -1343,7 +1343,7 @@ impl Scan<'_, '_> {
         }
         if complex {
             let id = params.node_id();
-            self.declarations.complex_params.insert(id);
+            self.declarations.complex_params.push(id);
             let extent = self.order.finish(id, start);
             (extent.end, true)
         } else {

@@ -1,7 +1,7 @@
 use std::num::NonZeroU128;
 
 use bitflags::bitflags;
-use swc_next_ecma_ast::{Precedence, Span};
+use swc_next_ecma_ast::{AssignmentOperator, BinaryOperator, Precedence, Span};
 
 bitflags! {
     #[derive(Clone, Copy)]
@@ -18,8 +18,17 @@ bitflags! {
         const CAN_HAVE_TRAILING_COMMENT = 1 << 22;
         const IS_IDENTIFIER_CANDIDATE = 1 << 23;
         const CONTEXTUAL_INFIX_PREC = 1 << 24;
+        const IS_TYPE_START = 1 << 25;
+        const IS_EXPR_START = 1 << 26;
+        const IS_ANGLE_CLOSE = 1 << 27;
+        const IS_TS_POSTFIX_START = 1 << 28;
+        const IS_ANGLE_OPEN = 1 << 29;
+        const IS_BINARY_OP_LIKE = 1 << 30;
+        const IS_FN_OR_CTOR_TYPE_START = 1 << 31;
 
         const IS_BIN_OP = Self::IS_BINARY_OP.bits() | Self::IS_LOGICAL_OP.bits();
+        const CAN_PARSE_TYPE_FOR_RECOVERY =
+            Self::IS_TYPE_START.bits() | Self::IS_IDENTIFIER_LIKE.bits();
     }
 }
 
@@ -29,198 +38,325 @@ macro_rules! flags {
     };
 }
 
-// Cache the context-free identifier predicate when discriminants are evaluated.
-const fn tag_flags(bits: u32) -> u32 {
+// Cache derived grammar predicates when discriminants are evaluated.
+const fn tag_flags(mut bits: u32) -> u32 {
     if bits & TokenFlags::IS_IDENTIFIER_LIKE.bits() != 0
         && bits & TokenFlags::IS_UNCONDITIONALLY_RESERVED.bits() == 0
     {
-        bits | TokenFlags::IS_IDENTIFIER_CANDIDATE.bits()
-    } else {
-        bits
+        bits |= TokenFlags::IS_IDENTIFIER_CANDIDATE.bits();
     }
+    if bits
+        & (TokenFlags::IS_IDENTIFIER_CANDIDATE.bits()
+            | TokenFlags::IS_NUMERIC_LITERAL.bits()
+            | TokenFlags::IS_ANGLE_OPEN.bits())
+        != 0
+    {
+        bits |= TokenFlags::IS_TYPE_START.bits();
+    }
+    if bits
+        & (TokenFlags::IS_IDENTIFIER_CANDIDATE.bits()
+            | TokenFlags::IS_UNARY_OP.bits()
+            | TokenFlags::IS_NUMERIC_LITERAL.bits())
+        != 0
+    {
+        bits |= TokenFlags::IS_EXPR_START.bits();
+    }
+    if bits & TokenFlags::IS_ANGLE_OPEN.bits() != 0 {
+        bits |=
+            TokenFlags::IS_TS_POSTFIX_START.bits() | TokenFlags::IS_FN_OR_CTOR_TYPE_START.bits();
+    }
+    if bits
+        & (TokenFlags::IS_BINARY_OP.bits()
+            | TokenFlags::IS_LOGICAL_OP.bits()
+            | TokenFlags::IS_ASSIGNMENT_OP.bits())
+        != 0
+    {
+        bits |= TokenFlags::IS_BINARY_OP_LIKE.bits();
+    }
+    bits
 }
+
+pub(crate) const BIN_OP_ID_BASE: u8 = 1;
+pub(crate) const ASSIGN_OP_ID_BASE: u8 = 23;
+const TOKEN_TAG_COUNT: usize = 159;
 
 const PREC_SHIFT: u32 = 8;
 const PREC_OVERLAP: u32 = 0b11111;
-const NUMERIC_LITERAL_FLAGS: TokenFlags =
-    TokenFlags::IS_NUMERIC_LITERAL.union(TokenFlags::CAN_HAVE_TRAILING_COMMENT);
+const NUMERIC_LITERAL_FLAGS: u32 = flags!(IS_NUMERIC_LITERAL | CAN_HAVE_TRAILING_COMMENT);
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum TokenTag {
-    NumericLiteral = 1 | NUMERIC_LITERAL_FLAGS.bits(),
-    HexLiteral = 2 | NUMERIC_LITERAL_FLAGS.bits(),
-    OctalLiteral = 3 | NUMERIC_LITERAL_FLAGS.bits(),
-    BinaryLiteral = 4 | NUMERIC_LITERAL_FLAGS.bits(),
-    BigIntLiteral = 5 | NUMERIC_LITERAL_FLAGS.bits(),
-    StringLiteral = 6 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    RegexLiteral = 7 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    NoSubstitutionTemplate =
-        8 | ((Precedence::Call as u32) << PREC_SHIFT) | flags!(CAN_HAVE_TRAILING_COMMENT),
-    TemplateHead =
-        9 | ((Precedence::Call as u32) << PREC_SHIFT) | flags!(CAN_HAVE_TRAILING_COMMENT),
-    TemplateMiddle = 10 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    TemplateTail = 11 | flags!(CAN_HAVE_TRAILING_COMMENT),
+    NumericLiteral = 39 | NUMERIC_LITERAL_FLAGS,
+    HexLiteral = 40 | NUMERIC_LITERAL_FLAGS,
+    OctalLiteral = 41 | NUMERIC_LITERAL_FLAGS,
+    BinaryLiteral = 42 | NUMERIC_LITERAL_FLAGS,
+    BigIntLiteral = 43 | NUMERIC_LITERAL_FLAGS,
+    StringLiteral = 44 | flags!(CAN_HAVE_TRAILING_COMMENT | IS_TYPE_START | IS_EXPR_START),
+    RegexLiteral = 45 | flags!(CAN_HAVE_TRAILING_COMMENT | IS_EXPR_START),
+    NoSubstitutionTemplate = 46
+        | ((Precedence::Call as u32) << PREC_SHIFT)
+        | flags!(CAN_HAVE_TRAILING_COMMENT | IS_TYPE_START | IS_EXPR_START),
+    TemplateHead = 47
+        | ((Precedence::Call as u32) << PREC_SHIFT)
+        | flags!(CAN_HAVE_TRAILING_COMMENT | IS_TYPE_START | IS_EXPR_START),
+    TemplateMiddle = 48 | flags!(CAN_HAVE_TRAILING_COMMENT),
+    TemplateTail = 49 | flags!(CAN_HAVE_TRAILING_COMMENT),
 
-    True = 12 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    False = 13 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    NullLiteral = 14 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    True = 50
+        | flags!(
+            IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+                | IS_EXPR_START
+        ),
+    False = 51
+        | flags!(
+            IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+                | IS_EXPR_START
+        ),
+    NullLiteral = 52
+        | flags!(
+            IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+                | IS_EXPR_START
+        ),
 
-    Plus = 15 | ((Precedence::Add as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_UNARY_OP),
-    Minus = 16 | ((Precedence::Add as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_UNARY_OP),
-    Star = 17 | ((Precedence::Multiply as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    Slash = 18 | ((Precedence::Multiply as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    Percent = 19 | ((Precedence::Multiply as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    Exponent = 20 | ((Precedence::Exponent as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    Plus = 9 | ((Precedence::Add as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_UNARY_OP),
+    Minus = 10
+        | ((Precedence::Add as u32) << PREC_SHIFT)
+        | flags!(IS_BINARY_OP | IS_UNARY_OP | IS_TYPE_START),
+    Star = 11 | ((Precedence::Multiply as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    Slash =
+        12 | ((Precedence::Multiply as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_EXPR_START),
+    Percent = 13 | ((Precedence::Multiply as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    Exponent = 14 | ((Precedence::Exponent as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
 
-    Assign = 21 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    PlusAssign = 22 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    MinusAssign = 23 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    StarAssign = 24 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    SlashAssign = 25 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    PercentAssign = 26 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    Assign = 23 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    PlusAssign = 24 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    MinusAssign = 25 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    StarAssign = 26 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    SlashAssign = 27
+        | ((Precedence::Assignment as u32) << PREC_SHIFT)
+        | flags!(IS_ASSIGNMENT_OP | IS_EXPR_START),
+    PercentAssign = 28 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
     ExponentAssign =
-        27 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+        29 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
 
-    Increment = 28 | ((Precedence::Postfix as u32) << PREC_SHIFT) | flags!(CONTEXTUAL_INFIX_PREC),
-    Decrement = 29 | ((Precedence::Postfix as u32) << PREC_SHIFT) | flags!(CONTEXTUAL_INFIX_PREC),
+    Increment = 53
+        | ((Precedence::Postfix as u32) << PREC_SHIFT)
+        | flags!(CONTEXTUAL_INFIX_PREC | IS_EXPR_START),
+    Decrement = 54
+        | ((Precedence::Postfix as u32) << PREC_SHIFT)
+        | flags!(CONTEXTUAL_INFIX_PREC | IS_EXPR_START),
 
-    Equal = 30 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    NotEqual = 31 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    StrictEqual = 32 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    StrictNotEqual = 33 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    LessThan = 34 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    GreaterThan = 35 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    LessThanEqual = 36 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    GreaterThanEqual = 37 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    Equal = 1 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    NotEqual = 2 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    StrictEqual = 3 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    StrictNotEqual = 4 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    LessThan =
+        5 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_OPEN),
+    GreaterThan =
+        7 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_CLOSE),
+    LessThanEqual = 6 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    GreaterThanEqual =
+        8 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_CLOSE),
 
-    LogicalAnd = 38 | ((Precedence::LogicalAnd as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
-    LogicalOr = 39 | ((Precedence::LogicalOr as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
-    LogicalNot = 40
+    LogicalAnd = 55 | ((Precedence::LogicalAnd as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
+    LogicalOr = 56 | ((Precedence::LogicalOr as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
+    LogicalNot = 57
         | ((Precedence::Prefix as u32) << PREC_SHIFT)
-        | flags!(IS_UNARY_OP | CONTEXTUAL_INFIX_PREC),
+        | flags!(IS_UNARY_OP | CONTEXTUAL_INFIX_PREC | IS_TYPE_START | IS_TS_POSTFIX_START),
 
-    BitwiseAnd = 41 | ((Precedence::BitwiseAnd as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    BitwiseOr = 42 | ((Precedence::BitwiseOr as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    BitwiseXor = 43 | ((Precedence::BitwiseXor as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    BitwiseNot = 44 | flags!(IS_UNARY_OP),
-    LeftShift = 45 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    RightShift = 46 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    UnsignedRightShift = 47 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    BitwiseAnd =
+        17 | ((Precedence::BitwiseAnd as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_TYPE_START),
+    BitwiseOr =
+        15 | ((Precedence::BitwiseOr as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_TYPE_START),
+    BitwiseXor = 16 | ((Precedence::BitwiseXor as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    BitwiseNot = 58 | flags!(IS_UNARY_OP),
+    LeftShift =
+        18 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_OPEN),
+    RightShift =
+        19 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_CLOSE),
+    UnsignedRightShift =
+        20 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_CLOSE),
 
     BitwiseAndAssign =
-        48 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+        35 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
     BitwiseOrAssign =
-        49 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+        33 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
     BitwiseXorAssign =
-        50 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+        34 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
     LeftShiftAssign =
-        51 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    RightShiftAssign =
-        52 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    UnsignedRightShiftAssign =
-        53 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+        30 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    RightShiftAssign = 31
+        | ((Precedence::Assignment as u32) << PREC_SHIFT)
+        | flags!(IS_ASSIGNMENT_OP | IS_ANGLE_CLOSE),
+    UnsignedRightShiftAssign = 32
+        | ((Precedence::Assignment as u32) << PREC_SHIFT)
+        | flags!(IS_ASSIGNMENT_OP | IS_ANGLE_CLOSE),
 
     // Use `||`'s precedence for left-associative recovery of mixed `??`/`||` chains.
     // The parser still diagnoses mixing `??` with `||` or `&&`.
-    NullishCoalescing = 54 | ((Precedence::LogicalOr as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
-    NullishAssign = 55 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    NullishCoalescing = 59 | ((Precedence::LogicalOr as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
+    NullishAssign = 38 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
     LogicalAndAssign =
-        56 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+        37 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
     LogicalOrAssign =
-        57 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    OptionalChaining = 58 | ((Precedence::Call as u32) << PREC_SHIFT),
+        36 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    OptionalChaining = 60 | ((Precedence::Call as u32) << PREC_SHIFT),
 
-    LeftParen = 59 | ((Precedence::Call as u32) << PREC_SHIFT),
-    RightParen = 60,
-    LeftBrace = 61 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    RightBrace = 62 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    LeftBracket = 63 | ((Precedence::Member as u32) << PREC_SHIFT),
-    RightBracket = 64,
-    Semicolon = 65 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    Comma = 66 | ((Precedence::Comma as u32) << PREC_SHIFT),
-    Dot = 67 | ((Precedence::Member as u32) << PREC_SHIFT),
-    Spread = 68,
-    Arrow = 69 | ((Precedence::Assignment as u32) << PREC_SHIFT),
-    Question = 70 | ((Precedence::Conditional as u32) << PREC_SHIFT),
-    Colon = 71,
-    At = 72,
+    LeftParen = 61
+        | ((Precedence::Call as u32) << PREC_SHIFT)
+        | flags!(IS_TYPE_START | IS_EXPR_START | IS_FN_OR_CTOR_TYPE_START),
+    RightParen = 62,
+    LeftBrace = 63 | flags!(CAN_HAVE_TRAILING_COMMENT | IS_TYPE_START | IS_EXPR_START),
+    RightBrace = 64 | flags!(CAN_HAVE_TRAILING_COMMENT),
+    LeftBracket =
+        65 | ((Precedence::Member as u32) << PREC_SHIFT) | flags!(IS_TYPE_START | IS_EXPR_START),
+    RightBracket = 66,
+    Semicolon = 67 | flags!(CAN_HAVE_TRAILING_COMMENT),
+    Comma = 68 | ((Precedence::Comma as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP_LIKE),
+    Dot = 69 | ((Precedence::Member as u32) << PREC_SHIFT),
+    Spread = 70 | flags!(IS_TYPE_START | IS_EXPR_START),
+    Arrow = 71 | ((Precedence::Assignment as u32) << PREC_SHIFT),
+    Question = 72
+        | ((Precedence::Conditional as u32) << PREC_SHIFT)
+        | flags!(IS_TYPE_START | IS_BINARY_OP_LIKE),
+    Colon = 73,
+    At = 74 | flags!(IS_EXPR_START),
 
-    If = 73 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Else = 74 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Switch = 75 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Case = 76 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Default = 77 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    For = 78 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    While = 79 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Do = 80 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Break = 81 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Continue = 82 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    If = 75 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Else = 76 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Switch = 77 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Case = 78 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Default = 79 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    For = 80 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    While = 81 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Do = 82 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Break = 83 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Continue = 84 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
 
-    Function = 83 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Return = 84 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Async = 85 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Await = 86 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Yield = 87 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Function = 85
+        | flags!(
+            IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+                | IS_EXPR_START
+        ),
+    Return = 86 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Async = 87 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    Await = 88 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    Yield = 89 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
 
-    Var = 88 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Let = 89 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
-    Const = 90 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Using = 91 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    Var = 90 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Let = 91 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Const = 92 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Using = 93 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
 
-    Class = 92 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Extends = 93 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Super = 94 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Static = 95 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
-    Enum = 96 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Public = 97 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
-    Private = 98 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
-    Protected = 99 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
-    Interface = 100 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
-    Implements = 101 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
-    Package = 102 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Class =
+        94 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE | IS_EXPR_START),
+    Extends = 95 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Super =
+        96 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE | IS_EXPR_START),
+    Static = 97 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Enum = 98 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Public = 99 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Private = 100 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Protected = 101 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Interface = 102 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Implements = 103 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
+    Package = 104 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
 
-    Import = 103 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Export = 104 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    From = 105 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    As = 106
+    Import = 105
+        | flags!(
+            IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+                | IS_EXPR_START
+        ),
+    Export = 106 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    From = 107 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    As = 108
         | ((Precedence::Compare as u32) << PREC_SHIFT)
-        | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | CONTEXTUAL_INFIX_PREC),
-    Namespace = 107 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Assert = 108 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Source = 109 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Defer = 110 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+        | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | CONTEXTUAL_INFIX_PREC | IS_BINARY_OP_LIKE),
+    Namespace = 109 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    Assert = 110 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    Source = 111 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    Defer = 112 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
 
-    Try = 111 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Catch = 112 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Finally = 113 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Throw = 114 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Try = 113 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Catch = 114 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Finally = 115 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Throw = 116 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
 
-    New = 115 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    This = 116 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Typeof = 117
-        | flags!(IS_UNARY_OP | IS_KEYWORD)
-        | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Instanceof = 118
+    New = 117
+        | flags!(
+            IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+                | IS_EXPR_START
+                | IS_FN_OR_CTOR_TYPE_START
+        ),
+    This = 118
+        | flags!(
+            IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+                | IS_EXPR_START
+        ),
+    Typeof = 119
+        | flags!(
+            IS_UNARY_OP
+                | IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+        ),
+    Instanceof = 22
         | ((Precedence::Compare as u32) << PREC_SHIFT)
-        | flags!(IS_BINARY_OP | IS_KEYWORD | CONTEXTUAL_INFIX_PREC)
-        | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    In = 119
+        | flags!(
+            IS_BINARY_OP
+                | IS_KEYWORD
+                | CONTEXTUAL_INFIX_PREC
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+        ),
+    In = 21
         | ((Precedence::Compare as u32) << PREC_SHIFT)
-        | flags!(IS_BINARY_OP | IS_KEYWORD | CONTEXTUAL_INFIX_PREC)
-        | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+        | flags!(
+            IS_BINARY_OP
+                | IS_KEYWORD
+                | CONTEXTUAL_INFIX_PREC
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+        ),
     Of = 120 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Delete = 121
-        | flags!(IS_UNARY_OP | IS_KEYWORD)
-        | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Delete =
+        121 | flags!(IS_UNARY_OP | IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     Void = 122
-        | flags!(IS_UNARY_OP | IS_KEYWORD)
-        | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+        | flags!(
+            IS_UNARY_OP
+                | IS_KEYWORD
+                | IS_UNCONDITIONALLY_RESERVED
+                | IS_IDENTIFIER_LIKE
+                | IS_TYPE_START
+        ),
     With = 123 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     Debugger = 124 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
 
     Identifier = 125 | flags!(IS_IDENTIFIER_LIKE | CAN_HAVE_TRAILING_COMMENT),
-    PrivateIdentifier = 126,
+    PrivateIdentifier = 126 | flags!(IS_EXPR_START),
 
     Get = 127 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Set = 128 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
@@ -229,7 +365,7 @@ pub enum TokenTag {
 
     Declare = 131 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Type = 132 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Abstract = 133 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    Abstract = 133 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_FN_OR_CTOR_TYPE_START),
     Override = 134 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Readonly = 135 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Keyof = 136 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
@@ -239,7 +375,7 @@ pub enum TokenTag {
     Asserts = 140 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Satisfies = 141
         | ((Precedence::Compare as u32) << PREC_SHIFT)
-        | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | CONTEXTUAL_INFIX_PREC),
+        | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | CONTEXTUAL_INFIX_PREC | IS_BINARY_OP_LIKE),
     Intrinsic = 142 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Is = 143 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Global = 144 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
@@ -261,6 +397,483 @@ pub enum TokenTag {
     JsxText = 158 | flags!(CAN_HAVE_TRAILING_COMMENT),
     Eof = 159,
 }
+
+const _: () = {
+    const ALL_TAGS: [TokenTag; TOKEN_TAG_COUNT] = [
+        TokenTag::NumericLiteral,
+        TokenTag::HexLiteral,
+        TokenTag::OctalLiteral,
+        TokenTag::BinaryLiteral,
+        TokenTag::BigIntLiteral,
+        TokenTag::StringLiteral,
+        TokenTag::RegexLiteral,
+        TokenTag::NoSubstitutionTemplate,
+        TokenTag::TemplateHead,
+        TokenTag::TemplateMiddle,
+        TokenTag::TemplateTail,
+        TokenTag::True,
+        TokenTag::False,
+        TokenTag::NullLiteral,
+        TokenTag::Plus,
+        TokenTag::Minus,
+        TokenTag::Star,
+        TokenTag::Slash,
+        TokenTag::Percent,
+        TokenTag::Exponent,
+        TokenTag::Assign,
+        TokenTag::PlusAssign,
+        TokenTag::MinusAssign,
+        TokenTag::StarAssign,
+        TokenTag::SlashAssign,
+        TokenTag::PercentAssign,
+        TokenTag::ExponentAssign,
+        TokenTag::Increment,
+        TokenTag::Decrement,
+        TokenTag::Equal,
+        TokenTag::NotEqual,
+        TokenTag::StrictEqual,
+        TokenTag::StrictNotEqual,
+        TokenTag::LessThan,
+        TokenTag::GreaterThan,
+        TokenTag::LessThanEqual,
+        TokenTag::GreaterThanEqual,
+        TokenTag::LogicalAnd,
+        TokenTag::LogicalOr,
+        TokenTag::LogicalNot,
+        TokenTag::BitwiseAnd,
+        TokenTag::BitwiseOr,
+        TokenTag::BitwiseXor,
+        TokenTag::BitwiseNot,
+        TokenTag::LeftShift,
+        TokenTag::RightShift,
+        TokenTag::UnsignedRightShift,
+        TokenTag::BitwiseAndAssign,
+        TokenTag::BitwiseOrAssign,
+        TokenTag::BitwiseXorAssign,
+        TokenTag::LeftShiftAssign,
+        TokenTag::RightShiftAssign,
+        TokenTag::UnsignedRightShiftAssign,
+        TokenTag::NullishCoalescing,
+        TokenTag::NullishAssign,
+        TokenTag::LogicalAndAssign,
+        TokenTag::LogicalOrAssign,
+        TokenTag::OptionalChaining,
+        TokenTag::LeftParen,
+        TokenTag::RightParen,
+        TokenTag::LeftBrace,
+        TokenTag::RightBrace,
+        TokenTag::LeftBracket,
+        TokenTag::RightBracket,
+        TokenTag::Semicolon,
+        TokenTag::Comma,
+        TokenTag::Dot,
+        TokenTag::Spread,
+        TokenTag::Arrow,
+        TokenTag::Question,
+        TokenTag::Colon,
+        TokenTag::At,
+        TokenTag::If,
+        TokenTag::Else,
+        TokenTag::Switch,
+        TokenTag::Case,
+        TokenTag::Default,
+        TokenTag::For,
+        TokenTag::While,
+        TokenTag::Do,
+        TokenTag::Break,
+        TokenTag::Continue,
+        TokenTag::Function,
+        TokenTag::Return,
+        TokenTag::Async,
+        TokenTag::Await,
+        TokenTag::Yield,
+        TokenTag::Var,
+        TokenTag::Let,
+        TokenTag::Const,
+        TokenTag::Using,
+        TokenTag::Class,
+        TokenTag::Extends,
+        TokenTag::Super,
+        TokenTag::Static,
+        TokenTag::Enum,
+        TokenTag::Public,
+        TokenTag::Private,
+        TokenTag::Protected,
+        TokenTag::Interface,
+        TokenTag::Implements,
+        TokenTag::Package,
+        TokenTag::Import,
+        TokenTag::Export,
+        TokenTag::From,
+        TokenTag::As,
+        TokenTag::Namespace,
+        TokenTag::Assert,
+        TokenTag::Source,
+        TokenTag::Defer,
+        TokenTag::Try,
+        TokenTag::Catch,
+        TokenTag::Finally,
+        TokenTag::Throw,
+        TokenTag::New,
+        TokenTag::This,
+        TokenTag::Typeof,
+        TokenTag::Instanceof,
+        TokenTag::In,
+        TokenTag::Of,
+        TokenTag::Delete,
+        TokenTag::Void,
+        TokenTag::With,
+        TokenTag::Debugger,
+        TokenTag::Identifier,
+        TokenTag::PrivateIdentifier,
+        TokenTag::Get,
+        TokenTag::Set,
+        TokenTag::Accessor,
+        TokenTag::Constructor,
+        TokenTag::Declare,
+        TokenTag::Type,
+        TokenTag::Abstract,
+        TokenTag::Override,
+        TokenTag::Readonly,
+        TokenTag::Keyof,
+        TokenTag::Unique,
+        TokenTag::Infer,
+        TokenTag::Out,
+        TokenTag::Asserts,
+        TokenTag::Satisfies,
+        TokenTag::Intrinsic,
+        TokenTag::Is,
+        TokenTag::Global,
+        TokenTag::Module,
+        TokenTag::Require,
+        TokenTag::Any,
+        TokenTag::Bigint,
+        TokenTag::Boolean,
+        TokenTag::Never,
+        TokenTag::Number,
+        TokenTag::Object,
+        TokenTag::String,
+        TokenTag::Symbol,
+        TokenTag::Undefined,
+        TokenTag::Unknown,
+        TokenTag::JsxIdentifier,
+        TokenTag::JsxText,
+        TokenTag::Eof,
+    ];
+
+    const fn check_exhaustive_tag(tag: TokenTag) -> bool {
+        match tag {
+            TokenTag::NumericLiteral
+            | TokenTag::HexLiteral
+            | TokenTag::OctalLiteral
+            | TokenTag::BinaryLiteral
+            | TokenTag::BigIntLiteral
+            | TokenTag::StringLiteral
+            | TokenTag::RegexLiteral
+            | TokenTag::NoSubstitutionTemplate
+            | TokenTag::TemplateHead
+            | TokenTag::TemplateMiddle
+            | TokenTag::TemplateTail
+            | TokenTag::True
+            | TokenTag::False
+            | TokenTag::NullLiteral
+            | TokenTag::Plus
+            | TokenTag::Minus
+            | TokenTag::Star
+            | TokenTag::Slash
+            | TokenTag::Percent
+            | TokenTag::Exponent
+            | TokenTag::Assign
+            | TokenTag::PlusAssign
+            | TokenTag::MinusAssign
+            | TokenTag::StarAssign
+            | TokenTag::SlashAssign
+            | TokenTag::PercentAssign
+            | TokenTag::ExponentAssign
+            | TokenTag::Increment
+            | TokenTag::Decrement
+            | TokenTag::Equal
+            | TokenTag::NotEqual
+            | TokenTag::StrictEqual
+            | TokenTag::StrictNotEqual
+            | TokenTag::LessThan
+            | TokenTag::GreaterThan
+            | TokenTag::LessThanEqual
+            | TokenTag::GreaterThanEqual
+            | TokenTag::LogicalAnd
+            | TokenTag::LogicalOr
+            | TokenTag::LogicalNot
+            | TokenTag::BitwiseAnd
+            | TokenTag::BitwiseOr
+            | TokenTag::BitwiseXor
+            | TokenTag::BitwiseNot
+            | TokenTag::LeftShift
+            | TokenTag::RightShift
+            | TokenTag::UnsignedRightShift
+            | TokenTag::BitwiseAndAssign
+            | TokenTag::BitwiseOrAssign
+            | TokenTag::BitwiseXorAssign
+            | TokenTag::LeftShiftAssign
+            | TokenTag::RightShiftAssign
+            | TokenTag::UnsignedRightShiftAssign
+            | TokenTag::NullishCoalescing
+            | TokenTag::NullishAssign
+            | TokenTag::LogicalAndAssign
+            | TokenTag::LogicalOrAssign
+            | TokenTag::OptionalChaining
+            | TokenTag::LeftParen
+            | TokenTag::RightParen
+            | TokenTag::LeftBrace
+            | TokenTag::RightBrace
+            | TokenTag::LeftBracket
+            | TokenTag::RightBracket
+            | TokenTag::Semicolon
+            | TokenTag::Comma
+            | TokenTag::Dot
+            | TokenTag::Spread
+            | TokenTag::Arrow
+            | TokenTag::Question
+            | TokenTag::Colon
+            | TokenTag::At
+            | TokenTag::If
+            | TokenTag::Else
+            | TokenTag::Switch
+            | TokenTag::Case
+            | TokenTag::Default
+            | TokenTag::For
+            | TokenTag::While
+            | TokenTag::Do
+            | TokenTag::Break
+            | TokenTag::Continue
+            | TokenTag::Function
+            | TokenTag::Return
+            | TokenTag::Async
+            | TokenTag::Await
+            | TokenTag::Yield
+            | TokenTag::Var
+            | TokenTag::Let
+            | TokenTag::Const
+            | TokenTag::Using
+            | TokenTag::Class
+            | TokenTag::Extends
+            | TokenTag::Super
+            | TokenTag::Static
+            | TokenTag::Enum
+            | TokenTag::Public
+            | TokenTag::Private
+            | TokenTag::Protected
+            | TokenTag::Interface
+            | TokenTag::Implements
+            | TokenTag::Package
+            | TokenTag::Import
+            | TokenTag::Export
+            | TokenTag::From
+            | TokenTag::As
+            | TokenTag::Namespace
+            | TokenTag::Assert
+            | TokenTag::Source
+            | TokenTag::Defer
+            | TokenTag::Try
+            | TokenTag::Catch
+            | TokenTag::Finally
+            | TokenTag::Throw
+            | TokenTag::New
+            | TokenTag::This
+            | TokenTag::Typeof
+            | TokenTag::Instanceof
+            | TokenTag::In
+            | TokenTag::Of
+            | TokenTag::Delete
+            | TokenTag::Void
+            | TokenTag::With
+            | TokenTag::Debugger
+            | TokenTag::Identifier
+            | TokenTag::PrivateIdentifier
+            | TokenTag::Get
+            | TokenTag::Set
+            | TokenTag::Accessor
+            | TokenTag::Constructor
+            | TokenTag::Declare
+            | TokenTag::Type
+            | TokenTag::Abstract
+            | TokenTag::Override
+            | TokenTag::Readonly
+            | TokenTag::Keyof
+            | TokenTag::Unique
+            | TokenTag::Infer
+            | TokenTag::Out
+            | TokenTag::Asserts
+            | TokenTag::Satisfies
+            | TokenTag::Intrinsic
+            | TokenTag::Is
+            | TokenTag::Global
+            | TokenTag::Module
+            | TokenTag::Require
+            | TokenTag::Any
+            | TokenTag::Bigint
+            | TokenTag::Boolean
+            | TokenTag::Never
+            | TokenTag::Number
+            | TokenTag::Object
+            | TokenTag::String
+            | TokenTag::Symbol
+            | TokenTag::Undefined
+            | TokenTag::Unknown
+            | TokenTag::JsxIdentifier
+            | TokenTag::JsxText
+            | TokenTag::Eof => true,
+        }
+    }
+
+    const fn expected_binary_op(tag: TokenTag) -> Option<BinaryOperator> {
+        match tag {
+            TokenTag::Equal => Some(BinaryOperator::Equal),
+            TokenTag::NotEqual => Some(BinaryOperator::NotEqual),
+            TokenTag::StrictEqual => Some(BinaryOperator::StrictEqual),
+            TokenTag::StrictNotEqual => Some(BinaryOperator::StrictNotEqual),
+            TokenTag::LessThan => Some(BinaryOperator::LessThan),
+            TokenTag::LessThanEqual => Some(BinaryOperator::LessThanOrEqual),
+            TokenTag::GreaterThan => Some(BinaryOperator::GreaterThan),
+            TokenTag::GreaterThanEqual => Some(BinaryOperator::GreaterThanOrEqual),
+            TokenTag::Plus => Some(BinaryOperator::Add),
+            TokenTag::Minus => Some(BinaryOperator::Subtract),
+            TokenTag::Star => Some(BinaryOperator::Multiply),
+            TokenTag::Slash => Some(BinaryOperator::Divide),
+            TokenTag::Percent => Some(BinaryOperator::Modulo),
+            TokenTag::Exponent => Some(BinaryOperator::Exponent),
+            TokenTag::BitwiseOr => Some(BinaryOperator::BitwiseOr),
+            TokenTag::BitwiseXor => Some(BinaryOperator::BitwiseXor),
+            TokenTag::BitwiseAnd => Some(BinaryOperator::BitwiseAnd),
+            TokenTag::LeftShift => Some(BinaryOperator::LeftShift),
+            TokenTag::RightShift => Some(BinaryOperator::RightShift),
+            TokenTag::UnsignedRightShift => Some(BinaryOperator::UnsignedRightShift),
+            TokenTag::In => Some(BinaryOperator::In),
+            TokenTag::Instanceof => Some(BinaryOperator::Instanceof),
+            _ => None,
+        }
+    }
+
+    const fn expected_assignment_op(tag: TokenTag) -> Option<AssignmentOperator> {
+        match tag {
+            TokenTag::Assign => Some(AssignmentOperator::Assign),
+            TokenTag::PlusAssign => Some(AssignmentOperator::AddAssign),
+            TokenTag::MinusAssign => Some(AssignmentOperator::SubtractAssign),
+            TokenTag::StarAssign => Some(AssignmentOperator::MultiplyAssign),
+            TokenTag::SlashAssign => Some(AssignmentOperator::DivideAssign),
+            TokenTag::PercentAssign => Some(AssignmentOperator::ModuloAssign),
+            TokenTag::ExponentAssign => Some(AssignmentOperator::ExponentAssign),
+            TokenTag::LeftShiftAssign => Some(AssignmentOperator::LeftShiftAssign),
+            TokenTag::RightShiftAssign => Some(AssignmentOperator::RightShiftAssign),
+            TokenTag::UnsignedRightShiftAssign => {
+                Some(AssignmentOperator::UnsignedRightShiftAssign)
+            }
+            TokenTag::BitwiseOrAssign => Some(AssignmentOperator::BitwiseOrAssign),
+            TokenTag::BitwiseXorAssign => Some(AssignmentOperator::BitwiseXorAssign),
+            TokenTag::BitwiseAndAssign => Some(AssignmentOperator::BitwiseAndAssign),
+            TokenTag::LogicalOrAssign => Some(AssignmentOperator::LogicalOrAssign),
+            TokenTag::LogicalAndAssign => Some(AssignmentOperator::LogicalAndAssign),
+            TokenTag::NullishAssign => Some(AssignmentOperator::NullishAssign),
+            _ => None,
+        }
+    }
+
+    const fn check_binary_op_variant(op: BinaryOperator) -> TokenTag {
+        match op {
+            BinaryOperator::Equal => TokenTag::Equal,
+            BinaryOperator::NotEqual => TokenTag::NotEqual,
+            BinaryOperator::StrictEqual => TokenTag::StrictEqual,
+            BinaryOperator::StrictNotEqual => TokenTag::StrictNotEqual,
+            BinaryOperator::LessThan => TokenTag::LessThan,
+            BinaryOperator::LessThanOrEqual => TokenTag::LessThanEqual,
+            BinaryOperator::GreaterThan => TokenTag::GreaterThan,
+            BinaryOperator::GreaterThanOrEqual => TokenTag::GreaterThanEqual,
+            BinaryOperator::Add => TokenTag::Plus,
+            BinaryOperator::Subtract => TokenTag::Minus,
+            BinaryOperator::Multiply => TokenTag::Star,
+            BinaryOperator::Divide => TokenTag::Slash,
+            BinaryOperator::Modulo => TokenTag::Percent,
+            BinaryOperator::Exponent => TokenTag::Exponent,
+            BinaryOperator::BitwiseOr => TokenTag::BitwiseOr,
+            BinaryOperator::BitwiseXor => TokenTag::BitwiseXor,
+            BinaryOperator::BitwiseAnd => TokenTag::BitwiseAnd,
+            BinaryOperator::LeftShift => TokenTag::LeftShift,
+            BinaryOperator::RightShift => TokenTag::RightShift,
+            BinaryOperator::UnsignedRightShift => TokenTag::UnsignedRightShift,
+            BinaryOperator::In => TokenTag::In,
+            BinaryOperator::Instanceof => TokenTag::Instanceof,
+        }
+    }
+
+    const fn check_assignment_op_variant(op: AssignmentOperator) -> TokenTag {
+        match op {
+            AssignmentOperator::Assign => TokenTag::Assign,
+            AssignmentOperator::AddAssign => TokenTag::PlusAssign,
+            AssignmentOperator::SubtractAssign => TokenTag::MinusAssign,
+            AssignmentOperator::MultiplyAssign => TokenTag::StarAssign,
+            AssignmentOperator::DivideAssign => TokenTag::SlashAssign,
+            AssignmentOperator::ModuloAssign => TokenTag::PercentAssign,
+            AssignmentOperator::ExponentAssign => TokenTag::ExponentAssign,
+            AssignmentOperator::LeftShiftAssign => TokenTag::LeftShiftAssign,
+            AssignmentOperator::RightShiftAssign => TokenTag::RightShiftAssign,
+            AssignmentOperator::UnsignedRightShiftAssign => TokenTag::UnsignedRightShiftAssign,
+            AssignmentOperator::BitwiseOrAssign => TokenTag::BitwiseOrAssign,
+            AssignmentOperator::BitwiseXorAssign => TokenTag::BitwiseXorAssign,
+            AssignmentOperator::BitwiseAndAssign => TokenTag::BitwiseAndAssign,
+            AssignmentOperator::LogicalOrAssign => TokenTag::LogicalOrAssign,
+            AssignmentOperator::LogicalAndAssign => TokenTag::LogicalAndAssign,
+            AssignmentOperator::NullishAssign => TokenTag::NullishAssign,
+        }
+    }
+
+    assert!(std::mem::size_of::<BinaryOperator>() == 1);
+    assert!(std::mem::size_of::<AssignmentOperator>() == 1);
+
+    let mut seen = [false; TOKEN_TAG_COUNT + 1];
+    let mut bin_count = 0usize;
+    let mut assign_count = 0usize;
+    let mut i = 0;
+    while i < ALL_TAGS.len() {
+        let tag = ALL_TAGS[i];
+        assert!(check_exhaustive_tag(tag));
+
+        let raw = tag as u32;
+        let id = raw as u8;
+        assert!(id >= 1 && (id as usize) <= TOKEN_TAG_COUNT);
+        assert!(!seen[id as usize]);
+        seen[id as usize] = true;
+
+        let is_binary = (raw & TokenFlags::IS_BINARY_OP.bits()) != 0;
+        match expected_binary_op(tag) {
+            Some(op) => {
+                assert!(is_binary);
+                assert!(id - BIN_OP_ID_BASE == op as u8);
+                assert!(check_binary_op_variant(op) as u32 == raw);
+                bin_count += 1;
+            }
+            None => {
+                assert!(!is_binary);
+            }
+        }
+
+        let is_assignment = (raw & TokenFlags::IS_ASSIGNMENT_OP.bits()) != 0;
+        match expected_assignment_op(tag) {
+            Some(op) => {
+                assert!(is_assignment);
+                assert!(id - ASSIGN_OP_ID_BASE == op as u8);
+                assert!(check_assignment_op_variant(op) as u32 == raw);
+                assign_count += 1;
+            }
+            None => {
+                assert!(!is_assignment);
+            }
+        }
+
+        i += 1;
+    }
+
+    assert!(bin_count == BinaryOperator::Instanceof as usize + 1);
+    assert!(assign_count == AssignmentOperator::NullishAssign as usize + 1);
+};
 
 impl TokenTag {
     #[inline]
@@ -355,6 +968,46 @@ impl TokenTag {
     #[inline]
     pub fn is_reserved(self) -> bool {
         self.is_unconditionally_reserved() || self.is_strict_mode_reserved()
+    }
+
+    #[inline]
+    pub(crate) fn is_start_of_type(self) -> bool {
+        self.has_flag(TokenFlags::IS_TYPE_START)
+    }
+
+    #[inline]
+    pub(crate) fn can_parse_type_for_recovery(self) -> bool {
+        TokenFlags::from_bits_retain(self.raw()).intersects(TokenFlags::CAN_PARSE_TYPE_FOR_RECOVERY)
+    }
+
+    #[inline]
+    pub(crate) fn is_start_of_expression(self) -> bool {
+        self.has_flag(TokenFlags::IS_EXPR_START)
+    }
+
+    #[inline]
+    pub(crate) fn is_angle_open(self) -> bool {
+        self.has_flag(TokenFlags::IS_ANGLE_OPEN)
+    }
+
+    #[inline(always)]
+    pub(crate) fn is_angle_close(self) -> bool {
+        self.has_flag(TokenFlags::IS_ANGLE_CLOSE)
+    }
+
+    #[inline]
+    pub(crate) fn is_ts_postfix_start(self) -> bool {
+        self.has_flag(TokenFlags::IS_TS_POSTFIX_START)
+    }
+
+    #[inline]
+    pub(crate) fn is_binary_operator_like(self) -> bool {
+        self.has_flag(TokenFlags::IS_BINARY_OP_LIKE)
+    }
+
+    #[inline]
+    pub(crate) fn may_start_function_or_constructor_type(self) -> bool {
+        self.has_flag(TokenFlags::IS_FN_OR_CTOR_TYPE_START)
     }
 
     pub fn to_str(self) -> Option<&'static str> {
@@ -642,5 +1295,511 @@ impl Token {
     #[inline]
     pub fn has_lone_surrogates(self) -> bool {
         self.has(TokenFlag::LoneSurrogates)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TokenTag;
+
+    const ALL_TAGS: [TokenTag; 159] = [
+        TokenTag::NumericLiteral,
+        TokenTag::HexLiteral,
+        TokenTag::OctalLiteral,
+        TokenTag::BinaryLiteral,
+        TokenTag::BigIntLiteral,
+        TokenTag::StringLiteral,
+        TokenTag::RegexLiteral,
+        TokenTag::NoSubstitutionTemplate,
+        TokenTag::TemplateHead,
+        TokenTag::TemplateMiddle,
+        TokenTag::TemplateTail,
+        TokenTag::True,
+        TokenTag::False,
+        TokenTag::NullLiteral,
+        TokenTag::Plus,
+        TokenTag::Minus,
+        TokenTag::Star,
+        TokenTag::Slash,
+        TokenTag::Percent,
+        TokenTag::Exponent,
+        TokenTag::Assign,
+        TokenTag::PlusAssign,
+        TokenTag::MinusAssign,
+        TokenTag::StarAssign,
+        TokenTag::SlashAssign,
+        TokenTag::PercentAssign,
+        TokenTag::ExponentAssign,
+        TokenTag::Increment,
+        TokenTag::Decrement,
+        TokenTag::Equal,
+        TokenTag::NotEqual,
+        TokenTag::StrictEqual,
+        TokenTag::StrictNotEqual,
+        TokenTag::LessThan,
+        TokenTag::GreaterThan,
+        TokenTag::LessThanEqual,
+        TokenTag::GreaterThanEqual,
+        TokenTag::LogicalAnd,
+        TokenTag::LogicalOr,
+        TokenTag::LogicalNot,
+        TokenTag::BitwiseAnd,
+        TokenTag::BitwiseOr,
+        TokenTag::BitwiseXor,
+        TokenTag::BitwiseNot,
+        TokenTag::LeftShift,
+        TokenTag::RightShift,
+        TokenTag::UnsignedRightShift,
+        TokenTag::BitwiseAndAssign,
+        TokenTag::BitwiseOrAssign,
+        TokenTag::BitwiseXorAssign,
+        TokenTag::LeftShiftAssign,
+        TokenTag::RightShiftAssign,
+        TokenTag::UnsignedRightShiftAssign,
+        TokenTag::NullishCoalescing,
+        TokenTag::NullishAssign,
+        TokenTag::LogicalAndAssign,
+        TokenTag::LogicalOrAssign,
+        TokenTag::OptionalChaining,
+        TokenTag::LeftParen,
+        TokenTag::RightParen,
+        TokenTag::LeftBrace,
+        TokenTag::RightBrace,
+        TokenTag::LeftBracket,
+        TokenTag::RightBracket,
+        TokenTag::Semicolon,
+        TokenTag::Comma,
+        TokenTag::Dot,
+        TokenTag::Spread,
+        TokenTag::Arrow,
+        TokenTag::Question,
+        TokenTag::Colon,
+        TokenTag::At,
+        TokenTag::If,
+        TokenTag::Else,
+        TokenTag::Switch,
+        TokenTag::Case,
+        TokenTag::Default,
+        TokenTag::For,
+        TokenTag::While,
+        TokenTag::Do,
+        TokenTag::Break,
+        TokenTag::Continue,
+        TokenTag::Function,
+        TokenTag::Return,
+        TokenTag::Async,
+        TokenTag::Await,
+        TokenTag::Yield,
+        TokenTag::Var,
+        TokenTag::Let,
+        TokenTag::Const,
+        TokenTag::Using,
+        TokenTag::Class,
+        TokenTag::Extends,
+        TokenTag::Super,
+        TokenTag::Static,
+        TokenTag::Enum,
+        TokenTag::Public,
+        TokenTag::Private,
+        TokenTag::Protected,
+        TokenTag::Interface,
+        TokenTag::Implements,
+        TokenTag::Package,
+        TokenTag::Import,
+        TokenTag::Export,
+        TokenTag::From,
+        TokenTag::As,
+        TokenTag::Namespace,
+        TokenTag::Assert,
+        TokenTag::Source,
+        TokenTag::Defer,
+        TokenTag::Try,
+        TokenTag::Catch,
+        TokenTag::Finally,
+        TokenTag::Throw,
+        TokenTag::New,
+        TokenTag::This,
+        TokenTag::Typeof,
+        TokenTag::Instanceof,
+        TokenTag::In,
+        TokenTag::Of,
+        TokenTag::Delete,
+        TokenTag::Void,
+        TokenTag::With,
+        TokenTag::Debugger,
+        TokenTag::Identifier,
+        TokenTag::PrivateIdentifier,
+        TokenTag::Get,
+        TokenTag::Set,
+        TokenTag::Accessor,
+        TokenTag::Constructor,
+        TokenTag::Declare,
+        TokenTag::Type,
+        TokenTag::Abstract,
+        TokenTag::Override,
+        TokenTag::Readonly,
+        TokenTag::Keyof,
+        TokenTag::Unique,
+        TokenTag::Infer,
+        TokenTag::Out,
+        TokenTag::Asserts,
+        TokenTag::Satisfies,
+        TokenTag::Intrinsic,
+        TokenTag::Is,
+        TokenTag::Global,
+        TokenTag::Module,
+        TokenTag::Require,
+        TokenTag::Any,
+        TokenTag::Bigint,
+        TokenTag::Boolean,
+        TokenTag::Never,
+        TokenTag::Number,
+        TokenTag::Object,
+        TokenTag::String,
+        TokenTag::Symbol,
+        TokenTag::Undefined,
+        TokenTag::Unknown,
+        TokenTag::JsxIdentifier,
+        TokenTag::JsxText,
+        TokenTag::Eof,
+    ];
+
+    fn reference_is_angle_open(tag: TokenTag) -> bool {
+        matches!(tag, TokenTag::LessThan | TokenTag::LeftShift)
+    }
+
+    fn reference_is_angle_close(tag: TokenTag) -> bool {
+        matches!(
+            tag,
+            TokenTag::GreaterThan
+                | TokenTag::RightShift
+                | TokenTag::UnsignedRightShift
+                | TokenTag::GreaterThanEqual
+                | TokenTag::RightShiftAssign
+                | TokenTag::UnsignedRightShiftAssign
+        )
+    }
+
+    fn reference_is_ts_postfix_start(tag: TokenTag) -> bool {
+        reference_is_angle_open(tag) || tag == TokenTag::LogicalNot
+    }
+
+    fn reference_may_start_function_or_constructor_type(tag: TokenTag) -> bool {
+        matches!(
+            tag,
+            TokenTag::New | TokenTag::Abstract | TokenTag::LeftParen
+        ) || reference_is_angle_open(tag)
+    }
+
+    fn reference_is_start_of_type(tag: TokenTag) -> bool {
+        matches!(
+            tag,
+            TokenTag::Function
+                | TokenTag::Any
+                | TokenTag::Bigint
+                | TokenTag::Boolean
+                | TokenTag::Never
+                | TokenTag::NullLiteral
+                | TokenTag::Number
+                | TokenTag::Object
+                | TokenTag::String
+                | TokenTag::Symbol
+                | TokenTag::This
+                | TokenTag::Undefined
+                | TokenTag::Unknown
+                | TokenTag::Void
+                | TokenTag::True
+                | TokenTag::False
+                | TokenTag::StringLiteral
+                | TokenTag::NumericLiteral
+                | TokenTag::HexLiteral
+                | TokenTag::OctalLiteral
+                | TokenTag::BinaryLiteral
+                | TokenTag::BigIntLiteral
+                | TokenTag::NoSubstitutionTemplate
+                | TokenTag::TemplateHead
+                | TokenTag::Minus
+                | TokenTag::LeftParen
+                | TokenTag::LeftBracket
+                | TokenTag::LeftBrace
+                | TokenTag::LessThan
+                | TokenTag::LeftShift
+                | TokenTag::Keyof
+                | TokenTag::Unique
+                | TokenTag::Readonly
+                | TokenTag::Infer
+                | TokenTag::Typeof
+                | TokenTag::Import
+                | TokenTag::New
+                | TokenTag::Abstract
+                | TokenTag::Asserts
+                | TokenTag::Question
+                | TokenTag::LogicalNot
+                | TokenTag::Spread
+                | TokenTag::BitwiseAnd
+                | TokenTag::BitwiseOr
+        ) || tag.is_identifier_candidate()
+    }
+
+    fn reference_can_parse_type_for_recovery(tag: TokenTag) -> bool {
+        reference_is_start_of_type(tag) || tag.is_identifier_like()
+    }
+
+    fn reference_is_binary_operator_like(tag: TokenTag) -> bool {
+        tag.is_binary_operator()
+            || tag.is_logical_operator()
+            || tag.is_assignment_operator()
+            || matches!(
+                tag,
+                TokenTag::Comma | TokenTag::Question | TokenTag::As | TokenTag::Satisfies
+            )
+    }
+
+    fn reference_is_start_of_expression(tag: TokenTag) -> bool {
+        matches!(
+            tag,
+            TokenTag::This
+                | TokenTag::Super
+                | TokenTag::True
+                | TokenTag::False
+                | TokenTag::NullLiteral
+                | TokenTag::Function
+                | TokenTag::Class
+                | TokenTag::New
+                | TokenTag::Import
+                | TokenTag::Identifier
+                | TokenTag::PrivateIdentifier
+                | TokenTag::StringLiteral
+                | TokenTag::NoSubstitutionTemplate
+                | TokenTag::TemplateHead
+                | TokenTag::RegexLiteral
+                | TokenTag::LeftParen
+                | TokenTag::LeftBracket
+                | TokenTag::LeftBrace
+                | TokenTag::Plus
+                | TokenTag::Minus
+                | TokenTag::LogicalNot
+                | TokenTag::BitwiseNot
+                | TokenTag::Increment
+                | TokenTag::Decrement
+                | TokenTag::Spread
+                | TokenTag::At
+                | TokenTag::Slash
+                | TokenTag::SlashAssign
+        ) || tag.is_identifier_candidate()
+            || tag.is_unary_operator()
+            || tag.is_numeric_literal()
+    }
+
+    #[test]
+    fn token_tag_bitflag_predicates_match_reference() {
+        let mut seen = [false; ALL_TAGS.len() + 1];
+        for tag in ALL_TAGS {
+            // Exhaustive match ensures newly added TokenTag variants are covered here.
+            match tag {
+                TokenTag::NumericLiteral
+                | TokenTag::HexLiteral
+                | TokenTag::OctalLiteral
+                | TokenTag::BinaryLiteral
+                | TokenTag::BigIntLiteral
+                | TokenTag::StringLiteral
+                | TokenTag::RegexLiteral
+                | TokenTag::NoSubstitutionTemplate
+                | TokenTag::TemplateHead
+                | TokenTag::TemplateMiddle
+                | TokenTag::TemplateTail
+                | TokenTag::True
+                | TokenTag::False
+                | TokenTag::NullLiteral
+                | TokenTag::Plus
+                | TokenTag::Minus
+                | TokenTag::Star
+                | TokenTag::Slash
+                | TokenTag::Percent
+                | TokenTag::Exponent
+                | TokenTag::Assign
+                | TokenTag::PlusAssign
+                | TokenTag::MinusAssign
+                | TokenTag::StarAssign
+                | TokenTag::SlashAssign
+                | TokenTag::PercentAssign
+                | TokenTag::ExponentAssign
+                | TokenTag::Increment
+                | TokenTag::Decrement
+                | TokenTag::Equal
+                | TokenTag::NotEqual
+                | TokenTag::StrictEqual
+                | TokenTag::StrictNotEqual
+                | TokenTag::LessThan
+                | TokenTag::GreaterThan
+                | TokenTag::LessThanEqual
+                | TokenTag::GreaterThanEqual
+                | TokenTag::LogicalAnd
+                | TokenTag::LogicalOr
+                | TokenTag::LogicalNot
+                | TokenTag::BitwiseAnd
+                | TokenTag::BitwiseOr
+                | TokenTag::BitwiseXor
+                | TokenTag::BitwiseNot
+                | TokenTag::LeftShift
+                | TokenTag::RightShift
+                | TokenTag::UnsignedRightShift
+                | TokenTag::BitwiseAndAssign
+                | TokenTag::BitwiseOrAssign
+                | TokenTag::BitwiseXorAssign
+                | TokenTag::LeftShiftAssign
+                | TokenTag::RightShiftAssign
+                | TokenTag::UnsignedRightShiftAssign
+                | TokenTag::NullishCoalescing
+                | TokenTag::NullishAssign
+                | TokenTag::LogicalAndAssign
+                | TokenTag::LogicalOrAssign
+                | TokenTag::OptionalChaining
+                | TokenTag::LeftParen
+                | TokenTag::RightParen
+                | TokenTag::LeftBrace
+                | TokenTag::RightBrace
+                | TokenTag::LeftBracket
+                | TokenTag::RightBracket
+                | TokenTag::Semicolon
+                | TokenTag::Comma
+                | TokenTag::Dot
+                | TokenTag::Spread
+                | TokenTag::Arrow
+                | TokenTag::Question
+                | TokenTag::Colon
+                | TokenTag::At
+                | TokenTag::If
+                | TokenTag::Else
+                | TokenTag::Switch
+                | TokenTag::Case
+                | TokenTag::Default
+                | TokenTag::For
+                | TokenTag::While
+                | TokenTag::Do
+                | TokenTag::Break
+                | TokenTag::Continue
+                | TokenTag::Function
+                | TokenTag::Return
+                | TokenTag::Async
+                | TokenTag::Await
+                | TokenTag::Yield
+                | TokenTag::Var
+                | TokenTag::Let
+                | TokenTag::Const
+                | TokenTag::Using
+                | TokenTag::Class
+                | TokenTag::Extends
+                | TokenTag::Super
+                | TokenTag::Static
+                | TokenTag::Enum
+                | TokenTag::Public
+                | TokenTag::Private
+                | TokenTag::Protected
+                | TokenTag::Interface
+                | TokenTag::Implements
+                | TokenTag::Package
+                | TokenTag::Import
+                | TokenTag::Export
+                | TokenTag::From
+                | TokenTag::As
+                | TokenTag::Namespace
+                | TokenTag::Assert
+                | TokenTag::Source
+                | TokenTag::Defer
+                | TokenTag::Try
+                | TokenTag::Catch
+                | TokenTag::Finally
+                | TokenTag::Throw
+                | TokenTag::New
+                | TokenTag::This
+                | TokenTag::Typeof
+                | TokenTag::Instanceof
+                | TokenTag::In
+                | TokenTag::Of
+                | TokenTag::Delete
+                | TokenTag::Void
+                | TokenTag::With
+                | TokenTag::Debugger
+                | TokenTag::Identifier
+                | TokenTag::PrivateIdentifier
+                | TokenTag::Get
+                | TokenTag::Set
+                | TokenTag::Accessor
+                | TokenTag::Constructor
+                | TokenTag::Declare
+                | TokenTag::Type
+                | TokenTag::Abstract
+                | TokenTag::Override
+                | TokenTag::Readonly
+                | TokenTag::Keyof
+                | TokenTag::Unique
+                | TokenTag::Infer
+                | TokenTag::Out
+                | TokenTag::Asserts
+                | TokenTag::Satisfies
+                | TokenTag::Intrinsic
+                | TokenTag::Is
+                | TokenTag::Global
+                | TokenTag::Module
+                | TokenTag::Require
+                | TokenTag::Any
+                | TokenTag::Bigint
+                | TokenTag::Boolean
+                | TokenTag::Never
+                | TokenTag::Number
+                | TokenTag::Object
+                | TokenTag::String
+                | TokenTag::Symbol
+                | TokenTag::Undefined
+                | TokenTag::Unknown
+                | TokenTag::JsxIdentifier
+                | TokenTag::JsxText
+                | TokenTag::Eof => {}
+            }
+
+            let id = (tag.raw() & 0xff) as usize;
+            assert!(
+                (1..=ALL_TAGS.len()).contains(&id) && !seen[id],
+                "duplicate or out-of-range id {id} for {tag:?}"
+            );
+            seen[id] = true;
+            assert_eq!(tag.is_angle_open(), reference_is_angle_open(tag), "{tag:?}");
+            assert_eq!(
+                tag.is_angle_close(),
+                reference_is_angle_close(tag),
+                "{tag:?}"
+            );
+            assert_eq!(
+                tag.is_ts_postfix_start(),
+                reference_is_ts_postfix_start(tag),
+                "{tag:?}"
+            );
+            assert_eq!(
+                tag.may_start_function_or_constructor_type(),
+                reference_may_start_function_or_constructor_type(tag),
+                "{tag:?}"
+            );
+            assert_eq!(
+                tag.is_start_of_type(),
+                reference_is_start_of_type(tag),
+                "{tag:?}"
+            );
+            assert_eq!(
+                tag.can_parse_type_for_recovery(),
+                reference_can_parse_type_for_recovery(tag),
+                "{tag:?}"
+            );
+            assert_eq!(
+                tag.is_binary_operator_like(),
+                reference_is_binary_operator_like(tag),
+                "{tag:?}"
+            );
+            assert_eq!(
+                tag.is_start_of_expression(),
+                reference_is_start_of_expression(tag),
+                "{tag:?}"
+            );
+        }
     }
 }
