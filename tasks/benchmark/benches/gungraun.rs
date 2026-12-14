@@ -41,6 +41,7 @@ use swc_next_ecma_transformer_v1::{
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
 use swc_next_formatter::markdown;
+use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser::{Document, parse as parse_markdown};
 use swc_next_type_strip::strip_types;
 
@@ -64,6 +65,12 @@ const HONO_TYPES: &str = include_str!("../files/hono-types.ts");
 const EXCALIDRAW_APP: &str = include_str!("../files/App.tsx");
 const RADIX_UI_ADOPTION: &str = include_str!("../files/RadixUIAdoptionSection.jsx");
 const KITCHEN_SINK: &str = include_str!("../files/kitchen-sink.tsx");
+const SWC_NEXT_PACKAGE: &str = include_str!("../fixtures/json/swc-next-package.json");
+const VSCODE_EMMET: &str = include_str!("../fixtures/json/vscode-emmet.json");
+const TYPESCRIPT_DIAGNOSTICS: &str = include_str!("../fixtures/json/typescript-diagnostics.json");
+const BIOME_TSCONFIG: &str = include_str!("../fixtures/json/biome-tsconfig.jsonc");
+const VSCODE_LAUNCH: &str = include_str!("../fixtures/json/vscode-launch.jsonc");
+const CHROMIUM_FLAG_METADATA: &str = include_str!("../fixtures/json/chromium-flag-metadata.jsonc");
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
 const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
 const NIX_CHANGELOG: &str = include_str!("../fixtures/markdown/nix-changelog.md");
@@ -100,6 +107,29 @@ mod parser_benches {
         );
     }
 
+    fn parse_json(source: &str, options: JsonParseOptions) {
+        json_parser::parse(black_box(source), options, |event| {
+            black_box(event);
+        })
+        .unwrap();
+    }
+
+    #[library_benchmark]
+    #[bench::swc_next_package(SWC_NEXT_PACKAGE)]
+    #[bench::vscode_emmet(VSCODE_EMMET)]
+    #[bench::typescript_diagnostics(TYPESCRIPT_DIAGNOSTICS)]
+    pub fn bench_json(source: &str) {
+        parse_json(source, JsonParseOptions::JSON);
+    }
+
+    #[library_benchmark]
+    #[bench::biome_tsconfig(BIOME_TSCONFIG)]
+    #[bench::vscode_launch(VSCODE_LAUNCH)]
+    #[bench::chromium_flag_metadata(CHROMIUM_FLAG_METADATA)]
+    pub fn bench_jsonc(source: &str) {
+        parse_json(source, JsonParseOptions::JSONC);
+    }
+
     #[library_benchmark]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
@@ -110,7 +140,7 @@ mod parser_benches {
 
     library_benchmark_group!(
         name = parser,
-        benchmarks = [bench_javascript, bench_markdown]
+        benchmarks = [bench_javascript, bench_json, bench_jsonc, bench_markdown]
     );
 }
 
