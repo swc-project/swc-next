@@ -1522,7 +1522,7 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
     for entry in semantic.iter_references() {
         if inside(entry.reference.scope) {
             occurrences.kept.insert(Cow::Borrowed(
-                ast.get_utf8(semantic.reference_name(entry.id)),
+                ast.get_utf8(semantic.reference_names()[entry.id]),
             ));
         }
     }

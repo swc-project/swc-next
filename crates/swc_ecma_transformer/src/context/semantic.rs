@@ -151,8 +151,8 @@ impl TransformCtx<'_, '_> {
                     names.observe_utf8(ast, interner, identifier.name(ast));
                 }
             }
-            for entry in semantic.iter_references() {
-                names.observe_utf8(ast, interner, semantic.reference_name(entry.id));
+            for &name in semantic.reference_names() {
+                names.observe_utf8(ast, interner, name);
             }
             names
         });

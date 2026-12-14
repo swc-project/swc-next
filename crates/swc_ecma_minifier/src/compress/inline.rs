@@ -2089,7 +2089,7 @@ fn reference_prints_as_await(
     };
     let reference = semantic.reference(id);
     let is_await_name = || {
-        let name = semantic.reference_name(id);
+        let name = semantic.reference_names()[id];
         name.len() == 5 && ast.get_utf8(name).as_bytes() == b"await"
     };
     match await_slot {
@@ -3294,7 +3294,7 @@ impl<'a> ShadowContext<'a> {
                             }
                             0
                         } else {
-                            let len_bit = 1u64 << semantic.reference_name(id).len().min(63);
+                            let len_bit = 1u64 << semantic.reference_names()[id].len().min(63);
                             if any_len_mask & len_bit == 0 {
                                 return None;
                             }
@@ -3339,7 +3339,7 @@ impl<'a> ShadowContext<'a> {
                                     .find_live_slot(slots, slot, &removed)
                             })?
                         } else {
-                            let name = ast.get_utf8(semantic.reference_name(id)).as_bytes();
+                            let name = ast.get_utf8(semantic.reference_names()[id]).as_bytes();
                             let slotted_hit = if any_slotted && !renames.names.is_empty() {
                                 let lookup = name_to_slot.get_or_insert_with(|| {
                                     Box::new(RenameLookup::new(ast, renames))

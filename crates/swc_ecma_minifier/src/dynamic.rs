@@ -95,7 +95,7 @@ impl DynamicScopes {
             !matches!(entry.reference.resolution(), NameResolution::Resolved(_))
                 && entry.reference.flags.is_read()
                 && {
-                    let name = semantic.reference_name(entry.id);
+                    let name = semantic.reference_names()[entry.id];
                     name.len() == 4 && ast.get_utf8(name) == "eval"
                 }
         });

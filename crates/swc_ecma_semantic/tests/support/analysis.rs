@@ -127,7 +127,7 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
             (
                 e.id,
                 e.reference.node,
-                checked.reference_name(e.id),
+                checked.reference_names()[e.id],
                 e.reference.scope,
                 e.reference.flags,
                 e.reference.symbol,
@@ -140,7 +140,7 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
             (
                 e.id,
                 e.reference.node,
-                unchecked.reference_name(e.id),
+                unchecked.reference_names()[e.id],
                 e.reference.scope,
                 e.reference.flags,
                 e.reference.symbol,
