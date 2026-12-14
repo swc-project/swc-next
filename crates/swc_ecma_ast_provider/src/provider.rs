@@ -11,7 +11,7 @@ use crate::{
     abi::{ABI_VERSION, DESCRIPTOR_WORDS, Sections},
     allocator::AstArena,
     transfer_input::Input,
-    wire::{OptionalWire, Wire, pack, wasm_enum},
+    wire::{OptionalWire, Wire, WireDefault, WireWord, pack, wasm_enum},
 };
 
 // The AST is dropped before its arena and source buffer. Guest-created ASTs
@@ -174,12 +174,49 @@ extern "C" fn swc_ast_abi() -> u64 {
     ABI_VERSION
 }
 
+macro_rules! count {
+    () => {
+        0
+    };
+    ($head:ident $($tail:ident)*) => {
+        1 + count!($($tail)*)
+    };
+}
+
 macro_rules! wasm_node {
     ($node:ident, $builder:ident => $build:ident;
      $($arg:ident: $ty:ty, $getter:ident => $get:ident, $setter:ident => $set:ident;)*) => {
         #[unsafe(no_mangle)]
-        unsafe extern "C" fn $build(ctx: &mut OwnedAst, span: u64, $($arg: <$ty as Wire>::Raw),*) -> u32 {
-            unsafe { ctx.ast_mut() }.$builder(Span::decode(span), $(<$ty>::decode($arg)),*).encode()
+        unsafe extern "C" fn $build(
+            ctx: &mut OwnedAst,
+            span: u64,
+            fields: *const u64,
+            field_count: u32,
+        ) -> u32 {
+            let field_count = field_count as usize;
+            assert!(field_count <= count!($($arg)*));
+            // SAFETY: The guest passes a live buffer of `field_count` words
+            // for the duration of this call.
+            let fields = unsafe { slice::from_raw_parts(fields, field_count) };
+            let mut index = 0usize;
+            $(
+                let $arg = match fields.get(index) {
+                    Some(&word) => <$ty>::decode(<$ty as WireWord>::from_word(word)),
+                    None => match <$ty as WireDefault>::DEFAULT {
+                        Some(raw) => <$ty>::decode(raw),
+                        None => panic!(
+                            "missing required field `{}` for `{}`",
+                            stringify!($arg),
+                            stringify!($node)
+                        ),
+                    },
+                };
+                index += 1;
+            )*
+            debug_assert_eq!(index, count!($($arg)*));
+            unsafe { ctx.ast_mut() }
+                .$builder(Span::decode(span), $($arg),*)
+                .encode()
         }
 
         $(

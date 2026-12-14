@@ -88,6 +88,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             impl OptionalWire for #handles {
                 const NONE: u32 = u32::MAX;
             }
+
+            impl WireDefault for #handles {
+                const DEFAULT: Option<u32> = None;
+            }
         )*
 
         #(
@@ -110,6 +114,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                     }
                 }
             }
+
+            impl WireDefault for #ranges {
+                const DEFAULT: Option<u64> = Some(0);
+            }
         )*
 
         impl Wire for AstUtf8 {
@@ -129,6 +137,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             const NONE: u64 = u64::MAX;
         }
 
+        impl WireDefault for AstUtf8 {
+            const DEFAULT: Option<u64> = Some(0);
+        }
+
         impl Wire for AstWtf8 {
             type Raw = u64;
 
@@ -140,6 +152,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                 // SAFETY: The guest supplies a valid WTF-8 handle in this AST.
                 unsafe { storage::wtf8_from_raw(raw) }
             }
+        }
+
+        impl WireDefault for AstWtf8 {
+            const DEFAULT: Option<u64> = Some(0);
         }
     };
     let guest_wires = quote! {
@@ -160,6 +176,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             impl<B> OptionalWire for #handles<B> {
                 const NONE: u32 = u32::MAX;
             }
+
+            impl<B> WireDefault for #handles<B> {
+                const DEFAULT: Option<u32> = None;
+            }
         )*
 
         impl<T> Wire for SubRange<T> {
@@ -173,6 +193,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                 let (start, end) = unpack(raw);
                 SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
+        }
+
+        impl<T> WireDefault for SubRange<T> {
+            const DEFAULT: Option<u64> = Some(0);
         }
 
         impl<B> Wire for AstUtf8<B> {
@@ -192,6 +216,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
             const NONE: u64 = u64::MAX;
         }
 
+        impl<B> WireDefault for AstUtf8<B> {
+            const DEFAULT: Option<u64> = Some(0);
+        }
+
         impl<B> Wire for AstWtf8<B> {
             type Raw = u64;
 
@@ -203,6 +231,10 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 2] {
                 let (start, end) = unpack(raw);
                 Self::new(start, end)
             }
+        }
+
+        impl<B> WireDefault for AstWtf8<B> {
+            const DEFAULT: Option<u64> = Some(0);
         }
     };
 

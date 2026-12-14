@@ -32,6 +32,9 @@ impl Wire for Program {
 impl OptionalWire for Program {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for Program {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for Stmt {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -43,6 +46,9 @@ impl Wire for Stmt {
 }
 impl OptionalWire for Stmt {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for Stmt {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for Decl {
     type Raw = u32;
@@ -56,6 +62,9 @@ impl Wire for Decl {
 impl OptionalWire for Decl {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for Decl {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for Expr {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -67,6 +76,9 @@ impl Wire for Expr {
 }
 impl OptionalWire for Expr {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for Expr {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for BindingPattern {
     type Raw = u32;
@@ -80,6 +92,9 @@ impl Wire for BindingPattern {
 impl OptionalWire for BindingPattern {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for BindingPattern {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for AssignmentTarget {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -91,6 +106,9 @@ impl Wire for AssignmentTarget {
 }
 impl OptionalWire for AssignmentTarget {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for AssignmentTarget {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for SimpleAssignmentTarget {
     type Raw = u32;
@@ -104,6 +122,9 @@ impl Wire for SimpleAssignmentTarget {
 impl OptionalWire for SimpleAssignmentTarget {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for SimpleAssignmentTarget {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for PropertyKey {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -115,6 +136,9 @@ impl Wire for PropertyKey {
 }
 impl OptionalWire for PropertyKey {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for PropertyKey {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ModuleExportName {
     type Raw = u32;
@@ -128,6 +152,9 @@ impl Wire for ModuleExportName {
 impl OptionalWire for ModuleExportName {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ModuleExportName {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for Argument {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -139,6 +166,9 @@ impl Wire for Argument {
 }
 impl OptionalWire for Argument {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for Argument {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ObjectPropertyKind {
     type Raw = u32;
@@ -152,6 +182,9 @@ impl Wire for ObjectPropertyKind {
 impl OptionalWire for ObjectPropertyKind {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ObjectPropertyKind {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ForStatementInit {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -163,6 +196,9 @@ impl Wire for ForStatementInit {
 }
 impl OptionalWire for ForStatementInit {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ForStatementInit {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ForStatementLeft {
     type Raw = u32;
@@ -176,6 +212,9 @@ impl Wire for ForStatementLeft {
 impl OptionalWire for ForStatementLeft {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ForStatementLeft {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ArrowFunctionBody {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -187,6 +226,9 @@ impl Wire for ArrowFunctionBody {
 }
 impl OptionalWire for ArrowFunctionBody {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ArrowFunctionBody {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for FormalParameterItem {
     type Raw = u32;
@@ -200,6 +242,9 @@ impl Wire for FormalParameterItem {
 impl OptionalWire for FormalParameterItem {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for FormalParameterItem {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for FormalParameterPattern {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -211,6 +256,9 @@ impl Wire for FormalParameterPattern {
 }
 impl OptionalWire for FormalParameterPattern {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for FormalParameterPattern {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ClassElement {
     type Raw = u32;
@@ -224,6 +272,9 @@ impl Wire for ClassElement {
 impl OptionalWire for ClassElement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ClassElement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ImportDeclarationSpecifier {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -235,6 +286,9 @@ impl Wire for ImportDeclarationSpecifier {
 }
 impl OptionalWire for ImportDeclarationSpecifier {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ImportDeclarationSpecifier {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ExportDefaultDeclarationKind {
     type Raw = u32;
@@ -248,6 +302,9 @@ impl Wire for ExportDefaultDeclarationKind {
 impl OptionalWire for ExportDefaultDeclarationKind {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ExportDefaultDeclarationKind {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for Super {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -259,6 +316,9 @@ impl Wire for Super {
 }
 impl OptionalWire for Super {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for Super {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ThisExpression {
     type Raw = u32;
@@ -272,6 +332,9 @@ impl Wire for ThisExpression {
 impl OptionalWire for ThisExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ThisExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for StringLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -283,6 +346,9 @@ impl Wire for StringLiteral {
 }
 impl OptionalWire for StringLiteral {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for StringLiteral {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for NumericLiteral {
     type Raw = u32;
@@ -296,6 +362,9 @@ impl Wire for NumericLiteral {
 impl OptionalWire for NumericLiteral {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for NumericLiteral {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for BigIntLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -307,6 +376,9 @@ impl Wire for BigIntLiteral {
 }
 impl OptionalWire for BigIntLiteral {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for BigIntLiteral {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for BooleanLiteral {
     type Raw = u32;
@@ -320,6 +392,9 @@ impl Wire for BooleanLiteral {
 impl OptionalWire for BooleanLiteral {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for BooleanLiteral {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for NullLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -331,6 +406,9 @@ impl Wire for NullLiteral {
 }
 impl OptionalWire for NullLiteral {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for NullLiteral {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for RegExpLiteral {
     type Raw = u32;
@@ -344,6 +422,9 @@ impl Wire for RegExpLiteral {
 impl OptionalWire for RegExpLiteral {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for RegExpLiteral {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TemplateLiteral {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -355,6 +436,9 @@ impl Wire for TemplateLiteral {
 }
 impl OptionalWire for TemplateLiteral {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TemplateLiteral {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TemplateElement {
     type Raw = u32;
@@ -368,6 +452,9 @@ impl Wire for TemplateElement {
 impl OptionalWire for TemplateElement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TemplateElement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for IdentifierReference {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -379,6 +466,9 @@ impl Wire for IdentifierReference {
 }
 impl OptionalWire for IdentifierReference {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for IdentifierReference {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for PrivateIdentifier {
     type Raw = u32;
@@ -392,6 +482,9 @@ impl Wire for PrivateIdentifier {
 impl OptionalWire for PrivateIdentifier {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for PrivateIdentifier {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for BindingIdentifier {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -403,6 +496,9 @@ impl Wire for BindingIdentifier {
 }
 impl OptionalWire for BindingIdentifier {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for BindingIdentifier {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for IdentifierName {
     type Raw = u32;
@@ -416,6 +512,9 @@ impl Wire for IdentifierName {
 impl OptionalWire for IdentifierName {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for IdentifierName {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for LabelIdentifier {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -427,6 +526,9 @@ impl Wire for LabelIdentifier {
 }
 impl OptionalWire for LabelIdentifier {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for LabelIdentifier {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for AssignmentPattern {
     type Raw = u32;
@@ -440,6 +542,9 @@ impl Wire for AssignmentPattern {
 impl OptionalWire for AssignmentPattern {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for AssignmentPattern {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for BindingRestElement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -451,6 +556,9 @@ impl Wire for BindingRestElement {
 }
 impl OptionalWire for BindingRestElement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for BindingRestElement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ArrayPattern {
     type Raw = u32;
@@ -464,6 +572,9 @@ impl Wire for ArrayPattern {
 impl OptionalWire for ArrayPattern {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ArrayPattern {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ObjectPattern {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -475,6 +586,9 @@ impl Wire for ObjectPattern {
 }
 impl OptionalWire for ObjectPattern {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ObjectPattern {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for BindingProperty {
     type Raw = u32;
@@ -488,6 +602,9 @@ impl Wire for BindingProperty {
 impl OptionalWire for BindingProperty {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for BindingProperty {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for BinaryExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -499,6 +616,9 @@ impl Wire for BinaryExpression {
 }
 impl OptionalWire for BinaryExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for BinaryExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for LogicalExpression {
     type Raw = u32;
@@ -512,6 +632,9 @@ impl Wire for LogicalExpression {
 impl OptionalWire for LogicalExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for LogicalExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ConditionalExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -523,6 +646,9 @@ impl Wire for ConditionalExpression {
 }
 impl OptionalWire for ConditionalExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ConditionalExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for UnaryExpression {
     type Raw = u32;
@@ -536,6 +662,9 @@ impl Wire for UnaryExpression {
 impl OptionalWire for UnaryExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for UnaryExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for UpdateExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -547,6 +676,9 @@ impl Wire for UpdateExpression {
 }
 impl OptionalWire for UpdateExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for UpdateExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for AssignmentExpression {
     type Raw = u32;
@@ -560,6 +692,9 @@ impl Wire for AssignmentExpression {
 impl OptionalWire for AssignmentExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for AssignmentExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for VariableDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -571,6 +706,9 @@ impl Wire for VariableDeclaration {
 }
 impl OptionalWire for VariableDeclaration {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for VariableDeclaration {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for VariableDeclarator {
     type Raw = u32;
@@ -584,6 +722,9 @@ impl Wire for VariableDeclarator {
 impl OptionalWire for VariableDeclarator {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for VariableDeclarator {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for IfStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -595,6 +736,9 @@ impl Wire for IfStatement {
 }
 impl OptionalWire for IfStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for IfStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for SwitchStatement {
     type Raw = u32;
@@ -608,6 +752,9 @@ impl Wire for SwitchStatement {
 impl OptionalWire for SwitchStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for SwitchStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for SwitchCase {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -619,6 +766,9 @@ impl Wire for SwitchCase {
 }
 impl OptionalWire for SwitchCase {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for SwitchCase {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ForStatement {
     type Raw = u32;
@@ -632,6 +782,9 @@ impl Wire for ForStatement {
 impl OptionalWire for ForStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ForStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ForInStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -643,6 +796,9 @@ impl Wire for ForInStatement {
 }
 impl OptionalWire for ForInStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ForInStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ForOfStatement {
     type Raw = u32;
@@ -656,6 +812,9 @@ impl Wire for ForOfStatement {
 impl OptionalWire for ForOfStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ForOfStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TryStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -667,6 +826,9 @@ impl Wire for TryStatement {
 }
 impl OptionalWire for TryStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TryStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for CatchClause {
     type Raw = u32;
@@ -680,6 +842,9 @@ impl Wire for CatchClause {
 impl OptionalWire for CatchClause {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for CatchClause {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for BreakStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -691,6 +856,9 @@ impl Wire for BreakStatement {
 }
 impl OptionalWire for BreakStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for BreakStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ContinueStatement {
     type Raw = u32;
@@ -704,6 +872,9 @@ impl Wire for ContinueStatement {
 impl OptionalWire for ContinueStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ContinueStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for LabeledStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -715,6 +886,9 @@ impl Wire for LabeledStatement {
 }
 impl OptionalWire for LabeledStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for LabeledStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ExpressionStatement {
     type Raw = u32;
@@ -728,6 +902,9 @@ impl Wire for ExpressionStatement {
 impl OptionalWire for ExpressionStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ExpressionStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ReturnStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -739,6 +916,9 @@ impl Wire for ReturnStatement {
 }
 impl OptionalWire for ReturnStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ReturnStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ThrowStatement {
     type Raw = u32;
@@ -752,6 +932,9 @@ impl Wire for ThrowStatement {
 impl OptionalWire for ThrowStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ThrowStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for DebuggerStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -763,6 +946,9 @@ impl Wire for DebuggerStatement {
 }
 impl OptionalWire for DebuggerStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for DebuggerStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for EmptyStatement {
     type Raw = u32;
@@ -776,6 +962,9 @@ impl Wire for EmptyStatement {
 impl OptionalWire for EmptyStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for EmptyStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for Directive {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -787,6 +976,9 @@ impl Wire for Directive {
 }
 impl OptionalWire for Directive {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for Directive {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for Decorator {
     type Raw = u32;
@@ -800,6 +992,9 @@ impl Wire for Decorator {
 impl OptionalWire for Decorator {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for Decorator {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for Class {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -811,6 +1006,9 @@ impl Wire for Class {
 }
 impl OptionalWire for Class {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for Class {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ClassBody {
     type Raw = u32;
@@ -824,6 +1022,9 @@ impl Wire for ClassBody {
 impl OptionalWire for ClassBody {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ClassBody {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for MethodDefinition {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -835,6 +1036,9 @@ impl Wire for MethodDefinition {
 }
 impl OptionalWire for MethodDefinition {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for MethodDefinition {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for PropertyDefinition {
     type Raw = u32;
@@ -848,6 +1052,9 @@ impl Wire for PropertyDefinition {
 impl OptionalWire for PropertyDefinition {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for PropertyDefinition {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for StaticBlock {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -859,6 +1066,9 @@ impl Wire for StaticBlock {
 }
 impl OptionalWire for StaticBlock {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for StaticBlock {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for Function {
     type Raw = u32;
@@ -872,6 +1082,9 @@ impl Wire for Function {
 impl OptionalWire for Function {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for Function {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for FunctionBody {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -883,6 +1096,9 @@ impl Wire for FunctionBody {
 }
 impl OptionalWire for FunctionBody {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for FunctionBody {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for BlockStatement {
     type Raw = u32;
@@ -896,6 +1112,9 @@ impl Wire for BlockStatement {
 impl OptionalWire for BlockStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for BlockStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for WhileStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -907,6 +1126,9 @@ impl Wire for WhileStatement {
 }
 impl OptionalWire for WhileStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for WhileStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for DoWhileStatement {
     type Raw = u32;
@@ -920,6 +1142,9 @@ impl Wire for DoWhileStatement {
 impl OptionalWire for DoWhileStatement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for DoWhileStatement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for WithStatement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -931,6 +1156,9 @@ impl Wire for WithStatement {
 }
 impl OptionalWire for WithStatement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for WithStatement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for FormalParameters {
     type Raw = u32;
@@ -944,6 +1172,9 @@ impl Wire for FormalParameters {
 impl OptionalWire for FormalParameters {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for FormalParameters {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for FormalParameter {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -955,6 +1186,9 @@ impl Wire for FormalParameter {
 }
 impl OptionalWire for FormalParameter {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for FormalParameter {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for FormalParameterRest {
     type Raw = u32;
@@ -968,6 +1202,9 @@ impl Wire for FormalParameterRest {
 impl OptionalWire for FormalParameterRest {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for FormalParameterRest {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ArrayExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -979,6 +1216,9 @@ impl Wire for ArrayExpression {
 }
 impl OptionalWire for ArrayExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ArrayExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ObjectExpression {
     type Raw = u32;
@@ -992,6 +1232,9 @@ impl Wire for ObjectExpression {
 impl OptionalWire for ObjectExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ObjectExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for SpreadElement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1003,6 +1246,9 @@ impl Wire for SpreadElement {
 }
 impl OptionalWire for SpreadElement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for SpreadElement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ObjectProperty {
     type Raw = u32;
@@ -1016,6 +1262,9 @@ impl Wire for ObjectProperty {
 impl OptionalWire for ObjectProperty {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ObjectProperty {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ParenthesizedExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1027,6 +1276,9 @@ impl Wire for ParenthesizedExpression {
 }
 impl OptionalWire for ParenthesizedExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ParenthesizedExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ArrowFunctionExpression {
     type Raw = u32;
@@ -1040,6 +1292,9 @@ impl Wire for ArrowFunctionExpression {
 impl OptionalWire for ArrowFunctionExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ArrowFunctionExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for SequenceExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1051,6 +1306,9 @@ impl Wire for SequenceExpression {
 }
 impl OptionalWire for SequenceExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for SequenceExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for MemberExpression {
     type Raw = u32;
@@ -1064,6 +1322,9 @@ impl Wire for MemberExpression {
 impl OptionalWire for MemberExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for MemberExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for CallExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1075,6 +1336,9 @@ impl Wire for CallExpression {
 }
 impl OptionalWire for CallExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for CallExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ChainExpression {
     type Raw = u32;
@@ -1088,6 +1352,9 @@ impl Wire for ChainExpression {
 impl OptionalWire for ChainExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ChainExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TaggedTemplateExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1099,6 +1366,9 @@ impl Wire for TaggedTemplateExpression {
 }
 impl OptionalWire for TaggedTemplateExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TaggedTemplateExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for NewExpression {
     type Raw = u32;
@@ -1112,6 +1382,9 @@ impl Wire for NewExpression {
 impl OptionalWire for NewExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for NewExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for AwaitExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1123,6 +1396,9 @@ impl Wire for AwaitExpression {
 }
 impl OptionalWire for AwaitExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for AwaitExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for YieldExpression {
     type Raw = u32;
@@ -1136,6 +1412,9 @@ impl Wire for YieldExpression {
 impl OptionalWire for YieldExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for YieldExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for MetaProperty {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1147,6 +1426,9 @@ impl Wire for MetaProperty {
 }
 impl OptionalWire for MetaProperty {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for MetaProperty {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ImportExpression {
     type Raw = u32;
@@ -1160,6 +1442,9 @@ impl Wire for ImportExpression {
 impl OptionalWire for ImportExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ImportExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ImportDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1171,6 +1456,9 @@ impl Wire for ImportDeclaration {
 }
 impl OptionalWire for ImportDeclaration {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ImportDeclaration {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ImportSpecifier {
     type Raw = u32;
@@ -1184,6 +1472,9 @@ impl Wire for ImportSpecifier {
 impl OptionalWire for ImportSpecifier {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ImportSpecifier {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ImportDefaultSpecifier {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1195,6 +1486,9 @@ impl Wire for ImportDefaultSpecifier {
 }
 impl OptionalWire for ImportDefaultSpecifier {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ImportDefaultSpecifier {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ImportNamespaceSpecifier {
     type Raw = u32;
@@ -1208,6 +1502,9 @@ impl Wire for ImportNamespaceSpecifier {
 impl OptionalWire for ImportNamespaceSpecifier {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ImportNamespaceSpecifier {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ImportAttribute {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1219,6 +1516,9 @@ impl Wire for ImportAttribute {
 }
 impl OptionalWire for ImportAttribute {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ImportAttribute {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ExportNamedDeclaration {
     type Raw = u32;
@@ -1232,6 +1532,9 @@ impl Wire for ExportNamedDeclaration {
 impl OptionalWire for ExportNamedDeclaration {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ExportNamedDeclaration {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ExportDefaultDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1243,6 +1546,9 @@ impl Wire for ExportDefaultDeclaration {
 }
 impl OptionalWire for ExportDefaultDeclaration {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ExportDefaultDeclaration {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for ExportAllDeclaration {
     type Raw = u32;
@@ -1256,6 +1562,9 @@ impl Wire for ExportAllDeclaration {
 impl OptionalWire for ExportAllDeclaration {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for ExportAllDeclaration {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for ExportSpecifier {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1267,6 +1576,9 @@ impl Wire for ExportSpecifier {
 }
 impl OptionalWire for ExportSpecifier {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for ExportSpecifier {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for Hashbang {
     type Raw = u32;
@@ -1280,6 +1592,9 @@ impl Wire for Hashbang {
 impl OptionalWire for Hashbang {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for Hashbang {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1291,6 +1606,9 @@ impl Wire for TsType {
 }
 impl OptionalWire for TsType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsTypeName {
     type Raw = u32;
@@ -1304,6 +1622,9 @@ impl Wire for TsTypeName {
 impl OptionalWire for TsTypeName {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsTypeName {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsQualifiedNameLeft {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1315,6 +1636,9 @@ impl Wire for TsQualifiedNameLeft {
 }
 impl OptionalWire for TsQualifiedNameLeft {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsQualifiedNameLeft {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsImportTypeQualifier {
     type Raw = u32;
@@ -1328,6 +1652,9 @@ impl Wire for TsImportTypeQualifier {
 impl OptionalWire for TsImportTypeQualifier {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsImportTypeQualifier {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypeQueryExprName {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1339,6 +1666,9 @@ impl Wire for TsTypeQueryExprName {
 }
 impl OptionalWire for TsTypeQueryExprName {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypeQueryExprName {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsLiteral {
     type Raw = u32;
@@ -1352,6 +1682,9 @@ impl Wire for TsLiteral {
 impl OptionalWire for TsLiteral {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsLiteral {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTupleElement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1363,6 +1696,9 @@ impl Wire for TsTupleElement {
 }
 impl OptionalWire for TsTupleElement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTupleElement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsTypeElement {
     type Raw = u32;
@@ -1376,6 +1712,9 @@ impl Wire for TsTypeElement {
 impl OptionalWire for TsTypeElement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsTypeElement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypePredicateName {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1387,6 +1726,9 @@ impl Wire for TsTypePredicateName {
 }
 impl OptionalWire for TsTypePredicateName {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypePredicateName {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsEnumMemberName {
     type Raw = u32;
@@ -1400,6 +1742,9 @@ impl Wire for TsEnumMemberName {
 impl OptionalWire for TsEnumMemberName {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsEnumMemberName {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsModuleName {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1411,6 +1756,9 @@ impl Wire for TsModuleName {
 }
 impl OptionalWire for TsModuleName {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsModuleName {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsModuleBody {
     type Raw = u32;
@@ -1424,6 +1772,9 @@ impl Wire for TsModuleBody {
 impl OptionalWire for TsModuleBody {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsModuleBody {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsModuleReference {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1435,6 +1786,9 @@ impl Wire for TsModuleReference {
 }
 impl OptionalWire for TsModuleReference {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsModuleReference {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsFunction {
     type Raw = u32;
@@ -1448,6 +1802,9 @@ impl Wire for TsFunction {
 impl OptionalWire for TsFunction {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsFunction {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsMethodDefinition {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1459,6 +1816,9 @@ impl Wire for TsMethodDefinition {
 }
 impl OptionalWire for TsMethodDefinition {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsMethodDefinition {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsTypeAnnotation {
     type Raw = u32;
@@ -1472,6 +1832,9 @@ impl Wire for TsTypeAnnotation {
 impl OptionalWire for TsTypeAnnotation {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsTypeAnnotation {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsAnyKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1483,6 +1846,9 @@ impl Wire for TsAnyKeyword {
 }
 impl OptionalWire for TsAnyKeyword {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsAnyKeyword {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsUnknownKeyword {
     type Raw = u32;
@@ -1496,6 +1862,9 @@ impl Wire for TsUnknownKeyword {
 impl OptionalWire for TsUnknownKeyword {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsUnknownKeyword {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsNeverKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1507,6 +1876,9 @@ impl Wire for TsNeverKeyword {
 }
 impl OptionalWire for TsNeverKeyword {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsNeverKeyword {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsVoidKeyword {
     type Raw = u32;
@@ -1520,6 +1892,9 @@ impl Wire for TsVoidKeyword {
 impl OptionalWire for TsVoidKeyword {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsVoidKeyword {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsNullKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1531,6 +1906,9 @@ impl Wire for TsNullKeyword {
 }
 impl OptionalWire for TsNullKeyword {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsNullKeyword {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsUndefinedKeyword {
     type Raw = u32;
@@ -1544,6 +1922,9 @@ impl Wire for TsUndefinedKeyword {
 impl OptionalWire for TsUndefinedKeyword {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsUndefinedKeyword {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsStringKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1555,6 +1936,9 @@ impl Wire for TsStringKeyword {
 }
 impl OptionalWire for TsStringKeyword {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsStringKeyword {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsNumberKeyword {
     type Raw = u32;
@@ -1568,6 +1952,9 @@ impl Wire for TsNumberKeyword {
 impl OptionalWire for TsNumberKeyword {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsNumberKeyword {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsBigIntKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1579,6 +1966,9 @@ impl Wire for TsBigIntKeyword {
 }
 impl OptionalWire for TsBigIntKeyword {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsBigIntKeyword {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsBooleanKeyword {
     type Raw = u32;
@@ -1592,6 +1982,9 @@ impl Wire for TsBooleanKeyword {
 impl OptionalWire for TsBooleanKeyword {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsBooleanKeyword {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsSymbolKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1603,6 +1996,9 @@ impl Wire for TsSymbolKeyword {
 }
 impl OptionalWire for TsSymbolKeyword {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsSymbolKeyword {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsObjectKeyword {
     type Raw = u32;
@@ -1616,6 +2012,9 @@ impl Wire for TsObjectKeyword {
 impl OptionalWire for TsObjectKeyword {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsObjectKeyword {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsIntrinsicKeyword {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1627,6 +2026,9 @@ impl Wire for TsIntrinsicKeyword {
 }
 impl OptionalWire for TsIntrinsicKeyword {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsIntrinsicKeyword {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsThisType {
     type Raw = u32;
@@ -1640,6 +2042,9 @@ impl Wire for TsThisType {
 impl OptionalWire for TsThisType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsThisType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypeReference {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1651,6 +2056,9 @@ impl Wire for TsTypeReference {
 }
 impl OptionalWire for TsTypeReference {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypeReference {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsQualifiedName {
     type Raw = u32;
@@ -1664,6 +2072,9 @@ impl Wire for TsQualifiedName {
 impl OptionalWire for TsQualifiedName {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsQualifiedName {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypeQuery {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1675,6 +2086,9 @@ impl Wire for TsTypeQuery {
 }
 impl OptionalWire for TsTypeQuery {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypeQuery {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsImportType {
     type Raw = u32;
@@ -1688,6 +2102,9 @@ impl Wire for TsImportType {
 impl OptionalWire for TsImportType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsImportType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypeParameter {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1699,6 +2116,9 @@ impl Wire for TsTypeParameter {
 }
 impl OptionalWire for TsTypeParameter {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypeParameter {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsTypeParameterDeclaration {
     type Raw = u32;
@@ -1712,6 +2132,9 @@ impl Wire for TsTypeParameterDeclaration {
 impl OptionalWire for TsTypeParameterDeclaration {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsTypeParameterDeclaration {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypeParameterInstantiation {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1723,6 +2146,9 @@ impl Wire for TsTypeParameterInstantiation {
 }
 impl OptionalWire for TsTypeParameterInstantiation {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypeParameterInstantiation {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsLiteralType {
     type Raw = u32;
@@ -1736,6 +2162,9 @@ impl Wire for TsLiteralType {
 impl OptionalWire for TsLiteralType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsLiteralType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTemplateLiteralType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1747,6 +2176,9 @@ impl Wire for TsTemplateLiteralType {
 }
 impl OptionalWire for TsTemplateLiteralType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTemplateLiteralType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsArrayType {
     type Raw = u32;
@@ -1760,6 +2192,9 @@ impl Wire for TsArrayType {
 impl OptionalWire for TsArrayType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsArrayType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsIndexedAccessType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1771,6 +2206,9 @@ impl Wire for TsIndexedAccessType {
 }
 impl OptionalWire for TsIndexedAccessType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsIndexedAccessType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsTupleType {
     type Raw = u32;
@@ -1784,6 +2222,9 @@ impl Wire for TsTupleType {
 impl OptionalWire for TsTupleType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsTupleType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsNamedTupleMember {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1795,6 +2236,9 @@ impl Wire for TsNamedTupleMember {
 }
 impl OptionalWire for TsNamedTupleMember {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsNamedTupleMember {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsOptionalType {
     type Raw = u32;
@@ -1808,6 +2252,9 @@ impl Wire for TsOptionalType {
 impl OptionalWire for TsOptionalType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsOptionalType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsRestType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1819,6 +2266,9 @@ impl Wire for TsRestType {
 }
 impl OptionalWire for TsRestType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsRestType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsJsDocNullableType {
     type Raw = u32;
@@ -1832,6 +2282,9 @@ impl Wire for TsJsDocNullableType {
 impl OptionalWire for TsJsDocNullableType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsJsDocNullableType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsJsDocNonNullableType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1843,6 +2296,9 @@ impl Wire for TsJsDocNonNullableType {
 }
 impl OptionalWire for TsJsDocNonNullableType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsJsDocNonNullableType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsJsDocUnknownType {
     type Raw = u32;
@@ -1856,6 +2312,9 @@ impl Wire for TsJsDocUnknownType {
 impl OptionalWire for TsJsDocUnknownType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsJsDocUnknownType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsUnionType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1867,6 +2326,9 @@ impl Wire for TsUnionType {
 }
 impl OptionalWire for TsUnionType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsUnionType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsIntersectionType {
     type Raw = u32;
@@ -1880,6 +2342,9 @@ impl Wire for TsIntersectionType {
 impl OptionalWire for TsIntersectionType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsIntersectionType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsConditionalType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1891,6 +2356,9 @@ impl Wire for TsConditionalType {
 }
 impl OptionalWire for TsConditionalType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsConditionalType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsInferType {
     type Raw = u32;
@@ -1904,6 +2372,9 @@ impl Wire for TsInferType {
 impl OptionalWire for TsInferType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsInferType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypeOperator {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1915,6 +2386,9 @@ impl Wire for TsTypeOperator {
 }
 impl OptionalWire for TsTypeOperator {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypeOperator {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsParenthesizedType {
     type Raw = u32;
@@ -1928,6 +2402,9 @@ impl Wire for TsParenthesizedType {
 impl OptionalWire for TsParenthesizedType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsParenthesizedType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsFunctionType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1939,6 +2416,9 @@ impl Wire for TsFunctionType {
 }
 impl OptionalWire for TsFunctionType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsFunctionType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsConstructorType {
     type Raw = u32;
@@ -1952,6 +2432,9 @@ impl Wire for TsConstructorType {
 impl OptionalWire for TsConstructorType {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsConstructorType {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypePredicate {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1963,6 +2446,9 @@ impl Wire for TsTypePredicate {
 }
 impl OptionalWire for TsTypePredicate {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypePredicate {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsTypeLiteral {
     type Raw = u32;
@@ -1976,6 +2462,9 @@ impl Wire for TsTypeLiteral {
 impl OptionalWire for TsTypeLiteral {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsTypeLiteral {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsMappedType {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -1987,6 +2476,9 @@ impl Wire for TsMappedType {
 }
 impl OptionalWire for TsMappedType {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsMappedType {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsPropertySignature {
     type Raw = u32;
@@ -2000,6 +2492,9 @@ impl Wire for TsPropertySignature {
 impl OptionalWire for TsPropertySignature {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsPropertySignature {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsMethodSignature {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2011,6 +2506,9 @@ impl Wire for TsMethodSignature {
 }
 impl OptionalWire for TsMethodSignature {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsMethodSignature {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsCallSignatureDeclaration {
     type Raw = u32;
@@ -2024,6 +2522,9 @@ impl Wire for TsCallSignatureDeclaration {
 impl OptionalWire for TsCallSignatureDeclaration {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsCallSignatureDeclaration {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsConstructSignatureDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2035,6 +2536,9 @@ impl Wire for TsConstructSignatureDeclaration {
 }
 impl OptionalWire for TsConstructSignatureDeclaration {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsConstructSignatureDeclaration {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsIndexSignature {
     type Raw = u32;
@@ -2048,6 +2552,9 @@ impl Wire for TsIndexSignature {
 impl OptionalWire for TsIndexSignature {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsIndexSignature {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsTypeAliasDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2059,6 +2566,9 @@ impl Wire for TsTypeAliasDeclaration {
 }
 impl OptionalWire for TsTypeAliasDeclaration {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsTypeAliasDeclaration {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsInterfaceDeclaration {
     type Raw = u32;
@@ -2072,6 +2582,9 @@ impl Wire for TsInterfaceDeclaration {
 impl OptionalWire for TsInterfaceDeclaration {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsInterfaceDeclaration {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsInterfaceBody {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2083,6 +2596,9 @@ impl Wire for TsInterfaceBody {
 }
 impl OptionalWire for TsInterfaceBody {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsInterfaceBody {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsInterfaceHeritage {
     type Raw = u32;
@@ -2096,6 +2612,9 @@ impl Wire for TsInterfaceHeritage {
 impl OptionalWire for TsInterfaceHeritage {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsInterfaceHeritage {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsClassImplements {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2107,6 +2626,9 @@ impl Wire for TsClassImplements {
 }
 impl OptionalWire for TsClassImplements {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsClassImplements {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsEnumDeclaration {
     type Raw = u32;
@@ -2120,6 +2642,9 @@ impl Wire for TsEnumDeclaration {
 impl OptionalWire for TsEnumDeclaration {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsEnumDeclaration {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsEnumBody {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2131,6 +2656,9 @@ impl Wire for TsEnumBody {
 }
 impl OptionalWire for TsEnumBody {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsEnumBody {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsEnumMember {
     type Raw = u32;
@@ -2144,6 +2672,9 @@ impl Wire for TsEnumMember {
 impl OptionalWire for TsEnumMember {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsEnumMember {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsModuleDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2155,6 +2686,9 @@ impl Wire for TsModuleDeclaration {
 }
 impl OptionalWire for TsModuleDeclaration {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsModuleDeclaration {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsModuleBlock {
     type Raw = u32;
@@ -2168,6 +2702,9 @@ impl Wire for TsModuleBlock {
 impl OptionalWire for TsModuleBlock {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsModuleBlock {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsGlobalDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2179,6 +2716,9 @@ impl Wire for TsGlobalDeclaration {
 }
 impl OptionalWire for TsGlobalDeclaration {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsGlobalDeclaration {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsParameterProperty {
     type Raw = u32;
@@ -2192,6 +2732,9 @@ impl Wire for TsParameterProperty {
 impl OptionalWire for TsParameterProperty {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsParameterProperty {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsThisParameter {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2203,6 +2746,9 @@ impl Wire for TsThisParameter {
 }
 impl OptionalWire for TsThisParameter {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsThisParameter {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsAsExpression {
     type Raw = u32;
@@ -2216,6 +2762,9 @@ impl Wire for TsAsExpression {
 impl OptionalWire for TsAsExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsAsExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsSatisfiesExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2227,6 +2776,9 @@ impl Wire for TsSatisfiesExpression {
 }
 impl OptionalWire for TsSatisfiesExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsSatisfiesExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsTypeAssertion {
     type Raw = u32;
@@ -2240,6 +2792,9 @@ impl Wire for TsTypeAssertion {
 impl OptionalWire for TsTypeAssertion {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsTypeAssertion {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsNonNullExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2251,6 +2806,9 @@ impl Wire for TsNonNullExpression {
 }
 impl OptionalWire for TsNonNullExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsNonNullExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsInstantiationExpression {
     type Raw = u32;
@@ -2264,6 +2822,9 @@ impl Wire for TsInstantiationExpression {
 impl OptionalWire for TsInstantiationExpression {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsInstantiationExpression {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsExportAssignment {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2275,6 +2836,9 @@ impl Wire for TsExportAssignment {
 }
 impl OptionalWire for TsExportAssignment {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsExportAssignment {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsNamespaceExportDeclaration {
     type Raw = u32;
@@ -2288,6 +2852,9 @@ impl Wire for TsNamespaceExportDeclaration {
 impl OptionalWire for TsNamespaceExportDeclaration {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsNamespaceExportDeclaration {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsImportEqualsDeclaration {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2299,6 +2866,9 @@ impl Wire for TsImportEqualsDeclaration {
 }
 impl OptionalWire for TsImportEqualsDeclaration {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsImportEqualsDeclaration {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for TsExternalModuleReference {
     type Raw = u32;
@@ -2312,6 +2882,9 @@ impl Wire for TsExternalModuleReference {
 impl OptionalWire for TsExternalModuleReference {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for TsExternalModuleReference {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for TsIndexSignatureParameter {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2323,6 +2896,9 @@ impl Wire for TsIndexSignatureParameter {
 }
 impl OptionalWire for TsIndexSignatureParameter {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for TsIndexSignatureParameter {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxElementName {
     type Raw = u32;
@@ -2336,6 +2912,9 @@ impl Wire for JsxElementName {
 impl OptionalWire for JsxElementName {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxElementName {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxMemberExpressionObject {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2347,6 +2926,9 @@ impl Wire for JsxMemberExpressionObject {
 }
 impl OptionalWire for JsxMemberExpressionObject {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxMemberExpressionObject {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxAttributeName {
     type Raw = u32;
@@ -2360,6 +2942,9 @@ impl Wire for JsxAttributeName {
 impl OptionalWire for JsxAttributeName {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxAttributeName {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxAttributeItem {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2371,6 +2956,9 @@ impl Wire for JsxAttributeItem {
 }
 impl OptionalWire for JsxAttributeItem {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxAttributeItem {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxAttributeValue {
     type Raw = u32;
@@ -2384,6 +2972,9 @@ impl Wire for JsxAttributeValue {
 impl OptionalWire for JsxAttributeValue {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxAttributeValue {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2395,6 +2986,9 @@ impl Wire for JsxExpression {
 }
 impl OptionalWire for JsxExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxChild {
     type Raw = u32;
@@ -2408,6 +3002,9 @@ impl Wire for JsxChild {
 impl OptionalWire for JsxChild {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxChild {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxElement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2419,6 +3016,9 @@ impl Wire for JsxElement {
 }
 impl OptionalWire for JsxElement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxElement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxOpeningElement {
     type Raw = u32;
@@ -2432,6 +3032,9 @@ impl Wire for JsxOpeningElement {
 impl OptionalWire for JsxOpeningElement {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxOpeningElement {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxClosingElement {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2443,6 +3046,9 @@ impl Wire for JsxClosingElement {
 }
 impl OptionalWire for JsxClosingElement {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxClosingElement {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxFragment {
     type Raw = u32;
@@ -2456,6 +3062,9 @@ impl Wire for JsxFragment {
 impl OptionalWire for JsxFragment {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxFragment {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxOpeningFragment {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2467,6 +3076,9 @@ impl Wire for JsxOpeningFragment {
 }
 impl OptionalWire for JsxOpeningFragment {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxOpeningFragment {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxClosingFragment {
     type Raw = u32;
@@ -2480,6 +3092,9 @@ impl Wire for JsxClosingFragment {
 impl OptionalWire for JsxClosingFragment {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxClosingFragment {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxIdentifier {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2491,6 +3106,9 @@ impl Wire for JsxIdentifier {
 }
 impl OptionalWire for JsxIdentifier {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxIdentifier {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxNamespacedName {
     type Raw = u32;
@@ -2504,6 +3122,9 @@ impl Wire for JsxNamespacedName {
 impl OptionalWire for JsxNamespacedName {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxNamespacedName {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxMemberExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2515,6 +3136,9 @@ impl Wire for JsxMemberExpression {
 }
 impl OptionalWire for JsxMemberExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxMemberExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxAttribute {
     type Raw = u32;
@@ -2528,6 +3152,9 @@ impl Wire for JsxAttribute {
 impl OptionalWire for JsxAttribute {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxAttribute {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxSpreadAttribute {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2539,6 +3166,9 @@ impl Wire for JsxSpreadAttribute {
 }
 impl OptionalWire for JsxSpreadAttribute {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxSpreadAttribute {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxExpressionContainer {
     type Raw = u32;
@@ -2552,6 +3182,9 @@ impl Wire for JsxExpressionContainer {
 impl OptionalWire for JsxExpressionContainer {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxExpressionContainer {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxEmptyExpression {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2563,6 +3196,9 @@ impl Wire for JsxEmptyExpression {
 }
 impl OptionalWire for JsxEmptyExpression {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxEmptyExpression {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for JsxText {
     type Raw = u32;
@@ -2576,6 +3212,9 @@ impl Wire for JsxText {
 impl OptionalWire for JsxText {
     const NONE: u32 = u32::MAX;
 }
+impl WireDefault for JsxText {
+    const DEFAULT: Option<u32> = None;
+}
 impl Wire for JsxSpreadChild {
     type Raw = u32;
     fn encode(self) -> u32 {
@@ -2587,6 +3226,9 @@ impl Wire for JsxSpreadChild {
 }
 impl OptionalWire for JsxSpreadChild {
     const NONE: u32 = u32::MAX;
+}
+impl WireDefault for JsxSpreadChild {
+    const DEFAULT: Option<u32> = None;
 }
 impl Wire for SubRange<Directive> {
     type Raw = u64;
@@ -2601,6 +3243,9 @@ impl Wire for SubRange<Directive> {
         }
     }
 }
+impl WireDefault for SubRange<Directive> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<Stmt> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2613,6 +3258,9 @@ impl Wire for SubRange<Stmt> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<Stmt> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<TemplateElement> {
     type Raw = u64;
@@ -2627,6 +3275,9 @@ impl Wire for SubRange<TemplateElement> {
         }
     }
 }
+impl WireDefault for SubRange<TemplateElement> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<Expr> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2639,6 +3290,9 @@ impl Wire for SubRange<Expr> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<Expr> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<Option<BindingPattern>> {
     type Raw = u64;
@@ -2653,6 +3307,9 @@ impl Wire for SubRange<Option<BindingPattern>> {
         }
     }
 }
+impl WireDefault for SubRange<Option<BindingPattern>> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<BindingProperty> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2665,6 +3322,9 @@ impl Wire for SubRange<BindingProperty> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<BindingProperty> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<VariableDeclarator> {
     type Raw = u64;
@@ -2679,6 +3339,9 @@ impl Wire for SubRange<VariableDeclarator> {
         }
     }
 }
+impl WireDefault for SubRange<VariableDeclarator> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<SwitchCase> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2691,6 +3354,9 @@ impl Wire for SubRange<SwitchCase> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<SwitchCase> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<Decorator> {
     type Raw = u64;
@@ -2705,6 +3371,9 @@ impl Wire for SubRange<Decorator> {
         }
     }
 }
+impl WireDefault for SubRange<Decorator> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<TsClassImplements> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2717,6 +3386,9 @@ impl Wire for SubRange<TsClassImplements> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<TsClassImplements> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<ClassElement> {
     type Raw = u64;
@@ -2731,6 +3403,9 @@ impl Wire for SubRange<ClassElement> {
         }
     }
 }
+impl WireDefault for SubRange<ClassElement> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<FormalParameterItem> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2743,6 +3418,9 @@ impl Wire for SubRange<FormalParameterItem> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<FormalParameterItem> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<Option<Argument>> {
     type Raw = u64;
@@ -2757,6 +3435,9 @@ impl Wire for SubRange<Option<Argument>> {
         }
     }
 }
+impl WireDefault for SubRange<Option<Argument>> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<ObjectPropertyKind> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2769,6 +3450,9 @@ impl Wire for SubRange<ObjectPropertyKind> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<ObjectPropertyKind> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<Argument> {
     type Raw = u64;
@@ -2783,6 +3467,9 @@ impl Wire for SubRange<Argument> {
         }
     }
 }
+impl WireDefault for SubRange<Argument> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<ImportDeclarationSpecifier> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2795,6 +3482,9 @@ impl Wire for SubRange<ImportDeclarationSpecifier> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<ImportDeclarationSpecifier> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<ImportAttribute> {
     type Raw = u64;
@@ -2809,6 +3499,9 @@ impl Wire for SubRange<ImportAttribute> {
         }
     }
 }
+impl WireDefault for SubRange<ImportAttribute> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<ExportSpecifier> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2821,6 +3514,9 @@ impl Wire for SubRange<ExportSpecifier> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<ExportSpecifier> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<TsTypeParameter> {
     type Raw = u64;
@@ -2835,6 +3531,9 @@ impl Wire for SubRange<TsTypeParameter> {
         }
     }
 }
+impl WireDefault for SubRange<TsTypeParameter> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<TsType> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2847,6 +3546,9 @@ impl Wire for SubRange<TsType> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<TsType> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<TsTupleElement> {
     type Raw = u64;
@@ -2861,6 +3563,9 @@ impl Wire for SubRange<TsTupleElement> {
         }
     }
 }
+impl WireDefault for SubRange<TsTupleElement> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<TsTypeElement> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2873,6 +3578,9 @@ impl Wire for SubRange<TsTypeElement> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<TsTypeElement> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<TsIndexSignatureParameter> {
     type Raw = u64;
@@ -2887,6 +3595,9 @@ impl Wire for SubRange<TsIndexSignatureParameter> {
         }
     }
 }
+impl WireDefault for SubRange<TsIndexSignatureParameter> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<TsInterfaceHeritage> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2899,6 +3610,9 @@ impl Wire for SubRange<TsInterfaceHeritage> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<TsInterfaceHeritage> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<TsEnumMember> {
     type Raw = u64;
@@ -2913,6 +3627,9 @@ impl Wire for SubRange<TsEnumMember> {
         }
     }
 }
+impl WireDefault for SubRange<TsEnumMember> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for SubRange<JsxChild> {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2925,6 +3642,9 @@ impl Wire for SubRange<JsxChild> {
             storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
     }
+}
+impl WireDefault for SubRange<JsxChild> {
+    const DEFAULT: Option<u64> = Some(0);
 }
 impl Wire for SubRange<JsxAttributeItem> {
     type Raw = u64;
@@ -2939,6 +3659,9 @@ impl Wire for SubRange<JsxAttributeItem> {
         }
     }
 }
+impl WireDefault for SubRange<JsxAttributeItem> {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for AstUtf8 {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2951,6 +3674,9 @@ impl Wire for AstUtf8 {
 impl OptionalWire for AstUtf8 {
     const NONE: u64 = u64::MAX;
 }
+impl WireDefault for AstUtf8 {
+    const DEFAULT: Option<u64> = Some(0);
+}
 impl Wire for AstWtf8 {
     type Raw = u64;
     fn encode(self) -> u64 {
@@ -2959,6 +3685,9 @@ impl Wire for AstWtf8 {
     fn decode(raw: u64) -> Self {
         unsafe { storage::wtf8_from_raw(raw) }
     }
+}
+impl WireDefault for AstWtf8 {
+    const DEFAULT: Option<u64> = Some(0);
 }
 wasm_node! {
     Program, program => ast_build_program; directives : SubRange < Directive >,

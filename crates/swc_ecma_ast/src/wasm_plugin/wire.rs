@@ -12,6 +12,70 @@ pub(super) trait OptionalWire: Wire {
     const NONE: Self::Raw;
 }
 
+/// Converts wire values to and from the 64-bit words used by the dynamic
+/// builder field buffer. Both sides share the same little-endian layout.
+#[allow(dead_code)]
+pub(super) trait WireWord: Wire {
+    fn to_word(raw: Self::Raw) -> u64 {
+        assert!(std::mem::size_of::<Self::Raw>() <= 8);
+        let mut word = 0u64;
+        // SAFETY: `word` is zero-initialized and large enough for every raw
+        // type; the raw value is initialized and `Copy`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                &raw as *const Self::Raw as *const u8,
+                &mut word as *mut u64 as *mut u8,
+                std::mem::size_of::<Self::Raw>(),
+            );
+        }
+        word
+    }
+
+    fn from_word(word: u64) -> Self::Raw {
+        assert!(std::mem::size_of::<Self::Raw>() <= 8);
+        let mut raw = std::mem::MaybeUninit::<Self::Raw>::uninit();
+        // SAFETY: The guest supplies a value encoded by `to_word`; the target
+        // is large enough for the raw type.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                &word as *const u64 as *const u8,
+                raw.as_mut_ptr() as *mut u8,
+                std::mem::size_of::<Self::Raw>(),
+            );
+            raw.assume_init()
+        }
+    }
+}
+
+impl<T: Wire> WireWord for T {}
+
+/// Default raw value used when a newer provider adds a trailing field and an
+/// older guest omits it. `None` marks a required field.
+#[allow(dead_code)]
+pub(super) trait WireDefault: Wire {
+    const DEFAULT: Option<Self::Raw>;
+}
+
+impl<T: OptionalWire> WireDefault for Option<T> {
+    const DEFAULT: Option<T::Raw> = Some(T::NONE);
+}
+
+impl WireDefault for bool {
+    const DEFAULT: Option<u32> = Some(0);
+}
+
+impl WireDefault for f64 {
+    const DEFAULT: Option<u64> = Some(0);
+}
+
+impl WireDefault for Span {
+    const DEFAULT: Option<u64> = Some(0);
+}
+
+impl WireDefault for Option<ImportPhase> {
+    const DEFAULT: Option<OptionalImportPhase> = Some(OptionalImportPhase::None);
+}
+
 impl<T: OptionalWire> Wire for Option<T> {
     type Raw = T::Raw;
 
@@ -78,6 +142,10 @@ macro_rules! wire_index {
         impl OptionalWire for $index {
             const NONE: u32 = u32::MAX;
         }
+
+        impl WireDefault for $index {
+            const DEFAULT: Option<u32> = Some(0);
+        }
     };
 }
 
@@ -126,6 +194,13 @@ macro_rules! wasm_enum {
                 fn decode(raw: Self) -> Self {
                     raw
                 }
+            }
+
+            // Scalar AST enums are `#[repr(u8)]`; a missing trailing field
+            // defaults to the first variant.
+            impl WireDefault for $ty {
+                const DEFAULT: Option<Self::Raw> =
+                    Some(unsafe { std::mem::transmute::<u8, Self>(0) });
             }
         )*
     };
