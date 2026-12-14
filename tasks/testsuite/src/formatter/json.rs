@@ -44,6 +44,7 @@ impl Results {
                 bracket_spacing: options.bracket_spacing,
                 preserve_object_breaks: options.object_wrap == ObjectWrap::Preserve,
                 trailing_commas: options.trailing_commas != TrailingCommas::None,
+                ..Default::default()
             },
         };
         self.tested += 1;

@@ -67,11 +67,19 @@ The plugin infers `swc-json` from `.json` and `swc-jsonc` from `.jsonc`.
 Both accept comments and trailing commas and support `bracketSpacing` and
 `objectWrap`. JSON omits trailing commas in the output. JSONC follows `trailingComma`.
 
+The plugin selects `swc-json-stringify` for `package.json`, `package-lock.json`,
+`composer.json`, and `.importmap` files. It accepts strict JSON and expands
+nonempty objects and arrays. Set `sortPackageJson: true` to sort fields,
+scripts and dependencies in `package.json` only. Sorting puts the `default`
+export condition last and can change the resolved entry point. It defaults
+to off.
+
 On a Prettier host with `printer.getRangeNodes`, `rangeStart` and `rangeEnd`
-select the smallest complete value covering the range. For native or Wasm,
+select the smallest complete value covering the range. JSON.stringify
+expands nonempty selections to the whole file. For native or Wasm,
 import `formatRange` from `@swc-next/formatter-prettier-plugin/json/native`
-and pass its result to `printRange` from `@swc-next/formatter`. Use
-`{ lang: "jsonc" }` to enable JSONC.
+and pass its result to `printRange` from `@swc-next/formatter`. Provide
+`filepath` for inference or set `lang` explicitly.
 
 ### Markdown
 

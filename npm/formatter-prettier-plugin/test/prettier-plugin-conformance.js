@@ -16,7 +16,7 @@ import {
 } from "../dist/binding.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
 import { toFormatterConfig } from "../src-js/javascript/options.js";
-import { documentBuffer } from "../src-js/result.js";
+import { formatJsonDoc, inferJsonParser } from "../src-js/json/format.js";
 
 const guestPlugins = [postcss, graphql, html, markdownGuest];
 
@@ -52,7 +52,9 @@ async function fixtureCases() {
       (entry) =>
         entry.isFile() &&
         entry.name !== "options.json" &&
-        /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts|jsonc?)$/u.test(entry.name),
+        /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts|jsonc?|importmap)$/u.test(
+          entry.name,
+        ),
     )
     .map((entry) => join(entry.parentPath, entry.name))
     .sort();
@@ -163,17 +165,13 @@ async function formatSwcWithSwcFormatter(
   const config = toFormatterConfig(normalized.options);
   const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
   if (jsonParser) {
-    const result = formatJsonDocBufferSync(
+    const buffer = formatJsonDoc(
+      { formatJsonDocBufferSync },
       normalized.source,
-      jsonParser === "jsonc",
-      config.bracketSpacing,
-      config.objectWrap === "preserve",
-      config.trailingCommas !== "none",
+      jsonParser,
+      { ...config, filepath },
     );
-    return (
-      bom +
-      printDocBufferSync(documentBuffer(result, normalized.source), config)
-    );
+    return bom + printDocBufferSync(buffer, config);
   }
   let buffer = formatJsDoc(
     formatJsDocBufferSync,
@@ -224,7 +222,7 @@ const printerComparison = {};
 const pluginComparison = {};
 for (const { relative, filepath, source, options } of await fixtureCases()) {
   const prettierConfig = prettierOptions(options);
-  const jsonParser = filepath.match(/\.(jsonc?)$/u)?.[1];
+  const jsonParser = inferJsonParser(filepath);
   const swcWithSwcFormatter = await format(() =>
     formatSwcWithSwcFormatter(source, filepath, prettierConfig, jsonParser),
   );

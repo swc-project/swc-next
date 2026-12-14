@@ -3,11 +3,19 @@ import { options as common } from "prettier/plugins/estree";
 import { decodeDoc } from "../decode.js";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { withLocation } from "../result.js";
-import { formatJsonDoc } from "./format.js";
+import { formatJsonDoc, stringifyFilenames } from "./format.js";
 
 const astFormat = "SWCFMT_JSON";
 
 export const languages = [
+  {
+    name: "JSON.stringify",
+    parsers: ["swc-json-stringify"],
+    aliases: ["json-stringify"],
+    extensions: [".importmap"],
+    filenames: stringifyFilenames,
+    vscodeLanguageIds: ["json"],
+  },
   {
     name: "JSON",
     parsers: ["swc-json"],
@@ -26,20 +34,28 @@ export const options = {
   bracketSpacing: common.bracketSpacing,
   objectWrap: common.objectWrap,
   trailingComma: common.trailingComma,
+  sortPackageJson: {
+    type: "boolean",
+    category: "JSON",
+    default: false,
+    description:
+      "Sort package.json fields, scripts, dependencies and export conditions.",
+  },
 };
 
-function parser(jsonc) {
+function parser(lang) {
   return {
     astFormat,
     locStart: () => 0,
     locEnd: (node) => node.source.length,
-    parse: (source) => ({ type: astFormat, source, jsonc }),
+    parse: (source) => ({ type: astFormat, source, lang }),
   };
 }
 
 export const parsers = {
-  "swc-json": parser(false),
-  "swc-jsonc": parser(true),
+  "swc-json": parser("json"),
+  "swc-jsonc": parser("jsonc"),
+  "swc-json-stringify": parser("json-stringify"),
 };
 
 export const printers = {
@@ -59,8 +75,11 @@ export const printers = {
         const buffer = formatJsonDoc(
           binding,
           source,
-          node.jsonc,
+          node.lang,
           {
+            // Embedded languages may receive a synthetic filename from the host.
+            filepath: options.parentParser ? undefined : options.filepath,
+            sortPackageJson: options.sortPackageJson,
             bracketSpacing: options.bracketSpacing,
             objectWrap: options.objectWrap,
             trailingCommas: options.trailingComma,
@@ -79,6 +98,7 @@ export const printers = {
     massageAstNode: () => true,
     print({ node }, options) {
       const requested = options[requestedRange];
+      if (node.lang === "json-stringify" && node.bounds) return node.doc;
       return requested
         ? printRange(
             requested.root.source,

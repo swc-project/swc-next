@@ -1943,12 +1943,21 @@ fn format_json(
     kind: swc_next_formatter::json::SourceKind,
     layout: PrintOptions,
 ) -> String {
-    use swc_next_formatter::json::{JsonDocumentProducer, format};
-
     let options = swc_next_formatter::json::FormatOptions {
         layout,
         ..Default::default()
     };
+    format_json_with_options(source, kind, options)
+}
+
+fn format_json_with_options(
+    source: &str,
+    kind: swc_next_formatter::json::SourceKind,
+    options: swc_next_formatter::json::FormatOptions,
+) -> String {
+    use swc_next_formatter::json::{JsonDocumentProducer, format};
+
+    let layout = options.layout;
     let output = format(source, kind, options).unwrap();
     assert_eq!(format(&output, kind, options).unwrap(), output);
     let producer = JsonDocumentProducer::new(kind);
@@ -1968,6 +1977,192 @@ fn format_json(
     let printed = session.decode(&bytes).unwrap().print(layout);
     assert_eq!(printed, output.trim_start_matches('\u{feff}'));
     output
+}
+
+#[test]
+fn json_source_kinds() {
+    use swc_next_formatter::json::SourceKind;
+
+    assert_eq!(
+        SourceKind::from_path("app/PACKAGE.json"),
+        Some(SourceKind::PackageJson)
+    );
+    assert_eq!(
+        SourceKind::from_path("package-lock.json"),
+        Some(SourceKind::JsonStringify)
+    );
+    assert_eq!(
+        SourceKind::from_path("composer.json"),
+        Some(SourceKind::JsonStringify)
+    );
+    assert_eq!(
+        SourceKind::from_path("app.importmap"),
+        Some(SourceKind::JsonStringify)
+    );
+    assert_eq!(
+        SourceKind::from_path("my-package.json"),
+        Some(SourceKind::Json)
+    );
+    assert_eq!(
+        SourceKind::from_path("package.jsonc"),
+        Some(SourceKind::Jsonc)
+    );
+    assert_eq!(SourceKind::from_path("package.json.bak"), None);
+}
+
+#[test]
+fn json_stringify() {
+    use swc_next_formatter::json::{SourceKind, format};
+    use swc_next_formatter_core::IndentStyle;
+
+    let kind = SourceKind::JsonStringify;
+    let layout = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        line_ending: LineEnding::CrLf,
+        ..Default::default()
+    };
+    let output = format_json("\u{feff}{\"x\":[-0,1.00e+02,{},[]]}", kind, layout);
+    assert_eq!(
+        output,
+        "\u{feff}{\r\n\t\"x\": [\r\n\t\t-0,\r\n\t\t1.00e+02,\r\n\t\t{},\r\n\t\t[]\r\n\t]\r\n}\r\n"
+    );
+
+    assert!(format("[1,]", kind, Default::default()).is_err());
+    assert!(
+        format(
+            "/* comment */ {}",
+            SourceKind::PackageJson,
+            Default::default()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn package_json_sorting() {
+    use swc_next_formatter::json::{FormatOptions, SourceKind, SyntaxOptions};
+
+    let package = SourceKind::PackageJson;
+    let options = FormatOptions {
+        syntax: SyntaxOptions {
+            sort_package_json: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let sorted = |source| format_json_with_options(source, package, options);
+    let source = r#"{"version":1,"name":"pkg"}"#;
+    let unsorted = "{\n  \"version\": 1,\n  \"name\": \"pkg\"\n}\n";
+    assert_eq!(
+        format_json_with_options(source, package, Default::default()),
+        unsorted
+    );
+    assert_eq!(
+        format_json_with_options(source, SourceKind::JsonStringify, options),
+        unsorted
+    );
+
+    for kind in [SourceKind::Json, SourceKind::Jsonc] {
+        let output = format_json_with_options(source, kind, options);
+        assert_eq!(output, "{ \"version\": 1, \"name\": \"pkg\" }\n");
+    }
+
+    let output = sorted(r#"{"dependencies":{"z":"2","a":"1"},"name":"pkg"}"#);
+    assert_eq!(
+        output,
+        "{\n  \"name\": \"pkg\",\n  \"dependencies\": {\n    \"a\": \"1\",\n    \"z\": \"2\"\n  }\n}\n"
+    );
+
+    let output =
+        sorted(r#"{"_a":1,"z":1.00,"name":"first","na\u006de":"last","a":9007199254740993}"#);
+    assert_eq!(
+        output,
+        "{\n  \"name\": \"first\",\n  \"na\\u006de\": \"last\",\n  \"a\": 9007199254740993,\n  \"z\": 1.00,\n  \"_a\": 1\n}\n"
+    );
+
+    let output = sorted(r#"{"\ud800":1,"\uD800":2}"#);
+    assert_eq!(output, "{\n  \"\\ud800\": 1,\n  \"\\uD800\": 2\n}\n");
+
+    let check = |source, expected| {
+        let output = sorted(source);
+        let expected =
+            swc_next_formatter::json::format(expected, package, Default::default()).unwrap();
+        assert_eq!(output, expected);
+    };
+
+    let source = r#"{"\ue000":1,"😀":2,"\ud83d\ude00":3}"#;
+    check(source, r#"{"😀":2,"\ud83d\ude00":3,"\ue000":1}"#);
+
+    let source = r#"{"files":["z","a","z"],"main":"./m","exports":"./x","type":"module"}"#;
+    check(
+        source,
+        r#"{"type":"module","exports":"./x","main":"./m","files":["z","a","z"]}"#,
+    );
+
+    let source = r#"{"engines":{},"dependencies":{},"allowScripts":{},"packageManager":"npm@11"}"#;
+    check(
+        source,
+        r#"{"allowScripts":{},"dependencies":{},"packageManager":"npm@11","engines":{}}"#,
+    );
+
+    let source =
+        r#"{"scripts":{"postbuild":"x","build-a":"y","build:js":"z","build":"b","prebuild":"p"}}"#;
+    check(
+        source,
+        r#"{"scripts":{"prebuild":"p","build":"b","postbuild":"x","build:js":"z","build-a":"y"}}"#,
+    );
+
+    let source = r#"{"scripts":{"z":"z","pretest":"p","te\u0073t":"a","test":"b"}}"#;
+    check(
+        source,
+        r#"{"scripts":{"pretest":"p","te\u0073t":"a","test":"b","z":"z"}}"#,
+    );
+
+    let source =
+        r#"{"scripts":{"b":"b","a":"a","all":"run-s *"},"devDependencies":{"npm-run-all":"*"}}"#;
+    check(source, source);
+
+    let source =
+        r#"{"scripts":{"b":"b","a":"a","all":"run-p *"},"devDependencies":{"npm-run-all":"*"}}"#;
+    check(
+        source,
+        r#"{"scripts":{"a":"a","all":"run-p *","b":"b"},"devDependencies":{"npm-run-all":"*"}}"#,
+    );
+
+    let source = r#"{"exports":{".":{"default":"d","node":"n","import":"i","def\u0061ult":"e"}}}"#;
+    check(
+        source,
+        r#"{"exports":{".":{"node":"n","import":"i","default":"d","def\u0061ult":"e"}}}"#,
+    );
+
+    let source = r##"{"imports":{"#x":{"default":"d","node":"n"}}}"##;
+    check(source, source);
+}
+
+#[test]
+fn json_stringify_ranges() {
+    use swc_next_formatter::json::{FormatOptions, SourceKind};
+
+    let source = r#"{"version":1,"name":"pkg"}"#;
+    let mut options = FormatOptions::default();
+    options.syntax.sort_package_json = true;
+    let edit = json_edit(source, "1", SourceKind::PackageJson, options).unwrap();
+    assert_eq!(edit.source_range, 0..source.len());
+    assert_eq!(
+        edit.replacement,
+        "{\n  \"name\": \"pkg\",\n  \"version\": 1\n}\n"
+    );
+
+    let edit = json_edit(source, "pkg", SourceKind::JsonStringify, options).unwrap();
+    assert_eq!(edit.source_range, 0..source.len());
+    assert_eq!(
+        edit.replacement,
+        "{\n  \"version\": 1,\n  \"name\": \"pkg\"\n}\n"
+    );
+    assert_eq!(
+        json_edit(source, "", SourceKind::PackageJson, options),
+        None
+    );
 }
 
 #[test]
@@ -2367,6 +2562,9 @@ fn markdown_json_fences() {
 
     let output = format("```json\n{\"a\":1,}\n```\n", options).unwrap();
     assert_eq!(output, "```json\n{ \"a\": 1 }\n```\n");
+
+    let output = format("```json-stringify\n[1,2]\n```\n", options).unwrap();
+    assert_eq!(output, "```json-stringify\n[\n  1,\n  2\n]\n```\n");
 
     let source = "```json\n{\"a\":}\n```\n";
     assert_eq!(format(source, options).unwrap(), source);

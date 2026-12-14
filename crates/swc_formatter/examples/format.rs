@@ -28,6 +28,10 @@ struct Args {
     #[arg(long, value_enum)]
     parser: Option<InputParser>,
 
+    /// Sort package.json fields, scripts, dependencies and export conditions.
+    #[arg(long)]
+    sort_package_json: bool,
+
     /// Report inputs that would change.
     #[arg(long, conflicts_with = "write")]
     check: bool,
@@ -48,6 +52,7 @@ enum InputParser {
     Dts,
     Json,
     Jsonc,
+    JsonStringify,
     #[value(alias = "md")]
     Markdown,
 }
@@ -60,17 +65,25 @@ enum InputFormat {
 
 impl InputFormat {
     fn resolve(path: Option<&Path>, parser: Option<InputParser>) -> Result<Self> {
+        let json_kind = path.and_then(json::SourceKind::from_path);
+        if let (None, Some(kind)) = (parser, json_kind) {
+            return Ok(Self::Json(kind));
+        }
         let filename = path
             .and_then(Path::file_name)
             .map(|filename| filename.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_default();
         let extension = Path::new(&filename).extension().and_then(OsStr::to_str);
         let lang = match (parser, extension) {
-            (Some(InputParser::Json), _) | (None, Some("json")) => {
-                return Ok(Self::Json(json::SourceKind::Json));
-            }
-            (Some(InputParser::Jsonc), _) | (None, Some("jsonc")) => {
+            (Some(InputParser::Json), _) => return Ok(Self::Json(json::SourceKind::Json)),
+            (Some(InputParser::Jsonc), _) => {
                 return Ok(Self::Json(json::SourceKind::Jsonc));
+            }
+            (Some(InputParser::JsonStringify), _) => {
+                return Ok(Self::Json(match json_kind {
+                    Some(json::SourceKind::PackageJson) => json::SourceKind::PackageJson,
+                    _ => json::SourceKind::JsonStringify,
+                }));
             }
             (Some(InputParser::Markdown), _)
             | (
@@ -95,12 +108,16 @@ impl InputFormat {
         }))
     }
 
-    fn format(self, source: &str) -> Result<String> {
+    fn format(self, source: &str, args: &Args) -> Result<String> {
         match self {
             Self::Ecma(options) => {
                 js::format(source, options, js::FormatOptions::prettier()).map_err(format_error)
             }
-            Self::Json(kind) => Ok(json::format(source, kind, Default::default())?),
+            Self::Json(kind) => {
+                let mut options = json::FormatOptions::default();
+                options.syntax.sort_package_json = args.sort_package_json;
+                Ok(json::format(source, kind, options)?)
+            }
             Self::Markdown => Ok(markdown::format(source, Default::default())?),
         }
     }
@@ -167,7 +184,7 @@ fn format_input(input: Input<'_>, args: &Args, stdout: &mut impl Write) -> Resul
         Input::File(path) => fs::read_to_string(path).context("read file")?,
         Input::Stdin(_) => io::read_to_string(io::stdin().lock()).context("read stdin")?,
     };
-    let output = format.format(&source)?;
+    let output = format.format(&source, args)?;
     if args.check {
         return Ok(source != output);
     }

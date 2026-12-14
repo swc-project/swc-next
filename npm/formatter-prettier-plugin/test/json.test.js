@@ -26,6 +26,68 @@ test("selects JSON and JSONC independently by path or parser", async () => {
   assert.equal(await format(source, { parser: "swc-jsonc" }), expectedJsonc);
 });
 
+test("selects JSON.stringify and limits sorting to package.json", async () => {
+  const source = '{"version":1,"name":"pkg"}';
+  const original = '{\n  "version": 1,\n  "name": "pkg"\n}\n';
+  const sorted = '{\n  "name": "pkg",\n  "version": 1\n}\n';
+  const filepath = "app/package.json";
+  const sortPackageJson = true;
+
+  assert.equal(await format(source, { filepath }), original);
+  assert.equal(await format(source, { filepath, sortPackageJson }), sorted);
+  assert.equal(
+    await format(source, { parser: "swc-json-stringify", sortPackageJson }),
+    original,
+  );
+  assert.equal(
+    await format(source, { filepath, parser: "swc-json", sortPackageJson }),
+    '{ "version": 1, "name": "pkg" }\n',
+  );
+  for (const path of ["package-lock.json", "composer.json", "app.importmap"]) {
+    assert.equal(
+      await format(source, { filepath: path, sortPackageJson }),
+      original,
+    );
+  }
+  for (const path of ["my-package.json", "package.jsonc"]) {
+    assert.equal(
+      await format(source, { filepath: path, sortPackageJson }),
+      '{ "version": 1, "name": "pkg" }\n',
+    );
+  }
+  await assert.rejects(format("[1,]", { filepath }), SyntaxError);
+});
+
+test("native JSON.stringify ranges use the manifest path and select the full source", () => {
+  const source = '{"version":1,"name":"pkg"}';
+  const range = { start: 2, end: 3 };
+  const options = { filepath: "dir\\package.json", sortPackageJson: true };
+  const selected = formatRange(source, range, options);
+  assert.deepEqual(printRange(source, selected), {
+    start: 0,
+    end: source.length,
+    replacement: '{\n  "name": "pkg",\n  "version": 1\n}\n',
+  });
+
+  const anonymous = formatRange(source, range, {
+    lang: "json-stringify",
+    sortPackageJson: true,
+  });
+  assert.equal(
+    printRange(source, anonymous).replacement,
+    '{\n  "version": 1,\n  "name": "pkg"\n}\n',
+  );
+  assert.equal(formatRange(source, { start: 1, end: 1 }, options), null);
+  assert.throws(
+    () => formatRange(source, range, { sortPackageJson: "true" }),
+    TypeError,
+  );
+  assert.throws(
+    () => formatRange(source, range, { lang: "package.json" }),
+    TypeError,
+  );
+});
+
 test("applies trailingComma only to JSONC output", async () => {
   const source = '{\n"key":1, // value\n}';
   const parser = "swc-jsonc";
@@ -76,6 +138,19 @@ test("formats JSONC Markdown fences with the registered plugin", async () => {
     parser: "swc-markdown",
   });
   assert.ok(result.includes('{ "key": 1 }'));
+});
+
+test("does not sort a Markdown fence named package.json", async () => {
+  const result = await prettier.format(
+    '~~~package.json\n{"z":1,"name":"a"}\n~~~\n',
+    {
+      plugins: [markdown, json],
+      filepath: "README.md",
+      parser: "swc-markdown",
+      sortPackageJson: true,
+    },
+  );
+  assert.ok(result.includes('{\n  "z": 1,\n  "name": "a"\n}'));
 });
 
 test("native ranges exchange UTF-16 bounds and JSONC options with the host", () => {
@@ -151,14 +226,32 @@ test("the JSON printer keeps the selection across Prettier's two parses", async 
 });
 
 const rangeHost = process.env.SWC_PRETTIER_RANGE_HOST;
+const skipRange =
+  !rangeHost &&
+  !builtinPrinters.estree.getRangeNodes &&
+  "requires Prettier's getRangeNodes hook";
+test(
+  "Prettier keeps the package.json path when expanding a selection",
+  { skip: skipRange },
+  async () => {
+    const host = rangeHost ? await import(rangeHost) : prettier;
+    const source = '{"version":1,"name":"pkg"}\r\n';
+    const result = await host.format(source, {
+      plugins: [json],
+      filepath: "package.json",
+      parser: "swc-json-stringify",
+      sortPackageJson: true,
+      endOfLine: "auto",
+      rangeStart: 1,
+      rangeEnd: 3,
+    });
+    assert.equal(result, '{\r\n  "name": "pkg",\r\n  "version": 1\r\n}\r\n');
+  },
+);
+
 test(
   "Prettier preserves JSONC comments, cursor and line endings around a range",
-  {
-    skip:
-      !rangeHost &&
-      !builtinPrinters.estree.getRangeNodes &&
-      "requires Prettier's getRangeNodes hook",
-  },
+  { skip: skipRange },
   async () => {
     const host = rangeHost ? await import(rangeHost) : prettier;
     const source =

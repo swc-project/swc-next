@@ -15,8 +15,8 @@ struct Frame {
     first: bool,
 }
 
-struct Output {
-    text: String,
+pub(super) struct Output {
+    pub text: String,
     // A flat group forces all descendants flat. Only the start of a group
     // and the numbers in a broken fill need an exact column.
     column: usize,
@@ -27,8 +27,33 @@ struct Output {
     style: IndentStyle,
 }
 
+fn line_ending(ending: LineEnding) -> &'static str {
+    match ending {
+        LineEnding::Lf => "\n",
+        LineEnding::CrLf => "\r\n",
+        LineEnding::Cr => "\r",
+    }
+}
+
 impl Output {
-    fn line(&mut self, depth: usize) {
+    pub fn new(capacity: usize, options: PrintOptions, position: Option<Position<'_>>) -> Self {
+        let eol = line_ending(options.line_ending);
+        let mut line = eol.to_owned();
+        if let Some(position) = position {
+            line.push_str(position.indent);
+        }
+        Self {
+            text: String::with_capacity(capacity),
+            column: position.map_or(0, |p| measure_text_width(p.prefix)),
+            base_indent: line.len() - eol.len(),
+            line_start: line.len(),
+            line,
+            indent: usize::from(options.indent_width.value()),
+            style: options.indent_style,
+        }
+    }
+
+    pub fn line(&mut self, depth: usize) {
         let columns = depth * self.indent;
         self.column = self.base_indent + columns;
         let (unit, count) = match self.style {
@@ -36,14 +61,23 @@ impl Output {
             IndentStyle::Tab => ('\t', depth),
         };
         let len = self.line_start + count;
-        if self.line.len() < len {
-            self.line
-                .extend(std::iter::repeat_n(unit, len - self.line.len()));
+        if self.line.len() >= len {
+            // The base prefix is always complete and all added indentation is ASCII.
+            self.text.push_str(self.line.get(..len).unwrap());
+        } else {
+            self.grow_line(unit, len);
         }
-        self.text.push_str(&self.line[..len]);
+    }
+
+    #[cold]
+    fn grow_line(&mut self, unit: char, len: usize) {
+        self.line
+            .extend(std::iter::repeat_n(unit, len - self.line.len()));
+        self.text.push_str(&self.line);
     }
 }
 
+#[inline(never)]
 pub(super) fn print(
     nodes: &[Node<'_>],
     source: &str,
@@ -52,25 +86,9 @@ pub(super) fn print(
     trailing: bool,
     position: Option<Position<'_>>,
 ) -> String {
-    let eol = match options.line_ending {
-        LineEnding::Lf => "\n",
-        LineEnding::CrLf => "\r\n",
-        LineEnding::Cr => "\r",
-    };
+    let eol = line_ending(options.line_ending);
     let limit = usize::from(options.line_width);
-    let mut line = eol.to_owned();
-    if let Some(position) = position {
-        line.push_str(position.indent);
-    }
-    let mut out = Output {
-        text: String::with_capacity(source.len()),
-        column: position.map_or(0, |p| measure_text_width(p.prefix)),
-        base_indent: line.len() - eol.len(),
-        line_start: line.len(),
-        line,
-        indent: usize::from(options.indent_width.value()),
-        style: options.indent_style,
-    };
+    let mut out = Output::new(source.len(), options, position);
     let mut stack = Vec::<Frame>::new();
     for (index, node) in nodes.iter().enumerate() {
         let mut flat = false;
