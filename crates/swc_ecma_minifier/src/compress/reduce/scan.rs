@@ -18,7 +18,6 @@ use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 use super::declarations::{
     CalleeCall, DECL_EMPTY, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
     DECL_TAG_MAYBE_FUNC_DECLARATOR, Declarations, Declarator, StatementListInfo, Write,
-    collect_callable,
 };
 use crate::{
     CompressOptions,
@@ -130,23 +129,6 @@ fn unwrap_parens(ast: &Ast<'_>, expr: Expr) -> Expr {
         skip_parentheses(ast, expr)
     } else {
         expr
-    }
-}
-
-#[inline]
-fn maybe_collect_callable(ast: &Ast<'_>, expr: Expr, out: &mut Vec<NodeId>) {
-    if matches!(
-        ast.node_kind(expr.node_id()),
-        NodeKind::Function
-            | NodeKind::ArrowFunctionExpression
-            | NodeKind::ParenthesizedExpression
-            | NodeKind::ConditionalExpression
-            | NodeKind::LogicalExpression
-            | NodeKind::SequenceExpression
-            | NodeKind::AssignmentExpression
-            | NodeKind::ChainExpression
-    ) {
-        collect_callable(ast, expr, out);
     }
 }
 
@@ -476,19 +458,11 @@ impl Scan<'_, '_> {
                 } else {
                     false
                 };
-                if assignment.operator(ast) == AssignmentOperator::Assign {
-                    if self.flag(SCAN_WRITES) {
-                        self.declarations
-                            .writes
-                            .push((ref_id, Write { assignment, unused }));
-                    }
-                    if self.flag(SCAN_INLINE) {
-                        maybe_collect_callable(
-                            ast,
-                            right,
-                            &mut self.declarations.inline_candidates,
-                        );
-                    }
+                if assignment.operator(ast) == AssignmentOperator::Assign && self.flag(SCAN_WRITES)
+                {
+                    self.declarations
+                        .writes
+                        .push((ref_id, Write { assignment, unused }));
                 }
             }
             NodeKindData::MemberExpression(member) => {
@@ -598,38 +572,25 @@ impl Scan<'_, '_> {
                     declarations.iife_calls.push(iife);
                 }
             }
-            NodeKind::SequenceExpression => {
-                if self.flag(SCAN_CALLEES) && !call.optional(ast) {
-                    let mut tail = callee;
-                    while let ExprData::SequenceExpression(seq) = ast.expr_data(tail) {
-                        let Some(last) = seq.expressions(ast).iter().next_back() else {
-                            break;
-                        };
-                        tail = unwrap_parens(ast, ast.get_node_in_sub_range(last));
-                    }
-                    let tail_id = tail.node_id();
-                    if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
-                        self.declarations
-                            .sequence_callee_calls
-                            .push(CalleeCall::new(
-                                tail_id,
-                                call,
-                                call.arguments(ast).len(),
-                                false,
-                            ));
-                    }
+            NodeKind::SequenceExpression if self.flag(SCAN_CALLEES) && !call.optional(ast) => {
+                let mut tail = callee;
+                while let ExprData::SequenceExpression(seq) = ast.expr_data(tail) {
+                    let Some(last) = seq.expressions(ast).iter().next_back() else {
+                        break;
+                    };
+                    tail = unwrap_parens(ast, ast.get_node_in_sub_range(last));
                 }
-                if self.flag(SCAN_INLINE) {
-                    collect_callable(ast, callee, &mut self.declarations.inline_candidates);
+                let tail_id = tail.node_id();
+                if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
+                    self.declarations
+                        .sequence_callee_calls
+                        .push(CalleeCall::new(
+                            tail_id,
+                            call,
+                            call.arguments(ast).len(),
+                            false,
+                        ));
                 }
-            }
-            NodeKind::ConditionalExpression
-            | NodeKind::LogicalExpression
-            | NodeKind::AssignmentExpression
-            | NodeKind::ChainExpression
-                if self.flag(SCAN_INLINE) =>
-            {
-                collect_callable(ast, callee, &mut self.declarations.inline_candidates);
             }
             _ => {}
         }
@@ -743,13 +704,6 @@ impl Scan<'_, '_> {
             NodeKindData::ReturnStatement(statement) => {
                 if let Some(argument) = statement.argument(ast) {
                     self.walk_expr_id(argument.node_id());
-                    if self.flag(SCAN_INLINE) {
-                        maybe_collect_callable(
-                            ast,
-                            argument,
-                            &mut self.declarations.inline_candidates,
-                        );
-                    }
                 }
                 JUMP_ALWAYS
             }
@@ -1362,11 +1316,6 @@ impl Scan<'_, '_> {
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
         self.record_parameters_end(arrow.node_id(), params_extent, expr_body.is_some());
-        if self.flag(SCAN_INLINE)
-            && let Some(expr) = expr_body
-        {
-            maybe_collect_callable(ast, expr, &mut self.declarations.inline_candidates);
-        }
         self.order.finish(arrow.node_id(), start);
     }
 

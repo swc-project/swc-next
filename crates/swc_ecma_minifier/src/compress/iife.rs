@@ -21,47 +21,29 @@ use swc_next_ecma_ast::{
     ClassElementData, Decl, DeclData, Decorator, Expr, ExprData, ForStatementInit,
     ForStatementInitData, ForStatementLeftData, FormalParameter, FormalParameterItem,
     FormalParameterItemData, FormalParameterKind, FormalParameterPattern,
-    FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType,
-    IdentifierReference, JsxAttributeItemData, JsxAttributeValueData, JsxChild, JsxChildData,
-    JsxElement, JsxExpression, JsxExpressionData, MetaProperty, NodeId, NodeKindData,
-    ObjectPattern, ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData,
-    ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
-    SubRange, Super, SymbolId, ThisExpression, UnaryOperator, VariableDeclaration, Visit,
-    VisitWith,
+    FormalParameterPatternData, FormalParameters, Function, FunctionBody, IdentifierReference,
+    JsxAttributeItemData, JsxAttributeValueData, JsxChild, JsxChildData, JsxElement,
+    JsxElementName, JsxElementNameData, JsxExpression, JsxExpressionData,
+    JsxMemberExpressionObjectData, MetaProperty, NodeId, ObjectPattern, ObjectPropertyKind,
+    ObjectPropertyKindData, PropertyKey, PropertyKeyData, SimpleAssignmentTarget,
+    SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange, Super, ThisExpression,
+    UnaryOperator, VariableDeclaration, VariableKind, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
 use super::{
     Compressor,
     booleans::{Flags, KEPT_MEMBER, NAMING_POSITION, REFERENCE_POSITION, TYPEOF_MEMBER},
-    reduce::{self, Declarations, Reduction, collect_callable},
+    reduce::{self, Declarations, Reduction},
     undefined,
     value::{Value, skip_parentheses},
 };
-use crate::{dynamic::DynamicScopes, id_set::IdSet};
+use crate::id_set::IdSet;
 
-/// The parameters whose reads an inlined call can replace, decided before
-/// the traversal.
+/// Precomputed state for `inline` that cannot be derived locally at a call
+/// site: kept IIFE initializers and reads blocked from moving out of their
+/// enclosing execution container.
 #[derive(Default)]
 pub(super) struct Inline {
-    /// The only read of each parameter that is read at most once and that
-    /// nothing writes, by binding node. `None` for an unused parameter.
-    reads: FxHashMap<NodeId, Option<Read>>,
-    /// The two reads of each parameter that is read twice and that nothing
-    /// writes, by binding node. A rewrite can remove one of them, as in
-    /// `a === null || a === void 0` to `a == null` and `a ? a : b` to
-    /// `a || b`, which leaves the other one, or both can be substituted when
-    /// the argument is stable or a small constant.
-    pairs: FxHashMap<NodeId, (Read, Read)>,
-    /// Three or more reads of a parameter that nothing writes, by binding
-    /// node, as a range of `many_reads`. Only allocated when a parameter has
-    /// more than two reads.
-    many: FxHashMap<NodeId, (u32, u32)>,
-    /// The reads that the ranges in `many` index, one list after another.
-    many_reads: Vec<Read>,
-    /// Lazily populated reverse index from each tracked parameter read node to
-    /// `(binding, nested)`, built on the first `record_cloned_read` call.
-    read_to_binding: Option<FxHashMap<NodeId, (NodeId, bool)>>,
     /// Calls that initialize a variable with the function that they return,
     /// as in `var a = (function () { return function () {}; })()`. The
     /// analysis does not see a function there, so `reduce_funcs` would move
@@ -78,73 +60,7 @@ pub(super) struct Inline {
     has_blocked: bool,
 }
 
-/// The read of a parameter.
-#[derive(Clone, Copy)]
-struct Read {
-    node: NodeId,
-    /// Whether the read is in a nested function that is inlined first; see
-    /// `runs_later`. If that function stays, it can declare a name that a
-    /// moved read would take, so only a constant moves there; see
-    /// `runs_later_in`.
-    nested: bool,
-}
-
 impl Inline {
-    /// Registers `cloned` as an additional read of the same parameter when a
-    /// rewrite duplicates `original`.
-    pub(super) fn record_cloned_read(&mut self, original: NodeId, cloned: NodeId) {
-        if self.reads.is_empty() && self.pairs.is_empty() && self.many.is_empty() {
-            return;
-        }
-        let reverse = self.read_to_binding.get_or_insert_with(|| {
-            let mut map = FxHashMap::with_capacity_and_hasher(
-                self.reads.len() + self.pairs.len() * 2 + self.many_reads.len(),
-                Default::default(),
-            );
-            for (&binding, &read) in &self.reads {
-                if let Some(read) = read {
-                    map.insert(read.node, (binding, read.nested));
-                }
-            }
-            for (&binding, &(r1, r2)) in &self.pairs {
-                map.insert(r1.node, (binding, r1.nested));
-                map.insert(r2.node, (binding, r2.nested));
-            }
-            for (&binding, &(start, end)) in &self.many {
-                for &read in &self.many_reads[start as usize..end as usize] {
-                    map.insert(read.node, (binding, read.nested));
-                }
-            }
-            map
-        });
-        let Some(&(binding, nested)) = reverse.get(&original) else {
-            return;
-        };
-        reverse.insert(cloned, (binding, nested));
-        let added = Read {
-            node: cloned,
-            nested,
-        };
-        if let Some(Some(orig)) = self.reads.remove(&binding) {
-            self.pairs.insert(binding, (orig, added));
-        } else if let Some((r1, r2)) = self.pairs.remove(&binding) {
-            let start = self.many_reads.len() as u32;
-            self.many_reads.extend([r1, r2, added]);
-            self.many
-                .insert(binding, (start, self.many_reads.len() as u32));
-        } else if let Some(range) = self.many.get_mut(&binding) {
-            let (start, end) = (range.0 as usize, range.1 as usize);
-            // Only the last range can grow in place; move any other
-            // range to the end of the list first.
-            if end != self.many_reads.len() {
-                range.0 = self.many_reads.len() as u32;
-                self.many_reads.extend_from_within(start..end);
-            }
-            self.many_reads.push(added);
-            range.1 = self.many_reads.len() as u32;
-        }
-    }
-
     /// Propagates blocked-read status when a rewrite clones `original` into
     /// `cloned`.
     pub(super) fn record_cloned_blocked(&mut self, original: NodeId, cloned: NodeId) {
@@ -156,17 +72,11 @@ impl Inline {
         }
     }
 
-    /// Finds the parameters of function expressions and arrow functions,
-    /// and of the function declarations that `reduce_funcs` can move.
-    pub(super) fn build(
-        ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
-        dynamic: &DynamicScopes,
-        not_read_only: &IdSet<SymbolId>,
-        declarations: &Declarations,
-        reduction: &Reduction,
-        unused: &IdSet<NodeId>,
-    ) -> Self {
+    /// Collects kept function-returning IIFE initializers and blocked reads
+    /// before the traversal. Parameter reads are resolved lazily in
+    /// `Compressor::inline_call` only for calls whose compressed body actually
+    /// collapses to an inlineable form.
+    pub(super) fn build(ast: &Ast<'_>, declarations: &Declarations, reduction: &Reduction) -> Self {
         let mut inline = Self::default();
         let moved_nested = reduction.moved.nested_uses();
         let blocked_len = reduction.nested_collapse_reads.len() + moved_nested.len();
@@ -188,7 +98,6 @@ impl Inline {
         inline.has_blocked = !inline.blocked.is_empty();
         // Functions that are called where they are written and only return
         // a value, which are inlined before the calls around them.
-        let mut transparent = TransparentCache::default();
         for &call in &declarations.iife_inits {
             let callee = skip_parentheses(ast, call.callee(ast));
             if let Some(value) = quick_returned_value(ast, callee)
@@ -201,746 +110,7 @@ impl Inline {
                 inline.kept.insert(call.node_id());
             }
         }
-        let mut candidates = Vec::with_capacity(
-            declarations.iife_calls.len()
-                + declarations.inline_candidates.len()
-                + reduction.moved.uses_len()
-                + reduction.collapse_functions.len(),
-        );
-        for iife in &declarations.iife_calls {
-            candidates.push(iife.function);
-            if !iife.call.optional(ast) {
-                transparent.insert_iife(iife.function);
-            }
-        }
-        candidates.extend_from_slice(&declarations.inline_candidates);
-        candidates.extend_from_slice(&reduction.collapse_functions);
-        reduction.moved.for_each_moved_expr(|expr| {
-            collect_callable(ast, expr, &mut candidates);
-        });
-        if candidates.is_empty() {
-            return inline;
-        }
-        // Sort by NodeId so deduplication avoids an IdSet and all AST/semantic
-        // lookups run in sequential memory order (moved.uses is a hash map).
-        candidates.sort_unstable();
-        candidates.dedup();
-        let has_dynamic = !dynamic.is_empty();
-        if candidates.len() > 64 {
-            let est = candidates.len() / 2;
-            inline.reads.reserve(est);
-            inline.pairs.reserve(est / 2);
-            inline.many.reserve(est / 2);
-            inline.many_reads.reserve(est * 4);
-        }
-        for node in candidates {
-            let (params, body_to_check) = match ast.kind_data(node) {
-                NodeKindData::Function(function) => {
-                    if function.generator(ast)
-                        || function.r#async(ast)
-                        || reduction.moved.is_recursive(node)
-                        || function.function_type(ast) == FunctionType::FunctionDeclaration
-                            && !reduction.moved.is_moved_declaration(node)
-                    {
-                        continue;
-                    }
-                    (function.params(ast), Some(function.body(ast)))
-                }
-                NodeKindData::ArrowFunctionExpression(arrow) => {
-                    if arrow.r#async(ast) {
-                        continue;
-                    }
-                    let body = match ast.arrow_function_body_data(arrow.body(ast)) {
-                        ArrowFunctionBodyData::FunctionBody(body) => Some(body),
-                        ArrowFunctionBodyData::Expr(_) => None,
-                    };
-                    (arrow.params(ast), body)
-                }
-                _ => continue,
-            };
-            let items = params.items(ast);
-            if items.is_empty()
-                || params.kind(ast) == FormalParameterKind::UniqueFormalParameters
-                || params.rest(ast).is_some()
-            {
-                continue;
-            }
-            if let Some(body) = body_to_check
-                && !may_inline_body(ast, body, reduction, unused)
-            {
-                continue;
-            }
-            let Some(scope_id) = semantic.scope_of(node) else {
-                continue;
-            };
-            let scope = semantic.scope(scope_id);
-            if scope.kind != ScopeKind::Function || (has_dynamic && dynamic.is_visible(scope_id)) {
-                continue;
-            }
-            let body_scope = scope.function_body;
-            for id in items.iter() {
-                let item = ast.get_node_in_sub_range(id);
-                let Some(result) = parameter_read(
-                    ast,
-                    semantic,
-                    not_read_only,
-                    reduction,
-                    &declarations.deleted,
-                    &mut transparent,
-                    item,
-                    scope_id,
-                    body_scope,
-                    &mut inline.many_reads,
-                ) else {
-                    continue;
-                };
-                match result {
-                    (binding, Reads::One(read)) => {
-                        inline.reads.insert(binding, read);
-                    }
-                    (binding, Reads::Pair(first, second)) => {
-                        inline.pairs.insert(binding, (first, second));
-                    }
-                    (binding, Reads::Many(start, end)) => {
-                        inline.many.insert(binding, (start, end));
-                    }
-                }
-            }
-        }
         inline
-    }
-}
-
-/// Lazily evaluates `inlinable_body` for non-optional IIFE callees only when a
-/// parameter read of an enclosing function actually occurs inside that IIFE.
-#[derive(Default)]
-struct TransparentCache {
-    has_iifes: bool,
-    iifes: IdSet<NodeId>,
-    checked: IdSet<NodeId>,
-    yes: IdSet<NodeId>,
-}
-
-impl TransparentCache {
-    #[inline]
-    fn insert_iife(&mut self, node: NodeId) {
-        self.has_iifes = true;
-        self.iifes.insert(node);
-    }
-
-    #[inline]
-    fn is_transparent(&mut self, ast: &Ast<'_>, node: NodeId) -> bool {
-        if !self.has_iifes || !self.iifes.contains(node) {
-            return false;
-        }
-        if !self.checked.insert(node) {
-            return self.yes.contains(node);
-        }
-        let callee = match ast.kind_data(node) {
-            NodeKindData::Function(f) => Expr::Function(f),
-            NodeKindData::ArrowFunctionExpression(a) => Expr::ArrowFunctionExpression(a),
-            _ => return false,
-        };
-        if inlinable_body(ast, callee).is_some() {
-            self.yes.insert(node);
-            true
-        } else {
-            false
-        }
-    }
-}
-
-/// The reads of a parameter.
-enum Reads {
-    /// The only read, or `None` for an unused parameter.
-    One(Option<Read>),
-    /// Two reads, in source order.
-    Pair(Read, Read),
-    /// Three or more reads, in source order, as a range of the list that
-    /// `parameter_read` appends them to.
-    Many(u32, u32),
-}
-
-/// The surviving reads of a parameter after traversal rewrites.
-enum SurvivingReads {
-    None,
-    One(Read),
-    Pair([Read; 2]),
-    Many(Vec<Read>),
-}
-
-impl SurvivingReads {
-    fn as_slice(&self) -> &[Read] {
-        match self {
-            Self::None => &[],
-            Self::One(read) => std::slice::from_ref(read),
-            Self::Pair(pair) => pair,
-            Self::Many(reads) => reads,
-        }
-    }
-}
-
-/// The binding of a parameter that is read outside nested functions and
-/// classes, is never written, and is never the operand of `delete`, with its
-/// live reads.
-///
-/// The caller already verified `!dynamic.is_visible(function)`; because
-/// `DynamicScopes::visible` is upward-closed, no parameter declaration inside
-/// `function` can be visible to dynamic lookup either.
-#[expect(clippy::too_many_arguments)]
-fn parameter_read(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    not_read_only: &IdSet<SymbolId>,
-    reduction: &Reduction,
-    deleted: &IdSet<NodeId>,
-    transparent: &mut TransparentCache,
-    item: FormalParameterItem,
-    function: ScopeId,
-    body_scope: Option<ScopeId>,
-    many_reads: &mut Vec<Read>,
-) -> Option<(NodeId, Reads)> {
-    let FormalParameterItemData::FormalParameter(parameter) = ast.formal_parameter_item_data(item)
-    else {
-        return None;
-    };
-    if parameter.initializer(ast).is_some() {
-        return None;
-    }
-    let FormalParameterPatternData::BindingIdentifier(binding) =
-        ast.formal_parameter_pattern_data(parameter.pattern(ast))
-    else {
-        return None;
-    };
-    let symbol = semantic.symbol_of(binding.node_id())?;
-    // Every use must be a read, also in code that the traversal removes,
-    // where a write would still run until then.
-    if not_read_only.contains(symbol) {
-        return None;
-    }
-    // A value in place of `__proto__` in `{ __proto__ }` sets the prototype.
-    let sym_name = semantic.symbol(symbol).name;
-    if sym_name.len() == 9 && ast.get_wtf8(sym_name).as_bytes() == b"__proto__" {
-        return None;
-    }
-    if semantic.declarations(symbol).len() != 1 {
-        return None;
-    }
-    let mut last_scope = function;
-    let mut last_nested = false;
-    let mut read = |(id, is_aliased): (_, bool)| {
-        let reference = semantic.reference(id);
-        if !reference.flags.is_read_only()
-            || (!is_aliased && reference.resolution() != NameResolution::Resolved(symbol))
-            || deleted.contains(reference.node)
-        {
-            return None;
-        }
-        let nested = if reference.scope == last_scope {
-            last_nested
-        } else {
-            let nested = read_nesting(
-                ast,
-                semantic,
-                transparent,
-                reference.scope,
-                function,
-                body_scope,
-            )?;
-            last_scope = reference.scope;
-            last_nested = nested;
-            nested
-        };
-        Some(Read {
-            node: reference.node,
-            nested,
-        })
-    };
-    let reads = if reduction.alias_targets.contains(symbol) {
-        let mut uses = reduction.post_alias_live_uses(semantic, symbol);
-        match (uses.next(), uses.next(), uses.next()) {
-            (None, _, _) => Reads::One(None),
-            (Some(first), None, _) => Reads::One(Some(read(first)?)),
-            (Some(first), Some(second), None) => Reads::Pair(read(first)?, read(second)?),
-            (Some(first), Some(second), Some(third)) => {
-                let start = many_reads.len();
-                for item in [first, second, third].into_iter().chain(uses) {
-                    let Some(read) = read(item) else {
-                        many_reads.truncate(start);
-                        return None;
-                    };
-                    many_reads.push(read);
-                }
-                Reads::Many(start as u32, many_reads.len() as u32)
-            }
-        }
-    } else {
-        let live_count = reduction.live_use_count(semantic, symbol);
-        if live_count == 0 {
-            return Some((binding.node_id(), Reads::One(None)));
-        }
-        let uses_slice = semantic.uses(symbol);
-        if live_count == uses_slice.len() {
-            match uses_slice {
-                [] => Reads::One(None),
-                &[first] => Reads::One(Some(read((first, false))?)),
-                &[first, second] => Reads::Pair(read((first, false))?, read((second, false))?),
-                many => {
-                    let start = many_reads.len();
-                    many_reads.reserve(many.len());
-                    for &id in many {
-                        let Some(read) = read((id, false)) else {
-                            many_reads.truncate(start);
-                            return None;
-                        };
-                        many_reads.push(read);
-                    }
-                    Reads::Many(start as u32, many_reads.len() as u32)
-                }
-            }
-        } else {
-            let mut uses = reduction.live_uses(semantic, symbol);
-            match (uses.next(), uses.next(), uses.next()) {
-                (None, _, _) => Reads::One(None),
-                (Some(first), None, _) => Reads::One(Some(read((first, false))?)),
-                (Some(first), Some(second), None) => {
-                    Reads::Pair(read((first, false))?, read((second, false))?)
-                }
-                (Some(first), Some(second), Some(third)) => {
-                    let start = many_reads.len();
-                    many_reads.reserve(live_count);
-                    for id in [first, second, third].into_iter().chain(uses) {
-                        let Some(read) = read((id, false)) else {
-                            many_reads.truncate(start);
-                            return None;
-                        };
-                        many_reads.push(read);
-                    }
-                    Reads::Many(start as u32, many_reads.len() as u32)
-                }
-            }
-        }
-    };
-    Some((binding.node_id(), reads))
-}
-
-/// Checks whether `scope` runs synchronously inside `function` (at most inside
-/// functions in `transparent`, which are inlined first). Returns `None` if it
-/// is in a class, class static block, or non-transparent nested function;
-/// otherwise returns `Some(nested)`, where `nested` tells whether it crossed a
-/// transparent function.
-#[inline]
-fn read_nesting(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    transparent: &mut TransparentCache,
-    scope: ScopeId,
-    function: ScopeId,
-    body_scope: Option<ScopeId>,
-) -> Option<bool> {
-    if scope == function || body_scope == Some(scope) {
-        return Some(false);
-    }
-    let mut nested = false;
-    let mut ancestor = Some(scope);
-    while let Some(id) = ancestor {
-        if id == function {
-            return Some(nested);
-        }
-        let scope = semantic.scope(id);
-        match scope.kind {
-            ScopeKind::StaticBlock | ScopeKind::Class => return None,
-            ScopeKind::Function => {
-                if !transparent.is_transparent(ast, scope.node) {
-                    return None;
-                }
-                nested = true;
-            }
-            _ => {}
-        }
-        ancestor = scope.parent;
-    }
-    None
-}
-
-/// Whether `var_decl` has a declarator guaranteed to survive compression when
-/// reached unconditionally at the top level of a function body.
-fn var_decl_is_kept(
-    ast: &Ast<'_>,
-    var_decl: VariableDeclaration,
-    reduction: &Reduction,
-    unused: &IdSet<NodeId>,
-) -> bool {
-    for slot in var_decl.declarators(ast).iter() {
-        let declarator = ast.get_node_in_sub_range(slot);
-        let BindingPatternData::BindingIdentifier(binding) =
-            ast.binding_pattern_data(declarator.id(ast))
-        else {
-            // Destructuring declarators are never removed or collapsed when
-            // reached unconditionally.
-            return true;
-        };
-        let id = binding.node_id();
-        if !reduction.removed.contains(id)
-            && !reduction.extracted.contains(id)
-            && !reduction.moved.is_moved_declarator(id)
-            && !reduction.constant_bindings.contains(id)
-            && !unused.contains(id)
-            && !reduction.collapse_reads.contains_key(&id)
-            && !reduction.collapse_pairs.contains_key(&id)
-            && !reduction.single_writes.has_declarator(declarator.node_id())
-        {
-            return true;
-        }
-    }
-    false
-}
-
-/// Whether `decl` is guaranteed to remain as a declaration statement after
-/// compression when reached unconditionally before any control-flow statement,
-/// preventing an enclosing function body from collapsing to a single `return`,
-/// expression, or empty statement.
-fn declaration_is_kept(
-    ast: &Ast<'_>,
-    decl: Decl,
-    reduction: &Reduction,
-    unused: &IdSet<NodeId>,
-) -> bool {
-    match ast.decl_data(decl) {
-        DeclData::Function(function) => function.id(ast).is_some_and(|binding| {
-            let id = binding.node_id();
-            !reduction.moved.is_moved_declaration(function.node_id())
-                && !reduction.functions.contains(id)
-                && !reduction.removed.contains(id)
-                && !reduction.extracted.contains(id)
-                && !unused.contains(id)
-        }),
-        DeclData::Class(class) => class.id(ast).is_some_and(|binding| {
-            let id = binding.node_id();
-            !reduction.moved.is_moved_declaration(class.node_id())
-                && !reduction.classes.contains(id)
-                && !reduction.removed.contains(id)
-                && !reduction.extracted.contains(id)
-                && !unused.contains(id)
-        }),
-        DeclData::VariableDeclaration(var_decl) => {
-            var_decl_is_kept(ast, var_decl, reduction, unused)
-        }
-        _ => false,
-    }
-}
-
-/// Whether `body` could compress into a single `return <expr>;`, a single
-/// expression statement, or an empty body.
-fn may_inline_body(
-    ast: &Ast<'_>,
-    body: FunctionBody,
-    reduction: &Reduction,
-    unused: &IdSet<NodeId>,
-) -> bool {
-    if !body.directives(ast).is_empty() {
-        return false;
-    }
-    let statements = body.body(ast);
-    match statements.len() {
-        0 => true,
-        1 => {
-            let stmt = statements.get_node(ast, 0).unwrap();
-            match ast.stmt_data(stmt) {
-                StmtData::ReturnStatement(_)
-                | StmtData::ExpressionStatement(_)
-                | StmtData::EmptyStatement(_)
-                | StmtData::BreakStatement(_) => true,
-                StmtData::Declaration(decl) => {
-                    reduction.unreachable.contains(stmt.node_id())
-                        || !declaration_is_kept(ast, decl, reduction, unused)
-                }
-                StmtData::TryStatement(_)
-                | StmtData::ThrowStatement(_)
-                | StmtData::WithStatement(_)
-                | StmtData::LabeledStatement(_)
-                | StmtData::ForInStatement(_)
-                | StmtData::ForOfStatement(_) => false,
-                _ => {
-                    block_may_return_only_value(ast, statements)
-                        || block_may_collapse_to_void(ast, statements)
-                }
-            }
-        }
-        _ => block_may_inline(ast, statements, reduction, unused),
-    }
-}
-
-/// Single-pass check combining `block_may_return_only_value` and
-/// `block_may_collapse_to_void`, while also rejecting bodies that start with a
-/// kept unconditional declaration before any control-flow statement.
-fn block_may_inline(
-    ast: &Ast<'_>,
-    statements: SubRange<Stmt>,
-    reduction: &Reduction,
-    unused: &IdSet<NodeId>,
-) -> bool {
-    let mut unconditional = true;
-    let mut may_void = true;
-    let mut iter = statements.iter();
-    while let Some(id) = iter.next() {
-        let stmt = ast.get_node_in_sub_range(id);
-        match ast.stmt_data(stmt) {
-            StmtData::Declaration(decl) => {
-                if unconditional
-                    && !reduction.unreachable.contains(stmt.node_id())
-                    && declaration_is_kept(ast, decl, reduction, unused)
-                {
-                    return false;
-                }
-            }
-            StmtData::ExpressionStatement(_) | StmtData::EmptyStatement(_) => {}
-            StmtData::ReturnStatement(ret) => {
-                if ret.argument(ast).is_some() {
-                    return true;
-                }
-                return may_void
-                    && iter.all(|rest_id| {
-                        stmt_may_collapse_to_void_in_block(ast, ast.get_node_in_sub_range(rest_id))
-                    });
-            }
-            StmtData::BreakStatement(_) => {
-                unconditional = false;
-            }
-            StmtData::BlockStatement(block) => {
-                unconditional = false;
-                let inner = block.body(ast);
-                if block_may_return_only_value(ast, inner) {
-                    return true;
-                }
-                if may_void && !block_may_collapse_to_void(ast, inner) {
-                    may_void = false;
-                }
-            }
-            StmtData::IfStatement(if_stmt) => {
-                unconditional = false;
-                let cons = if_stmt.consequent(ast);
-                let alt = if_stmt.alternate(ast);
-                if contains_return_value(ast, cons)
-                    || alt.is_some_and(|alt| contains_return_value(ast, alt))
-                {
-                    return true;
-                }
-                if may_void
-                    && (!stmt_may_collapse_to_void(ast, cons)
-                        || alt.is_some_and(|alt| !stmt_may_collapse_to_void(ast, alt)))
-                {
-                    may_void = false;
-                }
-            }
-            StmtData::DoWhileStatement(s) => {
-                unconditional = false;
-                if contains_return_value(ast, s.body(ast)) {
-                    return true;
-                }
-                may_void = false;
-            }
-            StmtData::ForStatement(s) => {
-                unconditional = false;
-                if contains_return_value(ast, s.body(ast)) {
-                    return true;
-                }
-                may_void = false;
-            }
-            StmtData::WhileStatement(s) => {
-                unconditional = false;
-                if contains_return_value(ast, s.body(ast)) {
-                    return true;
-                }
-                may_void = false;
-            }
-            StmtData::SwitchStatement(sw) => {
-                unconditional = false;
-                if sw.cases(ast).iter().any(|case_id| {
-                    block_may_return_only_value(
-                        ast,
-                        ast.get_node_in_sub_range(case_id).consequent(ast),
-                    )
-                }) {
-                    return true;
-                }
-                if may_void
-                    && sw.cases(ast).iter().any(|case_id| {
-                        !block_may_collapse_to_void(
-                            ast,
-                            ast.get_node_in_sub_range(case_id).consequent(ast),
-                        )
-                    })
-                {
-                    may_void = false;
-                }
-            }
-            StmtData::TryStatement(_)
-            | StmtData::ThrowStatement(_)
-            | StmtData::WithStatement(_)
-            | StmtData::LabeledStatement(_)
-            | StmtData::ForInStatement(_)
-            | StmtData::ForOfStatement(_) => return false,
-            _ => {
-                unconditional = false;
-                may_void = false;
-            }
-        }
-    }
-    may_void
-}
-
-fn stmt_may_collapse_to_void_in_block(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::BlockStatement(block) => block_may_collapse_to_void(ast, block.body(ast)),
-        StmtData::IfStatement(if_stmt) => {
-            stmt_may_collapse_to_void(ast, if_stmt.consequent(ast))
-                && if_stmt
-                    .alternate(ast)
-                    .is_none_or(|alt| stmt_may_collapse_to_void(ast, alt))
-        }
-        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().all(|id| {
-            block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
-        }),
-        StmtData::ExpressionStatement(_)
-        | StmtData::EmptyStatement(_)
-        | StmtData::ReturnStatement(_)
-        | StmtData::BreakStatement(_)
-        | StmtData::Declaration(_) => true,
-        _ => false,
-    }
-}
-
-fn block_may_collapse_to_void(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
-    for id in statements.iter() {
-        match ast.stmt_data(ast.get_node_in_sub_range(id)) {
-            StmtData::BlockStatement(block) => {
-                if !block_may_collapse_to_void(ast, block.body(ast)) {
-                    return false;
-                }
-            }
-            StmtData::IfStatement(if_stmt) => {
-                if !stmt_may_collapse_to_void(ast, if_stmt.consequent(ast))
-                    || if_stmt
-                        .alternate(ast)
-                        .is_some_and(|alt| !stmt_may_collapse_to_void(ast, alt))
-                {
-                    return false;
-                }
-            }
-            StmtData::SwitchStatement(sw) => {
-                if sw.cases(ast).iter().any(|id| {
-                    !block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
-                }) {
-                    return false;
-                }
-            }
-            StmtData::ExpressionStatement(_)
-            | StmtData::EmptyStatement(_)
-            | StmtData::ReturnStatement(_)
-            | StmtData::BreakStatement(_)
-            | StmtData::Declaration(_) => {}
-            _ => return false,
-        }
-    }
-    true
-}
-
-fn stmt_may_collapse_to_void(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::BlockStatement(block) => block_may_collapse_to_void(ast, block.body(ast)),
-        StmtData::IfStatement(if_stmt) => {
-            stmt_may_collapse_to_void(ast, if_stmt.consequent(ast))
-                && if_stmt
-                    .alternate(ast)
-                    .is_none_or(|alt| stmt_may_collapse_to_void(ast, alt))
-        }
-        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().all(|id| {
-            block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
-        }),
-        StmtData::ExpressionStatement(_)
-        | StmtData::EmptyStatement(_)
-        | StmtData::ReturnStatement(_)
-        | StmtData::BreakStatement(_) => true,
-        _ => false,
-    }
-}
-
-fn block_may_return_only_value(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
-    for id in statements.iter() {
-        match ast.stmt_data(ast.get_node_in_sub_range(id)) {
-            StmtData::ReturnStatement(ret) => return ret.argument(ast).is_some(),
-            StmtData::BlockStatement(block) => {
-                if block_may_return_only_value(ast, block.body(ast)) {
-                    return true;
-                }
-            }
-            StmtData::IfStatement(if_stmt) => {
-                if contains_return_value(ast, if_stmt.consequent(ast))
-                    || if_stmt
-                        .alternate(ast)
-                        .is_some_and(|alt| contains_return_value(ast, alt))
-                {
-                    return true;
-                }
-            }
-            StmtData::DoWhileStatement(stmt) => {
-                if contains_return_value(ast, stmt.body(ast)) {
-                    return true;
-                }
-            }
-            StmtData::ForStatement(stmt) => {
-                if contains_return_value(ast, stmt.body(ast)) {
-                    return true;
-                }
-            }
-            StmtData::WhileStatement(stmt) => {
-                if contains_return_value(ast, stmt.body(ast)) {
-                    return true;
-                }
-            }
-            StmtData::SwitchStatement(sw) => {
-                if sw.cases(ast).iter().any(|id| {
-                    block_may_return_only_value(ast, ast.get_node_in_sub_range(id).consequent(ast))
-                }) {
-                    return true;
-                }
-            }
-            StmtData::TryStatement(_)
-            | StmtData::ThrowStatement(_)
-            | StmtData::WithStatement(_)
-            | StmtData::LabeledStatement(_)
-            | StmtData::ForInStatement(_)
-            | StmtData::ForOfStatement(_) => return false,
-            _ => {}
-        }
-    }
-    false
-}
-
-fn contains_return_value(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::ReturnStatement(ret) => ret.argument(ast).is_some(),
-        StmtData::BlockStatement(block) => block
-            .body(ast)
-            .iter()
-            .any(|id| contains_return_value(ast, ast.get_node_in_sub_range(id))),
-        StmtData::IfStatement(if_stmt) => {
-            contains_return_value(ast, if_stmt.consequent(ast))
-                || if_stmt
-                    .alternate(ast)
-                    .is_some_and(|alt| contains_return_value(ast, alt))
-        }
-        StmtData::DoWhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
-        StmtData::ForStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
-        StmtData::WhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
-        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().any(|id| {
-            ast.get_node_in_sub_range(id)
-                .consequent(ast)
-                .iter()
-                .any(|stmt_id| contains_return_value(ast, ast.get_node_in_sub_range(stmt_id)))
-        }),
-        _ => false,
     }
 }
 
@@ -1160,7 +330,10 @@ impl Compressor {
         }
         let callee = skip_parentheses(ast, call.callee(ast));
         let (params, body, is_arrow) = quick_inlinable_body(ast, callee)?;
-        if params.rest(ast).is_some() || self.candidates.inline.kept.contains(call.node_id()) {
+        if params.rest(ast).is_some()
+            || params.kind(ast) == FormalParameterKind::UniqueFormalParameters
+            || self.candidates.inline.kept.contains(call.node_id())
+        {
             return None;
         }
         let is_void_or_unused = unused || !matches!(body, InlinedBody::Value(_));
@@ -1170,7 +343,138 @@ impl Compressor {
             return None;
         }
         let items = params.items(ast);
+        let param_count = items.len();
+        if param_count > 128 {
+            return None;
+        }
         let arguments = call.arguments(ast);
+        let arg_count = arguments.len();
+        let value_expr = match body {
+            InlinedBody::Value(expr) | InlinedBody::VoidExpr(expr) => Some(expr),
+            InlinedBody::Empty => None,
+        };
+
+        // Extra arguments without a matching parameter are dropped; reject
+        // immediately if any is spread or non-constant.
+        for index in param_count..arg_count {
+            match ast.argument_data(arguments.get_node(ast, index).unwrap()) {
+                ArgumentData::Expr(arg) if is_constant(ast, arg) => {}
+                _ => return None,
+            }
+        }
+
+        // Validate parameters and arguments in O(1) before walking the body:
+        // every parameter must be a unique simple binding identifier (not
+        // `__proto__`/`await`/`yield`), and every supplied argument must be
+        // movable (or constant when the body is empty).
+        let mut param_names_inline = [""; 8];
+        let mut param_args_inline = [None; 8];
+        let mut param_const_inline = [false; 8];
+        let mut param_names_heap: Vec<&str> = Vec::new();
+        let mut param_args_heap: Vec<Option<Expr>> = Vec::new();
+        let mut param_const_heap: Vec<bool> = Vec::new();
+        let use_heap_params = param_count > 8;
+        if use_heap_params {
+            param_names_heap.reserve(param_count);
+            param_args_heap.reserve(param_count);
+            param_const_heap.reserve(param_count);
+        }
+        let mut has_param_decorators = false;
+        for index in 0..param_count {
+            let argument = match arguments
+                .get_node(ast, index)
+                .map(|id| ast.argument_data(id))
+            {
+                Some(ArgumentData::Expr(argument)) => {
+                    let is_const = is_constant(ast, argument);
+                    if value_expr.is_none() {
+                        if !is_const {
+                            return None;
+                        }
+                    } else if !is_const && !self.is_movable_argument(ast, argument) {
+                        return None;
+                    }
+                    Some((argument, is_const))
+                }
+                Some(ArgumentData::SpreadElement(_)) => return None,
+                None => None,
+            };
+            let item = items.get_node(ast, index).unwrap();
+            let FormalParameterItemData::FormalParameter(parameter) =
+                ast.formal_parameter_item_data(item)
+            else {
+                return None;
+            };
+            if parameter.initializer(ast).is_some() {
+                return None;
+            }
+            if !parameter.decorators(ast).is_empty() {
+                has_param_decorators = true;
+            }
+            let FormalParameterPatternData::BindingIdentifier(binding) =
+                ast.formal_parameter_pattern_data(parameter.pattern(ast))
+            else {
+                return None;
+            };
+            let name = ast.get_utf8(binding.name(ast));
+            let len = name.len();
+            if (len == 9 && name == "__proto__") || (len == 5 && matches!(name, "await" | "yield"))
+            {
+                return None;
+            }
+            let prev_names: &[&str] = if use_heap_params {
+                &param_names_heap
+            } else {
+                &param_names_inline[..index]
+            };
+            if prev_names.contains(&name) {
+                return None;
+            }
+            let (arg_expr, arg_const) = match argument {
+                Some((expr, is_const)) => (Some(expr), is_const),
+                None => (None, true),
+            };
+            if use_heap_params {
+                param_names_heap.push(name);
+                param_args_heap.push(arg_expr);
+                param_const_heap.push(arg_const);
+            } else {
+                param_names_inline[index] = name;
+                param_args_inline[index] = arg_expr;
+                param_const_inline[index] = arg_const;
+            }
+        }
+        let param_names: &[&str] = if use_heap_params {
+            &param_names_heap
+        } else {
+            &param_names_inline[..param_count]
+        };
+        let param_args: &[Option<Expr>] = if use_heap_params {
+            &param_args_heap
+        } else {
+            &param_args_inline[..param_count]
+        };
+        let param_const: &[bool] = if use_heap_params {
+            &param_const_heap
+        } else {
+            &param_const_inline[..param_count]
+        };
+
+        if !ast.comments().is_empty() && super::inline::noinline(ast, ast.span(call.node_id())) {
+            return None;
+        }
+        if is_void_or_unused
+            && super::effects::pure_arguments(ast, Expr::CallExpression(call)).is_some()
+        {
+            return None;
+        }
+        if has_param_decorators && has_disallowed_inline_body(ast, callee, params, None) {
+            return None;
+        }
+        let Some(value) = value_expr else {
+            return Some(undefined(ast, ast.span(call.node_id())));
+        };
+
         let arrow_like = is_arrow || (self.options.arrows && self.options.target >= 2015);
         let wrapper_savings: isize = match body {
             InlinedBody::Value(_) => {
@@ -1190,162 +494,152 @@ impl Compressor {
                 }
             }
         };
-        let value_expr = match body {
-            InlinedBody::Value(expr) | InlinedBody::VoidExpr(expr) => Some(expr),
-            InlinedBody::Empty => None,
+
+        // Single fused pass over `value`: checks function context, direct
+        // `eval`, `await`/`yield`, `with`, blocked reads, and collects all
+        // unshadowed parameter reads while rejecting writes, `delete`, and
+        // non-transparent nested references.
+        let active_mask: u128 = if param_count == 128 {
+            u128::MAX
+        } else {
+            (1u128 << param_count) - 1
         };
-        let mut extra_cost: isize = 0;
-        let mut planned: Vec<(SurvivingReads, Option<Expr>)> = Vec::new();
-        let mut has_nested_non_const = false;
-        let mut total_replacements: usize = 0;
-        for index in 0..items.len().max(arguments.len()) {
-            let argument = match arguments
-                .get_node(ast, index)
-                .map(|id| ast.argument_data(id))
-            {
-                Some(ArgumentData::Expr(argument)) => Some(argument),
-                Some(ArgumentData::SpreadElement(_)) => return None,
-                None => None,
+        let mut read_counts_inline = [0u32; 8];
+        let mut read_counts_heap: Vec<u32> = if use_heap_params {
+            vec![0; param_count]
+        } else {
+            Vec::new()
+        };
+        let mut reads_inline = [(0u8, NodeId::from_raw(0)); 8];
+        let mut reads_inline_len = 0usize;
+        let mut reads_heap: Vec<(u8, NodeId)> = Vec::new();
+        let (has_nested_read, saw_blocked_droppable, saw_blocked_typeof) = {
+            let read_counts: &mut [u32] = if use_heap_params {
+                &mut read_counts_heap
+            } else {
+                &mut read_counts_inline[..param_count]
             };
-            let Some(item) = items.get_node(ast, index) else {
-                // An argument without a parameter is dropped.
-                if argument.is_some_and(|argument| !is_constant(ast, argument)) {
-                    return None;
-                }
-                continue;
+            let check_blocked = self.candidates.inline.has_blocked;
+            let mut analyzer = AnalyzeInline {
+                ast,
+                own_context: !is_arrow,
+                param_names,
+                param_const,
+                active: active_mask,
+                nest_mode: NestMode::Top,
+                read_counts,
+                reads_inline: &mut reads_inline,
+                reads_inline_len: &mut reads_inline_len,
+                reads_heap: &mut reads_heap,
+                has_nested_read: false,
+                check_blocked,
+                blocked: &self.candidates.inline.blocked,
+                containers: &self.candidates.inline.blocked_containers,
+                pure_calls: &self.candidates.pure_calls,
+                nesting: &self.nesting,
+                inner_nesting: Vec::new(),
+                discarded: check_blocked && unused && matches!(body, InlinedBody::Value(_)),
+                in_droppable: check_blocked && (unused || !matches!(body, InlinedBody::Value(_))),
+                in_typeof: false,
+                saw_blocked_droppable: false,
+                saw_blocked_typeof: false,
+                aborted: false,
             };
-            let (binding, reads) = self.parameter_reads(ast, item)?;
-            let slice = reads.as_slice();
-            if value_expr.is_none() && !slice.is_empty() {
+            value.visit_with(&mut analyzer);
+            if analyzer.aborted {
                 return None;
             }
-            match (argument, slice) {
-                (None, []) => {}
-                (Some(argument), []) => {
-                    if !is_constant(ast, argument) {
+            (
+                analyzer.has_nested_read,
+                analyzer.saw_blocked_droppable,
+                analyzer.saw_blocked_typeof,
+            )
+        };
+
+        let read_counts: &[u32] = if use_heap_params {
+            &read_counts_heap
+        } else {
+            &read_counts_inline[..param_count]
+        };
+        let mut extra_cost: isize = 0;
+        let mut has_constant_arg = false;
+        let mut total_replacements: usize = 0;
+        for index in 0..param_count {
+            let count = read_counts[index];
+            match (param_args[index], count) {
+                (None, 0) => {}
+                (Some(_), 0) => {
+                    if !param_const[index] {
                         return None;
                     }
                 }
-                (None, [_]) => {
+                (None, 1) => {
                     total_replacements += 1;
-                    planned.push((reads, None));
+                    has_constant_arg = true;
                 }
-                (Some(argument), &[read]) => {
-                    let _ = value_expr?;
-                    if !self.is_movable_argument(ast, argument) {
-                        return None;
-                    }
-                    if read.nested && !is_constant(ast, argument) {
-                        has_nested_non_const = true;
-                    }
+                (Some(_), 1) => {
                     total_replacements += 1;
-                    planned.push((reads, Some(argument)));
+                    if param_const[index] {
+                        has_constant_arg = true;
+                    }
                 }
                 (None, many) => {
-                    let count = many.len() as isize;
-                    let param_len = ast.get_utf8(binding.name(ast)).len() as isize;
+                    let c = many as isize;
+                    let param_len = param_names[index].len() as isize;
                     let arg_cost = "void 0".len() as isize;
-                    extra_cost += count * arg_cost - (count * param_len + param_len);
-                    total_replacements += many.len();
-                    planned.push((reads, None));
+                    extra_cost += c * arg_cost - (c * param_len + param_len);
+                    total_replacements += many as usize;
+                    has_constant_arg = true;
                 }
                 (Some(argument), many) => {
-                    let _ = value_expr?;
-                    if !self.is_movable_argument(ast, argument) {
-                        return None;
-                    }
                     let arg_cost = movable_cost(ast, argument, self.options.booleans)? as isize;
-                    let count = many.len() as isize;
-                    let param_len = ast.get_utf8(binding.name(ast)).len() as isize;
-                    extra_cost += count * arg_cost - (count * param_len + param_len + arg_cost);
-                    if !has_nested_non_const
-                        && !is_constant(ast, argument)
-                        && many.iter().any(|read| read.nested)
-                    {
-                        has_nested_non_const = true;
+                    let c = many as isize;
+                    let param_len = param_names[index].len() as isize;
+                    extra_cost += c * arg_cost - (c * param_len + param_len + arg_cost);
+                    total_replacements += many as usize;
+                    if param_const[index] {
+                        has_constant_arg = true;
                     }
-                    total_replacements += many.len();
-                    planned.push((reads, Some(argument)));
                 }
             }
         }
         if extra_cost > wrapper_savings {
             return None;
         }
-        if super::inline::noinline(ast, ast.span(call.node_id())) {
+        let has_substitution = total_replacements > 0;
+        if (saw_blocked_droppable && has_constant_arg) || (saw_blocked_typeof && has_substitution) {
             return None;
         }
-        if is_void_or_unused
-            && super::effects::pure_arguments(ast, Expr::CallExpression(call)).is_some()
-        {
-            return None;
-        }
-        if has_nested_non_const && let Some(value) = value_expr {
-            for (reads, argument) in &planned {
-                if let Some(argument) = *argument
-                    && !is_constant(ast, argument)
-                    && reads
-                        .as_slice()
-                        .iter()
-                        .any(|&read| read.nested && runs_later_in(ast, value, read))
-                {
-                    return None;
-                }
-            }
-        }
-        // Check function context, direct `eval`, and `await`/`yield` in one
-        // walk only after all cheap eligibility checks pass.
-        if has_disallowed_inline_body(ast, callee, params, value_expr) {
-            return None;
-        }
-        let Some(value) = value_expr else {
-            return Some(undefined(ast, ast.span(call.node_id())));
-        };
-        // A value that moves out of its function must not give
-        // `collapse_vars` or `reduce_funcs` a read that only a second pass
-        // would take, nor fold away or drop a blocked read.
-        if self.candidates.inline.has_blocked {
-            let has_substitution = !planned.is_empty();
-            let has_constant_arg = planned
-                .iter()
-                .any(|(_, arg)| arg.is_none_or(|expr| is_constant(ast, expr)));
-            let mut finder = Blocked {
-                ast,
-                blocked: &self.candidates.inline.blocked,
-                containers: &self.candidates.inline.blocked_containers,
-                pure_calls: &self.candidates.pure_calls,
-                nesting: &self.nesting,
-                inner_nesting: Vec::new(),
-                has_constant_arg,
-                has_substitution,
-                discarded: unused && matches!(body, InlinedBody::Value(_)),
-                in_droppable: unused || !matches!(body, InlinedBody::Value(_)),
-                in_typeof: false,
-                found: false,
-            };
-            value.visit_with(&mut finder);
-            if finder.found {
-                return None;
-            }
-        }
-        let substituted = if planned.is_empty() {
+        let substituted = if total_replacements == 0 {
             value
         } else {
-            let mut replacements =
-                FxHashMap::with_capacity_and_hasher(total_replacements, Default::default());
-            for (reads, argument) in planned {
-                for (index, &read) in reads.as_slice().iter().enumerate() {
-                    let expr = match argument {
-                        None => undefined(ast, ast.span(read.node)),
-                        Some(argument) if index == 0 => argument,
-                        Some(argument) => self.clone_movable(ast, argument, ast.span(read.node)),
-                    };
-                    replacements.insert(read.node, expr);
-                }
+            let mut replacements = Replacements::with_capacity(total_replacements);
+            let mut used_first_mask = 0u128;
+            let reads_slice: &[(u8, NodeId)] = if reads_heap.is_empty() {
+                &reads_inline[..reads_inline_len]
+            } else {
+                &reads_heap
+            };
+            for &(param_idx, read_node) in reads_slice {
+                let idx = param_idx as usize;
+                let expr = match param_args[idx] {
+                    None => undefined(ast, ast.span(read_node)),
+                    Some(argument) => {
+                        let bit = 1u128 << idx;
+                        if used_first_mask & bit == 0 {
+                            used_first_mask |= bit;
+                            argument
+                        } else {
+                            self.clone_movable(ast, argument, ast.span(read_node))
+                        }
+                    }
+                };
+                replacements.insert(read_node, expr);
             }
             let mut substitute = Substitute {
                 compressor: self,
                 replacements,
+                has_nested: has_nested_read,
             };
             match substitute.walk_expr(ast, value, 0) {
                 Subst::Replaced(new) => new,
@@ -1374,59 +668,6 @@ impl Compressor {
         }
     }
 
-    /// The surviving reads of a parameter after traversal rewrites, along with
-    /// its binding identifier. Returns `None` when the parameter does not
-    /// qualify; see `Inline`.
-    fn parameter_reads(
-        &self,
-        ast: &Ast<'_>,
-        item: FormalParameterItem,
-    ) -> Option<(BindingIdentifier, SurvivingReads)> {
-        let FormalParameterItemData::FormalParameter(parameter) =
-            ast.formal_parameter_item_data(item)
-        else {
-            return None;
-        };
-        let FormalParameterPatternData::BindingIdentifier(binding) =
-            ast.formal_parameter_pattern_data(parameter.pattern(ast))
-        else {
-            return None;
-        };
-        let inline = &self.candidates.inline;
-        if let Some(&read) = inline.reads.get(&binding.node_id()) {
-            let reads = match read {
-                None => SurvivingReads::None,
-                Some(read) => SurvivingReads::One(read),
-            };
-            return Some((binding, reads));
-        }
-        if let Some(&(first, second)) = inline.pairs.get(&binding.node_id()) {
-            let removed = self.removed_reads.borrow();
-            let reads = match (removed.contains(first.node), removed.contains(second.node)) {
-                (true, true) => SurvivingReads::None,
-                (true, false) => SurvivingReads::One(second),
-                (false, true) => SurvivingReads::One(first),
-                (false, false) => SurvivingReads::Pair([first, second]),
-            };
-            return Some((binding, reads));
-        }
-        let &(start, end) = inline.many.get(&binding.node_id())?;
-        let list = &inline.many_reads[start as usize..end as usize];
-        let removed = self.removed_reads.borrow();
-        let kept: Vec<Read> = list
-            .iter()
-            .copied()
-            .filter(|read| !removed.contains(read.node))
-            .collect();
-        let reads = match kept.as_slice() {
-            [] => SurvivingReads::None,
-            &[one] => SurvivingReads::One(one),
-            &[first, second] => SurvivingReads::Pair([first, second]),
-            _ => SurvivingReads::Many(kept),
-        };
-        Some((binding, reads))
-    }
-
     /// Clones a movable argument (`IdentifierReference` or primitive constant)
     /// into a fresh AST node for the 2nd..Nth substitution sites, preserving
     /// mangled names and analysis flags.
@@ -1438,7 +679,6 @@ impl Compressor {
                 let orig_id = id.node_id();
                 let new_id = cloned.node_id();
                 self.candidates.collapse.invalidate_read(orig_id);
-                self.candidates.inline.record_cloned_read(orig_id, new_id);
                 self.candidates
                     .inline
                     .record_cloned_blocked(orig_id, new_id);
@@ -1535,56 +775,6 @@ fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
             _ => false,
         },
         _ => false,
-    }
-}
-
-/// Whether `read` is still in a function or a class in `value`. A nested
-/// function that was inlined before has moved its code out.
-fn runs_later_in(ast: &Ast<'_>, value: Expr, read: Read) -> bool {
-    let mut finder = Nested {
-        ast,
-        read: read.node,
-        nested: true,
-    };
-    value.visit_with(&mut finder);
-    finder.nested
-}
-
-/// Finds whether a read is in a function or a class, or is missing.
-struct Nested<'a, 'b> {
-    ast: &'b Ast<'a>,
-    read: NodeId,
-    nested: bool,
-}
-
-impl<'a> Visit<'a> for Nested<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_expr(&mut self, node: Expr) {
-        if self.nested {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_function(&mut self, _node: Function) {}
-
-    #[inline]
-    fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
-
-    #[inline]
-    fn visit_class(&mut self, _node: Class) {}
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if node.node_id() == self.read {
-            self.nested = false;
-        }
     }
 }
 
@@ -1933,29 +1123,582 @@ impl<'a> Visit<'a> for Names<'a, '_> {
     }
 }
 
-/// Finds reads in `blocked` that would no longer be nested relative to their
-/// declaration container if moved to the current call site, or that could be
-/// folded away during argument substitution or dropped when the call result
-/// is unused.
-struct Blocked<'a, 'b> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NestMode {
+    /// Directly inside the inlined expression.
+    Top,
+    /// Inside one or more nested transparent IIFE callees (only constant
+    /// arguments may substitute here).
+    Transparent,
+    /// Inside a non-transparent nested function, class, or static block (any
+    /// unshadowed reference to a parameter disqualifies inlining).
+    Opaque,
+}
+
+/// Single fused pass over an inlineable body expression that simultaneously:
+/// - checks disallowed function context (`this`, `arguments`, `super`,
+///   `new.target`), direct `eval`, `await`/`yield`, and `with`,
+/// - checks `blocked` reads that must stay nested or avoid folding/dropping,
+/// - collects unshadowed parameter reads while rejecting parameter writes,
+///   `delete` operands, and non-transparent nested references.
+struct AnalyzeInline<'a, 'b> {
     ast: &'b Ast<'a>,
+    own_context: bool,
+    param_names: &'b [&'b str],
+    param_const: &'b [bool],
+    /// Bit `i` is set while parameter `i` is not shadowed by an enclosing
+    /// nested scope inside the body expression.
+    active: u128,
+    nest_mode: NestMode,
+    read_counts: &'b mut [u32],
+    reads_inline: &'b mut [(u8, NodeId); 8],
+    reads_inline_len: &'b mut usize,
+    reads_heap: &'b mut Vec<(u8, NodeId)>,
+    has_nested_read: bool,
+    check_blocked: bool,
     blocked: &'b IdSet<NodeId>,
     containers: &'b FxHashMap<NodeId, Option<NodeId>>,
     pure_calls: &'b IdSet<NodeId>,
     nesting: &'b [NodeId],
-    /// Execution containers entered inside the returned value itself, matching
-    /// `Compressor::nesting` (`Function`, `ArrowFunctionExpression`, `Class`
-    /// body, `StaticBlock`).
     inner_nesting: Vec<NodeId>,
-    has_constant_arg: bool,
-    has_substitution: bool,
     discarded: bool,
     in_droppable: bool,
     in_typeof: bool,
-    found: bool,
+    saw_blocked_droppable: bool,
+    saw_blocked_typeof: bool,
+    aborted: bool,
 }
 
-impl<'a> Visit<'a> for Blocked<'a, '_> {
+impl<'a> AnalyzeInline<'a, '_> {
+    #[inline]
+    fn find_param(&self, name: &str) -> Option<usize> {
+        if self.active == 0 {
+            return None;
+        }
+        let len = name.len();
+        let mut mask = self.active;
+        while mask != 0 {
+            let idx = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let param = self.param_names[idx];
+            if param.len() == len && param == name {
+                return Some(idx);
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn shadow_name(&mut self, name: &str) {
+        if self.active == 0 {
+            return;
+        }
+        if let Some(idx) = self.find_param(name) {
+            self.active &= !(1u128 << idx);
+        }
+    }
+
+    fn shadow_binding_identifier(&mut self, ident: BindingIdentifier) {
+        if self.active != 0 {
+            self.shadow_name(self.ast.get_utf8(ident.name(self.ast)));
+        }
+    }
+
+    fn shadow_binding_pattern(&mut self, pattern: BindingPattern) {
+        if self.active == 0 {
+            return;
+        }
+        let ast = self.ast;
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::BindingIdentifier(ident) => self.shadow_binding_identifier(ident),
+            BindingPatternData::SimpleAssignmentTarget(_) => {}
+            BindingPatternData::AssignmentPattern(assign) => {
+                self.shadow_binding_pattern(assign.left(ast));
+            }
+            BindingPatternData::BindingRestElement(rest) => {
+                self.shadow_binding_pattern(rest.argument(ast));
+            }
+            BindingPatternData::ArrayPattern(array) => self.shadow_array_pattern(array),
+            BindingPatternData::ObjectPattern(object) => self.shadow_object_pattern(object),
+        }
+    }
+
+    fn shadow_array_pattern(&mut self, array: ArrayPattern) {
+        let ast = self.ast;
+        for slot in array.elements(ast).iter() {
+            if self.active == 0 {
+                return;
+            }
+            if let Some(elem) = ast.get_node_in_sub_range(slot) {
+                self.shadow_binding_pattern(elem);
+            }
+        }
+        if let Some(rest) = array.rest(ast) {
+            self.shadow_binding_pattern(rest.argument(ast));
+        }
+    }
+
+    fn shadow_object_pattern(&mut self, object: ObjectPattern) {
+        let ast = self.ast;
+        for slot in object.properties(ast).iter() {
+            if self.active == 0 {
+                return;
+            }
+            let prop = ast.get_node_in_sub_range(slot);
+            self.shadow_binding_pattern(prop.value(ast));
+        }
+        if let Some(rest) = object.rest(ast) {
+            self.shadow_binding_pattern(rest.argument(ast));
+        }
+    }
+
+    fn shadow_formal_parameter_pattern(&mut self, pattern: FormalParameterPattern) {
+        if self.active == 0 {
+            return;
+        }
+        match self.ast.formal_parameter_pattern_data(pattern) {
+            FormalParameterPatternData::BindingIdentifier(ident) => {
+                self.shadow_binding_identifier(ident);
+            }
+            FormalParameterPatternData::ArrayPattern(array) => self.shadow_array_pattern(array),
+            FormalParameterPatternData::ObjectPattern(object) => self.shadow_object_pattern(object),
+        }
+    }
+
+    fn shadow_formal_parameters(&mut self, params: FormalParameters) {
+        if self.active == 0 {
+            return;
+        }
+        let ast = self.ast;
+        for slot in params.items(ast).iter() {
+            if self.active == 0 {
+                return;
+            }
+            match ast.formal_parameter_item_data(ast.get_node_in_sub_range(slot)) {
+                FormalParameterItemData::FormalParameter(param) => {
+                    self.shadow_formal_parameter_pattern(param.pattern(ast));
+                }
+                FormalParameterItemData::TsParameterProperty(prop) => {
+                    self.shadow_formal_parameter_pattern(prop.parameter(ast).pattern(ast));
+                }
+            }
+        }
+        if let Some(rest) = params.rest(ast) {
+            self.shadow_formal_parameter_pattern(rest.argument(ast));
+        }
+    }
+
+    fn shadow_var_decl(&mut self, decl: VariableDeclaration) {
+        let ast = self.ast;
+        for slot in decl.declarators(ast).iter() {
+            if self.active == 0 {
+                return;
+            }
+            let declarator = ast.get_node_in_sub_range(slot);
+            self.shadow_binding_pattern(declarator.id(ast));
+        }
+    }
+
+    /// Shadows direct lexical declarations (`let`/`const`/`using`/`class`/
+    /// `function`) in a statement list.
+    fn shadow_lexical_decls(&mut self, list: SubRange<Stmt>) {
+        if self.active == 0 {
+            return;
+        }
+        let ast = self.ast;
+        for slot in list.iter() {
+            if self.active == 0 {
+                return;
+            }
+            if let StmtData::Declaration(decl) = ast.stmt_data(ast.get_node_in_sub_range(slot)) {
+                match ast.decl_data(decl) {
+                    DeclData::VariableDeclaration(var) if var.kind(ast) != VariableKind::Var => {
+                        self.shadow_var_decl(var);
+                    }
+                    DeclData::Function(func) => {
+                        if let Some(id) = func.id(ast) {
+                            self.shadow_binding_identifier(id);
+                        }
+                    }
+                    DeclData::Class(class) => {
+                        if let Some(id) = class.id(ast) {
+                            self.shadow_binding_identifier(id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// Shadows function-scoped declarations (`var` anywhere in the body not
+    /// crossing nested functions/classes, plus top-level lexical and function
+    /// declarations in `list`).
+    fn shadow_hoisted_in_body(&mut self, list: SubRange<Stmt>) {
+        if self.active == 0 {
+            return;
+        }
+        let ast = self.ast;
+        for slot in list.iter() {
+            if self.active == 0 {
+                return;
+            }
+            let stmt = ast.get_node_in_sub_range(slot);
+            if let StmtData::Declaration(decl) = ast.stmt_data(stmt) {
+                match ast.decl_data(decl) {
+                    DeclData::VariableDeclaration(var) => self.shadow_var_decl(var),
+                    DeclData::Function(func) => {
+                        if let Some(id) = func.id(ast) {
+                            self.shadow_binding_identifier(id);
+                        }
+                    }
+                    DeclData::Class(class) => {
+                        if let Some(id) = class.id(ast) {
+                            self.shadow_binding_identifier(id);
+                        }
+                    }
+                    _ => {}
+                }
+            } else {
+                self.shadow_hoisted_vars_in_stmt(stmt);
+            }
+        }
+    }
+
+    fn shadow_hoisted_vars_in_stmt(&mut self, stmt: Stmt) {
+        if self.active == 0 {
+            return;
+        }
+        let ast = self.ast;
+        match ast.stmt_data(stmt) {
+            StmtData::Declaration(decl) => {
+                if let DeclData::VariableDeclaration(var) = ast.decl_data(decl)
+                    && var.kind(ast) == VariableKind::Var
+                {
+                    self.shadow_var_decl(var);
+                }
+            }
+            StmtData::BlockStatement(block) => {
+                for slot in block.body(ast).iter() {
+                    self.shadow_hoisted_vars_in_stmt(ast.get_node_in_sub_range(slot));
+                }
+            }
+            StmtData::IfStatement(s) => {
+                self.shadow_hoisted_vars_in_stmt(s.consequent(ast));
+                if let Some(alt) = s.alternate(ast) {
+                    self.shadow_hoisted_vars_in_stmt(alt);
+                }
+            }
+            StmtData::WhileStatement(s) => self.shadow_hoisted_vars_in_stmt(s.body(ast)),
+            StmtData::DoWhileStatement(s) => self.shadow_hoisted_vars_in_stmt(s.body(ast)),
+            StmtData::ForStatement(s) => {
+                if let Some(init) = s.init(ast)
+                    && let ForStatementInitData::VariableDeclaration(var) =
+                        ast.for_statement_init_data(init)
+                    && var.kind(ast) == VariableKind::Var
+                {
+                    self.shadow_var_decl(var);
+                }
+                self.shadow_hoisted_vars_in_stmt(s.body(ast));
+            }
+            StmtData::ForInStatement(s) => {
+                if let ForStatementLeftData::VariableDeclaration(var) =
+                    ast.for_statement_left_data(s.left(ast))
+                    && var.kind(ast) == VariableKind::Var
+                {
+                    self.shadow_var_decl(var);
+                }
+                self.shadow_hoisted_vars_in_stmt(s.body(ast));
+            }
+            StmtData::ForOfStatement(s) => {
+                if let ForStatementLeftData::VariableDeclaration(var) =
+                    ast.for_statement_left_data(s.left(ast))
+                    && var.kind(ast) == VariableKind::Var
+                {
+                    self.shadow_var_decl(var);
+                }
+                self.shadow_hoisted_vars_in_stmt(s.body(ast));
+            }
+            StmtData::SwitchStatement(s) => {
+                for slot in s.cases(ast).iter() {
+                    let case = ast.get_node_in_sub_range(slot);
+                    for stmt_slot in case.consequent(ast).iter() {
+                        self.shadow_hoisted_vars_in_stmt(ast.get_node_in_sub_range(stmt_slot));
+                    }
+                }
+            }
+            StmtData::TryStatement(s) => {
+                for slot in s.block(ast).body(ast).iter() {
+                    self.shadow_hoisted_vars_in_stmt(ast.get_node_in_sub_range(slot));
+                }
+                if let Some(handler) = s.handler(ast) {
+                    for slot in handler.body(ast).body(ast).iter() {
+                        self.shadow_hoisted_vars_in_stmt(ast.get_node_in_sub_range(slot));
+                    }
+                }
+                if let Some(finalizer) = s.finalizer(ast) {
+                    for slot in finalizer.body(ast).iter() {
+                        self.shadow_hoisted_vars_in_stmt(ast.get_node_in_sub_range(slot));
+                    }
+                }
+            }
+            StmtData::LabeledStatement(s) => self.shadow_hoisted_vars_in_stmt(s.body(ast)),
+            StmtData::WithStatement(s) => self.shadow_hoisted_vars_in_stmt(s.body(ast)),
+            _ => {}
+        }
+    }
+
+    #[inline]
+    fn check_blocked_ident(&mut self, node_id: NodeId) {
+        if !self.check_blocked || !self.blocked.contains(node_id) {
+            return;
+        }
+        let still_nested = match self.containers.get(&node_id).copied().flatten() {
+            Some(decl_container) => {
+                if self.inner_nesting.is_empty() {
+                    self.nesting
+                        .split_last()
+                        .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
+                } else {
+                    self.nesting.contains(&decl_container)
+                        || self
+                            .inner_nesting
+                            .split_last()
+                            .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
+                }
+            }
+            None => false,
+        };
+        if !still_nested || self.discarded {
+            self.aborted = true;
+            return;
+        }
+        if self.in_droppable {
+            self.saw_blocked_droppable = true;
+        }
+        if self.in_typeof {
+            self.saw_blocked_typeof = true;
+        }
+    }
+
+    #[inline]
+    fn record_param_read(&mut self, idx: usize, node_id: NodeId) {
+        self.read_counts[idx] += 1;
+        let entry = (idx as u8, node_id);
+        if self.reads_heap.is_empty() && *self.reads_inline_len < self.reads_inline.len() {
+            self.reads_inline[*self.reads_inline_len] = entry;
+            *self.reads_inline_len += 1;
+        } else {
+            if self.reads_heap.is_empty() {
+                self.reads_heap.reserve(self.reads_inline.len() * 2);
+                self.reads_heap
+                    .extend_from_slice(&self.reads_inline[..*self.reads_inline_len]);
+            }
+            self.reads_heap.push(entry);
+        }
+    }
+
+    fn check_written_identifier(&mut self, node: IdentifierReference) {
+        if self.aborted {
+            return;
+        }
+        let name_id = node.name(self.ast);
+        let len = name_id.len();
+        if len == 5 && matches!(self.ast.get_utf8(name_id), "await" | "yield")
+            || self.own_context && len == 9 && self.ast.get_utf8(name_id) == "arguments"
+        {
+            self.aborted = true;
+            return;
+        }
+        self.check_blocked_ident(node.node_id());
+        if self.aborted {
+            return;
+        }
+        if self.active != 0 && self.find_param(self.ast.get_utf8(name_id)).is_some() {
+            self.aborted = true;
+        }
+    }
+
+    fn visit_simple_assignment_target_write(&mut self, target: SimpleAssignmentTarget) {
+        if self.aborted {
+            return;
+        }
+        let ast = self.ast;
+        match ast.simple_assignment_target_data(target) {
+            SimpleAssignmentTargetData::IdentifierReference(ident) => {
+                self.check_written_identifier(ident);
+            }
+            SimpleAssignmentTargetData::MemberExpression(member) => {
+                member.object(ast).visit_with(self);
+                if !self.aborted && member.computed(ast) {
+                    member.property(ast).visit_with(self);
+                }
+            }
+            SimpleAssignmentTargetData::TsAsExpression(expr) => {
+                self.visit_expr_as_write(expr.expression(ast));
+            }
+            SimpleAssignmentTargetData::TsSatisfiesExpression(expr) => {
+                self.visit_expr_as_write(expr.expression(ast));
+            }
+            SimpleAssignmentTargetData::TsTypeAssertion(expr) => {
+                self.visit_expr_as_write(expr.expression(ast));
+            }
+            SimpleAssignmentTargetData::TsNonNullExpression(expr) => {
+                self.visit_expr_as_write(expr.expression(ast));
+            }
+        }
+    }
+
+    fn visit_expr_as_write(&mut self, expr: Expr) {
+        let inner = skip_parentheses(self.ast, expr);
+        if let ExprData::IdentifierReference(ident) = self.ast.expr_data(inner) {
+            self.check_written_identifier(ident);
+        } else {
+            inner.visit_with(self);
+        }
+    }
+
+    fn visit_assignment_target_write(&mut self, target: AssignmentTarget) {
+        if self.aborted {
+            return;
+        }
+        match self.ast.assignment_target_data(target) {
+            AssignmentTargetData::SimpleAssignmentTarget(simple) => {
+                self.visit_simple_assignment_target_write(simple);
+            }
+            AssignmentTargetData::ArrayAssignmentTarget(array) => {
+                self.visit_array_pattern_write(array);
+            }
+            AssignmentTargetData::ObjectAssignmentTarget(object) => {
+                self.visit_object_pattern_write(object);
+            }
+        }
+    }
+
+    fn visit_binding_pattern_write(&mut self, pattern: BindingPattern) {
+        if self.aborted {
+            return;
+        }
+        let ast = self.ast;
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::BindingIdentifier(ident) => self.visit_binding_identifier(ident),
+            BindingPatternData::SimpleAssignmentTarget(simple) => {
+                self.visit_simple_assignment_target_write(simple);
+            }
+            BindingPatternData::AssignmentPattern(assign) => {
+                self.visit_binding_pattern_write(assign.left(ast));
+                if !self.aborted {
+                    assign.right(ast).visit_with(self);
+                }
+            }
+            BindingPatternData::BindingRestElement(rest) => {
+                self.visit_binding_pattern_write(rest.argument(ast));
+            }
+            BindingPatternData::ArrayPattern(array) => self.visit_array_pattern_write(array),
+            BindingPatternData::ObjectPattern(object) => self.visit_object_pattern_write(object),
+        }
+    }
+
+    fn visit_array_pattern_write(&mut self, array: ArrayPattern) {
+        let ast = self.ast;
+        for slot in array.elements(ast).iter() {
+            if self.aborted {
+                return;
+            }
+            if let Some(elem) = ast.get_node_in_sub_range(slot) {
+                self.visit_binding_pattern_write(elem);
+            }
+        }
+        if !self.aborted
+            && let Some(rest) = array.rest(ast)
+        {
+            self.visit_binding_pattern_write(rest.argument(ast));
+        }
+    }
+
+    fn visit_object_pattern_write(&mut self, object: ObjectPattern) {
+        let ast = self.ast;
+        for slot in object.properties(ast).iter() {
+            if self.aborted {
+                return;
+            }
+            let prop = ast.get_node_in_sub_range(slot);
+            if prop.computed(ast) {
+                prop.key(ast).visit_with(self);
+                if self.aborted {
+                    return;
+                }
+            }
+            self.visit_binding_pattern_write(prop.value(ast));
+        }
+        if !self.aborted
+            && let Some(rest) = object.rest(ast)
+        {
+            self.visit_binding_pattern_write(rest.argument(ast));
+        }
+    }
+
+    fn visit_nested_function(&mut self, node: Function, mode: NestMode) {
+        if self.aborted {
+            return;
+        }
+        let ast = self.ast;
+        let prev_ctx = self.own_context;
+        let prev_mode = self.nest_mode;
+        let prev_active = self.active;
+        self.own_context = false;
+        self.nest_mode = mode;
+        if let Some(id) = node.id(ast) {
+            self.visit_binding_identifier(id);
+            self.shadow_binding_identifier(id);
+        }
+        self.shadow_formal_parameters(node.params(ast));
+        self.shadow_hoisted_in_body(node.body(ast).body(ast));
+        if self.check_blocked {
+            self.inner_nesting.push(node.node_id());
+        }
+        node.params(ast).visit_with(self);
+        if !self.aborted {
+            node.body(ast).visit_with(self);
+        }
+        if self.check_blocked {
+            self.inner_nesting.pop();
+        }
+        self.active = prev_active;
+        self.nest_mode = prev_mode;
+        self.own_context = prev_ctx;
+    }
+
+    fn visit_nested_arrow(&mut self, node: ArrowFunctionExpression, mode: NestMode) {
+        if self.aborted {
+            return;
+        }
+        let ast = self.ast;
+        let prev_mode = self.nest_mode;
+        let prev_active = self.active;
+        self.nest_mode = mode;
+        self.shadow_formal_parameters(node.params(ast));
+        if let ArrowFunctionBodyData::FunctionBody(body) =
+            ast.arrow_function_body_data(node.body(ast))
+        {
+            self.shadow_hoisted_in_body(body.body(ast));
+        }
+        if self.check_blocked {
+            self.inner_nesting.push(node.node_id());
+        }
+        node.params(ast).visit_with(self);
+        if !self.aborted {
+            node.body(ast).visit_with(self);
+        }
+        if self.check_blocked {
+            self.inner_nesting.pop();
+        }
+        self.active = prev_active;
+        self.nest_mode = prev_mode;
+    }
+}
+
+impl<'a> Visit<'a> for AnalyzeInline<'a, '_> {
     const VISIT_TS_TYPES: bool = false;
 
     fn ast(&self) -> &Ast<'a> {
@@ -1964,67 +1707,327 @@ impl<'a> Visit<'a> for Blocked<'a, '_> {
 
     #[inline]
     fn visit_stmt(&mut self, node: Stmt) {
-        if !self.found {
+        if self.aborted {
+            return;
+        }
+        let ast = self.ast;
+        match ast.stmt_data(node) {
+            StmtData::WithStatement(_) => {
+                self.aborted = true;
+            }
+            StmtData::BlockStatement(block) => {
+                let prev_active = self.active;
+                self.shadow_lexical_decls(block.body(ast));
+                for slot in block.body(ast).iter() {
+                    if self.aborted {
+                        break;
+                    }
+                    ast.get_node_in_sub_range(slot).visit_with(self);
+                }
+                self.active = prev_active;
+            }
+            StmtData::SwitchStatement(sw) => {
+                sw.discriminant(ast).visit_with(self);
+                if self.aborted {
+                    return;
+                }
+                let prev_active = self.active;
+                if self.active != 0 {
+                    for slot in sw.cases(ast).iter() {
+                        let case = ast.get_node_in_sub_range(slot);
+                        self.shadow_lexical_decls(case.consequent(ast));
+                    }
+                }
+                for slot in sw.cases(ast).iter() {
+                    if self.aborted {
+                        break;
+                    }
+                    ast.get_node_in_sub_range(slot).visit_with(self);
+                }
+                self.active = prev_active;
+            }
+            StmtData::ForStatement(s) => {
+                let prev_active = self.active;
+                if let Some(init) = s.init(ast)
+                    && let ForStatementInitData::VariableDeclaration(var) =
+                        ast.for_statement_init_data(init)
+                    && var.kind(ast) != VariableKind::Var
+                {
+                    self.shadow_var_decl(var);
+                }
+                node.visit_children_with(self);
+                self.active = prev_active;
+            }
+            StmtData::ForInStatement(s) => {
+                let prev_active = self.active;
+                match ast.for_statement_left_data(s.left(ast)) {
+                    ForStatementLeftData::VariableDeclaration(var) => {
+                        if var.kind(ast) != VariableKind::Var {
+                            self.shadow_var_decl(var);
+                        }
+                        var.visit_with(self);
+                    }
+                    ForStatementLeftData::AssignmentTarget(target) => {
+                        self.visit_assignment_target_write(target);
+                    }
+                }
+                if !self.aborted {
+                    s.right(ast).visit_with(self);
+                }
+                if !self.aborted {
+                    s.body(ast).visit_with(self);
+                }
+                self.active = prev_active;
+            }
+            StmtData::ForOfStatement(s) => {
+                let prev_active = self.active;
+                match ast.for_statement_left_data(s.left(ast)) {
+                    ForStatementLeftData::VariableDeclaration(var) => {
+                        if var.kind(ast) != VariableKind::Var {
+                            self.shadow_var_decl(var);
+                        }
+                        var.visit_with(self);
+                    }
+                    ForStatementLeftData::AssignmentTarget(target) => {
+                        self.visit_assignment_target_write(target);
+                    }
+                }
+                if !self.aborted {
+                    s.right(ast).visit_with(self);
+                }
+                if !self.aborted {
+                    s.body(ast).visit_with(self);
+                }
+                self.active = prev_active;
+            }
+            StmtData::TryStatement(s) => {
+                s.block(ast).visit_with(self);
+                if !self.aborted
+                    && let Some(handler) = s.handler(ast)
+                {
+                    let prev_active = self.active;
+                    if let Some(param) = handler.param(ast) {
+                        self.shadow_binding_pattern(param);
+                        param.visit_with(self);
+                    }
+                    if !self.aborted {
+                        handler.body(ast).visit_with(self);
+                    }
+                    self.active = prev_active;
+                }
+                if !self.aborted
+                    && let Some(finalizer) = s.finalizer(ast)
+                {
+                    finalizer.visit_with(self);
+                }
+            }
+            _ => node.visit_children_with(self),
+        }
+    }
+
+    #[inline]
+    fn visit_decl(&mut self, node: Decl) {
+        if !self.aborted {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_binding_pattern(&mut self, node: BindingPattern) {
+        if !self.aborted {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
+        if !self.aborted {
+            self.visit_assignment_target_write(node);
+        }
+    }
+
+    #[inline]
+    fn visit_property_key(&mut self, node: PropertyKey) {
+        if !self.aborted {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_argument(&mut self, node: Argument) {
+        if !self.aborted {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_object_property_kind(&mut self, node: ObjectPropertyKind) {
+        if !self.aborted {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_formal_parameter_item(&mut self, node: FormalParameterItem) {
+        if !self.aborted {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_class_element(&mut self, node: ClassElement) {
+        if !self.aborted {
             node.visit_children_with(self);
         }
     }
 
     #[inline]
     fn visit_function(&mut self, node: Function) {
-        if self.found {
-            return;
-        }
-        self.inner_nesting.push(node.node_id());
-        node.visit_children_with(self);
-        self.inner_nesting.pop();
+        self.visit_nested_function(node, NestMode::Opaque);
     }
 
     #[inline]
     fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
-        if self.found {
-            return;
-        }
-        self.inner_nesting.push(node.node_id());
-        node.visit_children_with(self);
-        self.inner_nesting.pop();
+        self.visit_nested_arrow(node, NestMode::Opaque);
     }
 
-    #[inline]
     fn visit_class(&mut self, node: Class) {
-        if self.found {
+        if self.aborted {
             return;
         }
         let ast = self.ast;
-        // Keep decorators and `super_class` outside the class container,
-        // matching `Compressor::walk_class`.
-        node.decorators(ast).visit_with(self);
+        let prev_mode = self.nest_mode;
+        let prev_active = self.active;
+        // `ScopeKind::Class` encloses decorators, id, super_class, and body.
+        self.nest_mode = NestMode::Opaque;
+        for id in node.decorators(ast).iter() {
+            ast.get_node_in_sub_range(id).visit_with(self);
+            if self.aborted {
+                self.active = prev_active;
+                self.nest_mode = prev_mode;
+                return;
+            }
+        }
+        if let Some(id) = node.id(ast) {
+            self.visit_binding_identifier(id);
+            self.shadow_binding_identifier(id);
+            if self.aborted {
+                self.active = prev_active;
+                self.nest_mode = prev_mode;
+                return;
+            }
+        }
         if let Some(super_class) = node.super_class(ast) {
             super_class.visit_with(self);
+            if self.aborted {
+                self.active = prev_active;
+                self.nest_mode = prev_mode;
+                return;
+            }
         }
-        if self.found {
-            return;
+        // Keep decorators and `super_class` outside `inner_nesting`, matching
+        // `Compressor::walk_class`.
+        if self.check_blocked {
+            self.inner_nesting.push(node.node_id());
         }
-        self.inner_nesting.push(node.node_id());
-        node.body(ast).visit_with(self);
-        self.inner_nesting.pop();
+        for id in node.body(ast).body(ast).iter() {
+            if self.aborted {
+                break;
+            }
+            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                ClassElementData::MethodDefinition(method) => {
+                    for dec in method.decorators(ast).iter() {
+                        ast.get_node_in_sub_range(dec).visit_with(self);
+                        if self.aborted {
+                            break;
+                        }
+                    }
+                    if !self.aborted && method.computed(ast) {
+                        method.key(ast).visit_with(self);
+                    }
+                    if !self.aborted {
+                        method.value(ast).visit_with(self);
+                    }
+                }
+                ClassElementData::PropertyDefinition(property) => {
+                    for dec in property.decorators(ast).iter() {
+                        ast.get_node_in_sub_range(dec).visit_with(self);
+                        if self.aborted {
+                            break;
+                        }
+                    }
+                    if !self.aborted && property.computed(ast) {
+                        property.key(ast).visit_with(self);
+                    }
+                    if !self.aborted
+                        && let Some(value) = property.value(ast)
+                    {
+                        let prev_ctx = self.own_context;
+                        self.own_context = false;
+                        value.visit_with(self);
+                        self.own_context = prev_ctx;
+                    }
+                }
+                ClassElementData::StaticBlock(block) => {
+                    self.visit_static_block(block);
+                }
+                ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
+                }
+            }
+        }
+        if self.check_blocked {
+            self.inner_nesting.pop();
+        }
+        self.active = prev_active;
+        self.nest_mode = prev_mode;
     }
 
-    #[inline]
     fn visit_static_block(&mut self, node: StaticBlock) {
-        if self.found {
+        if self.aborted {
             return;
         }
-        self.inner_nesting.push(node.node_id());
-        node.visit_children_with(self);
-        self.inner_nesting.pop();
+        let ast = self.ast;
+        let prev_ctx = self.own_context;
+        let prev_mode = self.nest_mode;
+        let prev_active = self.active;
+        self.own_context = false;
+        self.nest_mode = NestMode::Opaque;
+        self.shadow_hoisted_in_body(node.body(ast));
+        if self.check_blocked {
+            self.inner_nesting.push(node.node_id());
+        }
+        for slot in node.body(ast).iter() {
+            if self.aborted {
+                break;
+            }
+            ast.get_node_in_sub_range(slot).visit_with(self);
+        }
+        if self.check_blocked {
+            self.inner_nesting.pop();
+        }
+        self.active = prev_active;
+        self.nest_mode = prev_mode;
+        self.own_context = prev_ctx;
     }
 
     #[inline]
     fn visit_expr(&mut self, node: Expr) {
-        if self.found {
+        if self.aborted {
             return;
         }
-        match self.ast.expr_data(node) {
+        let ast = self.ast;
+        match ast.expr_data(node) {
+            ExprData::IdentifierReference(ident) => self.visit_identifier_reference(ident),
+            ExprData::NumericLiteral(_)
+            | ExprData::StringLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::PrivateIdentifier(_) => {}
+            ExprData::ThisExpression(e) => self.visit_this_expression(e),
+            ExprData::Super(e) => self.visit_super(e),
+            ExprData::MetaProperty(e) => self.visit_meta_property(e),
             ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_) => {
                 let prev = self.in_droppable;
                 self.in_droppable = true;
@@ -2032,13 +2035,13 @@ impl<'a> Visit<'a> for Blocked<'a, '_> {
                 self.in_droppable = prev;
             }
             ExprData::SequenceExpression(sequence) => {
-                let expressions = sequence.expressions(self.ast);
+                let expressions = sequence.expressions(ast);
                 let last = expressions.len().saturating_sub(1);
                 for (index, slot) in expressions.iter().enumerate() {
-                    if self.found {
+                    if self.aborted {
                         break;
                     }
-                    let expr = self.ast.get_node_in_sub_range(slot);
+                    let expr = ast.get_node_in_sub_range(slot);
                     if index < last {
                         let prev = self.in_droppable;
                         self.in_droppable = true;
@@ -2049,37 +2052,113 @@ impl<'a> Visit<'a> for Blocked<'a, '_> {
                     }
                 }
             }
-            ExprData::UnaryExpression(unary)
-                if unary.operator(self.ast) == UnaryOperator::Typeof =>
-            {
-                let prev = self.in_typeof;
-                self.in_typeof = true;
-                unary.argument(self.ast).visit_with(self);
-                self.in_typeof = prev;
+            ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+                UnaryOperator::Typeof => {
+                    let prev = self.in_typeof;
+                    self.in_typeof = true;
+                    unary.argument(ast).visit_with(self);
+                    self.in_typeof = prev;
+                }
+                UnaryOperator::Delete => {
+                    let arg = unary.argument(ast);
+                    if self.active != 0
+                        && let ExprData::IdentifierReference(ident) =
+                            ast.expr_data(skip_parentheses(ast, arg))
+                        && self.find_param(ast.get_utf8(ident.name(ast))).is_some()
+                    {
+                        self.aborted = true;
+                        return;
+                    }
+                    arg.visit_with(self);
+                }
+                _ => unary.argument(ast).visit_with(self),
+            },
+            ExprData::UpdateExpression(update) => {
+                let clear_discarded = self.discarded && self.inner_nesting.is_empty();
+                if clear_discarded {
+                    self.discarded = false;
+                }
+                self.visit_simple_assignment_target_write(update.argument(ast));
+                if clear_discarded {
+                    self.discarded = true;
+                }
             }
-            ExprData::IdentifierReference(_)
-            | ExprData::ParenthesizedExpression(_)
-            | ExprData::Function(_)
-            | ExprData::ArrowFunctionExpression(_)
-            | ExprData::Class(_)
-            | ExprData::UnaryExpression(_)
-            | ExprData::BinaryExpression(_)
-            | ExprData::ArrayExpression(_)
-            | ExprData::ObjectExpression(_)
-            | ExprData::TemplateLiteral(_) => node.visit_children_with(self),
-            ExprData::CallExpression(_) | ExprData::NewExpression(_)
+            ExprData::AssignmentExpression(assign) => {
+                let clear_discarded = self.discarded && self.inner_nesting.is_empty();
+                if clear_discarded {
+                    self.discarded = false;
+                }
+                self.visit_assignment_target_write(assign.left(ast));
+                if !self.aborted {
+                    assign.right(ast).visit_with(self);
+                }
+                if clear_discarded {
+                    self.discarded = true;
+                }
+            }
+            ExprData::CallExpression(call) => {
+                if crate::dynamic::direct_eval(ast, call).is_some() {
+                    self.aborted = true;
+                    return;
+                }
+                let clear_discarded = self.discarded
+                    && self.inner_nesting.is_empty()
+                    && super::effects::pure_arguments(ast, node).is_none()
+                    && !self.pure_calls.contains(node.node_id());
+                if clear_discarded {
+                    self.discarded = false;
+                }
+                let callee = call.callee(ast);
+                let callee_inner = skip_parentheses(ast, callee);
+                let is_transparent = !call.optional(ast)
+                    && self.nest_mode != NestMode::Opaque
+                    && matches!(
+                        ast.expr_data(callee_inner),
+                        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+                    )
+                    && inlinable_body(ast, callee_inner).is_some();
+                if is_transparent {
+                    match ast.expr_data(callee_inner) {
+                        ExprData::Function(f) => {
+                            self.visit_nested_function(f, NestMode::Transparent);
+                        }
+                        ExprData::ArrowFunctionExpression(a) => {
+                            self.visit_nested_arrow(a, NestMode::Transparent);
+                        }
+                        _ => unreachable!(),
+                    }
+                    if !self.aborted {
+                        call.arguments(ast).visit_with(self);
+                    }
+                } else {
+                    callee.visit_with(self);
+                    if !self.aborted {
+                        call.arguments(ast).visit_with(self);
+                    }
+                }
+                if clear_discarded {
+                    self.discarded = true;
+                }
+            }
+            ExprData::NewExpression(_)
                 if self.discarded
                     && self.inner_nesting.is_empty()
-                    && super::effects::pure_arguments(self.ast, node).is_none()
+                    && super::effects::pure_arguments(ast, node).is_none()
                     && !self.pure_calls.contains(node.node_id()) =>
             {
                 self.discarded = false;
                 node.visit_children_with(self);
                 self.discarded = true;
             }
-            ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
-                node.visit_children_with(self);
-            }
+            ExprData::ParenthesizedExpression(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_)
+            | ExprData::Class(_)
+            | ExprData::BinaryExpression(_)
+            | ExprData::ArrayExpression(_)
+            | ExprData::ObjectExpression(_)
+            | ExprData::TemplateLiteral(_)
+            | ExprData::NewExpression(_) => node.visit_children_with(self),
             _ if self.discarded && self.inner_nesting.is_empty() => {
                 self.discarded = false;
                 node.visit_children_with(self);
@@ -2090,31 +2169,163 @@ impl<'a> Visit<'a> for Blocked<'a, '_> {
     }
 
     #[inline]
+    fn visit_this_expression(&mut self, _node: ThisExpression) {
+        if self.own_context {
+            self.aborted = true;
+        }
+    }
+
+    #[inline]
+    fn visit_super(&mut self, _node: Super) {
+        if self.own_context {
+            self.aborted = true;
+        }
+    }
+
+    #[inline]
+    fn visit_meta_property(&mut self, _node: MetaProperty) {
+        if self.own_context {
+            self.aborted = true;
+        }
+    }
+
+    #[inline]
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if !self.found && self.blocked.contains(node.node_id()) {
-            let still_nested = match self.containers.get(&node.node_id()).copied().flatten() {
-                Some(decl_container) => {
-                    if self.inner_nesting.is_empty() {
-                        self.nesting
-                            .split_last()
-                            .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
-                    } else {
-                        self.nesting.contains(&decl_container)
-                            || self
-                                .inner_nesting
-                                .split_last()
-                                .is_some_and(|(_, ancestors)| ancestors.contains(&decl_container))
+        if self.aborted {
+            return;
+        }
+        let name_id = node.name(self.ast);
+        let len = name_id.len();
+        if len == 5 && matches!(self.ast.get_utf8(name_id), "await" | "yield")
+            || self.own_context && len == 9 && self.ast.get_utf8(name_id) == "arguments"
+        {
+            self.aborted = true;
+            return;
+        }
+        let node_id = node.node_id();
+        self.check_blocked_ident(node_id);
+        if self.aborted {
+            return;
+        }
+        if self.active != 0
+            && let Some(idx) = self.find_param(self.ast.get_utf8(name_id))
+        {
+            match self.nest_mode {
+                NestMode::Top => self.record_param_read(idx, node_id),
+                NestMode::Transparent => {
+                    if !self.param_const[idx] {
+                        self.aborted = true;
+                        return;
+                    }
+                    self.has_nested_read = true;
+                    self.record_param_read(idx, node_id);
+                }
+                NestMode::Opaque => {
+                    self.aborted = true;
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
+        if !self.aborted {
+            let name = node.name(self.ast);
+            if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
+                self.aborted = true;
+            }
+        }
+    }
+
+    #[inline]
+    fn visit_jsx_element_name(&mut self, node: JsxElementName) {
+        if self.aborted || self.active == 0 {
+            return;
+        }
+        let ast = self.ast;
+        let root_ident = match ast.jsx_element_name_data(node) {
+            JsxElementNameData::JsxIdentifier(ident) => Some(ident),
+            JsxElementNameData::JsxMemberExpression(mut member) => loop {
+                match ast.jsx_member_expression_object_data(member.object(ast)) {
+                    JsxMemberExpressionObjectData::JsxIdentifier(ident) => break Some(ident),
+                    JsxMemberExpressionObjectData::JsxMemberExpression(inner) => member = inner,
+                }
+            },
+            JsxElementNameData::JsxNamespacedName(_) => None,
+        };
+        if let Some(ident) = root_ident {
+            let name = ast.get_utf8(ident.name(ast));
+            if self.find_param(name).is_some() {
+                self.aborted = true;
+            }
+        }
+    }
+}
+
+/// Replacement map for `Substitute` that stays inline on the stack for the
+/// common case of at most 4 parameter reads, falling back to `FxHashMap`.
+enum Replacements {
+    Inline {
+        len: usize,
+        entries: [Option<(NodeId, Expr)>; 4],
+    },
+    Map(FxHashMap<NodeId, Expr>),
+}
+
+impl Replacements {
+    #[inline]
+    fn with_capacity(cap: usize) -> Self {
+        if cap <= 4 {
+            Self::Inline {
+                len: 0,
+                entries: [None; 4],
+            }
+        } else {
+            Self::Map(FxHashMap::with_capacity_and_hasher(cap, Default::default()))
+        }
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::Inline { len, .. } => *len == 0,
+            Self::Map(map) => map.is_empty(),
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, id: NodeId, expr: Expr) {
+        match self {
+            Self::Inline { len, entries } => {
+                entries[*len] = Some((id, expr));
+                *len += 1;
+            }
+            Self::Map(map) => {
+                map.insert(id, expr);
+            }
+        }
+    }
+
+    #[inline]
+    fn remove(&mut self, id: &NodeId) -> Option<Expr> {
+        match self {
+            Self::Inline { len, entries } => {
+                let target = *id;
+                let n = *len;
+                for i in 0..n {
+                    if let Some((entry_id, expr)) = entries[i]
+                        && entry_id == target
+                    {
+                        let last = n - 1;
+                        entries[i] = entries[last];
+                        entries[last] = None;
+                        *len = last;
+                        return Some(expr);
                     }
                 }
-                None => false,
-            };
-            if !still_nested
-                || self.discarded
-                || (self.in_droppable && self.has_constant_arg)
-                || (self.in_typeof && self.has_substitution)
-            {
-                self.found = true;
+                None
             }
+            Self::Map(map) => map.remove(id),
         }
     }
 }
@@ -2130,7 +2341,8 @@ enum Subst {
 /// compresses the expressions around them again with their position flags.
 struct Substitute<'c> {
     compressor: &'c mut Compressor,
-    replacements: FxHashMap<NodeId, Expr>,
+    replacements: Replacements,
+    has_nested: bool,
 }
 
 impl Substitute<'_> {
@@ -2344,23 +2556,29 @@ impl Substitute<'_> {
                 }
             }
             ExprData::Function(function) => {
-                changed |= self.walk_function(ast, function);
+                if self.has_nested {
+                    changed |= self.walk_function(ast, function);
+                }
             }
             ExprData::ArrowFunctionExpression(arrow) => {
-                self.compressor.nesting.push(arrow.node_id());
-                changed |= self.walk_formal_parameters(ast, arrow.params(ast));
-                match ast.arrow_function_body_data(arrow.body(ast)) {
-                    ArrowFunctionBodyData::Expr(expr) => {
-                        walk!(expr, 0, new => arrow.set_body(ast, ArrowFunctionBody::Expr(new)));
+                if self.has_nested {
+                    self.compressor.nesting.push(arrow.node_id());
+                    changed |= self.walk_formal_parameters(ast, arrow.params(ast));
+                    match ast.arrow_function_body_data(arrow.body(ast)) {
+                        ArrowFunctionBodyData::Expr(expr) => {
+                            walk!(expr, 0, new => arrow.set_body(ast, ArrowFunctionBody::Expr(new)));
+                        }
+                        ArrowFunctionBodyData::FunctionBody(body) => {
+                            changed |= self.walk_stmt_list(ast, body.body(ast));
+                        }
                     }
-                    ArrowFunctionBodyData::FunctionBody(body) => {
-                        changed |= self.walk_stmt_list(ast, body.body(ast));
-                    }
+                    self.compressor.nesting.pop();
                 }
-                self.compressor.nesting.pop();
             }
             ExprData::Class(class) => {
-                changed |= self.walk_class(ast, class);
+                if self.has_nested {
+                    changed |= self.walk_class(ast, class);
+                }
             }
             ExprData::TsAsExpression(expr) => {
                 walk!(expr.expression(ast), 0, new => expr.set_expression(ast, new));
@@ -3477,5 +3695,79 @@ mod tests {
             out,
             "function m(){var re=make();return(()=>function(){return re.test(\"x\")})(),1}"
         );
+    }
+
+    #[test]
+    fn lazy_parameter_analysis_edge_cases() {
+        let opts = no_mangle();
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return[a,function(a){return a}]})(x)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return[x,function(a){return a}]}");
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return[a,function(){var a=1;return a}]})(x)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return[x,function(){return 1}]}");
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return[a,function(){return a}]})(x)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return(a=>[a,function(){return a}])(x)}");
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return[a,function(){try{g()}catch(a){return a}}]})(x)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){return[x,function(){try{g()}catch(a){return a}}]}"
+        );
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return({a}=g(),a)})(x)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return(a=>({a}=g(),a))(x)}");
+
+        let out = minify_stable("function f(x){return(function(a){return a++})(x)}", &opts);
+        assert_eq!(out, "function f(x){return(a=>a++)(x)}");
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return delete(a)})(x)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return(a=>delete a)(x)}");
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return function(){with(o)return a}})(x)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){return(a=>function(){with(o)return a})(x)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return class{[a](){}}})(x)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return(a=>class{[a](){}})(x)}");
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return((b)=>a+b+b)(get())})(1)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return(b=>1+b+b)(get())}");
+
+        let out = minify_stable(
+            "function f(x){return(function(a){return((b)=>a+b+b)(get())})(x)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return(a=>(b=>a+b+b)(get()))(x)}");
     }
 }
