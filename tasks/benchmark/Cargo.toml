@@ -56,6 +56,10 @@ name    = "minifier"
 
 [[bench]]
 harness = false
+name    = "codegen"
+
+[[bench]]
+harness = false
 name    = "formatter"
 
 [[bench]]
