@@ -58,7 +58,9 @@ impl TreeOrder {
         if nodes == 0 {
             return Self::default();
         }
-        let extra = (nodes >> 3).max(8) * 2;
+        // Non-complex `FormalParameters` and `FunctionBody` nodes are not
+        // recorded in `TreeOrder`, so roughly `nodes / 16` containers suffice.
+        let extra = if nodes < 64 { 8 } else { (nodes >> 4) * 2 };
         let mut data = vec![0; nodes + extra];
         data.truncate(nodes);
         Self {
@@ -69,26 +71,28 @@ impl TreeOrder {
     }
 
     /// Allocates the next pre-order number without writing to `data`.
-    #[inline]
+    #[inline(always)]
     pub(super) fn tick(&mut self) -> u32 {
         self.last += 1;
         self.last
     }
 
     /// One past the last pre-order number given.
-    #[inline]
+    #[inline(always)]
     pub(super) fn end(&self) -> u32 {
         self.last + 1
     }
 
     /// Numbers a leaf `node` with no numbered descendants in a single write.
-    #[inline]
+    ///
+    /// Called only while scanning the immutable AST that sized `self`, so
+    /// `node.index() < self.node_count <= self.data.len()`.
+    #[inline(always)]
     pub(super) fn leaf(&mut self, node: NodeId) {
         let start = self.tick();
         let index = node.index();
-        if index < self.node_count as usize
-            && let Some(slot) = self.data.get_mut(index)
-        {
+        debug_assert!(index < self.node_count as usize);
+        if let Some(slot) = self.data.get_mut(index) {
             if start < CONTAINER_BIT {
                 *slot = start;
             } else {
@@ -118,6 +122,7 @@ impl TreeOrder {
             end: self.last + 1,
         };
         let index = node.index();
+        debug_assert!(index < self.node_count as usize);
         if index < self.node_count as usize {
             let encoded = if extent.end == start + 1 && start.wrapping_sub(1) < CONTAINER_BIT - 1 {
                 start
@@ -135,7 +140,9 @@ impl TreeOrder {
     fn push_container(&mut self, extent: Extent) -> u32 {
         let offset = self.data.len() as u32;
         debug_assert!(offset < CONTAINER_BIT);
-        self.data.extend_from_slice(&[extent.start, extent.end]);
+        self.data.reserve(2);
+        self.data.push(extent.start);
+        self.data.push(extent.end);
         CONTAINER_BIT | offset
     }
 

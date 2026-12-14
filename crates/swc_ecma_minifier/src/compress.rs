@@ -104,7 +104,7 @@ use fold::{
 use reduce::Constant;
 use statements::StatementList;
 use value::Value;
-pub(crate) use value::skip_parentheses;
+pub(crate) use value::{skip_parentheses, skip_parentheses_data};
 
 pub(super) fn compress(
     ast: &mut AstCtx<'_>,
@@ -166,6 +166,8 @@ pub(super) fn compress(
         extracted_len: 0,
         trailing: FxHashSet::default(),
         converted_arrows: SmallNodeSet::default(),
+        arrow_track: ARROW_TRACK_OFF,
+        last_clean_arrow_fn: None,
         nesting: Vec::new(),
         call_param_filter,
     };
@@ -177,6 +179,13 @@ pub(super) fn compress(
 const FUNCTION_ASYNC_GENERATOR: u8 = 1;
 /// Bit in `Compressor::function_flags`: current context can contain `await` or `yield`.
 const FUNCTION_CAN_SUSPEND: u8 = 2;
+
+/// `Compressor::arrow_track` states for tracking whether an IIFE candidate's
+/// own arrow context is free of `this`, `super`, `MetaProperty`, `eval`,
+/// `arguments`, `await`, and `yield`.
+const ARROW_TRACK_OFF: u8 = 0;
+const ARROW_TRACK_CLEAN: u8 = 1;
+const ARROW_TRACK_BLOCKED: u8 = 2;
 
 /// Fixed-size 512-bit (one cache line) blocked Bloom filter over `NodeId`s.
 ///
@@ -287,6 +296,12 @@ struct Compressor {
     /// already verified free of function-context references (`this`,
     /// `arguments`, `super`, `new.target`, direct `eval`, `await`, `yield`).
     converted_arrows: SmallNodeSet,
+    /// Bottom-up arrow-context tracker for the innermost IIFE candidate:
+    /// `ARROW_TRACK_OFF` (0), `ARROW_TRACK_CLEAN` (1), or `ARROW_TRACK_BLOCKED` (2).
+    arrow_track: u8,
+    /// Most recently walked IIFE candidate `Function` verified clean by
+    /// `arrow_track`, checked immediately by `exit_iife_call`.
+    last_clean_arrow_fn: Option<NodeId>,
     /// Currently open execution containers (`Program`, `Function`,
     /// `ArrowFunctionExpression`, `Class` body, `StaticBlock`), outermost
     /// first. Used by `iife::Blocked` to allow inlining calls that remain
@@ -1358,7 +1373,10 @@ impl Compressor {
                 self.walk_ts_stmt(ast, node);
                 None
             }
-            _ => None,
+            _ => {
+                self.mark_arrow_blocked();
+                None
+            }
         }
     }
 
@@ -1380,10 +1398,11 @@ impl Compressor {
             let is_var = kind == VariableKind::Var;
             let declarator = ast.get_node_in_sub_range(original.first().unwrap());
             let id = declarator.id(ast);
-            let binding_id = match ast.kind_data(id.node_id()) {
-                NodeKindData::BindingIdentifier(binding) => Some(binding.node_id()),
+            let binding_ident = match ast.kind_data(id.node_id()) {
+                NodeKindData::BindingIdentifier(binding) => Some(binding),
                 _ => None,
             };
+            let binding_id = binding_ident.map(BindingIdentifier::node_id);
             let init = declarator.init(ast);
             let binding_bits = binding_id.map_or(0, |binding| self.candidates.flags.raw(binding));
             let (is_removable, is_extractable) = if binding_id.is_some() {
@@ -1458,9 +1477,9 @@ impl Compressor {
                     kind = var_decl.kind(ast);
                 }
             }
-            if binding_id.is_none()
-                && let Some(replacement) = self.walk_binding_pattern(ast, id)
-            {
+            if let Some(binding) = binding_ident {
+                self.note_arrow_binding(ast, binding);
+            } else if let Some(replacement) = self.walk_binding_pattern(ast, id) {
                 declarator.set_id(ast, replacement);
             }
             if let Some(mut init) = init {
@@ -1969,6 +1988,7 @@ impl Compressor {
     #[cold]
     #[inline(never)]
     fn walk_export_named_decl(&mut self, ast: &mut Ast<'_>, export: ExportNamedDeclaration) {
+        self.mark_arrow_blocked();
         if let Some(decl) = export.declaration(ast) {
             self.walk_decl(ast, decl);
         }
@@ -1977,6 +1997,7 @@ impl Compressor {
     #[cold]
     #[inline(never)]
     fn walk_export_default_decl(&mut self, ast: &mut Ast<'_>, export: ExportDefaultDeclaration) {
+        self.mark_arrow_blocked();
         match ast.export_default_declaration_kind_data(export.declaration(ast)) {
             ExportDefaultDeclarationKindData::Expr(value) => {
                 if let Some(replacement) = self.traverse_expr(ast, value, NAMING_POSITION) {
@@ -2008,6 +2029,7 @@ impl Compressor {
     #[cold]
     #[inline(never)]
     fn walk_ts_stmt(&mut self, ast: &mut Ast<'_>, node: Stmt) {
+        self.mark_arrow_blocked();
         match ast.kind_data(node.node_id()) {
             NodeKindData::TsFunction(ts_fn) => self.walk_ts_function(ast, ts_fn),
             NodeKindData::TsEnumDeclaration(ts_enum) => {
@@ -2158,9 +2180,81 @@ impl Compressor {
         }
     }
 
+    #[inline(always)]
+    fn mark_arrow_blocked(&mut self) {
+        // Branchless transition: OFF(0) -> 0, CLEAN(1) -> BLOCKED(2), BLOCKED(2) -> 2.
+        self.arrow_track += self.arrow_track & 1;
+    }
+
+    #[inline(always)]
+    fn note_arrow_ident(&mut self, ast: &Ast<'_>, ident: IdentifierReference) {
+        if self.arrow_track == ARROW_TRACK_CLEAN {
+            self.note_arrow_ident_slow(ast, ident);
+        }
+    }
+
+    #[inline(never)]
+    fn note_arrow_ident_slow(&mut self, ast: &Ast<'_>, ident: IdentifierReference) {
+        let name = ident.name(ast);
+        if matches!(name.len(), 4 | 5 | 9)
+            && matches!(ast.get_utf8(name), "arguments" | "await" | "yield" | "eval")
+        {
+            self.arrow_track = ARROW_TRACK_BLOCKED;
+        }
+    }
+
+    #[inline(always)]
+    fn note_arrow_binding(&mut self, ast: &Ast<'_>, binding: BindingIdentifier) {
+        if self.arrow_track == ARROW_TRACK_CLEAN {
+            self.note_arrow_binding_slow(ast, binding);
+        }
+    }
+
+    #[inline(never)]
+    fn note_arrow_binding_slow(&mut self, ast: &Ast<'_>, binding: BindingIdentifier) {
+        let name = binding.name(ast);
+        // Include `arguments` and `eval` too because `hoist_vars` can rewrite
+        // a binding such as `var arguments = 1` into an `IdentifierReference`.
+        if matches!(name.len(), 4 | 5 | 9)
+            && matches!(ast.get_utf8(name), "arguments" | "await" | "yield" | "eval")
+        {
+            self.arrow_track = ARROW_TRACK_BLOCKED;
+        }
+    }
+
+    #[inline(never)]
+    fn note_simple_params_arrow(&mut self, ast: &Ast<'_>, params: FormalParameters) {
+        for slot in params.items(ast).iter() {
+            match ast.formal_parameter_item_data(ast.get_node_in_sub_range(slot)) {
+                FormalParameterItemData::FormalParameter(param) => {
+                    match ast.formal_parameter_pattern_data(param.pattern(ast)) {
+                        FormalParameterPatternData::BindingIdentifier(binding) => {
+                            self.note_arrow_binding_slow(ast, binding);
+                        }
+                        _ => self.arrow_track = ARROW_TRACK_BLOCKED,
+                    }
+                }
+                FormalParameterItemData::TsParameterProperty(_) => {
+                    self.arrow_track = ARROW_TRACK_BLOCKED;
+                }
+            }
+            if self.arrow_track != ARROW_TRACK_CLEAN {
+                return;
+            }
+        }
+        if let Some(rest) = params.rest(ast) {
+            match ast.formal_parameter_pattern_data(rest.argument(ast)) {
+                FormalParameterPatternData::BindingIdentifier(binding) => {
+                    self.note_arrow_binding_slow(ast, binding);
+                }
+                _ => self.arrow_track = ARROW_TRACK_BLOCKED,
+            }
+        }
+    }
+
     #[inline]
     fn walk_function(&mut self, ast: &mut Ast<'_>, node: Function) {
-        self.walk_function_with_derived(ast, node, false);
+        self.walk_function_with_derived(ast, node, false, false);
     }
 
     #[inline(never)]
@@ -2169,7 +2263,8 @@ impl Compressor {
         ast: &mut Ast<'_>,
         node: Function,
         is_derived_ctor: bool,
-    ) {
+        track_arrow: bool,
+    ) -> bool {
         match node.function_type(ast) {
             FunctionType::FunctionExpression => {
                 if node
@@ -2193,6 +2288,7 @@ impl Compressor {
         }
         let hoisted_start = self.enter_function_scope(true);
         let prev_function_flags = self.function_flags;
+        let prev_arrow_track = self.arrow_track;
         let is_async = node.r#async(ast);
         let is_generator = node.generator(ast);
         let mut flags = 0;
@@ -2203,20 +2299,37 @@ impl Compressor {
             flags |= FUNCTION_CAN_SUSPEND;
         }
         self.function_flags = flags;
+        self.arrow_track = if track_arrow
+            && node.id(ast).is_none()
+            && !is_generator
+            && !(is_async && self.options.target < 2017)
+        {
+            ARROW_TRACK_CLEAN
+        } else {
+            ARROW_TRACK_OFF
+        };
         let prev_derived_this = self.derived_this;
         self.derived_this = is_derived_ctor;
         self.nesting.push(node.node_id());
-        if self.has_complex_params {
+        if self.has_complex_params || self.arrow_track == ARROW_TRACK_CLEAN {
             let params = node.params(ast);
-            if self.needs_walk_params(params) {
+            if self.has_complex_params && self.needs_walk_params(params) {
                 self.walk_formal_parameters(ast, params);
+            } else if self.arrow_track == ARROW_TRACK_CLEAN {
+                self.note_simple_params_arrow(ast, params);
             }
         }
         self.walk_function_body(ast, node.body(ast));
         self.nesting.pop();
         self.exit_function_scope(hoisted_start);
+        let arrow_clean = self.arrow_track == ARROW_TRACK_CLEAN;
+        if arrow_clean {
+            self.last_clean_arrow_fn = Some(node.node_id());
+        }
+        self.arrow_track = prev_arrow_track;
         self.function_flags = prev_function_flags;
         self.derived_this = prev_derived_this;
+        arrow_clean
     }
 
     #[inline(never)]
@@ -2264,7 +2377,7 @@ impl Compressor {
                     }
                     let is_derived_ctor =
                         is_derived && method.kind(ast) == MethodDefinitionKind::Constructor;
-                    self.walk_function_with_derived(ast, method.value(ast), is_derived_ctor);
+                    self.walk_function_with_derived(ast, method.value(ast), is_derived_ctor, false);
                     self.rename_property(ast, method.key(ast));
                     if self.options.properties {
                         properties::method_definition(ast, method);
@@ -2287,10 +2400,13 @@ impl Compressor {
                             prop.set_key(ast, PropertyKey::Expr(replacement));
                         }
                     }
-                    if let Some(val) = value
-                        && let Some(replacement) = self.traverse_expr(ast, val, NAMING_POSITION)
-                    {
-                        prop.set_value(ast, Some(replacement));
+                    if let Some(val) = value {
+                        let prev_arrow_track = self.arrow_track;
+                        self.arrow_track = ARROW_TRACK_OFF;
+                        if let Some(replacement) = self.traverse_expr(ast, val, NAMING_POSITION) {
+                            prop.set_value(ast, Some(replacement));
+                        }
+                        self.arrow_track = prev_arrow_track;
                     }
                     self.rename_property(ast, prop.key(ast));
                     if self.options.properties {
@@ -2300,7 +2416,9 @@ impl Compressor {
                 ClassElementData::StaticBlock(block) => {
                     let hoisted_start = self.enter_function_scope(false);
                     let prev_function_flags = self.function_flags;
+                    let prev_arrow_track = self.arrow_track;
                     self.function_flags = 0;
+                    self.arrow_track = ARROW_TRACK_OFF;
                     self.nesting.push(block.node_id());
                     self.walk_stmt_list(ast, block.body(ast));
                     if let Some(body) = self.compress_scope_list(ast, block.body(ast)) {
@@ -2308,12 +2426,15 @@ impl Compressor {
                     }
                     self.nesting.pop();
                     self.exit_function_scope(hoisted_start);
+                    self.arrow_track = prev_arrow_track;
                     self.function_flags = prev_function_flags;
                     if drop_static && block.body(ast).is_empty() {
                         has_removable = true;
                     }
                 }
                 ClassElementData::TsMethodDefinition(method) => {
+                    let prev_arrow_track = self.arrow_track;
+                    self.arrow_track = ARROW_TRACK_OFF;
                     let decorators = method.decorators(ast);
                     if !decorators.is_empty() {
                         self.walk_decorators(ast, decorators);
@@ -2327,6 +2448,7 @@ impl Compressor {
                         }
                     }
                     self.walk_ts_function(ast, method.value(ast));
+                    self.arrow_track = prev_arrow_track;
                 }
                 ClassElementData::TsIndexSignature(_) => {}
             }
@@ -2371,10 +2493,13 @@ impl Compressor {
             let is_extracted = has_extracted && self.extracted.contains(decl_id);
             let is_trailing = has_trailing && self.trailing.contains(&decl_id);
             let id = decl.id(ast);
-            let is_ident = matches!(
-                ast.kind_data(id.node_id()),
-                NodeKindData::BindingIdentifier(_)
-            );
+            let is_ident =
+                if let NodeKindData::BindingIdentifier(binding) = ast.kind_data(id.node_id()) {
+                    self.note_arrow_binding(ast, binding);
+                    true
+                } else {
+                    false
+                };
             let init = decl.init(ast);
             if !is_ident && let Some(replacement) = self.walk_binding_pattern(ast, id) {
                 decl.set_id(ast, replacement);
@@ -2448,7 +2573,9 @@ impl Compressor {
         pattern: FormalParameterPattern,
     ) {
         match ast.formal_parameter_pattern_data(pattern) {
-            FormalParameterPatternData::BindingIdentifier(_) => {}
+            FormalParameterPatternData::BindingIdentifier(binding) => {
+                self.note_arrow_binding(ast, binding);
+            }
             FormalParameterPatternData::ArrayPattern(array) => {
                 self.walk_array_pattern(ast, array);
             }
@@ -2480,7 +2607,10 @@ impl Compressor {
         pattern: BindingPattern,
     ) -> Option<BindingPattern> {
         match ast.binding_pattern_data(pattern) {
-            BindingPatternData::BindingIdentifier(_) => None,
+            BindingPatternData::BindingIdentifier(binding) => {
+                self.note_arrow_binding(ast, binding);
+                None
+            }
             BindingPatternData::SimpleAssignmentTarget(target) => {
                 self.walk_simple_assignment_target(ast, target);
                 None
@@ -2612,7 +2742,9 @@ impl Compressor {
     #[inline]
     fn walk_simple_assignment_target(&mut self, ast: &mut Ast<'_>, target: SimpleAssignmentTarget) {
         match ast.simple_assignment_target_data(target) {
-            SimpleAssignmentTargetData::IdentifierReference(_) => {}
+            SimpleAssignmentTargetData::IdentifierReference(ident) => {
+                self.note_arrow_ident(ast, ident);
+            }
             SimpleAssignmentTargetData::MemberExpression(member) => {
                 self.walk_member_assignment_target(ast, member);
             }
@@ -2675,14 +2807,17 @@ impl Compressor {
     ) -> Option<Expr> {
         match data {
             ExprData::IdentifierReference(ident) => {
+                self.note_arrow_ident(ast, ident);
                 if self.ident_action_contains(node.node_id()) {
                     return self.walk_ident_action(ast, node, ident, ctx);
                 }
                 None
             }
-            ExprData::Super(_)
-            | ExprData::ThisExpression(_)
-            | ExprData::StringLiteral(_)
+            ExprData::Super(_) | ExprData::ThisExpression(_) => {
+                self.mark_arrow_blocked();
+                None
+            }
+            ExprData::StringLiteral(_)
             | ExprData::NumericLiteral(_)
             | ExprData::BigIntLiteral(_)
             | ExprData::NullLiteral(_)
@@ -2706,14 +2841,17 @@ impl Compressor {
             let mut cur_obj = member.object(ast);
             let mut cur_data = ast.expr_data(cur_obj);
             match cur_data {
-                ExprData::IdentifierReference(_) => {
+                ExprData::IdentifierReference(ident) => {
                     if !self.ident_action_contains(cur_obj.node_id()) {
+                        self.note_arrow_ident(ast, ident);
                         return None;
                     }
                 }
-                ExprData::ThisExpression(_)
-                | ExprData::Super(_)
-                | ExprData::NumericLiteral(_)
+                ExprData::ThisExpression(_) | ExprData::Super(_) => {
+                    self.mark_arrow_blocked();
+                    return None;
+                }
+                ExprData::NumericLiteral(_)
                 | ExprData::BigIntLiteral(_)
                 | ExprData::NullLiteral(_)
                 | ExprData::RegExpLiteral(_)
@@ -2733,15 +2871,18 @@ impl Compressor {
             }
             let base_rep = match cur_data {
                 ExprData::IdentifierReference(ident) => {
+                    self.note_arrow_ident(ast, ident);
                     if self.ident_action_contains(cur_obj.node_id()) {
                         self.walk_ident_action(ast, cur_obj, ident, 0)
                     } else {
                         return None;
                     }
                 }
-                ExprData::ThisExpression(_)
-                | ExprData::Super(_)
-                | ExprData::NumericLiteral(_)
+                ExprData::ThisExpression(_) | ExprData::Super(_) => {
+                    self.mark_arrow_blocked();
+                    return None;
+                }
+                ExprData::NumericLiteral(_)
                 | ExprData::BigIntLiteral(_)
                 | ExprData::NullLiteral(_)
                 | ExprData::RegExpLiteral(_)
@@ -2947,7 +3088,10 @@ impl Compressor {
         ctx: booleans::Flags,
     ) -> Option<Expr> {
         match data {
-            ExprData::MetaProperty(_) => None,
+            ExprData::MetaProperty(_) => {
+                self.mark_arrow_blocked();
+                None
+            }
             ExprData::BooleanLiteral(literal) => {
                 if self.options.booleans {
                     let span = literal.span(ast);
@@ -3045,7 +3189,7 @@ impl Compressor {
                         }
                     }
                     ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
-                        self.exit_iife_call(ast, node, call, ctx)
+                        self.exit_iife_call(ast, node, call, callee_inner, callee_data, ctx)
                     }
                     ExprData::CallExpression(_) => {
                         self.exit_nested_call(ast, node, call, callee, callee_inner, ctx)
@@ -3203,6 +3347,7 @@ impl Compressor {
                 let mut lhs_ident = None;
                 match ast.kind_data(left.node_id()) {
                     NodeKindData::IdentifierReference(ident) => {
+                        self.note_arrow_ident(ast, ident);
                         lhs_ident = Some(ident);
                         // Only an assignment to a name names the value.
                         if matches!(
@@ -3302,10 +3447,9 @@ impl Compressor {
             }
             ExprData::UpdateExpression(update) => {
                 let arg = update.argument(ast);
-                if !matches!(
-                    ast.kind_data(arg.node_id()),
-                    NodeKindData::IdentifierReference(_)
-                ) {
+                if let NodeKindData::IdentifierReference(ident) = ast.kind_data(arg.node_id()) {
+                    self.note_arrow_ident(ast, ident);
+                } else {
                     self.walk_simple_assignment_target(ast, arg);
                 }
                 None
@@ -3319,7 +3463,10 @@ impl Compressor {
                 None
             }
             ExprData::Function(function) => {
-                self.walk_function(ast, function);
+                let track_arrow = ctx & REFERENCE_POSITION != 0
+                    && self.options.arrows
+                    && self.options.target >= 2015;
+                self.walk_function_with_derived(ast, function, false, track_arrow);
                 None
             }
             ExprData::ArrowFunctionExpression(arrow) => {
@@ -3580,7 +3727,9 @@ impl Compressor {
                     function.set_id(ast, None);
                 }
             }
-            let result = self.traverse_expr(ast, function, 0).unwrap_or(function);
+            let result = self
+                .traverse_expr(ast, function, ctx & REFERENCE_POSITION)
+                .unwrap_or(function);
             // A moved value takes the position of its read.
             return Some(self.keep_unnamed(ast, ExprData::IdentifierReference(ident), result, ctx));
         }
@@ -3646,16 +3795,26 @@ impl Compressor {
         ast: &mut Ast<'_>,
         node: Expr,
         call: CallExpression,
+        callee_inner: Expr,
+        callee_data: ExprData,
         ctx: booleans::Flags,
     ) -> Option<Expr> {
+        let callee_arrow_clean = self.last_clean_arrow_fn == Some(callee_inner.node_id());
+        if callee_arrow_clean {
+            self.last_clean_arrow_fn = None;
+        }
         let replacement = if self.options.inline {
             let context = Context::from_flags(ctx);
             self.compress_call(ast, node, call, context, ctx & REFERENCE_POSITION != 0)
         } else {
             None
         };
-        if replacement.is_none() && self.options.arrows && self.options.target >= 2015 {
-            self.iife_to_arrow(ast, call);
+        if replacement.is_some() {
+            if !callee_arrow_clean && matches!(callee_data, ExprData::Function(_)) {
+                self.mark_arrow_blocked();
+            }
+        } else if self.options.arrows && self.options.target >= 2015 {
+            self.iife_to_arrow(ast, call, callee_arrow_clean);
         }
         replacement
     }
@@ -3679,8 +3838,10 @@ impl Compressor {
         } else {
             None
         };
-        if replacement.is_none() && self.options.arrows && self.options.target >= 2015 {
-            self.iife_to_arrow(ast, call);
+        if replacement.is_some() {
+            self.mark_arrow_blocked();
+        } else if self.options.arrows && self.options.target >= 2015 {
+            self.iife_to_arrow(ast, call, false);
         }
         replacement
     }
@@ -3871,10 +4032,12 @@ impl Compressor {
             0
         };
         self.nesting.push(arrow.node_id());
-        if self.has_complex_params {
+        if self.has_complex_params || self.arrow_track == ARROW_TRACK_CLEAN {
             let params = arrow.params(ast);
-            if self.needs_walk_params(params) {
+            if self.has_complex_params && self.needs_walk_params(params) {
                 self.walk_formal_parameters(ast, params);
+            } else if self.arrow_track == ARROW_TRACK_CLEAN {
+                self.note_simple_params_arrow(ast, params);
             }
         }
         match ast.arrow_function_body_data(arrow.body(ast)) {
@@ -3957,6 +4120,7 @@ impl Compressor {
     #[cold]
     #[inline(never)]
     fn walk_exotic_expr(&mut self, ast: &mut Ast<'_>, data: ExprData) {
+        self.mark_arrow_blocked();
         match data {
             ExprData::TsAsExpression(expr) => {
                 let inner = expr.expression(ast);
@@ -4434,11 +4598,7 @@ impl Compressor {
                     let span = node.span(ast);
                     return self.value_expr(ast, span, Value::Boolean(false));
                 }
-                if self.options.evaluate {
-                    self.fold_unary(ast, node, unary, operator)
-                } else {
-                    None
-                }
+                None
             }
             UnaryOperator::Void => {
                 if self.options.side_effects
@@ -4453,28 +4613,73 @@ impl Compressor {
                 }
             }
             UnaryOperator::LogicalNot => {
-                if self.options.booleans
-                    && let Some(replacement) = self.compress_not(ast, node, unary, context)
-                {
-                    return Some(replacement);
-                }
-                if self.options.comparisons
-                    && let ExprData::BinaryExpression(binary) =
-                        ast.expr_data(skip_parentheses(ast, unary.argument(ast)))
-                    && let Some(negated) = comparisons::negated_comparison(ast, binary)
-                {
-                    binary.set_operator(ast, negated);
-                    return Some(unary.argument(ast));
-                }
-                if self.options.evaluate {
-                    self.fold_unary(ast, node, unary, operator)
-                } else {
-                    None
+                let raw_arg = unary.argument(ast);
+                let (_, arg_data) = skip_parentheses_data(ast, raw_arg);
+                match arg_data {
+                    ExprData::UnaryExpression(_) | ExprData::LogicalExpression(_) => {
+                        if self.options.booleans
+                            && let Some(replacement) =
+                                self.compress_not_arg(ast, node, arg_data, context)
+                        {
+                            return Some(replacement);
+                        }
+                        if self.options.evaluate && matches!(arg_data, ExprData::UnaryExpression(_))
+                        {
+                            self.fold_unary_arg(ast, node, raw_arg, arg_data, operator)
+                        } else {
+                            None
+                        }
+                    }
+                    ExprData::BinaryExpression(binary) => {
+                        if self.options.comparisons
+                            && let Some(negated) = comparisons::negated_comparison(ast, binary)
+                        {
+                            binary.set_operator(ast, negated);
+                            return Some(raw_arg);
+                        }
+                        if self.options.evaluate {
+                            self.fold_unary_arg(ast, node, raw_arg, arg_data, operator)
+                        } else {
+                            None
+                        }
+                    }
+                    ExprData::NumericLiteral(_)
+                    | ExprData::StringLiteral(_)
+                    | ExprData::BigIntLiteral(_)
+                    | ExprData::BooleanLiteral(_)
+                    | ExprData::NullLiteral(_)
+                    | ExprData::TemplateLiteral(_) => {
+                        if self.options.evaluate {
+                            self.fold_unary_arg(ast, node, raw_arg, arg_data, operator)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
                 }
             }
             _ => {
                 if self.options.evaluate {
-                    self.fold_unary(ast, node, unary, operator)
+                    let arg = unary.argument(ast);
+                    let arg_data = ast.expr_data(arg);
+                    if operator == UnaryOperator::Positive
+                        || matches!(
+                            arg_data,
+                            ExprData::StringLiteral(_)
+                                | ExprData::NumericLiteral(_)
+                                | ExprData::BigIntLiteral(_)
+                                | ExprData::BooleanLiteral(_)
+                                | ExprData::NullLiteral(_)
+                                | ExprData::UnaryExpression(_)
+                                | ExprData::BinaryExpression(_)
+                                | ExprData::TemplateLiteral(_)
+                                | ExprData::ParenthesizedExpression(_)
+                        )
+                    {
+                        self.fold_unary_arg(ast, node, arg, arg_data, operator)
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 }
@@ -4583,21 +4788,15 @@ impl Compressor {
                         | BinaryOperator::StrictNotEqual
                         | BinaryOperator::LessThan
                         | BinaryOperator::GreaterThan
+                ) && let Some(expr) = self.compress_logical_binary(
+                    ast,
+                    logical,
+                    operator,
+                    right_binary,
+                    right_op,
+                    context,
                 ) {
-                    if let Some(expr) =
-                        self.compress_nullish_check(ast, logical, operator, right_binary)
-                    {
-                        return Some(expr);
-                    }
-                    if matches!(
-                        right_op,
-                        BinaryOperator::Equal
-                            | BinaryOperator::NotEqual
-                            | BinaryOperator::StrictEqual
-                            | BinaryOperator::StrictNotEqual
-                    ) {
-                        self.compress_typeof_null(ast, logical, operator, right_binary, context);
-                    }
+                    return Some(expr);
                 }
             }
             _ => {}
@@ -4706,11 +4905,10 @@ impl Compressor {
                         } else {
                             None
                         };
-                        if replacement.is_none()
-                            && self.options.arrows
-                            && self.options.target >= 2015
-                        {
-                            self.iife_to_arrow(ast, call);
+                        if replacement.is_some() {
+                            self.mark_arrow_blocked();
+                        } else if self.options.arrows && self.options.target >= 2015 {
+                            self.iife_to_arrow(ast, call, false);
                         }
                         replacement
                     }
@@ -4723,11 +4921,10 @@ impl Compressor {
                         } else {
                             None
                         };
-                        if replacement.is_none()
-                            && self.options.arrows
-                            && self.options.target >= 2015
-                        {
-                            self.iife_to_arrow(ast, call);
+                        if replacement.is_some() {
+                            self.mark_arrow_blocked();
+                        } else if self.options.arrows && self.options.target >= 2015 {
+                            self.iife_to_arrow(ast, call, false);
                         }
                         replacement
                     }

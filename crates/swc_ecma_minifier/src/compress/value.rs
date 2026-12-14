@@ -36,7 +36,12 @@ impl<'a> Value<'a> {
     /// evaluation would instead make long operator chains quadratic.
     #[inline]
     pub(super) fn of(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        match ast.expr_data(expr) {
+        Self::of_data(ast, ast.expr_data(expr))
+    }
+
+    #[inline]
+    pub(super) fn of_data(ast: &Ast<'a>, data: ExprData) -> Option<Self> {
+        match data {
             ExprData::StringLiteral(_)
             | ExprData::NumericLiteral(_)
             | ExprData::BigIntLiteral(_)
@@ -45,29 +50,15 @@ impl<'a> Value<'a> {
             | ExprData::UnaryExpression(_)
             | ExprData::BinaryExpression(_)
             | ExprData::TemplateLiteral(_)
-            | ExprData::ParenthesizedExpression(_) => Self::of_slow(ast, expr),
+            | ExprData::ParenthesizedExpression(_) => Self::of_data_slow(ast, data),
             _ => None,
         }
     }
 
     #[inline(always)]
-    fn may_be_literal(ast: &Ast<'_>, expr: Expr) -> bool {
+    fn is_operand_data(data: &ExprData) -> bool {
         matches!(
-            ast.expr_data(expr),
-            ExprData::StringLiteral(_)
-                | ExprData::NumericLiteral(_)
-                | ExprData::BigIntLiteral(_)
-                | ExprData::BooleanLiteral(_)
-                | ExprData::NullLiteral(_)
-                | ExprData::TemplateLiteral(_)
-                | ExprData::ParenthesizedExpression(_)
-        )
-    }
-
-    #[inline(always)]
-    fn may_be_operand(ast: &Ast<'_>, expr: Expr) -> bool {
-        matches!(
-            ast.expr_data(expr),
+            data,
             ExprData::StringLiteral(_)
                 | ExprData::NumericLiteral(_)
                 | ExprData::BigIntLiteral(_)
@@ -80,24 +71,37 @@ impl<'a> Value<'a> {
     }
 
     #[inline(never)]
-    fn of_slow(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        Some(match ast.expr_data(expr) {
+    fn of_data_slow(ast: &Ast<'a>, data: ExprData) -> Option<Self> {
+        Some(match data {
             ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
             ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
             ExprData::BigIntLiteral(_) => Self::BigInt,
             ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
             ExprData::NullLiteral(_) => Self::Null,
             ExprData::UnaryExpression(unary) => {
-                if Self::may_be_literal(ast, unary.argument(ast)) {
-                    return Self::of_unary(ast, unary);
-                }
-                return None;
+                let arg_data = ast.expr_data(unary.argument(ast));
+                let literal = match arg_data {
+                    ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+                    ExprData::StringLiteral(literal) => {
+                        Self::String(ast.get_wtf8(literal.value(ast)))
+                    }
+                    ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+                    ExprData::NullLiteral(_) => Self::Null,
+                    ExprData::BigIntLiteral(_) => Self::BigInt,
+                    ExprData::TemplateLiteral(_) | ExprData::ParenthesizedExpression(_) => {
+                        return Self::of_unary_slow(ast, unary, arg_data);
+                    }
+                    _ => return None,
+                };
+                return Self::unary(unary.operator(ast), literal);
             }
             ExprData::BinaryExpression(binary) => {
-                if Self::may_be_operand(ast, binary.left(ast))
-                    && Self::may_be_operand(ast, binary.right(ast))
-                {
-                    return Self::of_binary(ast, binary);
+                let left_data = ast.expr_data(binary.left(ast));
+                if Self::is_operand_data(&left_data) {
+                    let right_data = ast.expr_data(binary.right(ast));
+                    if Self::is_operand_data(&right_data) {
+                        return Self::of_binary(ast, binary, left_data, right_data);
+                    }
                 }
                 return None;
             }
@@ -112,26 +116,35 @@ impl<'a> Value<'a> {
     #[cold]
     #[inline(never)]
     fn of_paren(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        Self::of_slow(ast, skip_parentheses(ast, expr))
+        Self::of_data_slow(ast, skip_parentheses_data(ast, expr).1)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn of_unary_slow(ast: &Ast<'a>, unary: UnaryExpression, arg_data: ExprData) -> Option<Self> {
+        let literal = match arg_data {
+            ExprData::TemplateLiteral(template) => Self::of_template(ast, template)?,
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                Self::literal(ast, parenthesized.expression(ast))?
+            }
+            _ => return None,
+        };
+        Self::unary(unary.operator(ast), literal)
     }
 
     #[inline(never)]
-    fn of_unary(ast: &Ast<'a>, unary: UnaryExpression) -> Option<Self> {
-        let operator = unary.operator(ast);
-        if operator == UnaryOperator::Delete {
-            return None;
-        }
-        Self::unary(operator, Self::literal(ast, unary.argument(ast))?)
-    }
-
-    #[inline(never)]
-    fn of_binary(ast: &Ast<'a>, binary: BinaryExpression) -> Option<Self> {
+    fn of_binary(
+        ast: &Ast<'a>,
+        binary: BinaryExpression,
+        left_data: ExprData,
+        right_data: ExprData,
+    ) -> Option<Self> {
         let operator = binary.operator(ast);
         if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
             return None;
         }
-        let left = Self::operand(ast, binary.left(ast))?;
-        let right = Self::operand(ast, binary.right(ast))?;
+        let left = Self::operand_data(ast, left_data)?;
+        let right = Self::operand_data(ast, right_data)?;
         Self::binary(ast, operator, left, right)
     }
 
@@ -192,11 +205,11 @@ impl<'a> Value<'a> {
     }
 
     #[inline]
-    fn operand(ast: &Ast<'a>, mut expr: Expr) -> Option<Self> {
+    fn operand_data(ast: &Ast<'a>, mut data: ExprData) -> Option<Self> {
         loop {
-            return Some(match ast.expr_data(expr) {
+            return Some(match data {
                 ExprData::ParenthesizedExpression(parenthesized) => {
-                    expr = parenthesized.expression(ast);
+                    data = ast.expr_data(parenthesized.expression(ast));
                     continue;
                 }
                 ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
@@ -204,7 +217,12 @@ impl<'a> Value<'a> {
                 ExprData::BigIntLiteral(_) => Self::BigInt,
                 ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
                 ExprData::NullLiteral(_) => Self::Null,
-                ExprData::UnaryExpression(unary) => return Self::of_unary(ast, unary),
+                ExprData::UnaryExpression(unary) => {
+                    return Self::unary(
+                        unary.operator(ast),
+                        Self::literal(ast, unary.argument(ast))?,
+                    );
+                }
                 ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
                 _ => return None,
             });
@@ -270,6 +288,7 @@ impl<'a> Value<'a> {
 
     /// Applies a unary operator. Returns `None` for `delete` and when the
     /// result is unknown or the operation throws.
+    #[inline]
     pub(super) fn unary(operator: UnaryOperator, value: Self) -> Option<Self> {
         Some(match operator {
             UnaryOperator::Void => Self::Undefined,
@@ -455,6 +474,16 @@ pub(crate) fn skip_parentheses(ast: &Ast<'_>, mut expr: Expr) -> Expr {
         expr = parenthesized.expression(ast);
     }
     expr
+}
+
+#[inline(always)]
+pub(crate) fn skip_parentheses_data(ast: &Ast<'_>, mut expr: Expr) -> (Expr, ExprData) {
+    let mut data = ast.expr_data(expr);
+    while let ExprData::ParenthesizedExpression(parenthesized) = data {
+        expr = parenthesized.expression(ast);
+        data = ast.expr_data(expr);
+    }
+    (expr, data)
 }
 
 /// Builds a `StringLiteral` expression from a WTF-8 value with no raw text.

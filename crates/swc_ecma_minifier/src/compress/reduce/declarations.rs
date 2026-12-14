@@ -4,7 +4,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
     CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
-    NodeKindData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
+    NodeKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
     VariableDeclaration, VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags};
@@ -114,17 +114,19 @@ impl BlockFunctions {
 /// in the arena, but they are not found.
 #[derive(Default)]
 pub(in crate::compress) struct Declarations {
-    /// Nested statement lists in tree order, for return-guard analysis.
-    pub(in crate::compress) statement_lists: Vec<StatementListInfo>,
-    /// Statement lists (`len >= 2`) with at least one non-final statement that
-    /// can always jump without any newly decided `if` branch.
-    pub(super) always_jump_lists: Vec<SubRange<Stmt>>,
-    /// Statement lists (`len >= 2`) with at least one non-final statement that
-    /// can jump only if an `if` branch inside its extent is decided.
-    pub(super) conditional_jump_lists: Vec<(SubRange<Stmt>, Extent)>,
-    /// Equality `BinaryExpression`s with at least one identifier (or
-    /// parenthesized identifier) operand, for `Reduction::collect_compared_reads`.
-    pub(super) eq_binaries: Vec<BinaryExpression>,
+    // Hot scan-time fields grouped first for compact field offsets.
+    /// `IdentifierReference` nodes in non-escaping positions for
+    /// `collapse::Builder` (an unwritten member object, a call or `new`
+    /// callee, a `typeof` operand, or a binary operand).
+    pub(in crate::compress) safe_global_reads: IdSet<NodeId>,
+    /// References that are the callee of a call that is not optional.
+    pub(in crate::compress) callees: IdSet<NodeId>,
+    /// The calls whose callee is a reference, optional or not.
+    pub(super) callee_calls: Vec<CalleeCall>,
+    /// `if`, `while`, and `for` statements, and conditional and logical
+    /// expressions, whose tests may become constant, paired with their
+    /// pre-order start positions.
+    pub(in crate::compress) branches: Vec<(NodeId, u32)>,
     /// Per-symbol tagged index into `declarator_list`, `function_list`, or
     /// `class_list`, or `DECL_OVERFLOW` when a symbol has multiple declarations
     /// and falls back to the `overflow_*` maps.
@@ -135,16 +137,6 @@ pub(in crate::compress) struct Declarations {
     /// by `symbol_decls`. Entries spilled into `overflow_functions` become
     /// `None`.
     pub(super) function_list: Vec<(NodeId, Option<Function>, parameters::ParamList)>,
-    /// Function declarations with simple parameters and an empty or
-    /// single-`return` body (without directives, async, or generator),
-    /// collected during `scan` for `Reduction::collect_wrapper_candidates`.
-    pub(super) wrapper_functions: Vec<(NodeId, Function, parameters::ParamList, Option<Expr>)>,
-    /// Single-symbol class declarations, referenced by `symbol_decls`.
-    pub(super) class_list: Vec<(NodeId, Class)>,
-    /// Fallback for redeclared symbols or bindings without a symbol.
-    pub(super) overflow_declarators: FxHashMap<NodeId, Option<Declarator>>,
-    pub(super) overflow_functions: FxHashMap<NodeId, Option<Function>>,
-    pub(super) overflow_classes: FxHashMap<NodeId, Option<Class>>,
     /// `var` declarations directly in a function body or a program, or in
     /// a block or a kept branch of an `if` that runs whenever such a
     /// statement would, which run before any statement that follows them.
@@ -160,17 +152,44 @@ pub(in crate::compress) struct Declarations {
     /// branches of a function body or a program, and in the blocks and `if`
     /// branches in them.
     pub(super) joinable: IdSet<NodeId>,
-    /// `if`, `while`, and `for` statements, and conditional and logical
-    /// expressions, whose tests may become constant, paired with their
-    /// pre-order start positions.
-    pub(in crate::compress) branches: Vec<(NodeId, u32)>,
+    /// Globals from `collapse::stable_global_index` written through a member
+    /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
+    pub(in crate::compress) patched_globals: u32,
+    /// Global numeric functions from `builtins::numeric_global_bit` written or
+    /// deleted through a member property, as in `globalThis.isNaN = f`.
+    pub(in crate::compress) patched_numeric_globals: u32,
+    /// Equality `BinaryExpression`s with at least one identifier (or
+    /// parenthesized identifier) operand, for `Reduction::collect_compared_reads`.
+    pub(super) eq_binaries: Vec<BinaryExpression>,
+    /// Plain writes to a name, as in `a = b`, with the target reference.
+    pub(super) writes: Vec<(NodeId, Write)>,
+    /// The scope of each function and arrow function that has parameters,
+    /// with its `parameters_end` value.
+    pub(in crate::compress) parameter_ends: Vec<(ScopeId, u32)>,
+    /// The list that holds the parameters of `function_list` and of
+    /// `iife_calls`.
+    pub(super) param_symbols: Vec<u32>,
+    /// Function declarations with simple parameters and an empty or
+    /// single-`return` body (without directives, async, or generator),
+    /// collected during `scan` for `Reduction::collect_wrapper_candidates`.
+    pub(super) wrapper_functions: Vec<(NodeId, Function, parameters::ParamList, Option<Expr>)>,
+    /// Nested statement lists in tree order, for return-guard analysis.
+    pub(in crate::compress) statement_lists: Vec<StatementListInfo>,
+    /// Statement lists (`len >= 2`) with at least one non-final statement that
+    /// can always jump without any newly decided `if` branch.
+    pub(super) always_jump_lists: Vec<SubRange<Stmt>>,
+    /// Statement lists (`len >= 2`) with at least one non-final statement that
+    /// can jump only if an `if` branch inside its extent is decided.
+    pub(super) conditional_jump_lists: Vec<(SubRange<Stmt>, Extent)>,
+    /// Single-symbol class declarations, referenced by `symbol_decls`.
+    pub(super) class_list: Vec<(NodeId, Class)>,
+    /// Fallback for redeclared symbols or bindings without a symbol.
+    pub(super) overflow_declarators: FxHashMap<NodeId, Option<Declarator>>,
+    pub(super) overflow_functions: FxHashMap<NodeId, Option<Function>>,
+    pub(super) overflow_classes: FxHashMap<NodeId, Option<Class>>,
     /// Calls with `/* #__PURE__ */` annotations whose values expression
     /// statements leave unused. The traversal keeps only their arguments.
     pub(super) unused_calls: Vec<Expr>,
-    /// References that are the callee of a call that is not optional.
-    pub(in crate::compress) callees: IdSet<NodeId>,
-    /// The calls whose callee is a reference, optional or not.
-    pub(super) callee_calls: Vec<CalleeCall>,
     /// Non-optional calls whose callee is a sequence ending in a reference,
     /// with that trailing reference as the callee.
     pub(super) sequence_callee_calls: Vec<CalleeCall>,
@@ -194,29 +213,11 @@ pub(in crate::compress) struct Declarations {
     pub(in crate::compress) directive_bodies: Vec<(NodeId, NodeId)>,
     /// Calls whose callee is a function expression.
     pub(in crate::compress) iife_calls: Vec<parameters::Iife>,
-    /// The list that holds the parameters of `function_list` and of
-    /// `iife_calls`.
-    pub(super) param_symbols: Vec<u32>,
-    /// The scope of each function and arrow function that has parameters,
-    /// with its `parameters_end` value.
-    pub(in crate::compress) parameter_ends: Vec<(ScopeId, u32)>,
     /// Calls of function expressions or arrow functions that initialize a
     /// variable declarator.
     pub(in crate::compress) iife_inits: Vec<CallExpression>,
-    /// Plain writes to a name, as in `a = b`, with the target reference.
-    pub(super) writes: Vec<(NodeId, Write)>,
     /// Unused assignments to static function properties, with receiver reference.
     pub(super) property_writes: Vec<(NodeId, AssignmentExpression)>,
-    /// Globals from `collapse::stable_global_index` written through a member
-    /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
-    pub(in crate::compress) patched_globals: u32,
-    /// Global numeric functions from `builtins::numeric_global_bit` written or
-    /// deleted through a member property, as in `globalThis.isNaN = f`.
-    pub(in crate::compress) patched_numeric_globals: u32,
-    /// `IdentifierReference` nodes in non-escaping positions for
-    /// `collapse::Builder` (an unwritten member object, a call or `new`
-    /// callee, a `typeof` operand, or a binary operand).
-    pub(in crate::compress) safe_global_reads: IdSet<NodeId>,
     /// First enclosing function node directly containing a `typeof` expression
     /// (stored inline to avoid a `Vec` allocation on single-function files).
     pub(in crate::compress) typeof_fn: Option<NodeId>,
@@ -595,8 +596,22 @@ impl Declarations {
 
     #[inline]
     pub(super) fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
-        if let Some(name) = crate::compress::calls::property_name(ast, member) {
-            let bytes = name.as_bytes();
+        let prop_bytes = match ast.property_key_data(member.property(ast)) {
+            PropertyKeyData::IdentifierName(ident) => {
+                let name = ident.name(ast);
+                let len = name.len();
+                ((3..=8).contains(&len) || len == 10).then(|| ast.get_utf8(name).as_bytes())
+            }
+            PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
+                ExprData::StringLiteral(literal) => {
+                    let value = literal.value(ast);
+                    let len = value.len();
+                    ((3..=8).contains(&len) || len == 10).then(|| ast.get_wtf8(value).as_bytes())
+                }
+                _ => None,
+            },
+        };
+        if let Some(bytes) = prop_bytes {
             if let Some(index) = crate::compress::collapse::stable_global_index(bytes) {
                 self.patched_globals |= 1 << index;
             } else {
@@ -604,20 +619,43 @@ impl Declarations {
                     crate::compress::builtins::numeric_global_bit(bytes);
             }
         }
-        let object = skip_parentheses(ast, member.object(ast));
-        match ast.expr_data(object) {
-            ExprData::IdentifierReference(_) => {
-                self.safe_global_reads.remove(object.node_id());
-            }
-            ExprData::MemberExpression(object) => {
-                if let Some(name) = crate::compress::calls::property_name(ast, object)
-                    && let Some(index) =
-                        crate::compress::collapse::stable_global_index(name.as_bytes())
-                {
-                    self.patched_globals |= 1 << index;
+        let mut object = member.object(ast);
+        loop {
+            match ast.expr_data(object) {
+                ExprData::ParenthesizedExpression(paren) => {
+                    object = paren.expression(ast);
                 }
+                ExprData::IdentifierReference(ident) => {
+                    self.safe_global_reads.remove(ident.node_id());
+                    return;
+                }
+                ExprData::MemberExpression(inner) => {
+                    let inner_bytes = match ast.property_key_data(inner.property(ast)) {
+                        PropertyKeyData::IdentifierName(ident) => {
+                            let name = ident.name(ast);
+                            (3..=7)
+                                .contains(&name.len())
+                                .then(|| ast.get_utf8(name).as_bytes())
+                        }
+                        PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
+                            ExprData::StringLiteral(literal) => {
+                                let value = literal.value(ast);
+                                (3..=7)
+                                    .contains(&value.len())
+                                    .then(|| ast.get_wtf8(value).as_bytes())
+                            }
+                            _ => None,
+                        },
+                    };
+                    if let Some(bytes) = inner_bytes
+                        && let Some(index) = crate::compress::collapse::stable_global_index(bytes)
+                    {
+                        self.patched_globals |= 1 << index;
+                    }
+                    return;
+                }
+                _ => return,
             }
-            _ => {}
         }
     }
 
