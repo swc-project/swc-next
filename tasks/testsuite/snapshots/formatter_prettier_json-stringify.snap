@@ -1,0 +1,19 @@
+formatter * prettier 3.10.1 * json-stringify
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 156/163 (95.71%)
+Snapshot matched: 156/163
+Mismatched: 0/163
+Parse errors: 7/163
+Not idempotent: 0/156
+
+# Parse errors
+
+- json/json/array.json
+- json/json/json5.json
+- json/json/json6.json
+- json/json/positive-number.json
+- json/json/propertyKey.json
+- json/json/single-quote.json
+- json/range/json-stringify/template-literal.json

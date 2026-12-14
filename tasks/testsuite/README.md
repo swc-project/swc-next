@@ -36,8 +36,9 @@ source and AST output parity, JS/TS parsing and comment retention, and whole-fil
 idempotency. Verified differences are tracked in the
 [divergence list](src/formatter/divergences.rs).
 
-Append `-- --json` for the [JSON](snapshots/formatter_prettier_json.snap) and
-[JSONC](snapshots/formatter_prettier_jsonc.snap) reports. Each whole-document
+Append `-- --json` for the [JSON](snapshots/formatter_prettier_json.snap),
+[JSONC](snapshots/formatter_prettier_jsonc.snap) and
+[JSON.stringify](snapshots/formatter_prettier_json-stringify.snap) reports. Each whole-document
 or range snapshot counts once for its primary parser. Whole documents must
 also remain unchanged on a second pass. Input rejections count as failures.
 The reports exclude diagnostics without formatted output.

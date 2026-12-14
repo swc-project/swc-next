@@ -12,6 +12,7 @@ const suiteNames: Record<string, string> = {
   prettier_typescript: "Prettier TypeScript / TSX",
   prettier_json: "Prettier JSON",
   prettier_jsonc: "Prettier JSONC",
+  "prettier_json-stringify": "Prettier JSON.stringify",
   prettier_markdown: "Prettier Markdown",
 };
 const suiteOrder = Object.keys(suiteNames);

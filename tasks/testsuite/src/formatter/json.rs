@@ -1,4 +1,4 @@
-//! JSON and JSONC formatting against Prettier's JSON suite.
+//! JSON, JSONC and JSON.stringify formatting against Prettier's JSON suite.
 
 use std::{env, fmt::Write, fs};
 
@@ -158,12 +158,13 @@ impl Results {
     }
 }
 
-/// Both parsers share a fixture tree. A single file can have different reference
+/// The parsers share a fixture tree. A single file can have different reference
 /// outputs for each parser, including several numbered snapshots per option set.
 pub fn run_json_conformance() -> Result<Vec<(&'static str, String)>, String> {
     let filter = env::var("PRETTIER_FILTER").ok().filter(|s| !s.is_empty());
     let mut json = Results::default();
     let mut jsonc = Results::default();
+    let mut stringify = Results::default();
     for (group, dir) in snapshot_dirs("json")? {
         let path = dir.join(SNAPSHOT_DIR_NAME).join(SNAPSHOT_FILE_NAME);
         let contents = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -182,6 +183,7 @@ pub fn run_json_conformance() -> Result<Vec<(&'static str, String)>, String> {
             let (results, kind) = match case.parser {
                 "json" => (&mut json, SourceKind::Json),
                 "jsonc" => (&mut jsonc, SourceKind::Jsonc),
+                "json-stringify" => (&mut stringify, SourceKind::JsonStringify),
                 _ => continue,
             };
             let id = format!("json/{group}/{}", case.name);
@@ -200,5 +202,6 @@ pub fn run_json_conformance() -> Result<Vec<(&'static str, String)>, String> {
     Ok(vec![
         ("json", json.report("json")?),
         ("jsonc", jsonc.report("jsonc")?),
+        ("json-stringify", stringify.report("json-stringify")?),
     ])
 }
