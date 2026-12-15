@@ -3,7 +3,7 @@ export interface FormatRangeOptions {
   /** Defaults to the language inferred from filepath, or JSON. Only JSONC can print trailing commas. */
   lang?: "json" | "jsonc" | "json-stringify";
   filepath?: string;
-  /** Sort package.json fields, scripts, dependencies and export conditions. Defaults to false. */
+  /** Sort package.json fields, dependencies and export conditions. Defaults to false. */
   sortPackageJson?: boolean;
   bracketSpacing?: boolean;
   objectWrap?: "preserve" | "collapse";

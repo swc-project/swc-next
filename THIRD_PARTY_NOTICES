@@ -361,7 +361,7 @@ SUCH DAMAGE.
 
 ## sort-package-json
 
-The package manifest field order and script grouping follow
+The package manifest field order follows
 [sort-package-json](https://github.com/keithamus/sort-package-json).
 
 ```text

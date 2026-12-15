@@ -2106,27 +2106,16 @@ fn package_json_sorting() {
     );
 
     let source =
-        r#"{"scripts":{"postbuild":"x","build-a":"y","build:js":"z","build":"b","prebuild":"p"}}"#;
-    check(
-        source,
-        r#"{"scripts":{"prebuild":"p","build":"b","postbuild":"x","build:js":"z","build-a":"y"}}"#,
-    );
-
-    let source = r#"{"scripts":{"z":"z","pretest":"p","te\u0073t":"a","test":"b"}}"#;
-    check(
-        source,
-        r#"{"scripts":{"pretest":"p","te\u0073t":"a","test":"b","z":"z"}}"#,
-    );
-
-    let source =
-        r#"{"scripts":{"b":"b","a":"a","all":"run-s *"},"devDependencies":{"npm-run-all":"*"}}"#;
+        r#"{"scripts":{"build:generate":"x","build:bundle":"y","build":"npm-run-all build:*"}}"#;
     check(source, source);
 
-    let source =
-        r#"{"scripts":{"b":"b","a":"a","all":"run-p *"},"devDependencies":{"npm-run-all":"*"}}"#;
+    let source = r#"{"scripts":{"z":"z","pretest":"p","te\u0073t":"a","test":"b"}}"#;
+    check(source, source);
+
+    let source = r#"{"betterScripts":{"z":"z","a":"a"},"name":"pkg","scripts":{"b":"b","a":"a"}}"#;
     check(
         source,
-        r#"{"scripts":{"a":"a","all":"run-p *","b":"b"},"devDependencies":{"npm-run-all":"*"}}"#,
+        r#"{"name":"pkg","scripts":{"b":"b","a":"a"},"betterScripts":{"z":"z","a":"a"}}"#,
     );
 
     let source = r#"{"exports":{".":{"default":"d","node":"n","import":"i","def\u0061ult":"e"}}}"#;

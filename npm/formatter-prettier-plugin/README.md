@@ -69,10 +69,10 @@ Both accept comments and trailing commas and support `bracketSpacing` and
 
 The plugin selects `swc-json-stringify` for `package.json`, `package-lock.json`,
 `composer.json`, and `.importmap` files. It accepts strict JSON and expands
-nonempty objects and arrays. Set `sortPackageJson: true` to sort fields,
-scripts and dependencies in `package.json` only. Sorting puts the `default`
-export condition last and can change the resolved entry point. It defaults
-to off.
+nonempty objects and arrays. Set `sortPackageJson: true` to sort top-level
+fields and dependencies in `package.json` only. Sorting preserves script
+order and puts the `default` export condition last, which can change the
+resolved entry point. Sorting defaults to off.
 
 On a Prettier host with `printer.getRangeNodes`, `rangeStart` and `rangeEnd`
 select the smallest complete value covering the range. JSON.stringify

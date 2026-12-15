@@ -28,7 +28,7 @@ struct Args {
     #[arg(long, value_enum)]
     parser: Option<InputParser>,
 
-    /// Sort package.json fields, scripts, dependencies and export conditions.
+    /// Sort package.json fields, dependencies and export conditions.
     #[arg(long)]
     sort_package_json: bool,
 

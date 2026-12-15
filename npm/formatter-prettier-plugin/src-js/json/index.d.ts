@@ -2,7 +2,7 @@ import type { Plugin } from "prettier";
 
 declare module "prettier" {
   interface Options {
-    /** Sort package.json fields, scripts, dependencies and export conditions. Defaults to false. */
+    /** Sort package.json fields, dependencies and export conditions. Defaults to false. */
     sortPackageJson?: boolean;
   }
 }

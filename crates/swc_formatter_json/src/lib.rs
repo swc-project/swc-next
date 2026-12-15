@@ -66,7 +66,8 @@ pub struct SyntaxOptions {
     pub preserve_object_breaks: bool,
     /// Add a comma to expanded objects and arrays in JSONC.
     pub trailing_commas: bool,
-    /// Sort fields, scripts and dependencies for [SourceKind::PackageJson].
+    /// Sort top-level fields and dependencies for [SourceKind::PackageJson].
+    /// Preserve script order because wildcard tasks can run in declaration order.
     /// Places `default` last in conditional exports, which can change resolution.
     pub sort_package_json: bool,
 }

@@ -39,7 +39,7 @@ export const options = {
     category: "JSON",
     default: false,
     description:
-      "Sort package.json fields, scripts, dependencies and export conditions.",
+      "Sort package.json fields, dependencies and export conditions.",
   },
 };
 

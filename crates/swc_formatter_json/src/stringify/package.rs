@@ -1,8 +1,6 @@
 //! Sort whole members by decoded names. Replay the original tokens even
 //! when two different spellings denote the same JavaScript property.
 
-mod scripts;
-
 use swc_next_json_parser::{
     Error, Event,
     EventKind::{self, *},
@@ -168,7 +166,6 @@ enum Order {
     Preserve,
     Manifest,
     Dependencies,
-    Scripts { sequential: bool },
     Exports,
 }
 
@@ -186,11 +183,7 @@ impl Member<'_> {
 }
 
 fn members(tokens: &[Token]) -> impl Iterator<Item = &[Token]> {
-    let mut body = if tokens[0].event.kind == ObjectStart {
-        &tokens[1..tokens.len() - 1]
-    } else {
-        &[]
-    };
+    let mut body = &tokens[1..tokens.len() - 1];
     std::iter::from_fn(move || {
         let value = body.get(2)?;
         let (member, rest) = body.split_at(2 + value.len as usize);
@@ -199,8 +192,7 @@ fn members(tokens: &[Token]) -> impl Iterator<Item = &[Token]> {
     })
 }
 
-fn manifest(fields: &mut [Member], keys: &[u16], source: &str) {
-    let sequential = scripts::has_sequential(fields, keys, source);
+fn manifest(fields: &mut [Member], keys: &[u16]) {
     for field in fields.iter_mut() {
         let name = field.name(keys);
         let Some(rank) = FIELDS.iter().position(|key| is_name(name, key)) else {
@@ -212,7 +204,6 @@ fn manifest(fields: &mut [Member], keys: &[u16], source: &str) {
             "dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies" => {
                 Order::Dependencies
             }
-            "scripts" | "betterScripts" => Order::Scripts { sequential },
             "exports" => Order::Exports,
             _ => Order::Preserve,
         };
@@ -246,9 +237,8 @@ fn ordered<'a>(
         })
         .collect();
     match order {
-        Order::Manifest => manifest(&mut fields, keys, source),
+        Order::Manifest => manifest(&mut fields, keys),
         Order::Dependencies => fields.sort_by_key(|field| field.name(keys)),
-        Order::Scripts { sequential } => scripts::sort(&mut fields, keys, sequential),
         Order::Exports => {
             for field in &mut fields {
                 field.order = Order::Exports;
