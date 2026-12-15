@@ -1,6 +1,7 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
+import { withLocation } from "../result.js";
 import {
   decodeTemplates,
   formattedCallArguments,
@@ -87,20 +88,7 @@ async function preprocess(node, options) {
       refineCalls,
     };
   } catch (error) {
-    if (
-      error instanceof SyntaxError &&
-      Number.isInteger(error.start) &&
-      Number.isInteger(error.end)
-    ) {
-      const location = (offset) => {
-        const lines = source.slice(0, offset).split(/\r\n|[\n\r\u2028\u2029]/u);
-        return { line: lines.length, column: lines.at(-1).length + 1 };
-      };
-      error.loc = { start: location(error.start), end: location(error.end) };
-      const { line, column } = error.loc.start;
-      error.message += ` (${line}:${column})`;
-    }
-    throw error;
+    throw withLocation(error, source, /\r\n|[\n\r\u2028\u2029]/u);
   }
 }
 

@@ -1,0 +1,5 @@
+{
+  // Workspace defaults
+  "editor":{"tabSize":2,"insertSpaces":true},
+  "languages":["json","jsonc"]
+}

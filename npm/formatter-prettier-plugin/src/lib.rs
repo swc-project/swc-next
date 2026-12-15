@@ -4,4 +4,5 @@
 //! change without notice.
 
 pub mod javascript;
+pub mod json;
 pub mod markdown;

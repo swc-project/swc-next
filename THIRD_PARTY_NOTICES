@@ -241,15 +241,66 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-## Markdown benchmark fixtures
+## JSON benchmark fixtures
 
-The Markdown benchmark fixtures include documents from Biome, Prettier, and nix.
+The fixtures in `tasks/benchmark/fixtures/json` include the following files.
+
+- `biome-tsconfig.jsonc` comes from [Biome](https://github.com/biomejs/biome)
+  (`packages/@biomejs/js-api/tsconfig.json`).
+- `vscode-emmet.json` and `vscode-launch.jsonc` come from
+  [Visual Studio Code](https://github.com/microsoft/vscode)
+  (`extensions/emmet/package.json` and `.vscode/launch.json`).
+- `typescript-diagnostics.json` comes from
+  [TypeScript](https://github.com/microsoft/TypeScript)
+  (`tsc/internal/diagnostics/diagnosticMessages.json`).
+  Copyright (c) Microsoft Corporation. Licensed under [Apache-2.0](LICENSE).
+- `chromium-flag-metadata.jsonc` comes from
+  [Chromium](https://chromium.googlesource.com/chromium/src/)
+  (`chrome/browser/flag-metadata.json`).
+
+Chromium distributes its file under the following BSD license.
+
+```text
+Copyright 2015 The Chromium Authors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## MIT-licensed benchmark fixtures
+
+The following license covers the JSON fixtures from Biome and Visual Studio
+Code and the Markdown fixtures from Biome, Prettier, and nix.
 
 ```text
 MIT License
 
 Copyright (c) 2023-present Biome Developers and Contributors.
 Copyright (c) 2020-2023 Rome Tools is Rome Tools, Inc. and its affiliates.
+Copyright (c) 2015 - present Microsoft Corporation
 Copyright © James Long and contributors
 Copyright (c) 2015 Carl Lerche + nix-rust Authors
 

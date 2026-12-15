@@ -1,16 +1,24 @@
 //! Literal token emission and normalization.
 
-mod number;
 mod string;
 
 use std::borrow::Cow;
 
 use swc_next_ecma_ast::{BigIntLiteral, NumericLiteral, RegExpLiteral, StringLiteral};
+use swc_next_formatter_core::format_number;
 
 pub(super) use string::StringContext;
 
 use super::Formatter;
 use crate::document::Writer;
+
+fn lowercase(text: &str) -> Cow<'_, str> {
+    if text.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        Cow::Owned(text.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(text)
+    }
+}
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_string_literal(
@@ -47,20 +55,22 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &self,
         literal: NumericLiteral,
     ) -> Cow<'ast, str> {
-        match literal.raw(self.ast) {
-            Some(raw) => number::format_number(self.ast.get_utf8(raw)),
-            None => {
-                let mut buffer = zmij_ecma::Buffer::new();
-                Cow::Borrowed(
-                    self.allocator
-                        .alloc_str(buffer.format(literal.value(self.ast))),
-                )
-            }
+        let Some(raw) = literal.raw(self.ast) else {
+            let mut buffer = zmij_ecma::Buffer::new();
+            return Cow::Borrowed(
+                self.allocator
+                    .alloc_str(buffer.format(literal.value(self.ast))),
+            );
+        };
+        let raw = self.ast.get_utf8(raw);
+        match raw.as_bytes() {
+            [b'0', b'x' | b'X' | b'o' | b'O' | b'b' | b'B', ..] => lowercase(raw),
+            _ => format_number(raw),
         }
     }
 
     pub(super) fn format_bigint_literal(&self, literal: BigIntLiteral, writer: &mut Writer<'ast>) {
-        writer.text(number::lowercase(self.ast.get_utf8(literal.raw(self.ast))));
+        writer.text(lowercase(self.ast.get_utf8(literal.raw(self.ast))));
         writer.text("n");
     }
 

@@ -7,22 +7,27 @@ struct Exponent<'a> {
     digits: &'a str,
 }
 
-pub(super) fn lowercase(text: &str) -> Cow<'_, str> {
-    if text.bytes().any(|byte| byte.is_ascii_uppercase()) {
-        Cow::Owned(text.to_ascii_lowercase())
-    } else {
-        Cow::Borrowed(text)
+/// Normalize a validated decimal literal without converting it to a machine
+/// number. This preserves the sign of zero and arbitrarily large exponents.
+#[inline]
+pub fn format_number(raw: &str) -> Cow<'_, str> {
+    if raw.len() == 1
+        || raw
+            .strip_prefix('-')
+            .unwrap_or(raw)
+            .as_bytes()
+            .iter()
+            .all(u8::is_ascii_digit)
+    {
+        return Cow::Borrowed(raw);
     }
+    format_decimal(raw)
 }
 
-pub(super) fn format_number(raw: &str) -> Cow<'_, str> {
-    let text = lowercase(raw);
-    if text.starts_with("0x") || text.starts_with("0o") || text.starts_with("0b") {
-        return text;
-    }
-    let (mantissa, exponent) = match text.split_once('e') {
-        Some((mantissa, exponent)) => (mantissa, Some(exponent)),
-        None => (text.as_ref(), None),
+fn format_decimal(raw: &str) -> Cow<'_, str> {
+    let (mantissa, exponent) = match raw.find(['e', 'E']) {
+        Some(index) => raw.split_at(index),
+        None => (raw, ""),
     };
     let (integer, fraction) = match mantissa.split_once('.') {
         Some((integer, fraction)) => (integer, Some(fraction)),
@@ -37,19 +42,23 @@ pub(super) fn format_number(raw: &str) -> Cow<'_, str> {
             text
         }
     });
-    let normalized_exponent = exponent.and_then(|text| normalize_exponent(mantissa, text));
-    let exponent_unchanged = match (exponent, normalized_exponent.as_ref()) {
-        (None, None) => true,
-        (Some(text), Some(normalized)) => {
-            text.strip_prefix(normalized.sign) == Some(normalized.digits)
+    let normalized_exponent = exponent
+        .strip_prefix(['e', 'E'])
+        .and_then(|text| normalize_exponent(mantissa, text));
+    let exponent_unchanged = match &normalized_exponent {
+        Some(normalized) => {
+            exponent
+                .strip_prefix('e')
+                .and_then(|text| text.strip_prefix(normalized.sign))
+                == Some(normalized.digits)
         }
-        _ => false,
+        None => exponent.is_empty(),
     };
     if integer == normalized_integer && fraction == normalized_fraction && exponent_unchanged {
-        return text;
+        return Cow::Borrowed(raw);
     }
 
-    let mut output = String::with_capacity(text.len() + 1);
+    let mut output = String::with_capacity(raw.len() + 1);
     output.push_str(normalized_integer);
     if let Some(fraction) = normalized_fraction {
         output.push('.');

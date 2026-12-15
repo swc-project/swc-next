@@ -11,6 +11,7 @@
 #![deny(unused)]
 
 mod document;
+mod number;
 mod options;
 
 use swc_next_simd::{cmp::SimdPartialOrd, u8x16};
@@ -20,6 +21,7 @@ pub use document::{
     FlatFragment, Fragment, GroupId, GroupRequest, GroupScope, IndentIfBreakOptions, IndentScope,
     LabelId, LineMode, LineOptions, NeutralFragment, PrintResult, RecordedGroup, Writer,
 };
+pub use number::format_number;
 pub use options::{IndentStyle, IndentWidth, InvalidIndentWidth, LineEnding, PrintOptions};
 
 /// Measures displayed columns using Unicode string width in a non-CJK context.

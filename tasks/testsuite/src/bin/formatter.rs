@@ -3,7 +3,8 @@ use std::{fs, process::ExitCode};
 use clap::Parser;
 use testsuite::{
     formatter::{
-        ConformanceConfig, JAVASCRIPT, TYPESCRIPT, run_conformance, run_markdown_conformance,
+        ConformanceConfig, JAVASCRIPT, TYPESCRIPT, run_conformance, run_json_conformance,
+        run_markdown_conformance,
     },
     util::crate_root,
 };
@@ -11,20 +12,45 @@ use testsuite::{
 #[derive(Parser)]
 #[command(about = "Compare SWC formatter output with Prettier snapshots")]
 struct Args {
+    /// Run only the JSON and JSONC conformance suites.
+    #[arg(long)]
+    json: bool,
     /// Run only the Markdown conformance suite.
     #[arg(long, alias = "markdown-prettier-fences")]
     markdown: bool,
 }
 
 fn main() -> ExitCode {
+    let args = Args::parse();
+    let all = !args.json && !args.markdown;
     let mut failed = false;
-    if !Args::parse().markdown {
+    if all {
         for config in [JAVASCRIPT, TYPESCRIPT] {
             failed |= update_snapshot(config);
         }
     }
-    failed |= update_markdown_snapshot();
+    if all || args.json {
+        failed |= update_json_snapshots();
+    }
+    if all || args.markdown {
+        failed |= update_markdown_snapshot();
+    }
     ExitCode::from(u8::from(failed))
+}
+
+fn update_json_snapshots() -> bool {
+    let reports = match run_json_conformance() {
+        Ok(reports) => reports,
+        Err(error) => {
+            eprintln!("{error}");
+            return true;
+        }
+    };
+    let mut failed = false;
+    for (language, report) in reports {
+        failed |= write_report(language, report);
+    }
+    failed
 }
 
 fn update_markdown_snapshot() -> bool {

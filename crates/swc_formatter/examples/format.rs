@@ -10,11 +10,11 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, ValueEnum};
 use swc_next_ecma_ast::{Lang, Severity, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter::{js, markdown};
+use swc_next_formatter::{js, json, markdown};
 use tempfile::NamedTempFile;
 
 #[derive(Parser)]
-#[command(about = "Format JavaScript, JSX, TypeScript, TSX, or Markdown")]
+#[command(about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, or Markdown")]
 struct Args {
     /// Files to format. With no files, read stdin.
     #[arg(required_unless_present_any = ["stdin_filepath", "parser"])]
@@ -46,12 +46,15 @@ enum InputParser {
     Ts,
     Tsx,
     Dts,
+    Json,
+    Jsonc,
     #[value(alias = "md")]
     Markdown,
 }
 
 enum InputFormat {
     Ecma(ParserOptions),
+    Json(json::SourceKind),
     Markdown,
 }
 
@@ -63,6 +66,12 @@ impl InputFormat {
             .unwrap_or_default();
         let extension = Path::new(&filename).extension().and_then(OsStr::to_str);
         let lang = match (parser, extension) {
+            (Some(InputParser::Json), _) | (None, Some("json")) => {
+                return Ok(Self::Json(json::SourceKind::Json));
+            }
+            (Some(InputParser::Jsonc), _) | (None, Some("jsonc")) => {
+                return Ok(Self::Json(json::SourceKind::Jsonc));
+            }
             (Some(InputParser::Markdown), _)
             | (
                 None,
@@ -91,6 +100,7 @@ impl InputFormat {
             Self::Ecma(options) => {
                 js::format(source, options, js::FormatOptions::prettier()).map_err(format_error)
             }
+            Self::Json(kind) => Ok(json::format(source, kind, Default::default())?),
             Self::Markdown => Ok(markdown::format(source, Default::default())?),
         }
     }
