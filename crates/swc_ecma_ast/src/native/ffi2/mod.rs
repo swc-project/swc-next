@@ -31,11 +31,11 @@ pub use decode::{deserialize, deserialize_unchecked};
 
 use std::{fmt, mem::size_of, ops::Deref, slice};
 
-use crate::native::ast_payload::{NodePayload, swap_payload_endian};
-use crate::{
-    Ast, AstCtx, AstNode, CloneIn, Diagnostic, ExportSpecifier, ExtraDataUnit, NodeId, NodeKind,
-    Span,
+use crate::native::{
+    ExtraDataUnit,
+    ast_payload::{NodePayload, swap_payload_endian},
 };
+use crate::{Ast, AstCtx, AstNode, CloneIn, Diagnostic, ExportSpecifier, NodeId, NodeKind, Span};
 
 pub const SPAN_SIZE: usize = 8;
 pub const PAYLOAD_SIZE: usize = 8;

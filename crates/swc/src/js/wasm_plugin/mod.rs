@@ -15,16 +15,16 @@
 //! eligible for inlining. Create a worker per concurrent caller with
 //! [`WasmPluginModule::instantiate`].
 
-mod cache;
-mod compose;
-
 use std::{ops::Range, path::Path};
+
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_ast_provider::abi::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, Sections};
 use wasmtime::{
-    Config, Engine, Inlining, Instance, Memory, Module, Result, Store, TypedFunc, ensure,
-    error::Context,
+    Engine, Instance, Memory, Module, Result, Store, TypedFunc, ensure, error::Context,
 };
+
+mod cache;
+mod compose;
 
 /// Compiles plugins with the bundled AST provider and caches the compiled modules.
 pub struct WasmPluginRuntime {
@@ -34,9 +34,8 @@ pub struct WasmPluginRuntime {
 }
 
 mod provider {
-    const PROVIDER_WASM: &[u8] = include_bytes!("wasm_plugin/prebuilt/provider.wasm");
-    pub(super) const HASH: [u8; 32] =
-        decode_hex(include_bytes!("wasm_plugin/prebuilt/provider.wasm.sha2sum"));
+    const PROVIDER_WASM: &[u8] = include_bytes!("prebuilt/provider.wasm");
+    pub(super) const HASH: [u8; 32] = decode_hex(include_bytes!("prebuilt/provider.wasm.sha2sum"));
 
     const fn decode_hex(hex: &[u8; 64]) -> [u8; 32] {
         let mut bytes = [0u8; 32];
@@ -61,14 +60,13 @@ mod provider {
     pub(super) fn get() -> &'static [u8] {
         #[cfg(debug_assertions)]
         {
-            use sha2::{Digest, Sha256};
-            use std::sync::Once;
+            use sha2::Digest as _;
 
-            static PROVIDER_HASH_CHECK: Once = Once::new();
+            static PROVIDER_HASH_CHECK: std::sync::Once = std::sync::Once::new();
 
             PROVIDER_HASH_CHECK.call_once(|| {
                 debug_assert_eq!(
-                    Sha256::digest(PROVIDER_WASM).as_slice(),
+                    sha2::Sha256::digest(PROVIDER_WASM).as_slice(),
                     HASH.as_slice(),
                     "bundled AST provider does not match provider.wasm.sha2sum"
                 );
@@ -102,8 +100,8 @@ impl WasmPluginRuntime {
                 .cache_dir()
                 .join("wasm-plugins"),
         };
-        let mut config = Config::new();
-        config.compiler_inlining(Inlining::Yes);
+        let mut config = wasmtime::Config::new();
+        config.compiler_inlining(wasmtime::Inlining::Yes);
         let engine = Engine::new(&config)?;
         let cache = cache::Cache::new(directory, &engine, &provider_hash);
         Ok(Self {
@@ -171,10 +169,13 @@ impl WasmPlugin {
     /// On guest traps or invalid descriptors, the original AST is preserved.
     /// The next invocation starts with a fresh Wasmtime store after a failure.
     pub fn transform(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
-        if self.instance.is_none() {
-            self.instance = Some(PluginInstance::new(&self.module.module)?);
-        }
-        let result = self.instance.as_mut().unwrap().transform(ast);
+        let instance = match &mut self.instance {
+            Some(instance) => instance,
+            None => self
+                .instance
+                .insert(PluginInstance::new(&self.module.module)?),
+        };
+        let result = instance.transform(ast);
         if result.is_err() {
             self.instance = None;
         }
@@ -289,7 +290,8 @@ fn read_descriptor(
     let words = memory
         .get(offset..end)
         .context("plugin AST descriptor is out of bounds")?;
-    let word = |index| u32::from_le_bytes(words.as_chunks::<4>().0[index]);
+    let (chunks, _) = words.as_chunks::<4>();
+    let word = |index: usize| u32::from_le_bytes(chunks[index]);
     let mut sections = std::array::from_fn(|_| 0..0);
     for (index, section) in sections.iter_mut().enumerate() {
         let start = word(2 + index * 2) as usize;

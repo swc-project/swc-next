@@ -1,6 +1,6 @@
 use crate::{
-    AssignmentOperator, Ast, BinaryOperator, DeclData, LogicalOperator, Stmt, StmtData,
-    TsTypeOperatorKind, UnaryOperator, UpdateOperator,
+    AssignmentOperator, Ast, BinaryOperator, BindingPattern, DeclData, FormalParameterPattern,
+    LogicalOperator, Stmt, StmtData, TsTypeOperatorKind, UnaryOperator, UpdateOperator,
 };
 use unicode_id_start::{is_id_continue, is_id_start};
 
@@ -207,6 +207,14 @@ impl Precedence {
             Self::Member => Self::Primary,
             Self::Primary => Self::Primary,
         }
+    }
+}
+
+impl<B> From<FormalParameterPattern<B>> for BindingPattern<B> {
+    fn from(pattern: FormalParameterPattern<B>) -> Self {
+        use crate::handle::AstNode;
+        // SAFETY: all formal parameter binding variants are also BindingPattern variants.
+        unsafe { Self::from_node_id_unchecked(pattern.node_id()) }
     }
 }
 

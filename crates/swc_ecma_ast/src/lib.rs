@@ -1,28 +1,30 @@
 #[cfg(all(
     target_arch = "wasm32",
     feature = "wasm_plugin",
-    feature = "internal_raw_ast"
+    feature = "internal_repr"
 ))]
 compile_error!("build the Wasm plugin guest and AST provider in separate Cargo invocations");
 
-mod assert_layout;
+mod assert_api;
 mod ast;
 mod ast_ctx;
 pub mod brand;
 mod comment;
 mod derive;
 mod diagnostic;
-mod node_id;
-mod semantic;
-mod strings;
+mod handle;
 mod syntax;
 mod visit;
-#[cfg(feature = "wasm_plugin")]
-mod wasm_plugin;
 
 cfg_select! {
     all(target_arch = "wasm32", feature = "wasm_plugin") => {
+        mod wasm_plugin;
         pub use wasm_plugin::Ast;
+
+        #[doc(hidden)]
+        pub mod __private {
+            pub use crate::wasm_plugin::run_wasm_plugin;
+        }
     }
     _ => {
         mod native;
@@ -31,17 +33,24 @@ cfg_select! {
         #[cfg(feature = "internal_ffi2")]
         #[doc(hidden)]
         pub use native::ffi2;
+
+        /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
+        ///
+        /// Expands to the Wasm plugin entry points on `wasm32` targets and to
+        /// nothing on other targets.
+        #[cfg(feature = "wasm_plugin")]
+        #[macro_export]
+        macro_rules! wasm_plugin {
+            ($transform:path) => {};
+        }
     }
 }
 
 mod generated {
     mod ast_clone_in;
-    pub mod ast_node;
-    mod ast_variants;
+    pub(crate) mod ast_node;
     pub(crate) mod ast_visitor;
 }
-
-use node_id::{ExtraData, ExtraDataUnit};
 
 pub use ast::*;
 pub use ast_ctx::AstCtx;
@@ -50,17 +59,11 @@ pub use derive::*;
 pub use diagnostic::*;
 pub use generated::ast_node::*;
 pub use generated::ast_visitor::*;
-pub use node_id::{AstNode, ExtraDataId, NodeId, SubRange};
-pub use semantic::{ReferenceId, ScopeId, SymbolId};
-pub use strings::{AstUtf8, AstWtf8};
+pub use handle::{
+    AstNode, AstUtf8, AstWtf8, ExtraDataId, NodeId, ReferenceId, ScopeId, SubRange, SymbolId,
+};
 pub use syntax::*;
 pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
-
-#[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
-#[doc(hidden)]
-pub mod __private {
-    pub use crate::wasm_plugin::run_wasm_plugin;
-}
 
 pub const DUMMY_SP: Span = Span { start: 0, end: 0 };
 
@@ -84,12 +87,5 @@ impl Span {
 impl std::fmt::Debug for Span {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}..{}", self.start, self.end)
-    }
-}
-
-impl<B> From<FormalParameterPattern<B>> for BindingPattern<B> {
-    fn from(pattern: FormalParameterPattern<B>) -> Self {
-        // SAFETY: all formal parameter binding variants are also BindingPattern variants.
-        unsafe { Self::from_node_id_unchecked(pattern.node_id()) }
     }
 }

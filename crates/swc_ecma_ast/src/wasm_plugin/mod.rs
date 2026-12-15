@@ -1,10 +1,11 @@
-#[cfg(target_arch = "wasm32")]
-mod backend;
-#[cfg(target_arch = "wasm32")]
-mod wire;
+mod ast;
+mod generated {
+    mod ast_builder;
+    mod ast_property;
+}
 
-#[cfg(target_arch = "wasm32")]
-pub use backend::{Ast, run as run_wasm_plugin};
+pub use ast::{Ast, run as run_wasm_plugin};
+use ast::{encode_span, pack, unpack};
 
 /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
 ///
@@ -25,7 +26,6 @@ pub use backend::{Ast, run as run_wasm_plugin};
 #[macro_export]
 macro_rules! wasm_plugin {
     ($transform:path) => {
-        #[cfg(target_arch = "wasm32")]
         #[unsafe(no_mangle)]
         unsafe extern "C" fn swc_ast_transform(
             reserved_input: u32,
@@ -46,21 +46,18 @@ macro_rules! wasm_plugin {
             }
         }
 
-        #[cfg(target_arch = "wasm32")]
         #[unsafe(no_mangle)]
         unsafe extern "C" fn swc_ast_guest_alloc(size: usize, align: usize) -> *mut u8 {
             let layout = ::std::alloc::Layout::from_size_align(size, align).unwrap();
             unsafe { ::std::alloc::alloc(layout) }
         }
 
-        #[cfg(target_arch = "wasm32")]
         #[unsafe(no_mangle)]
         unsafe extern "C" fn swc_ast_guest_dealloc(ptr: *mut u8, size: usize, align: usize) {
             let layout = ::std::alloc::Layout::from_size_align(size, align).unwrap();
             unsafe { ::std::alloc::dealloc(ptr, layout) };
         }
 
-        #[cfg(target_arch = "wasm32")]
         #[unsafe(no_mangle)]
         unsafe extern "C" fn swc_ast_guest_realloc(
             ptr: *mut u8,

@@ -1,4971 +1,8861 @@
-wasm_enum!(
-    SourceType,
-    Lang,
-    MethodDefinitionKind,
-    Accessibility,
-    ClassType,
-    BinaryOperator,
-    LogicalOperator,
-    UnaryOperator,
-    UpdateOperator,
-    AssignmentOperator,
-    VariableKind,
-    FunctionType,
-    FormalParameterKind,
-    PropertyKind,
-    ImportOrExportKind,
-    ImportPhase,
-    TsTypeOperatorKind,
-    TsMethodSignatureKind,
-    TsModuleDeclarationKind,
-    TsMappedTypeModifier
-);
-impl Wire for Program {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Program {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Program {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Stmt {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Stmt {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Stmt {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Decl {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Decl {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Decl {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Expr {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Expr {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Expr {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BindingPattern {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BindingPattern {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BindingPattern {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for AssignmentTarget {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for AssignmentTarget {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for AssignmentTarget {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for SimpleAssignmentTarget {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for SimpleAssignmentTarget {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for SimpleAssignmentTarget {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for PropertyKey {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for PropertyKey {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for PropertyKey {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ModuleExportName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ModuleExportName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ModuleExportName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Argument {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Argument {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Argument {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ObjectPropertyKind {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ObjectPropertyKind {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ObjectPropertyKind {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ForStatementInit {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ForStatementInit {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ForStatementInit {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ForStatementLeft {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ForStatementLeft {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ForStatementLeft {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ArrowFunctionBody {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ArrowFunctionBody {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ArrowFunctionBody {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for FormalParameterItem {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for FormalParameterItem {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for FormalParameterItem {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for FormalParameterPattern {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for FormalParameterPattern {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for FormalParameterPattern {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ClassElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ClassElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ClassElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ImportDeclarationSpecifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ImportDeclarationSpecifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ImportDeclarationSpecifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ExportDefaultDeclarationKind {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ExportDefaultDeclarationKind {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ExportDefaultDeclarationKind {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Super {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Super {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Super {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ThisExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ThisExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ThisExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for StringLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for StringLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for StringLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for NumericLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for NumericLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for NumericLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BigIntLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BigIntLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BigIntLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BooleanLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BooleanLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BooleanLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for NullLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for NullLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for NullLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for RegExpLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for RegExpLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for RegExpLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TemplateLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TemplateLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TemplateLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TemplateElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TemplateElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TemplateElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for IdentifierReference {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for IdentifierReference {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for IdentifierReference {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for PrivateIdentifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for PrivateIdentifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for PrivateIdentifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BindingIdentifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BindingIdentifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BindingIdentifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for IdentifierName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for IdentifierName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for IdentifierName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for LabelIdentifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for LabelIdentifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for LabelIdentifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for AssignmentPattern {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for AssignmentPattern {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for AssignmentPattern {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BindingRestElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BindingRestElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BindingRestElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ArrayPattern {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ArrayPattern {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ArrayPattern {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ObjectPattern {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ObjectPattern {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ObjectPattern {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BindingProperty {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BindingProperty {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BindingProperty {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BinaryExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BinaryExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BinaryExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for LogicalExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for LogicalExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for LogicalExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ConditionalExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ConditionalExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ConditionalExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for UnaryExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for UnaryExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for UnaryExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for UpdateExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for UpdateExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for UpdateExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for AssignmentExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for AssignmentExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for AssignmentExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for VariableDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for VariableDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for VariableDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for VariableDeclarator {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for VariableDeclarator {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for VariableDeclarator {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for IfStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for IfStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for IfStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for SwitchStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for SwitchStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for SwitchStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for SwitchCase {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for SwitchCase {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for SwitchCase {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ForStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ForStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ForStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ForInStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ForInStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ForInStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ForOfStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ForOfStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ForOfStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TryStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TryStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TryStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for CatchClause {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for CatchClause {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for CatchClause {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BreakStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BreakStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BreakStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ContinueStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ContinueStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ContinueStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for LabeledStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for LabeledStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for LabeledStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ExpressionStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ExpressionStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ExpressionStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ReturnStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ReturnStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ReturnStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ThrowStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ThrowStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ThrowStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for DebuggerStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for DebuggerStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for DebuggerStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for EmptyStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for EmptyStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for EmptyStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Directive {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Directive {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Directive {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Decorator {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Decorator {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Decorator {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Class {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Class {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Class {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ClassBody {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ClassBody {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ClassBody {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for MethodDefinition {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for MethodDefinition {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for MethodDefinition {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for PropertyDefinition {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for PropertyDefinition {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for PropertyDefinition {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for StaticBlock {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for StaticBlock {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for StaticBlock {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Function {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Function {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Function {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for FunctionBody {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for FunctionBody {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for FunctionBody {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for BlockStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for BlockStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for BlockStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for WhileStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for WhileStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for WhileStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for DoWhileStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for DoWhileStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for DoWhileStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for WithStatement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for WithStatement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for WithStatement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for FormalParameters {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for FormalParameters {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for FormalParameters {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for FormalParameter {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for FormalParameter {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for FormalParameter {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for FormalParameterRest {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for FormalParameterRest {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for FormalParameterRest {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ArrayExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ArrayExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ArrayExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ObjectExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ObjectExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ObjectExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for SpreadElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for SpreadElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for SpreadElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ObjectProperty {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ObjectProperty {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ObjectProperty {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ParenthesizedExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ParenthesizedExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ParenthesizedExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ArrowFunctionExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ArrowFunctionExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ArrowFunctionExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for SequenceExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for SequenceExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for SequenceExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for MemberExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for MemberExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for MemberExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for CallExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for CallExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for CallExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ChainExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ChainExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ChainExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TaggedTemplateExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TaggedTemplateExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TaggedTemplateExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for NewExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for NewExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for NewExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for AwaitExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for AwaitExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for AwaitExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for YieldExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for YieldExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for YieldExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for MetaProperty {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for MetaProperty {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for MetaProperty {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ImportExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ImportExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ImportExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ImportDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ImportDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ImportDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ImportSpecifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ImportSpecifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ImportSpecifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ImportDefaultSpecifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ImportDefaultSpecifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ImportDefaultSpecifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ImportNamespaceSpecifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ImportNamespaceSpecifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ImportNamespaceSpecifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ImportAttribute {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ImportAttribute {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ImportAttribute {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ExportNamedDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ExportNamedDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ExportNamedDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ExportDefaultDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ExportDefaultDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ExportDefaultDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ExportAllDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ExportAllDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ExportAllDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for ExportSpecifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for ExportSpecifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for ExportSpecifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for Hashbang {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for Hashbang {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for Hashbang {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsQualifiedNameLeft {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsQualifiedNameLeft {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsQualifiedNameLeft {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsImportTypeQualifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsImportTypeQualifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsImportTypeQualifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeQueryExprName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeQueryExprName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeQueryExprName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTupleElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTupleElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTupleElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypePredicateName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypePredicateName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypePredicateName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsEnumMemberName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsEnumMemberName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsEnumMemberName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsModuleName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsModuleName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsModuleName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsModuleBody {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsModuleBody {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsModuleBody {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsModuleReference {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsModuleReference {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsModuleReference {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsFunction {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsFunction {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsFunction {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsMethodDefinition {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsMethodDefinition {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsMethodDefinition {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeAnnotation {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeAnnotation {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeAnnotation {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsAnyKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsAnyKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsAnyKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsUnknownKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsUnknownKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsUnknownKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsNeverKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsNeverKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsNeverKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsVoidKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsVoidKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsVoidKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsNullKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsNullKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsNullKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsUndefinedKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsUndefinedKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsUndefinedKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsStringKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsStringKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsStringKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsNumberKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsNumberKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsNumberKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsBigIntKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsBigIntKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsBigIntKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsBooleanKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsBooleanKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsBooleanKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsSymbolKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsSymbolKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsSymbolKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsObjectKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsObjectKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsObjectKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsIntrinsicKeyword {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsIntrinsicKeyword {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsIntrinsicKeyword {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsThisType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsThisType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsThisType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeReference {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeReference {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeReference {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsQualifiedName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsQualifiedName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsQualifiedName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeQuery {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeQuery {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeQuery {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsImportType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsImportType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsImportType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeParameter {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeParameter {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeParameter {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeParameterDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeParameterDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeParameterDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeParameterInstantiation {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeParameterInstantiation {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeParameterInstantiation {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsLiteralType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsLiteralType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsLiteralType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTemplateLiteralType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTemplateLiteralType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTemplateLiteralType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsArrayType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsArrayType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsArrayType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsIndexedAccessType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsIndexedAccessType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsIndexedAccessType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTupleType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTupleType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTupleType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsNamedTupleMember {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsNamedTupleMember {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsNamedTupleMember {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsOptionalType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsOptionalType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsOptionalType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsRestType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsRestType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsRestType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsJsDocNullableType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsJsDocNullableType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsJsDocNullableType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsJsDocNonNullableType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsJsDocNonNullableType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsJsDocNonNullableType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsJsDocUnknownType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsJsDocUnknownType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsJsDocUnknownType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsUnionType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsUnionType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsUnionType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsIntersectionType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsIntersectionType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsIntersectionType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsConditionalType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsConditionalType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsConditionalType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsInferType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsInferType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsInferType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeOperator {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeOperator {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeOperator {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsParenthesizedType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsParenthesizedType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsParenthesizedType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsFunctionType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsFunctionType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsFunctionType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsConstructorType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsConstructorType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsConstructorType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypePredicate {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypePredicate {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypePredicate {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeLiteral {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeLiteral {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeLiteral {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsMappedType {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsMappedType {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsMappedType {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsPropertySignature {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsPropertySignature {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsPropertySignature {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsMethodSignature {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsMethodSignature {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsMethodSignature {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsCallSignatureDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsCallSignatureDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsCallSignatureDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsConstructSignatureDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsConstructSignatureDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsConstructSignatureDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsIndexSignature {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsIndexSignature {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsIndexSignature {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeAliasDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeAliasDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeAliasDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsInterfaceDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsInterfaceDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsInterfaceDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsInterfaceBody {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsInterfaceBody {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsInterfaceBody {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsInterfaceHeritage {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsInterfaceHeritage {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsInterfaceHeritage {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsClassImplements {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsClassImplements {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsClassImplements {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsEnumDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsEnumDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsEnumDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsEnumBody {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsEnumBody {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsEnumBody {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsEnumMember {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsEnumMember {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsEnumMember {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsModuleDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsModuleDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsModuleDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsModuleBlock {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsModuleBlock {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsModuleBlock {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsGlobalDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsGlobalDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsGlobalDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsParameterProperty {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsParameterProperty {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsParameterProperty {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsThisParameter {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsThisParameter {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsThisParameter {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsAsExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsAsExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsAsExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsSatisfiesExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsSatisfiesExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsSatisfiesExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsTypeAssertion {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsTypeAssertion {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsTypeAssertion {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsNonNullExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsNonNullExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsNonNullExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsInstantiationExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsInstantiationExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsInstantiationExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsExportAssignment {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsExportAssignment {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsExportAssignment {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsNamespaceExportDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsNamespaceExportDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsNamespaceExportDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsImportEqualsDeclaration {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsImportEqualsDeclaration {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsImportEqualsDeclaration {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsExternalModuleReference {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsExternalModuleReference {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsExternalModuleReference {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for TsIndexSignatureParameter {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for TsIndexSignatureParameter {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for TsIndexSignatureParameter {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxElementName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxElementName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxElementName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxMemberExpressionObject {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxMemberExpressionObject {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxMemberExpressionObject {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxAttributeName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxAttributeName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxAttributeName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxAttributeItem {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxAttributeItem {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxAttributeItem {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxAttributeValue {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxAttributeValue {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxAttributeValue {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxChild {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxChild {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxChild {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxOpeningElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxOpeningElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxOpeningElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxClosingElement {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxClosingElement {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxClosingElement {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxFragment {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxFragment {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxFragment {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxOpeningFragment {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxOpeningFragment {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxOpeningFragment {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxClosingFragment {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxClosingFragment {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxClosingFragment {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxIdentifier {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxIdentifier {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxIdentifier {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxNamespacedName {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxNamespacedName {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxNamespacedName {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxMemberExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxMemberExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxMemberExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxAttribute {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxAttribute {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxAttribute {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxSpreadAttribute {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxSpreadAttribute {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxSpreadAttribute {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxExpressionContainer {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxExpressionContainer {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxExpressionContainer {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxEmptyExpression {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxEmptyExpression {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxEmptyExpression {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxText {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxText {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxText {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for JsxSpreadChild {
-    type Raw = u32;
-    fn encode(self) -> u32 {
-        self.node_id().raw()
-    }
-    fn decode(raw: u32) -> Self {
-        unsafe { Self::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
-    }
-}
-impl OptionalWire for JsxSpreadChild {
-    const NONE: u32 = u32::MAX;
-}
-impl WireInit for JsxSpreadChild {
-    const INIT: u32 = u32::MAX;
-}
-impl Wire for SubRange<Directive> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_program(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.program(
+        decode_span(span),
+        SubRange::empty(),
+        SubRange::empty(),
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_program_get_directives(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { Program::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .directives(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<Directive> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_program_set_directives(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { Program::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_directives(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<Stmt> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_program_get_body(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { Program::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .body(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<Stmt> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_program_set_body(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { Program::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_body(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<TemplateElement> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_program_get_hashbang(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Program::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .hashbang(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_program_set_hashbang(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Program::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_hashbang(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            Hashbang::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_super(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.super_(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_this_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.this_expression(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_string_literal(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.string_literal(
+        decode_span(span),
+        unsafe { repr::wtf8_from_raw(0) },
+        unsafe { repr::utf8_from_raw(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_string_literal_get_value(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::wtf8_to_raw(
+        unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .value(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_string_literal_set_value(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            repr::wtf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_string_literal_get_raw(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .raw(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_string_literal_set_raw(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_raw(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_numeric_literal(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.numeric_literal(decode_span(span), 0.0, None)
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_numeric_literal_get_value(ctx: &OwnedAst, node: u32) -> u64 {
+    (unsafe { NumericLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .value(unsafe { ctx.ast() }))
+    .to_bits()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_numeric_literal_set_value(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { NumericLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, f64::from_bits(value));
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_numeric_literal_get_raw(ctx: &OwnedAst, node: u32) -> u64 {
+    (unsafe { NumericLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .raw(unsafe { ctx.ast() }))
+    .map_or(u64::MAX, repr::utf8_to_raw)
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_numeric_literal_set_raw(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { NumericLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_raw(
+        unsafe { ctx.ast_mut() },
+        (value != u64::MAX).then(|| unsafe { repr::utf8_from_raw(value) }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_big_int_literal(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.big_int_literal(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_big_int_literal_get_raw(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { BigIntLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .raw(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_big_int_literal_set_raw(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { BigIntLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_raw(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_boolean_literal(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.boolean_literal(decode_span(span), false)
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_boolean_literal_get_value(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { BooleanLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .value(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_boolean_literal_set_value(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { BooleanLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_null_literal(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.null_literal(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_reg_exp_literal(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.reg_exp_literal(
+        decode_span(span),
+        unsafe { repr::utf8_from_raw(0) },
+        unsafe { repr::utf8_from_raw(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_reg_exp_literal_get_pattern(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { RegExpLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .pattern(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_reg_exp_literal_set_pattern(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { RegExpLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_pattern(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_reg_exp_literal_get_flags(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { RegExpLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .flags(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_reg_exp_literal_set_flags(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { RegExpLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_flags(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_template_literal(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.template_literal(decode_span(span), SubRange::empty(), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_literal_get_quasis(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TemplateLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .quasis(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<TemplateElement> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_literal_set_quasis(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TemplateLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_quasis(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<Expr> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_literal_get_expressions(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TemplateLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .expressions(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<Expr> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_literal_set_expressions(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TemplateLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expressions(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<Option<BindingPattern>> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_template_element(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.template_element(
+        decode_span(span),
+        unsafe { repr::wtf8_from_raw(0) },
+        unsafe { repr::utf8_from_raw(0) },
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_element_get_cooked(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::wtf8_to_raw(
+        unsafe { TemplateElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .cooked(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_element_set_cooked(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TemplateElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_cooked(unsafe { ctx.ast_mut() }, unsafe {
+            repr::wtf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_element_get_raw(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { TemplateElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .raw(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_element_set_raw(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TemplateElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_raw(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_element_get_tail(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TemplateElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .tail(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_element_set_tail(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TemplateElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_tail(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_element_get_is_cooked_undefined(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    u32::from(
+        unsafe { TemplateElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .is_cooked_undefined(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_template_element_set_is_cooked_undefined(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TemplateElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_is_cooked_undefined(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_identifier_reference(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.identifier_reference(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_identifier_reference_get_name(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { IdentifierReference::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .name(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_identifier_reference_set_name(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { IdentifierReference::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_private_identifier(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.private_identifier(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_private_identifier_get_name(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { PrivateIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .name(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_private_identifier_set_name(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { PrivateIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_binding_identifier(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.binding_identifier(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_identifier_get_name(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .name(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_identifier_set_name(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_identifier_name(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.identifier_name(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_identifier_name_get_name(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .name(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_identifier_name_set_name(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_label_identifier(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.label_identifier(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_label_identifier_get_name(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { LabelIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .name(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_label_identifier_set_name(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { LabelIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_assignment_pattern(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.assignment_pattern(
+        decode_span(span),
+        unsafe { BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_pattern_get_left(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { AssignmentPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .left(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_pattern_set_left(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { AssignmentPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_left(unsafe { ctx.ast_mut() }, unsafe {
+            BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_pattern_get_right(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { AssignmentPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .right(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_pattern_set_right(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { AssignmentPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_right(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_binding_rest_element(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.binding_rest_element(decode_span(span), unsafe {
+        BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_rest_element_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { BindingRestElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_rest_element_set_argument(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { BindingRestElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(unsafe { ctx.ast_mut() }, unsafe {
+            BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_array_pattern(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.array_pattern(decode_span(span), SubRange::empty(), None)
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_array_pattern_get_elements(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { ArrayPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .elements(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<Option<BindingPattern>> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_array_pattern_set_elements(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { ArrayPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_elements(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<BindingProperty> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_array_pattern_get_rest(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ArrayPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .rest(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_array_pattern_set_rest(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ArrayPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_rest(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            BindingRestElement::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_object_pattern(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.object_pattern(decode_span(span), SubRange::empty(), None)
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_pattern_get_properties(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { ObjectPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .properties(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_pattern_set_properties(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { ObjectPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_properties(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_pattern_get_rest(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ObjectPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .rest(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_pattern_set_rest(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ObjectPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_rest(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            BindingRestElement::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_binding_property(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.binding_property(
+        decode_span(span),
+        unsafe { PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_property_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { BindingProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_property_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { BindingProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_property_get_value(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { BindingProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .value(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_property_set_value(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { BindingProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_property_get_shorthand(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { BindingProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .shorthand(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_property_set_shorthand(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { BindingProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_shorthand(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_property_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { BindingProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binding_property_set_computed(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { BindingProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_binary_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.binary_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, BinaryOperator>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binary_expression_get_left(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { BinaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .left(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binary_expression_set_left(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { BinaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_left(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binary_expression_get_right(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { BinaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .right(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binary_expression_set_right(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { BinaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_right(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binary_expression_get_operator(
+    ctx: &OwnedAst,
+    node: u32,
+) -> BinaryOperator {
+    unsafe { BinaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .operator(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_binary_expression_set_operator(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: BinaryOperator,
+) {
+    unsafe { BinaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_operator(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_logical_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.logical_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, LogicalOperator>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_logical_expression_get_left(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { LogicalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .left(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_logical_expression_set_left(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { LogicalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_left(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_logical_expression_get_right(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { LogicalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .right(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_logical_expression_set_right(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { LogicalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_right(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_logical_expression_get_operator(
+    ctx: &OwnedAst,
+    node: u32,
+) -> LogicalOperator {
+    unsafe { LogicalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .operator(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_logical_expression_set_operator(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: LogicalOperator,
+) {
+    unsafe { LogicalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_operator(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_conditional_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.conditional_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_conditional_expression_get_test(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ConditionalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .test(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_conditional_expression_set_test(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ConditionalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_test(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_conditional_expression_get_consequent(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ConditionalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .consequent(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_conditional_expression_set_consequent(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ConditionalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_consequent(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_conditional_expression_get_alternate(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ConditionalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .alternate(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_conditional_expression_set_alternate(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ConditionalExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_alternate(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_unary_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.unary_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, UnaryOperator>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_unary_expression_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { UnaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_unary_expression_set_argument(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { UnaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_unary_expression_get_operator(ctx: &OwnedAst, node: u32) -> UnaryOperator {
+    unsafe { UnaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .operator(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_unary_expression_set_operator(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: UnaryOperator,
+) {
+    unsafe { UnaryExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_operator(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_update_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.update_expression(
+        decode_span(span),
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
+            SimpleAssignmentTarget::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+        },
+        unsafe { std::mem::transmute::<u8, UpdateOperator>(0) },
+        false,
+    )
+    .node_id()
+    .raw()
 }
-impl WireInit for SubRange<BindingProperty> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_update_expression_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { UpdateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
 }
-impl Wire for SubRange<VariableDeclarator> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_update_expression_set_argument(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { UpdateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(unsafe { ctx.ast_mut() }, unsafe {
+            SimpleAssignmentTarget::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_update_expression_get_operator(
+    ctx: &OwnedAst,
+    node: u32,
+) -> UpdateOperator {
+    unsafe { UpdateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .operator(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_update_expression_set_operator(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: UpdateOperator,
+) {
+    unsafe { UpdateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_operator(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_update_expression_get_prefix(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { UpdateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .prefix(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_update_expression_set_prefix(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { UpdateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_prefix(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_assignment_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.assignment_expression(
+        decode_span(span),
+        unsafe { AssignmentTarget::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, AssignmentOperator>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_expression_get_left(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { AssignmentExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .left(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_expression_set_left(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { AssignmentExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_left(unsafe { ctx.ast_mut() }, unsafe {
+            AssignmentTarget::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_expression_get_right(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { AssignmentExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .right(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_expression_set_right(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { AssignmentExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_right(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_expression_get_operator(
+    ctx: &OwnedAst,
+    node: u32,
+) -> AssignmentOperator {
+    unsafe { AssignmentExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .operator(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_assignment_expression_set_operator(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: AssignmentOperator,
+) {
+    unsafe { AssignmentExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_operator(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_variable_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.variable_declaration(
+        decode_span(span),
+        unsafe { std::mem::transmute::<u8, VariableKind>(0) },
+        SubRange::empty(),
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declaration_get_kind(ctx: &OwnedAst, node: u32) -> VariableKind {
+    unsafe { VariableDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declaration_set_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: VariableKind,
+) {
+    unsafe { VariableDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declaration_get_declarators(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                VariableDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .declarators(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<VariableDeclarator> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declaration_set_declarators(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { VariableDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declarators(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<SwitchCase> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declaration_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { VariableDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declaration_set_declare(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { VariableDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_variable_declarator(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.variable_declarator(
+        decode_span(span),
+        unsafe { BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declarator_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { VariableDeclarator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declarator_set_id(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { VariableDeclarator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_id(unsafe { ctx.ast_mut() }, unsafe {
+            BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declarator_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { VariableDeclarator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declarator_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { VariableDeclarator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declarator_get_init(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { VariableDeclarator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .init(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declarator_set_init(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { VariableDeclarator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_init(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declarator_get_definite(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { VariableDeclarator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .definite(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_variable_declarator_set_definite(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { VariableDeclarator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_definite(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_if_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.if_statement(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_if_statement_get_test(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { IfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .test(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_if_statement_set_test(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { IfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_test(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_if_statement_get_consequent(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { IfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .consequent(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_if_statement_set_consequent(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { IfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_consequent(unsafe { ctx.ast_mut() }, unsafe {
+            Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_if_statement_get_alternate(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { IfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .alternate(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_if_statement_set_alternate(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { IfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_alternate(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX)
+            .then(|| unsafe { Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value)) }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_switch_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.switch_statement(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        SubRange::empty(),
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_switch_statement_get_discriminant(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { SwitchStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .discriminant(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_switch_statement_set_discriminant(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { SwitchStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_discriminant(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_switch_statement_get_cases(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { SwitchStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .cases(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<SwitchCase> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_switch_statement_set_cases(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { SwitchStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_cases(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<Decorator> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_switch_case(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.switch_case(decode_span(span), None, SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_switch_case_get_test(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { SwitchCase::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .test(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_switch_case_set_test(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { SwitchCase::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_test(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX)
+            .then(|| unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value)) }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_switch_case_get_consequent(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { SwitchCase::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .consequent(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<Decorator> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_switch_case_set_consequent(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { SwitchCase::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_consequent(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<TsClassImplements> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_for_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.for_statement(decode_span(span), None, None, None, unsafe {
+        Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_statement_get_init(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .init(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_statement_set_init(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_init(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            ForStatementInit::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_statement_get_test(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .test(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_statement_set_test(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_test(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX)
+            .then(|| unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value)) }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_statement_get_update(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .update(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_statement_set_update(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_update(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX)
+            .then(|| unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value)) }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_statement_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_statement_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_for_in_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.for_in_statement(
+        decode_span(span),
+        unsafe { ForStatementLeft::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_in_statement_get_left(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForInStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .left(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_in_statement_set_left(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForInStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_left(unsafe { ctx.ast_mut() }, unsafe {
+            ForStatementLeft::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_in_statement_get_right(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForInStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .right(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_in_statement_set_right(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForInStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_right(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_in_statement_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForInStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_in_statement_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForInStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_for_of_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.for_of_statement(
+        decode_span(span),
+        unsafe { ForStatementLeft::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_of_statement_get_left(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForOfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .left(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_of_statement_set_left(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForOfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_left(unsafe { ctx.ast_mut() }, unsafe {
+            ForStatementLeft::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_of_statement_get_right(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForOfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .right(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_of_statement_set_right(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForOfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_right(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_of_statement_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ForOfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_of_statement_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForOfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_of_statement_get_await(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { ForOfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#await(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_for_of_statement_set_await(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ForOfStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_await(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_try_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.try_statement(
+        decode_span(span),
+        unsafe { BlockStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_try_statement_get_block(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TryStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .block(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_try_statement_set_block(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TryStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_block(unsafe { ctx.ast_mut() }, unsafe {
+            BlockStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_try_statement_get_handler(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TryStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .handler(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_try_statement_set_handler(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TryStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_handler(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            CatchClause::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_try_statement_get_finalizer(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TryStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .finalizer(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_try_statement_set_finalizer(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TryStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_finalizer(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                BlockStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_catch_clause(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.catch_clause(decode_span(span), None, None, unsafe {
+        BlockStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_catch_clause_get_param(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { CatchClause::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .param(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_catch_clause_set_param(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { CatchClause::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_param(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            BindingPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_catch_clause_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { CatchClause::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_catch_clause_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { CatchClause::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_catch_clause_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { CatchClause::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_catch_clause_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { CatchClause::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            BlockStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_break_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.break_statement(decode_span(span), None).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_break_statement_get_label(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { BreakStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .label(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_break_statement_set_label(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { BreakStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_label(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            LabelIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_continue_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.continue_statement(decode_span(span), None)
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_continue_statement_get_label(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ContinueStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .label(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_continue_statement_set_label(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ContinueStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_label(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                LabelIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_labeled_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.labeled_statement(
+        decode_span(span),
+        unsafe { LabelIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_labeled_statement_get_label(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { LabeledStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .label(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_labeled_statement_set_label(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { LabeledStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_label(unsafe { ctx.ast_mut() }, unsafe {
+            LabelIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_labeled_statement_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { LabeledStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_labeled_statement_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { LabeledStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.expression_statement(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_expression_statement_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ExpressionStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_expression_statement_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ExpressionStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_return_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.return_statement(decode_span(span), None)
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_return_statement_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ReturnStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_return_statement_set_argument(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ReturnStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_throw_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.throw_statement(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_throw_statement_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ThrowStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_throw_statement_set_argument(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ThrowStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_debugger_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.debugger_statement(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_empty_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.empty_statement(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_directive(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.directive(
+        decode_span(span),
+        unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { repr::utf8_from_raw(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_directive_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Directive::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_directive_set_expression(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Directive::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_directive_get_value(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { Directive::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .value(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_directive_set_value(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { Directive::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_decorator(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.decorator(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_decorator_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Decorator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_decorator_set_expression(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Decorator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_class(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.class(
+        decode_span(span),
+        unsafe { std::mem::transmute::<u8, ClassType>(0) },
+        SubRange::empty(),
+        None,
+        None,
+        None,
+        None,
+        SubRange::empty(),
+        unsafe { ClassBody::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_class_type(ctx: &OwnedAst, node: u32) -> ClassType {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .class_type(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_class_type(ctx: &mut OwnedAst, node: u32, value: ClassType) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_class_type(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_decorators(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .decorators(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<TsClassImplements> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_decorators(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_decorators(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<ClassElement> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_id(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_id(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_type_parameters(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_type_parameters(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_type_parameters(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_super_class(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .super_class(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_super_class(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_super_class(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX)
+            .then(|| unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value)) }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_super_type_arguments(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .super_type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_super_type_arguments(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_super_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_implements(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .implements(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<ClassElement> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_implements(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_implements(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<FormalParameterItem> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            ClassBody::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_abstract(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#abstract(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_abstract(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_abstract(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_set_declare(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Class::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_class_body(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.class_body(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_body_get_body(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { ClassBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .body(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<FormalParameterItem> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_class_body_set_body(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { ClassBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_body(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<Option<Argument>> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_method_definition(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.method_definition(
+        decode_span(span),
+        SubRange::empty(),
+        unsafe { PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, MethodDefinitionKind>(0) },
+        false,
+        false,
+        false,
+        false,
+        false,
+        unsafe { std::mem::transmute::<u8, Accessibility>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_decorators(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .decorators(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<Option<Argument>> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_decorators(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_decorators(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<ObjectPropertyKind> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_value(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .value(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_value(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            Function::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> MethodDefinitionKind {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: MethodDefinitionKind,
+) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_computed(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_static(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#static(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_static(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_static(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_override(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#override(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_override(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_override(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_optional(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_abstract(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#abstract(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_abstract(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_abstract(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_get_accessibility(
+    ctx: &OwnedAst,
+    node: u32,
+) -> Accessibility {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .accessibility(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_method_definition_set_accessibility(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: Accessibility,
+) {
+    unsafe { MethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_accessibility(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_property_definition(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.property_definition(
+        decode_span(span),
+        SubRange::empty(),
+        unsafe { PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        unsafe { std::mem::transmute::<u8, Accessibility>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_decorators(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .decorators(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<ObjectPropertyKind> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_decorators(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_decorators(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<Argument> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_value(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .value(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_value(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_computed(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_static(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#static(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_static(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_static(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_accessor(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .accessor(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_accessor(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_accessor(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_declare(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_override(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#override(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_override(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_override(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_optional(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_definite(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .definite(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_definite(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_definite(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_readonly(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .readonly(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_readonly(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_readonly(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_abstract(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#abstract(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_abstract(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_abstract(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_get_accessibility(
+    ctx: &OwnedAst,
+    node: u32,
+) -> Accessibility {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .accessibility(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_property_definition_set_accessibility(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: Accessibility,
+) {
+    unsafe { PropertyDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_accessibility(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_static_block(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.static_block(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_static_block_get_body(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { StaticBlock::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .body(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<Argument> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_static_block_set_body(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { StaticBlock::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_body(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<ImportDeclarationSpecifier> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_function(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.function(
+        decode_span(span),
+        unsafe { std::mem::transmute::<u8, FunctionType>(0) },
+        None,
+        None,
+        None,
+        unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        unsafe { FunctionBody::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_function_type(ctx: &OwnedAst, node: u32) -> FunctionType {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .function_type(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_function_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: FunctionType,
+) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_function_type(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_id(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_id(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_type_parameters(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_type_parameters(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_this_param(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .this_param(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_this_param(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_this_param(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            TsThisParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_params(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .params(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_params(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_params(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_return_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .return_type(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_return_type(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_return_type(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            FunctionBody::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_generator(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .generator(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_generator(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_generator(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_get_async(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#async(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_set_async(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { Function::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_async(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_function_body(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.function_body(decode_span(span), SubRange::empty(), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_body_get_directives(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { FunctionBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .directives(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<ImportDeclarationSpecifier> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_body_set_directives(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { FunctionBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_directives(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<ImportAttribute> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_body_get_body(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { FunctionBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .body(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<ImportAttribute> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_function_body_set_body(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { FunctionBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_body(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<ExportSpecifier> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_block_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.block_statement(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_block_statement_get_body(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { BlockStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .body(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<ExportSpecifier> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_block_statement_set_body(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { BlockStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_body(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
 }
-impl Wire for SubRange<TsTypeParameter> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_while_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.while_statement(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_while_statement_get_test(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { WhileStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .test(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_while_statement_set_test(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { WhileStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_test(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_while_statement_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { WhileStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_while_statement_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { WhileStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_do_while_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.do_while_statement(
+        decode_span(span),
+        unsafe { Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_do_while_statement_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { DoWhileStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_do_while_statement_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { DoWhileStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_do_while_statement_get_test(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { DoWhileStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .test(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_do_while_statement_set_test(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { DoWhileStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_test(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_with_statement(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.with_statement(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_with_statement_get_object(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { WithStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .object(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_with_statement_set_object(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { WithStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_object(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_with_statement_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { WithStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_with_statement_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { WithStatement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            Stmt::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_formal_parameters(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.formal_parameters(decode_span(span), SubRange::empty(), None, unsafe {
+        std::mem::transmute::<u8, FormalParameterKind>(0)
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameters_get_items(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .items(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameters_set_items(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_items(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameters_get_rest(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .rest(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameters_set_rest(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_rest(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            FormalParameterRest::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameters_get_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> FormalParameterKind {
+    unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameters_set_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: FormalParameterKind,
+) {
+    unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_formal_parameter(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.formal_parameter(
+        decode_span(span),
+        SubRange::empty(),
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
+            FormalParameterPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+        },
+        None,
+        None,
+        false,
+    )
+    .node_id()
+    .raw()
 }
-impl WireInit for SubRange<TsTypeParameter> {
-    const INIT: u64 = 0;
-}
-impl Wire for SubRange<TsType> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_get_decorators(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .decorators(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_set_decorators(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_decorators(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_get_pattern(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .pattern(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_set_pattern(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_pattern(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameterPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_get_initializer(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .initializer(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_set_initializer(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_initializer(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_set_optional(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_formal_parameter_rest(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.formal_parameter_rest(
+        decode_span(span),
+        SubRange::empty(),
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
+            FormalParameterPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+        },
+        None,
+    )
+    .node_id()
+    .raw()
 }
-impl WireInit for SubRange<TsType> {
-    const INIT: u64 = 0;
-}
-impl Wire for SubRange<TsTupleElement> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_rest_get_decorators(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                FormalParameterRest::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .decorators(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<TsTupleElement> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_rest_set_decorators(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { FormalParameterRest::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_decorators(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<TsTypeElement> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_rest_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { FormalParameterRest::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_rest_set_argument(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { FormalParameterRest::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameterPattern::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_rest_get_type_annotation(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { FormalParameterRest::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_formal_parameter_rest_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { FormalParameterRest::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_array_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.array_expression(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_array_expression_get_elements(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { ArrayExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .elements(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<TsTypeElement> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_array_expression_set_elements(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { ArrayExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_elements(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<TsIndexSignatureParameter> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_object_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.object_expression(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_expression_get_properties(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { ObjectExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .properties(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_expression_set_properties(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { ObjectExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_properties(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_spread_element(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.spread_element(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_spread_element_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { SpreadElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_spread_element_set_argument(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { SpreadElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_object_property(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.object_property(
+        decode_span(span),
+        unsafe { PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, PropertyKind>(0) },
+        false,
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_get_value(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .value(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_set_value(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_get_kind(ctx: &OwnedAst, node: u32) -> PropertyKind {
+    unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_set_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: PropertyKind,
+) {
+    unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_get_method(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .method(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_set_method(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_method(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_get_shorthand(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .shorthand(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_set_shorthand(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_shorthand(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_object_property_set_computed(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ObjectProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_parenthesized_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.parenthesized_expression(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_parenthesized_expression_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ParenthesizedExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_parenthesized_expression_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ParenthesizedExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_arrow_function_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.arrow_function_expression(
+        decode_span(span),
+        false,
+        false,
+        None,
+        unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        unsafe { ArrowFunctionBody::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_get_expression(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    u32::from(
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
         }
-    }
+        .expression(unsafe { ctx.ast() }),
+    )
 }
-impl WireInit for SubRange<TsIndexSignatureParameter> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, (value) != 0);
 }
-impl Wire for SubRange<TsInterfaceHeritage> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_get_async(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe {
+            ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+        }
+        .r#async(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_set_async(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_async(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_get_type_parameters(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_get_params(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .params(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_set_params(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_params(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_get_return_type(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .return_type(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_set_return_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_return_type(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_arrow_function_expression_set_body(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ArrowFunctionExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            ArrowFunctionBody::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_sequence_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.sequence_expression(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_sequence_expression_get_expressions(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { SequenceExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .expressions(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<TsInterfaceHeritage> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_sequence_expression_set_expressions(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { SequenceExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expressions(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<TsEnumMember> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_member_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.member_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_member_expression_get_object(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { MemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .object(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_member_expression_set_object(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_object(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_member_expression_get_property(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { MemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .property(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_member_expression_set_property(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_property(unsafe { ctx.ast_mut() }, unsafe {
+            PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_member_expression_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { MemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_member_expression_set_computed(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_member_expression_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { MemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_member_expression_set_optional(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_call_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.call_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        SubRange::empty(),
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_get_callee(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .callee(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_set_callee(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_callee(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_get_type_arguments(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_get_arguments(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .arguments(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<TsEnumMember> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_set_arguments(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_arguments(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<JsxChild> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_set_optional(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_get_pure(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .pure(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_call_expression_set_pure(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { CallExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_pure(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_chain_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.chain_expression(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_chain_expression_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ChainExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_chain_expression_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ChainExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_tagged_template_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.tagged_template_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        unsafe { TemplateLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_tagged_template_expression_get_tag(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TaggedTemplateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .tag(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_tagged_template_expression_set_tag(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TaggedTemplateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_tag(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_tagged_template_expression_get_type_arguments(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TaggedTemplateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_tagged_template_expression_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TaggedTemplateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_tagged_template_expression_get_quasi(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TaggedTemplateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .quasi(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_tagged_template_expression_set_quasi(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TaggedTemplateExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_quasi(unsafe { ctx.ast_mut() }, unsafe {
+            TemplateLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_new_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.new_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        SubRange::empty(),
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_get_callee(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { NewExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .callee(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_set_callee(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { NewExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_callee(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_get_type_arguments(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { NewExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { NewExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_get_arguments(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { NewExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .arguments(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
-        unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }
-    }
 }
-impl WireInit for SubRange<JsxChild> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_set_arguments(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { NewExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_arguments(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for SubRange<JsxAttributeItem> {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        let (start, end) = storage::sub_range_bounds(self);
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_await_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.await_expression(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_await_expression_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { AwaitExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_await_expression_set_argument(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { AwaitExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_yield_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.yield_expression(decode_span(span), None, false)
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_yield_expression_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { YieldExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_yield_expression_set_argument(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { YieldExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_yield_expression_get_delegate(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { YieldExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .delegate(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_yield_expression_set_delegate(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { YieldExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_delegate(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_meta_property(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.meta_property(
+        decode_span(span),
+        unsafe { IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_meta_property_get_meta(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { MetaProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .meta(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_meta_property_set_meta(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MetaProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_meta(unsafe { ctx.ast_mut() }, unsafe {
+            IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_meta_property_get_property(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { MetaProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .property(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_meta_property_set_property(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { MetaProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_property(unsafe { ctx.ast_mut() }, unsafe {
+            IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_import_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.import_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_expression_get_source(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .source(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_expression_set_source(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_source(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_expression_get_options(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .options(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_expression_set_options(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_options(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_expression_get_phase(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .phase(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v as u32)
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_expression_set_phase(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_phase(
+            unsafe { ctx.ast_mut() },
+            match value {
+                raw if raw == ImportPhase::Source as u32 => Some(ImportPhase::Source),
+                raw if raw == ImportPhase::Defer as u32 => Some(ImportPhase::Defer),
+                _ => None,
+            },
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_expression_get_sync(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { ImportExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .sync(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_expression_set_sync(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_sync(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_import_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.import_declaration(
+        decode_span(span),
+        SubRange::empty(),
+        unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        SubRange::empty(),
+        None,
+        unsafe { std::mem::transmute::<u8, ImportOrExportKind>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_get_specifiers(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .specifiers(unsafe { ctx.ast() }),
+        );
         pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        let (start, end) = crate::wire::unpack(raw);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_set_specifiers(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_specifiers(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_get_source(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .source(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_set_source(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_source(unsafe { ctx.ast_mut() }, unsafe {
+            StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_get_attributes(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .attributes(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_set_attributes(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_attributes(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_get_phase(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .phase(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v as u32)
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_set_phase(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_phase(
+            unsafe { ctx.ast_mut() },
+            match value {
+                raw if raw == ImportPhase::Source as u32 => Some(ImportPhase::Source),
+                raw if raw == ImportPhase::Defer as u32 => Some(ImportPhase::Defer),
+                _ => None,
+            },
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_get_import_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> ImportOrExportKind {
+    unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .import_kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_declaration_set_import_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: ImportOrExportKind,
+) {
+    unsafe { ImportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_import_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_import_specifier(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.import_specifier(
+        decode_span(span),
+        unsafe { ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, ImportOrExportKind>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_specifier_get_imported(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .imported(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_specifier_set_imported(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_imported(unsafe { ctx.ast_mut() }, unsafe {
+            ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_specifier_get_local(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .local(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_specifier_set_local(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_local(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_specifier_get_import_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> ImportOrExportKind {
+    unsafe { ImportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .import_kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_specifier_set_import_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: ImportOrExportKind,
+) {
+    unsafe { ImportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_import_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_import_default_specifier(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.import_default_specifier(decode_span(span), unsafe {
+        BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_default_specifier_get_local(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportDefaultSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .local(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_default_specifier_set_local(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ImportDefaultSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_local(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_import_namespace_specifier(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.import_namespace_specifier(decode_span(span), unsafe {
+        BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_namespace_specifier_get_local(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportNamespaceSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .local(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_namespace_specifier_set_local(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ImportNamespaceSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_local(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_import_attribute(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.import_attribute(
+        decode_span(span),
+        unsafe { ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_attribute_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_attribute_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_attribute_get_value(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ImportAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .value(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_import_attribute_set_value(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ImportAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_export_named_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.export_named_declaration(
+        decode_span(span),
+        None,
+        SubRange::empty(),
+        None,
+        SubRange::empty(),
+        unsafe { std::mem::transmute::<u8, ImportOrExportKind>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_get_declaration(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .declaration(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_set_declaration(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declaration(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                Decl::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_get_specifiers(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .specifiers(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_set_specifiers(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_specifiers(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_get_source(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .source(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_set_source(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_source(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_get_attributes(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .attributes(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_set_attributes(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_attributes(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_get_export_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> ImportOrExportKind {
+    unsafe { ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .export_kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_named_declaration_set_export_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: ImportOrExportKind,
+) {
+    unsafe { ExportNamedDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_export_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_export_default_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.export_default_declaration(decode_span(span), unsafe {
+        ExportDefaultDeclarationKind::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_default_declaration_get_declaration(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { ExportDefaultDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .declaration(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_default_declaration_set_declaration(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ExportDefaultDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declaration(unsafe { ctx.ast_mut() }, unsafe {
+            ExportDefaultDeclarationKind::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_export_all_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.export_all_declaration(
+        decode_span(span),
+        None,
+        unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        SubRange::empty(),
+        unsafe { std::mem::transmute::<u8, ImportOrExportKind>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_all_declaration_get_exported(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ExportAllDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .exported(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_all_declaration_set_exported(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ExportAllDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_exported(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_all_declaration_get_source(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ExportAllDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .source(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_all_declaration_set_source(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { ExportAllDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_source(unsafe { ctx.ast_mut() }, unsafe {
+            StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_all_declaration_get_attributes(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                ExportAllDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .attributes(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_all_declaration_set_attributes(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { ExportAllDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_attributes(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_all_declaration_get_export_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> ImportOrExportKind {
+    unsafe { ExportAllDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .export_kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_all_declaration_set_export_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: ImportOrExportKind,
+) {
+    unsafe { ExportAllDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_export_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_export_specifier(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.export_specifier(
+        decode_span(span),
+        unsafe { ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, ImportOrExportKind>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_specifier_get_local(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ExportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .local(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_specifier_set_local(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ExportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_local(unsafe { ctx.ast_mut() }, unsafe {
+            ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_specifier_get_exported(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { ExportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .exported(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_specifier_set_exported(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { ExportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_exported(unsafe { ctx.ast_mut() }, unsafe {
+            ModuleExportName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_specifier_get_export_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> ImportOrExportKind {
+    unsafe { ExportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .export_kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_export_specifier_set_export_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: ImportOrExportKind,
+) {
+    unsafe { ExportSpecifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_export_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_hashbang(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.hashbang(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_hashbang_get_value(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { Hashbang::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .value(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_hashbang_set_value(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { Hashbang::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_function(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_function(
+        decode_span(span),
+        None,
+        None,
+        None,
+        unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        false,
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_set_id(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_id(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_get_type_parameters(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_get_this_param(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .this_param(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_set_this_param(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_this_param(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            TsThisParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_get_params(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .params(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_set_params(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_params(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_get_return_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .return_type(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_set_return_type(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_return_type(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_get_generator(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .generator(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_set_generator(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_generator(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_get_async(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#async(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_set_async(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_async(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_set_declare(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_method_definition(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_method_definition(
+        decode_span(span),
+        SubRange::empty(),
+        unsafe { PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, MethodDefinitionKind>(0) },
+        false,
+        false,
+        false,
+        false,
+        false,
+        unsafe { std::mem::transmute::<u8, Accessibility>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_decorators(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .decorators(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_decorators(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_decorators(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_value(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .value(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_value(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            TsFunction::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> MethodDefinitionKind {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: MethodDefinitionKind,
+) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_computed(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_static(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#static(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_static(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_static(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_override(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#override(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_override(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_override(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_optional(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_abstract(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#abstract(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_abstract(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_abstract(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_get_accessibility(
+    ctx: &OwnedAst,
+    node: u32,
+) -> Accessibility {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .accessibility(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_definition_set_accessibility(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: Accessibility,
+) {
+    unsafe { TsMethodDefinition::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_accessibility(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_annotation(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_annotation(decode_span(span), unsafe {
+        TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_annotation_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_annotation_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_any_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_any_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_unknown_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_unknown_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_never_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_never_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_void_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_void_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_null_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_null_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_undefined_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_undefined_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_string_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_string_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_number_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_number_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_big_int_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_big_int_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_boolean_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_boolean_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_symbol_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_symbol_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_object_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_object_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_intrinsic_keyword(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_intrinsic_keyword(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_this_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_this_type(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_reference(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_reference(
+        decode_span(span),
+        unsafe { TsTypeName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_reference_get_type_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeReference::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_reference_set_type_name(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeReference::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_name(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypeName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_reference_get_type_arguments(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeReference::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_reference_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeReference::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_qualified_name(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_qualified_name(
+        decode_span(span),
         unsafe {
-            storage::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            TsQualifiedNameLeft::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+        },
+        unsafe { IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_qualified_name_get_left(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsQualifiedName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .left(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_qualified_name_set_left(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsQualifiedName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_left(unsafe { ctx.ast_mut() }, unsafe {
+            TsQualifiedNameLeft::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_qualified_name_get_right(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsQualifiedName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .right(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_qualified_name_set_right(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsQualifiedName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_right(unsafe { ctx.ast_mut() }, unsafe {
+            IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_query(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_query(
+        decode_span(span),
+        unsafe {
+            TsTypeQueryExprName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+        },
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_query_get_expr_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeQuery::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expr_name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_query_set_expr_name(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsTypeQuery::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expr_name(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypeQueryExprName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_query_get_type_arguments(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeQuery::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_query_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeQuery::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_import_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_import_type(
+        decode_span(span),
+        unsafe { StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_type_get_source(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsImportType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .source(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_type_set_source(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsImportType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_source(unsafe { ctx.ast_mut() }, unsafe {
+            StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_type_get_options(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsImportType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .options(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_type_set_options(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsImportType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_options(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX)
+            .then(|| unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value)) }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_type_get_qualifier(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsImportType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .qualifier(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_type_set_qualifier(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsImportType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_qualifier(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsImportTypeQualifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_type_get_type_arguments(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsImportType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_type_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsImportType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_parameter(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_parameter(
+        decode_span(span),
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+        false,
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_get_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_set_name(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_get_constraint(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .constraint(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_set_constraint(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_constraint(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_get_default(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .default(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_set_default(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_default(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_get_in(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#in(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_set_in(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_in(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_get_out(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .out(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_set_out(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_out(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_get_const(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#const(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_set_const(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_const(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_parameter_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_parameter_declaration(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_declaration_get_params(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .params(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_declaration_set_params(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_params(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_parameter_instantiation(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_parameter_instantiation(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_instantiation_get_params(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    node,
+                ))
+            }
+            .params(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_parameter_instantiation_set_params(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe {
+        TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .set_params(unsafe { ctx.ast_mut() }, {
+        let (start, end) = unpack(value);
+        unsafe {
+            repr::sub_range_from_bounds(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
         }
+    });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_literal_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_literal_type(decode_span(span), unsafe {
+        TsLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_literal_type_get_literal(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsLiteralType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .literal(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_literal_type_set_literal(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsLiteralType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_literal(unsafe { ctx.ast_mut() }, unsafe {
+            TsLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_template_literal_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_template_literal_type(decode_span(span), SubRange::empty(), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_template_literal_type_get_quasis(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                TsTemplateLiteralType::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .quasis(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
     }
 }
-impl WireInit for SubRange<JsxAttributeItem> {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_template_literal_type_set_quasis(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TsTemplateLiteralType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_quasis(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl Wire for AstUtf8 {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        storage::utf8_to_raw(self)
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_template_literal_type_get_types(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                TsTemplateLiteralType::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .types(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        unsafe { storage::utf8_from_raw(raw) }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_template_literal_type_set_types(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TsTemplateLiteralType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_types(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_array_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_array_type(decode_span(span), unsafe {
+        TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_array_type_get_element_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsArrayType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .element_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_array_type_set_element_type(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsArrayType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_element_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_indexed_access_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_indexed_access_type(
+        decode_span(span),
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_indexed_access_type_get_object_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsIndexedAccessType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .object_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_indexed_access_type_set_object_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsIndexedAccessType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_object_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_indexed_access_type_get_index_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsIndexedAccessType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .index_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_indexed_access_type_set_index_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsIndexedAccessType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_index_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_tuple_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_tuple_type(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_tuple_type_get_element_types(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsTupleType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .element_types(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
     }
 }
-impl OptionalWire for AstUtf8 {
-    const NONE: u64 = u64::MAX;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_tuple_type_set_element_types(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TsTupleType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_element_types(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
 }
-impl WireInit for AstUtf8 {
-    const INIT: u64 = 0;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_named_tuple_member(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_named_tuple_member(
+        decode_span(span),
+        unsafe { IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+    )
+    .node_id()
+    .raw()
 }
-impl Wire for AstWtf8 {
-    type Raw = u64;
-    fn encode(self) -> u64 {
-        storage::wtf8_to_raw(self)
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_named_tuple_member_get_label(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsNamedTupleMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .label(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_named_tuple_member_set_label(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsNamedTupleMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_label(unsafe { ctx.ast_mut() }, unsafe {
+            IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_named_tuple_member_get_element_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsNamedTupleMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .element_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_named_tuple_member_set_element_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsNamedTupleMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_element_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_named_tuple_member_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsNamedTupleMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_named_tuple_member_set_optional(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsNamedTupleMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_optional_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_optional_type(decode_span(span), unsafe {
+        TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_optional_type_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsOptionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_optional_type_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsOptionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_rest_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_rest_type(decode_span(span), unsafe {
+        TsTupleElement::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_rest_type_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsRestType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_rest_type_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsRestType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsTupleElement::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_js_doc_nullable_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_js_doc_nullable_type(
+        decode_span(span),
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_js_doc_nullable_type_get_type_annotation(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsJsDocNullableType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_js_doc_nullable_type_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsJsDocNullableType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_js_doc_nullable_type_get_postfix(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsJsDocNullableType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .postfix(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_js_doc_nullable_type_set_postfix(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsJsDocNullableType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_postfix(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_js_doc_non_nullable_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_js_doc_non_nullable_type(
+        decode_span(span),
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_js_doc_non_nullable_type_get_type_annotation(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsJsDocNonNullableType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_js_doc_non_nullable_type_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsJsDocNonNullableType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_js_doc_non_nullable_type_get_postfix(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsJsDocNonNullableType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .postfix(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_js_doc_non_nullable_type_set_postfix(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsJsDocNonNullableType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_postfix(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_js_doc_unknown_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_js_doc_unknown_type(decode_span(span))
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_union_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_union_type(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_union_type_get_types(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsUnionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .types(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
     }
-    fn decode(raw: u64) -> Self {
-        unsafe { storage::wtf8_from_raw(raw) }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_union_type_set_types(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TsUnionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_types(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_intersection_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_intersection_type(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_intersection_type_get_types(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsIntersectionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .types(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
     }
 }
-impl WireInit for AstWtf8 {
-    const INIT: u64 = 0;
-}
-wasm_node! {
-    Program, program => ast_new_program; directives : SubRange < Directive >, directives
-    => ast_program_get_directives, set_directives => ast_program_set_directives; body :
-    SubRange < Stmt >, body => ast_program_get_body, set_body => ast_program_set_body;
-    hashbang : Option < Hashbang >, hashbang => ast_program_get_hashbang, set_hashbang =>
-    ast_program_set_hashbang;
-}
-wasm_node! {
-    Super, super_ => ast_new_super;
-}
-wasm_node! {
-    ThisExpression, this_expression => ast_new_this_expression;
-}
-wasm_node! {
-    StringLiteral, string_literal => ast_new_string_literal; value : AstWtf8, value =>
-    ast_string_literal_get_value, set_value => ast_string_literal_set_value; raw :
-    AstUtf8, raw => ast_string_literal_get_raw, set_raw => ast_string_literal_set_raw;
-}
-wasm_node! {
-    NumericLiteral, numeric_literal => ast_new_numeric_literal; value : f64, value =>
-    ast_numeric_literal_get_value, set_value => ast_numeric_literal_set_value; raw :
-    Option < AstUtf8 >, raw => ast_numeric_literal_get_raw, set_raw =>
-    ast_numeric_literal_set_raw;
-}
-wasm_node! {
-    BigIntLiteral, big_int_literal => ast_new_big_int_literal; raw : AstUtf8, raw =>
-    ast_big_int_literal_get_raw, set_raw => ast_big_int_literal_set_raw;
-}
-wasm_node! {
-    BooleanLiteral, boolean_literal => ast_new_boolean_literal; value : bool, value =>
-    ast_boolean_literal_get_value, set_value => ast_boolean_literal_set_value;
-}
-wasm_node! {
-    NullLiteral, null_literal => ast_new_null_literal;
-}
-wasm_node! {
-    RegExpLiteral, reg_exp_literal => ast_new_reg_exp_literal; pattern : AstUtf8, pattern
-    => ast_reg_exp_literal_get_pattern, set_pattern => ast_reg_exp_literal_set_pattern;
-    flags : AstUtf8, flags => ast_reg_exp_literal_get_flags, set_flags =>
-    ast_reg_exp_literal_set_flags;
-}
-wasm_node! {
-    TemplateLiteral, template_literal => ast_new_template_literal; quasis : SubRange <
-    TemplateElement >, quasis => ast_template_literal_get_quasis, set_quasis =>
-    ast_template_literal_set_quasis; expressions : SubRange < Expr >, expressions =>
-    ast_template_literal_get_expressions, set_expressions =>
-    ast_template_literal_set_expressions;
-}
-wasm_node! {
-    TemplateElement, template_element => ast_new_template_element; cooked : AstWtf8,
-    cooked => ast_template_element_get_cooked, set_cooked =>
-    ast_template_element_set_cooked; raw : AstUtf8, raw => ast_template_element_get_raw,
-    set_raw => ast_template_element_set_raw; tail : bool, tail =>
-    ast_template_element_get_tail, set_tail => ast_template_element_set_tail;
-    is_cooked_undefined : bool, is_cooked_undefined =>
-    ast_template_element_get_is_cooked_undefined, set_is_cooked_undefined =>
-    ast_template_element_set_is_cooked_undefined;
-}
-wasm_node! {
-    IdentifierReference, identifier_reference => ast_new_identifier_reference; name :
-    AstUtf8, name => ast_identifier_reference_get_name, set_name =>
-    ast_identifier_reference_set_name;
-}
-wasm_node! {
-    PrivateIdentifier, private_identifier => ast_new_private_identifier; name : AstUtf8,
-    name => ast_private_identifier_get_name, set_name => ast_private_identifier_set_name;
-}
-wasm_node! {
-    BindingIdentifier, binding_identifier => ast_new_binding_identifier; name : AstUtf8,
-    name => ast_binding_identifier_get_name, set_name => ast_binding_identifier_set_name;
-}
-wasm_node! {
-    IdentifierName, identifier_name => ast_new_identifier_name; name : AstUtf8, name =>
-    ast_identifier_name_get_name, set_name => ast_identifier_name_set_name;
-}
-wasm_node! {
-    LabelIdentifier, label_identifier => ast_new_label_identifier; name : AstUtf8, name
-    => ast_label_identifier_get_name, set_name => ast_label_identifier_set_name;
-}
-wasm_node! {
-    AssignmentPattern, assignment_pattern => ast_new_assignment_pattern; left :
-    BindingPattern, left => ast_assignment_pattern_get_left, set_left =>
-    ast_assignment_pattern_set_left; right : Expr, right =>
-    ast_assignment_pattern_get_right, set_right => ast_assignment_pattern_set_right;
-}
-wasm_node! {
-    BindingRestElement, binding_rest_element => ast_new_binding_rest_element; argument :
-    BindingPattern, argument => ast_binding_rest_element_get_argument, set_argument =>
-    ast_binding_rest_element_set_argument;
-}
-wasm_node! {
-    ArrayPattern, array_pattern => ast_new_array_pattern; elements : SubRange < Option <
-    BindingPattern > >, elements => ast_array_pattern_get_elements, set_elements =>
-    ast_array_pattern_set_elements; rest : Option < BindingRestElement >, rest =>
-    ast_array_pattern_get_rest, set_rest => ast_array_pattern_set_rest;
-}
-wasm_node! {
-    ObjectPattern, object_pattern => ast_new_object_pattern; properties : SubRange <
-    BindingProperty >, properties => ast_object_pattern_get_properties, set_properties =>
-    ast_object_pattern_set_properties; rest : Option < BindingRestElement >, rest =>
-    ast_object_pattern_get_rest, set_rest => ast_object_pattern_set_rest;
-}
-wasm_node! {
-    BindingProperty, binding_property => ast_new_binding_property; key : PropertyKey, key
-    => ast_binding_property_get_key, set_key => ast_binding_property_set_key; value :
-    BindingPattern, value => ast_binding_property_get_value, set_value =>
-    ast_binding_property_set_value; shorthand : bool, shorthand =>
-    ast_binding_property_get_shorthand, set_shorthand =>
-    ast_binding_property_set_shorthand; computed : bool, computed =>
-    ast_binding_property_get_computed, set_computed => ast_binding_property_set_computed;
-}
-wasm_node! {
-    BinaryExpression, binary_expression => ast_new_binary_expression; left : Expr, left
-    => ast_binary_expression_get_left, set_left => ast_binary_expression_set_left; right
-    : Expr, right => ast_binary_expression_get_right, set_right =>
-    ast_binary_expression_set_right; operator : BinaryOperator, operator =>
-    ast_binary_expression_get_operator, set_operator =>
-    ast_binary_expression_set_operator;
-}
-wasm_node! {
-    LogicalExpression, logical_expression => ast_new_logical_expression; left : Expr,
-    left => ast_logical_expression_get_left, set_left => ast_logical_expression_set_left;
-    right : Expr, right => ast_logical_expression_get_right, set_right =>
-    ast_logical_expression_set_right; operator : LogicalOperator, operator =>
-    ast_logical_expression_get_operator, set_operator =>
-    ast_logical_expression_set_operator;
-}
-wasm_node! {
-    ConditionalExpression, conditional_expression => ast_new_conditional_expression; test
-    : Expr, test => ast_conditional_expression_get_test, set_test =>
-    ast_conditional_expression_set_test; consequent : Expr, consequent =>
-    ast_conditional_expression_get_consequent, set_consequent =>
-    ast_conditional_expression_set_consequent; alternate : Expr, alternate =>
-    ast_conditional_expression_get_alternate, set_alternate =>
-    ast_conditional_expression_set_alternate;
-}
-wasm_node! {
-    UnaryExpression, unary_expression => ast_new_unary_expression; argument : Expr,
-    argument => ast_unary_expression_get_argument, set_argument =>
-    ast_unary_expression_set_argument; operator : UnaryOperator, operator =>
-    ast_unary_expression_get_operator, set_operator => ast_unary_expression_set_operator;
-}
-wasm_node! {
-    UpdateExpression, update_expression => ast_new_update_expression; argument :
-    SimpleAssignmentTarget, argument => ast_update_expression_get_argument, set_argument
-    => ast_update_expression_set_argument; operator : UpdateOperator, operator =>
-    ast_update_expression_get_operator, set_operator =>
-    ast_update_expression_set_operator; prefix : bool, prefix =>
-    ast_update_expression_get_prefix, set_prefix => ast_update_expression_set_prefix;
-}
-wasm_node! {
-    AssignmentExpression, assignment_expression => ast_new_assignment_expression; left :
-    AssignmentTarget, left => ast_assignment_expression_get_left, set_left =>
-    ast_assignment_expression_set_left; right : Expr, right =>
-    ast_assignment_expression_get_right, set_right =>
-    ast_assignment_expression_set_right; operator : AssignmentOperator, operator =>
-    ast_assignment_expression_get_operator, set_operator =>
-    ast_assignment_expression_set_operator;
-}
-wasm_node! {
-    VariableDeclaration, variable_declaration => ast_new_variable_declaration; kind :
-    VariableKind, kind => ast_variable_declaration_get_kind, set_kind =>
-    ast_variable_declaration_set_kind; declarators : SubRange < VariableDeclarator >,
-    declarators => ast_variable_declaration_get_declarators, set_declarators =>
-    ast_variable_declaration_set_declarators; declare : bool, declare =>
-    ast_variable_declaration_get_declare, set_declare =>
-    ast_variable_declaration_set_declare;
-}
-wasm_node! {
-    VariableDeclarator, variable_declarator => ast_new_variable_declarator; id :
-    BindingPattern, id => ast_variable_declarator_get_id, set_id =>
-    ast_variable_declarator_set_id; type_annotation : Option < TsTypeAnnotation >,
-    type_annotation => ast_variable_declarator_get_type_annotation, set_type_annotation
-    => ast_variable_declarator_set_type_annotation; init : Option < Expr >, init =>
-    ast_variable_declarator_get_init, set_init => ast_variable_declarator_set_init;
-    definite : bool, definite => ast_variable_declarator_get_definite, set_definite =>
-    ast_variable_declarator_set_definite;
-}
-wasm_node! {
-    IfStatement, if_statement => ast_new_if_statement; test : Expr, test =>
-    ast_if_statement_get_test, set_test => ast_if_statement_set_test; consequent : Stmt,
-    consequent => ast_if_statement_get_consequent, set_consequent =>
-    ast_if_statement_set_consequent; alternate : Option < Stmt >, alternate =>
-    ast_if_statement_get_alternate, set_alternate => ast_if_statement_set_alternate;
-}
-wasm_node! {
-    SwitchStatement, switch_statement => ast_new_switch_statement; discriminant : Expr,
-    discriminant => ast_switch_statement_get_discriminant, set_discriminant =>
-    ast_switch_statement_set_discriminant; cases : SubRange < SwitchCase >, cases =>
-    ast_switch_statement_get_cases, set_cases => ast_switch_statement_set_cases;
-}
-wasm_node! {
-    SwitchCase, switch_case => ast_new_switch_case; test : Option < Expr >, test =>
-    ast_switch_case_get_test, set_test => ast_switch_case_set_test; consequent : SubRange
-    < Stmt >, consequent => ast_switch_case_get_consequent, set_consequent =>
-    ast_switch_case_set_consequent;
-}
-wasm_node! {
-    ForStatement, for_statement => ast_new_for_statement; init : Option <
-    ForStatementInit >, init => ast_for_statement_get_init, set_init =>
-    ast_for_statement_set_init; test : Option < Expr >, test =>
-    ast_for_statement_get_test, set_test => ast_for_statement_set_test; update : Option <
-    Expr >, update => ast_for_statement_get_update, set_update =>
-    ast_for_statement_set_update; body : Stmt, body => ast_for_statement_get_body,
-    set_body => ast_for_statement_set_body;
-}
-wasm_node! {
-    ForInStatement, for_in_statement => ast_new_for_in_statement; left :
-    ForStatementLeft, left => ast_for_in_statement_get_left, set_left =>
-    ast_for_in_statement_set_left; right : Expr, right => ast_for_in_statement_get_right,
-    set_right => ast_for_in_statement_set_right; body : Stmt, body =>
-    ast_for_in_statement_get_body, set_body => ast_for_in_statement_set_body;
-}
-wasm_node! {
-    ForOfStatement, for_of_statement => ast_new_for_of_statement; left :
-    ForStatementLeft, left => ast_for_of_statement_get_left, set_left =>
-    ast_for_of_statement_set_left; right : Expr, right => ast_for_of_statement_get_right,
-    set_right => ast_for_of_statement_set_right; body : Stmt, body =>
-    ast_for_of_statement_get_body, set_body => ast_for_of_statement_set_body; r#await :
-    bool, r#await => ast_for_of_statement_get_await, set_await =>
-    ast_for_of_statement_set_await;
-}
-wasm_node! {
-    TryStatement, try_statement => ast_new_try_statement; block : BlockStatement, block
-    => ast_try_statement_get_block, set_block => ast_try_statement_set_block; handler :
-    Option < CatchClause >, handler => ast_try_statement_get_handler, set_handler =>
-    ast_try_statement_set_handler; finalizer : Option < BlockStatement >, finalizer =>
-    ast_try_statement_get_finalizer, set_finalizer => ast_try_statement_set_finalizer;
-}
-wasm_node! {
-    CatchClause, catch_clause => ast_new_catch_clause; param : Option < BindingPattern >,
-    param => ast_catch_clause_get_param, set_param => ast_catch_clause_set_param;
-    type_annotation : Option < TsTypeAnnotation >, type_annotation =>
-    ast_catch_clause_get_type_annotation, set_type_annotation =>
-    ast_catch_clause_set_type_annotation; body : BlockStatement, body =>
-    ast_catch_clause_get_body, set_body => ast_catch_clause_set_body;
-}
-wasm_node! {
-    BreakStatement, break_statement => ast_new_break_statement; label : Option <
-    LabelIdentifier >, label => ast_break_statement_get_label, set_label =>
-    ast_break_statement_set_label;
-}
-wasm_node! {
-    ContinueStatement, continue_statement => ast_new_continue_statement; label : Option <
-    LabelIdentifier >, label => ast_continue_statement_get_label, set_label =>
-    ast_continue_statement_set_label;
-}
-wasm_node! {
-    LabeledStatement, labeled_statement => ast_new_labeled_statement; label :
-    LabelIdentifier, label => ast_labeled_statement_get_label, set_label =>
-    ast_labeled_statement_set_label; body : Stmt, body => ast_labeled_statement_get_body,
-    set_body => ast_labeled_statement_set_body;
-}
-wasm_node! {
-    ExpressionStatement, expression_statement => ast_new_expression_statement; expression
-    : Expr, expression => ast_expression_statement_get_expression, set_expression =>
-    ast_expression_statement_set_expression;
-}
-wasm_node! {
-    ReturnStatement, return_statement => ast_new_return_statement; argument : Option <
-    Expr >, argument => ast_return_statement_get_argument, set_argument =>
-    ast_return_statement_set_argument;
-}
-wasm_node! {
-    ThrowStatement, throw_statement => ast_new_throw_statement; argument : Expr, argument
-    => ast_throw_statement_get_argument, set_argument =>
-    ast_throw_statement_set_argument;
-}
-wasm_node! {
-    DebuggerStatement, debugger_statement => ast_new_debugger_statement;
-}
-wasm_node! {
-    EmptyStatement, empty_statement => ast_new_empty_statement;
-}
-wasm_node! {
-    Directive, directive => ast_new_directive; expression : StringLiteral, expression =>
-    ast_directive_get_expression, set_expression => ast_directive_set_expression; value :
-    AstUtf8, value => ast_directive_get_value, set_value => ast_directive_set_value;
-}
-wasm_node! {
-    Decorator, decorator => ast_new_decorator; expression : Expr, expression =>
-    ast_decorator_get_expression, set_expression => ast_decorator_set_expression;
-}
-wasm_node! {
-    Class, class => ast_new_class; class_type : ClassType, class_type =>
-    ast_class_get_class_type, set_class_type => ast_class_set_class_type; decorators :
-    SubRange < Decorator >, decorators => ast_class_get_decorators, set_decorators =>
-    ast_class_set_decorators; id : Option < BindingIdentifier >, id => ast_class_get_id,
-    set_id => ast_class_set_id; type_parameters : Option < TsTypeParameterDeclaration >,
-    type_parameters => ast_class_get_type_parameters, set_type_parameters =>
-    ast_class_set_type_parameters; super_class : Option < Expr >, super_class =>
-    ast_class_get_super_class, set_super_class => ast_class_set_super_class;
-    super_type_arguments : Option < TsTypeParameterInstantiation >, super_type_arguments
-    => ast_class_get_super_type_arguments, set_super_type_arguments =>
-    ast_class_set_super_type_arguments; implements : SubRange < TsClassImplements >,
-    implements => ast_class_get_implements, set_implements => ast_class_set_implements;
-    body : ClassBody, body => ast_class_get_body, set_body => ast_class_set_body;
-    r#abstract : bool, r#abstract => ast_class_get_abstract, set_abstract =>
-    ast_class_set_abstract; declare : bool, declare => ast_class_get_declare, set_declare
-    => ast_class_set_declare;
-}
-wasm_node! {
-    ClassBody, class_body => ast_new_class_body; body : SubRange < ClassElement >, body
-    => ast_class_body_get_body, set_body => ast_class_body_set_body;
-}
-wasm_node! {
-    MethodDefinition, method_definition => ast_new_method_definition; decorators :
-    SubRange < Decorator >, decorators => ast_method_definition_get_decorators,
-    set_decorators => ast_method_definition_set_decorators; key : PropertyKey, key =>
-    ast_method_definition_get_key, set_key => ast_method_definition_set_key; value :
-    Function, value => ast_method_definition_get_value, set_value =>
-    ast_method_definition_set_value; kind : MethodDefinitionKind, kind =>
-    ast_method_definition_get_kind, set_kind => ast_method_definition_set_kind; computed
-    : bool, computed => ast_method_definition_get_computed, set_computed =>
-    ast_method_definition_set_computed; r#static : bool, r#static =>
-    ast_method_definition_get_static, set_static => ast_method_definition_set_static;
-    r#override : bool, r#override => ast_method_definition_get_override, set_override =>
-    ast_method_definition_set_override; optional : bool, optional =>
-    ast_method_definition_get_optional, set_optional =>
-    ast_method_definition_set_optional; r#abstract : bool, r#abstract =>
-    ast_method_definition_get_abstract, set_abstract =>
-    ast_method_definition_set_abstract; accessibility : Accessibility, accessibility =>
-    ast_method_definition_get_accessibility, set_accessibility =>
-    ast_method_definition_set_accessibility;
-}
-wasm_node! {
-    PropertyDefinition, property_definition => ast_new_property_definition; decorators :
-    SubRange < Decorator >, decorators => ast_property_definition_get_decorators,
-    set_decorators => ast_property_definition_set_decorators; key : PropertyKey, key =>
-    ast_property_definition_get_key, set_key => ast_property_definition_set_key;
-    type_annotation : Option < TsTypeAnnotation >, type_annotation =>
-    ast_property_definition_get_type_annotation, set_type_annotation =>
-    ast_property_definition_set_type_annotation; value : Option < Expr >, value =>
-    ast_property_definition_get_value, set_value => ast_property_definition_set_value;
-    computed : bool, computed => ast_property_definition_get_computed, set_computed =>
-    ast_property_definition_set_computed; r#static : bool, r#static =>
-    ast_property_definition_get_static, set_static => ast_property_definition_set_static;
-    accessor : bool, accessor => ast_property_definition_get_accessor, set_accessor =>
-    ast_property_definition_set_accessor; declare : bool, declare =>
-    ast_property_definition_get_declare, set_declare =>
-    ast_property_definition_set_declare; r#override : bool, r#override =>
-    ast_property_definition_get_override, set_override =>
-    ast_property_definition_set_override; optional : bool, optional =>
-    ast_property_definition_get_optional, set_optional =>
-    ast_property_definition_set_optional; definite : bool, definite =>
-    ast_property_definition_get_definite, set_definite =>
-    ast_property_definition_set_definite; readonly : bool, readonly =>
-    ast_property_definition_get_readonly, set_readonly =>
-    ast_property_definition_set_readonly; r#abstract : bool, r#abstract =>
-    ast_property_definition_get_abstract, set_abstract =>
-    ast_property_definition_set_abstract; accessibility : Accessibility, accessibility =>
-    ast_property_definition_get_accessibility, set_accessibility =>
-    ast_property_definition_set_accessibility;
-}
-wasm_node! {
-    StaticBlock, static_block => ast_new_static_block; body : SubRange < Stmt >, body =>
-    ast_static_block_get_body, set_body => ast_static_block_set_body;
-}
-wasm_node! {
-    Function, function => ast_new_function; function_type : FunctionType, function_type
-    => ast_function_get_function_type, set_function_type =>
-    ast_function_set_function_type; id : Option < BindingIdentifier >, id =>
-    ast_function_get_id, set_id => ast_function_set_id; type_parameters : Option <
-    TsTypeParameterDeclaration >, type_parameters => ast_function_get_type_parameters,
-    set_type_parameters => ast_function_set_type_parameters; this_param : Option <
-    TsThisParameter >, this_param => ast_function_get_this_param, set_this_param =>
-    ast_function_set_this_param; params : FormalParameters, params =>
-    ast_function_get_params, set_params => ast_function_set_params; return_type : Option
-    < TsTypeAnnotation >, return_type => ast_function_get_return_type, set_return_type =>
-    ast_function_set_return_type; body : FunctionBody, body => ast_function_get_body,
-    set_body => ast_function_set_body; generator : bool, generator =>
-    ast_function_get_generator, set_generator => ast_function_set_generator; r#async :
-    bool, r#async => ast_function_get_async, set_async => ast_function_set_async;
-}
-wasm_node! {
-    FunctionBody, function_body => ast_new_function_body; directives : SubRange <
-    Directive >, directives => ast_function_body_get_directives, set_directives =>
-    ast_function_body_set_directives; body : SubRange < Stmt >, body =>
-    ast_function_body_get_body, set_body => ast_function_body_set_body;
-}
-wasm_node! {
-    BlockStatement, block_statement => ast_new_block_statement; body : SubRange < Stmt >,
-    body => ast_block_statement_get_body, set_body => ast_block_statement_set_body;
-}
-wasm_node! {
-    WhileStatement, while_statement => ast_new_while_statement; test : Expr, test =>
-    ast_while_statement_get_test, set_test => ast_while_statement_set_test; body : Stmt,
-    body => ast_while_statement_get_body, set_body => ast_while_statement_set_body;
-}
-wasm_node! {
-    DoWhileStatement, do_while_statement => ast_new_do_while_statement; body : Stmt, body
-    => ast_do_while_statement_get_body, set_body => ast_do_while_statement_set_body; test
-    : Expr, test => ast_do_while_statement_get_test, set_test =>
-    ast_do_while_statement_set_test;
-}
-wasm_node! {
-    WithStatement, with_statement => ast_new_with_statement; object : Expr, object =>
-    ast_with_statement_get_object, set_object => ast_with_statement_set_object; body :
-    Stmt, body => ast_with_statement_get_body, set_body => ast_with_statement_set_body;
-}
-wasm_node! {
-    FormalParameters, formal_parameters => ast_new_formal_parameters; items : SubRange <
-    FormalParameterItem >, items => ast_formal_parameters_get_items, set_items =>
-    ast_formal_parameters_set_items; rest : Option < FormalParameterRest >, rest =>
-    ast_formal_parameters_get_rest, set_rest => ast_formal_parameters_set_rest; kind :
-    FormalParameterKind, kind => ast_formal_parameters_get_kind, set_kind =>
-    ast_formal_parameters_set_kind;
-}
-wasm_node! {
-    FormalParameter, formal_parameter => ast_new_formal_parameter; decorators : SubRange
-    < Decorator >, decorators => ast_formal_parameter_get_decorators, set_decorators =>
-    ast_formal_parameter_set_decorators; pattern : FormalParameterPattern, pattern =>
-    ast_formal_parameter_get_pattern, set_pattern => ast_formal_parameter_set_pattern;
-    type_annotation : Option < TsTypeAnnotation >, type_annotation =>
-    ast_formal_parameter_get_type_annotation, set_type_annotation =>
-    ast_formal_parameter_set_type_annotation; initializer : Option < Expr >, initializer
-    => ast_formal_parameter_get_initializer, set_initializer =>
-    ast_formal_parameter_set_initializer; optional : bool, optional =>
-    ast_formal_parameter_get_optional, set_optional => ast_formal_parameter_set_optional;
-}
-wasm_node! {
-    FormalParameterRest, formal_parameter_rest => ast_new_formal_parameter_rest;
-    decorators : SubRange < Decorator >, decorators =>
-    ast_formal_parameter_rest_get_decorators, set_decorators =>
-    ast_formal_parameter_rest_set_decorators; argument : FormalParameterPattern, argument
-    => ast_formal_parameter_rest_get_argument, set_argument =>
-    ast_formal_parameter_rest_set_argument; type_annotation : Option < TsTypeAnnotation
-    >, type_annotation => ast_formal_parameter_rest_get_type_annotation,
-    set_type_annotation => ast_formal_parameter_rest_set_type_annotation;
-}
-wasm_node! {
-    ArrayExpression, array_expression => ast_new_array_expression; elements : SubRange <
-    Option < Argument > >, elements => ast_array_expression_get_elements, set_elements =>
-    ast_array_expression_set_elements;
-}
-wasm_node! {
-    ObjectExpression, object_expression => ast_new_object_expression; properties :
-    SubRange < ObjectPropertyKind >, properties => ast_object_expression_get_properties,
-    set_properties => ast_object_expression_set_properties;
-}
-wasm_node! {
-    SpreadElement, spread_element => ast_new_spread_element; argument : Expr, argument =>
-    ast_spread_element_get_argument, set_argument => ast_spread_element_set_argument;
-}
-wasm_node! {
-    ObjectProperty, object_property => ast_new_object_property; key : PropertyKey, key =>
-    ast_object_property_get_key, set_key => ast_object_property_set_key; value : Expr,
-    value => ast_object_property_get_value, set_value => ast_object_property_set_value;
-    kind : PropertyKind, kind => ast_object_property_get_kind, set_kind =>
-    ast_object_property_set_kind; method : bool, method =>
-    ast_object_property_get_method, set_method => ast_object_property_set_method;
-    shorthand : bool, shorthand => ast_object_property_get_shorthand, set_shorthand =>
-    ast_object_property_set_shorthand; computed : bool, computed =>
-    ast_object_property_get_computed, set_computed => ast_object_property_set_computed;
-}
-wasm_node! {
-    ParenthesizedExpression, parenthesized_expression =>
-    ast_new_parenthesized_expression; expression : Expr, expression =>
-    ast_parenthesized_expression_get_expression, set_expression =>
-    ast_parenthesized_expression_set_expression;
-}
-wasm_node! {
-    ArrowFunctionExpression, arrow_function_expression =>
-    ast_new_arrow_function_expression; expression : bool, expression =>
-    ast_arrow_function_expression_get_expression, set_expression =>
-    ast_arrow_function_expression_set_expression; r#async : bool, r#async =>
-    ast_arrow_function_expression_get_async, set_async =>
-    ast_arrow_function_expression_set_async; type_parameters : Option <
-    TsTypeParameterDeclaration >, type_parameters =>
-    ast_arrow_function_expression_get_type_parameters, set_type_parameters =>
-    ast_arrow_function_expression_set_type_parameters; params : FormalParameters, params
-    => ast_arrow_function_expression_get_params, set_params =>
-    ast_arrow_function_expression_set_params; return_type : Option < TsTypeAnnotation >,
-    return_type => ast_arrow_function_expression_get_return_type, set_return_type =>
-    ast_arrow_function_expression_set_return_type; body : ArrowFunctionBody, body =>
-    ast_arrow_function_expression_get_body, set_body =>
-    ast_arrow_function_expression_set_body;
-}
-wasm_node! {
-    SequenceExpression, sequence_expression => ast_new_sequence_expression; expressions :
-    SubRange < Expr >, expressions => ast_sequence_expression_get_expressions,
-    set_expressions => ast_sequence_expression_set_expressions;
-}
-wasm_node! {
-    MemberExpression, member_expression => ast_new_member_expression; object : Expr,
-    object => ast_member_expression_get_object, set_object =>
-    ast_member_expression_set_object; property : PropertyKey, property =>
-    ast_member_expression_get_property, set_property =>
-    ast_member_expression_set_property; computed : bool, computed =>
-    ast_member_expression_get_computed, set_computed =>
-    ast_member_expression_set_computed; optional : bool, optional =>
-    ast_member_expression_get_optional, set_optional =>
-    ast_member_expression_set_optional;
-}
-wasm_node! {
-    CallExpression, call_expression => ast_new_call_expression; callee : Expr, callee =>
-    ast_call_expression_get_callee, set_callee => ast_call_expression_set_callee;
-    type_arguments : Option < TsTypeParameterInstantiation >, type_arguments =>
-    ast_call_expression_get_type_arguments, set_type_arguments =>
-    ast_call_expression_set_type_arguments; arguments : SubRange < Argument >, arguments
-    => ast_call_expression_get_arguments, set_arguments =>
-    ast_call_expression_set_arguments; optional : bool, optional =>
-    ast_call_expression_get_optional, set_optional => ast_call_expression_set_optional;
-    pure : bool, pure => ast_call_expression_get_pure, set_pure =>
-    ast_call_expression_set_pure;
-}
-wasm_node! {
-    ChainExpression, chain_expression => ast_new_chain_expression; expression : Expr,
-    expression => ast_chain_expression_get_expression, set_expression =>
-    ast_chain_expression_set_expression;
-}
-wasm_node! {
-    TaggedTemplateExpression, tagged_template_expression =>
-    ast_new_tagged_template_expression; tag : Expr, tag =>
-    ast_tagged_template_expression_get_tag, set_tag =>
-    ast_tagged_template_expression_set_tag; type_arguments : Option <
-    TsTypeParameterInstantiation >, type_arguments =>
-    ast_tagged_template_expression_get_type_arguments, set_type_arguments =>
-    ast_tagged_template_expression_set_type_arguments; quasi : TemplateLiteral, quasi =>
-    ast_tagged_template_expression_get_quasi, set_quasi =>
-    ast_tagged_template_expression_set_quasi;
-}
-wasm_node! {
-    NewExpression, new_expression => ast_new_new_expression; callee : Expr, callee =>
-    ast_new_expression_get_callee, set_callee => ast_new_expression_set_callee;
-    type_arguments : Option < TsTypeParameterInstantiation >, type_arguments =>
-    ast_new_expression_get_type_arguments, set_type_arguments =>
-    ast_new_expression_set_type_arguments; arguments : SubRange < Argument >, arguments
-    => ast_new_expression_get_arguments, set_arguments =>
-    ast_new_expression_set_arguments;
-}
-wasm_node! {
-    AwaitExpression, await_expression => ast_new_await_expression; argument : Expr,
-    argument => ast_await_expression_get_argument, set_argument =>
-    ast_await_expression_set_argument;
-}
-wasm_node! {
-    YieldExpression, yield_expression => ast_new_yield_expression; argument : Option <
-    Expr >, argument => ast_yield_expression_get_argument, set_argument =>
-    ast_yield_expression_set_argument; delegate : bool, delegate =>
-    ast_yield_expression_get_delegate, set_delegate => ast_yield_expression_set_delegate;
-}
-wasm_node! {
-    MetaProperty, meta_property => ast_new_meta_property; meta : IdentifierName, meta =>
-    ast_meta_property_get_meta, set_meta => ast_meta_property_set_meta; property :
-    IdentifierName, property => ast_meta_property_get_property, set_property =>
-    ast_meta_property_set_property;
-}
-wasm_node! {
-    ImportExpression, import_expression => ast_new_import_expression; source : Expr,
-    source => ast_import_expression_get_source, set_source =>
-    ast_import_expression_set_source; options : Option < Expr >, options =>
-    ast_import_expression_get_options, set_options => ast_import_expression_set_options;
-    phase : Option < ImportPhase >, phase => ast_import_expression_get_phase, set_phase
-    => ast_import_expression_set_phase; sync : bool, sync =>
-    ast_import_expression_get_sync, set_sync => ast_import_expression_set_sync;
-}
-wasm_node! {
-    ImportDeclaration, import_declaration => ast_new_import_declaration; specifiers :
-    SubRange < ImportDeclarationSpecifier >, specifiers =>
-    ast_import_declaration_get_specifiers, set_specifiers =>
-    ast_import_declaration_set_specifiers; source : StringLiteral, source =>
-    ast_import_declaration_get_source, set_source => ast_import_declaration_set_source;
-    attributes : SubRange < ImportAttribute >, attributes =>
-    ast_import_declaration_get_attributes, set_attributes =>
-    ast_import_declaration_set_attributes; phase : Option < ImportPhase >, phase =>
-    ast_import_declaration_get_phase, set_phase => ast_import_declaration_set_phase;
-    import_kind : ImportOrExportKind, import_kind =>
-    ast_import_declaration_get_import_kind, set_import_kind =>
-    ast_import_declaration_set_import_kind;
-}
-wasm_node! {
-    ImportSpecifier, import_specifier => ast_new_import_specifier; imported :
-    ModuleExportName, imported => ast_import_specifier_get_imported, set_imported =>
-    ast_import_specifier_set_imported; local : BindingIdentifier, local =>
-    ast_import_specifier_get_local, set_local => ast_import_specifier_set_local;
-    import_kind : ImportOrExportKind, import_kind =>
-    ast_import_specifier_get_import_kind, set_import_kind =>
-    ast_import_specifier_set_import_kind;
-}
-wasm_node! {
-    ImportDefaultSpecifier, import_default_specifier => ast_new_import_default_specifier;
-    local : BindingIdentifier, local => ast_import_default_specifier_get_local, set_local
-    => ast_import_default_specifier_set_local;
-}
-wasm_node! {
-    ImportNamespaceSpecifier, import_namespace_specifier =>
-    ast_new_import_namespace_specifier; local : BindingIdentifier, local =>
-    ast_import_namespace_specifier_get_local, set_local =>
-    ast_import_namespace_specifier_set_local;
-}
-wasm_node! {
-    ImportAttribute, import_attribute => ast_new_import_attribute; key :
-    ModuleExportName, key => ast_import_attribute_get_key, set_key =>
-    ast_import_attribute_set_key; value : StringLiteral, value =>
-    ast_import_attribute_get_value, set_value => ast_import_attribute_set_value;
-}
-wasm_node! {
-    ExportNamedDeclaration, export_named_declaration => ast_new_export_named_declaration;
-    declaration : Option < Decl >, declaration =>
-    ast_export_named_declaration_get_declaration, set_declaration =>
-    ast_export_named_declaration_set_declaration; specifiers : SubRange < ExportSpecifier
-    >, specifiers => ast_export_named_declaration_get_specifiers, set_specifiers =>
-    ast_export_named_declaration_set_specifiers; source : Option < StringLiteral >,
-    source => ast_export_named_declaration_get_source, set_source =>
-    ast_export_named_declaration_set_source; attributes : SubRange < ImportAttribute >,
-    attributes => ast_export_named_declaration_get_attributes, set_attributes =>
-    ast_export_named_declaration_set_attributes; export_kind : ImportOrExportKind,
-    export_kind => ast_export_named_declaration_get_export_kind, set_export_kind =>
-    ast_export_named_declaration_set_export_kind;
-}
-wasm_node! {
-    ExportDefaultDeclaration, export_default_declaration =>
-    ast_new_export_default_declaration; declaration : ExportDefaultDeclarationKind,
-    declaration => ast_export_default_declaration_get_declaration, set_declaration =>
-    ast_export_default_declaration_set_declaration;
-}
-wasm_node! {
-    ExportAllDeclaration, export_all_declaration => ast_new_export_all_declaration;
-    exported : Option < ModuleExportName >, exported =>
-    ast_export_all_declaration_get_exported, set_exported =>
-    ast_export_all_declaration_set_exported; source : StringLiteral, source =>
-    ast_export_all_declaration_get_source, set_source =>
-    ast_export_all_declaration_set_source; attributes : SubRange < ImportAttribute >,
-    attributes => ast_export_all_declaration_get_attributes, set_attributes =>
-    ast_export_all_declaration_set_attributes; export_kind : ImportOrExportKind,
-    export_kind => ast_export_all_declaration_get_export_kind, set_export_kind =>
-    ast_export_all_declaration_set_export_kind;
-}
-wasm_node! {
-    ExportSpecifier, export_specifier => ast_new_export_specifier; local :
-    ModuleExportName, local => ast_export_specifier_get_local, set_local =>
-    ast_export_specifier_set_local; exported : ModuleExportName, exported =>
-    ast_export_specifier_get_exported, set_exported => ast_export_specifier_set_exported;
-    export_kind : ImportOrExportKind, export_kind =>
-    ast_export_specifier_get_export_kind, set_export_kind =>
-    ast_export_specifier_set_export_kind;
-}
-wasm_node! {
-    Hashbang, hashbang => ast_new_hashbang; value : AstUtf8, value =>
-    ast_hashbang_get_value, set_value => ast_hashbang_set_value;
-}
-wasm_node! {
-    TsFunction, ts_function => ast_new_ts_function; id : Option < BindingIdentifier >, id
-    => ast_ts_function_get_id, set_id => ast_ts_function_set_id; type_parameters : Option
-    < TsTypeParameterDeclaration >, type_parameters =>
-    ast_ts_function_get_type_parameters, set_type_parameters =>
-    ast_ts_function_set_type_parameters; this_param : Option < TsThisParameter >,
-    this_param => ast_ts_function_get_this_param, set_this_param =>
-    ast_ts_function_set_this_param; params : FormalParameters, params =>
-    ast_ts_function_get_params, set_params => ast_ts_function_set_params; return_type :
-    Option < TsTypeAnnotation >, return_type => ast_ts_function_get_return_type,
-    set_return_type => ast_ts_function_set_return_type; generator : bool, generator =>
-    ast_ts_function_get_generator, set_generator => ast_ts_function_set_generator;
-    r#async : bool, r#async => ast_ts_function_get_async, set_async =>
-    ast_ts_function_set_async; declare : bool, declare => ast_ts_function_get_declare,
-    set_declare => ast_ts_function_set_declare;
-}
-wasm_node! {
-    TsMethodDefinition, ts_method_definition => ast_new_ts_method_definition; decorators
-    : SubRange < Decorator >, decorators => ast_ts_method_definition_get_decorators,
-    set_decorators => ast_ts_method_definition_set_decorators; key : PropertyKey, key =>
-    ast_ts_method_definition_get_key, set_key => ast_ts_method_definition_set_key; value
-    : TsFunction, value => ast_ts_method_definition_get_value, set_value =>
-    ast_ts_method_definition_set_value; kind : MethodDefinitionKind, kind =>
-    ast_ts_method_definition_get_kind, set_kind => ast_ts_method_definition_set_kind;
-    computed : bool, computed => ast_ts_method_definition_get_computed, set_computed =>
-    ast_ts_method_definition_set_computed; r#static : bool, r#static =>
-    ast_ts_method_definition_get_static, set_static =>
-    ast_ts_method_definition_set_static; r#override : bool, r#override =>
-    ast_ts_method_definition_get_override, set_override =>
-    ast_ts_method_definition_set_override; optional : bool, optional =>
-    ast_ts_method_definition_get_optional, set_optional =>
-    ast_ts_method_definition_set_optional; r#abstract : bool, r#abstract =>
-    ast_ts_method_definition_get_abstract, set_abstract =>
-    ast_ts_method_definition_set_abstract; accessibility : Accessibility, accessibility
-    => ast_ts_method_definition_get_accessibility, set_accessibility =>
-    ast_ts_method_definition_set_accessibility;
-}
-wasm_node! {
-    TsTypeAnnotation, ts_type_annotation => ast_new_ts_type_annotation; type_annotation :
-    TsType, type_annotation => ast_ts_type_annotation_get_type_annotation,
-    set_type_annotation => ast_ts_type_annotation_set_type_annotation;
-}
-wasm_node! {
-    TsAnyKeyword, ts_any_keyword => ast_new_ts_any_keyword;
-}
-wasm_node! {
-    TsUnknownKeyword, ts_unknown_keyword => ast_new_ts_unknown_keyword;
-}
-wasm_node! {
-    TsNeverKeyword, ts_never_keyword => ast_new_ts_never_keyword;
-}
-wasm_node! {
-    TsVoidKeyword, ts_void_keyword => ast_new_ts_void_keyword;
-}
-wasm_node! {
-    TsNullKeyword, ts_null_keyword => ast_new_ts_null_keyword;
-}
-wasm_node! {
-    TsUndefinedKeyword, ts_undefined_keyword => ast_new_ts_undefined_keyword;
-}
-wasm_node! {
-    TsStringKeyword, ts_string_keyword => ast_new_ts_string_keyword;
-}
-wasm_node! {
-    TsNumberKeyword, ts_number_keyword => ast_new_ts_number_keyword;
-}
-wasm_node! {
-    TsBigIntKeyword, ts_big_int_keyword => ast_new_ts_big_int_keyword;
-}
-wasm_node! {
-    TsBooleanKeyword, ts_boolean_keyword => ast_new_ts_boolean_keyword;
-}
-wasm_node! {
-    TsSymbolKeyword, ts_symbol_keyword => ast_new_ts_symbol_keyword;
-}
-wasm_node! {
-    TsObjectKeyword, ts_object_keyword => ast_new_ts_object_keyword;
-}
-wasm_node! {
-    TsIntrinsicKeyword, ts_intrinsic_keyword => ast_new_ts_intrinsic_keyword;
-}
-wasm_node! {
-    TsThisType, ts_this_type => ast_new_ts_this_type;
-}
-wasm_node! {
-    TsTypeReference, ts_type_reference => ast_new_ts_type_reference; type_name :
-    TsTypeName, type_name => ast_ts_type_reference_get_type_name, set_type_name =>
-    ast_ts_type_reference_set_type_name; type_arguments : Option <
-    TsTypeParameterInstantiation >, type_arguments =>
-    ast_ts_type_reference_get_type_arguments, set_type_arguments =>
-    ast_ts_type_reference_set_type_arguments;
-}
-wasm_node! {
-    TsQualifiedName, ts_qualified_name => ast_new_ts_qualified_name; left :
-    TsQualifiedNameLeft, left => ast_ts_qualified_name_get_left, set_left =>
-    ast_ts_qualified_name_set_left; right : IdentifierName, right =>
-    ast_ts_qualified_name_get_right, set_right => ast_ts_qualified_name_set_right;
-}
-wasm_node! {
-    TsTypeQuery, ts_type_query => ast_new_ts_type_query; expr_name : TsTypeQueryExprName,
-    expr_name => ast_ts_type_query_get_expr_name, set_expr_name =>
-    ast_ts_type_query_set_expr_name; type_arguments : Option <
-    TsTypeParameterInstantiation >, type_arguments =>
-    ast_ts_type_query_get_type_arguments, set_type_arguments =>
-    ast_ts_type_query_set_type_arguments;
-}
-wasm_node! {
-    TsImportType, ts_import_type => ast_new_ts_import_type; source : StringLiteral,
-    source => ast_ts_import_type_get_source, set_source => ast_ts_import_type_set_source;
-    options : Option < Expr >, options => ast_ts_import_type_get_options, set_options =>
-    ast_ts_import_type_set_options; qualifier : Option < TsImportTypeQualifier >,
-    qualifier => ast_ts_import_type_get_qualifier, set_qualifier =>
-    ast_ts_import_type_set_qualifier; type_arguments : Option <
-    TsTypeParameterInstantiation >, type_arguments =>
-    ast_ts_import_type_get_type_arguments, set_type_arguments =>
-    ast_ts_import_type_set_type_arguments;
-}
-wasm_node! {
-    TsTypeParameter, ts_type_parameter => ast_new_ts_type_parameter; name :
-    BindingIdentifier, name => ast_ts_type_parameter_get_name, set_name =>
-    ast_ts_type_parameter_set_name; constraint : Option < TsType >, constraint =>
-    ast_ts_type_parameter_get_constraint, set_constraint =>
-    ast_ts_type_parameter_set_constraint; default : Option < TsType >, default =>
-    ast_ts_type_parameter_get_default, set_default => ast_ts_type_parameter_set_default;
-    r#in : bool, r#in => ast_ts_type_parameter_get_in, set_in =>
-    ast_ts_type_parameter_set_in; out : bool, out => ast_ts_type_parameter_get_out,
-    set_out => ast_ts_type_parameter_set_out; r#const : bool, r#const =>
-    ast_ts_type_parameter_get_const, set_const => ast_ts_type_parameter_set_const;
-}
-wasm_node! {
-    TsTypeParameterDeclaration, ts_type_parameter_declaration =>
-    ast_new_ts_type_parameter_declaration; params : SubRange < TsTypeParameter >, params
-    => ast_ts_type_parameter_declaration_get_params, set_params =>
-    ast_ts_type_parameter_declaration_set_params;
-}
-wasm_node! {
-    TsTypeParameterInstantiation, ts_type_parameter_instantiation =>
-    ast_new_ts_type_parameter_instantiation; params : SubRange < TsType >, params =>
-    ast_ts_type_parameter_instantiation_get_params, set_params =>
-    ast_ts_type_parameter_instantiation_set_params;
-}
-wasm_node! {
-    TsLiteralType, ts_literal_type => ast_new_ts_literal_type; literal : TsLiteral,
-    literal => ast_ts_literal_type_get_literal, set_literal =>
-    ast_ts_literal_type_set_literal;
-}
-wasm_node! {
-    TsTemplateLiteralType, ts_template_literal_type => ast_new_ts_template_literal_type;
-    quasis : SubRange < TemplateElement >, quasis =>
-    ast_ts_template_literal_type_get_quasis, set_quasis =>
-    ast_ts_template_literal_type_set_quasis; types : SubRange < TsType >, types =>
-    ast_ts_template_literal_type_get_types, set_types =>
-    ast_ts_template_literal_type_set_types;
-}
-wasm_node! {
-    TsArrayType, ts_array_type => ast_new_ts_array_type; element_type : TsType,
-    element_type => ast_ts_array_type_get_element_type, set_element_type =>
-    ast_ts_array_type_set_element_type;
-}
-wasm_node! {
-    TsIndexedAccessType, ts_indexed_access_type => ast_new_ts_indexed_access_type;
-    object_type : TsType, object_type => ast_ts_indexed_access_type_get_object_type,
-    set_object_type => ast_ts_indexed_access_type_set_object_type; index_type : TsType,
-    index_type => ast_ts_indexed_access_type_get_index_type, set_index_type =>
-    ast_ts_indexed_access_type_set_index_type;
-}
-wasm_node! {
-    TsTupleType, ts_tuple_type => ast_new_ts_tuple_type; element_types : SubRange <
-    TsTupleElement >, element_types => ast_ts_tuple_type_get_element_types,
-    set_element_types => ast_ts_tuple_type_set_element_types;
-}
-wasm_node! {
-    TsNamedTupleMember, ts_named_tuple_member => ast_new_ts_named_tuple_member; label :
-    IdentifierName, label => ast_ts_named_tuple_member_get_label, set_label =>
-    ast_ts_named_tuple_member_set_label; element_type : TsType, element_type =>
-    ast_ts_named_tuple_member_get_element_type, set_element_type =>
-    ast_ts_named_tuple_member_set_element_type; optional : bool, optional =>
-    ast_ts_named_tuple_member_get_optional, set_optional =>
-    ast_ts_named_tuple_member_set_optional;
-}
-wasm_node! {
-    TsOptionalType, ts_optional_type => ast_new_ts_optional_type; type_annotation :
-    TsType, type_annotation => ast_ts_optional_type_get_type_annotation,
-    set_type_annotation => ast_ts_optional_type_set_type_annotation;
-}
-wasm_node! {
-    TsRestType, ts_rest_type => ast_new_ts_rest_type; type_annotation : TsTupleElement,
-    type_annotation => ast_ts_rest_type_get_type_annotation, set_type_annotation =>
-    ast_ts_rest_type_set_type_annotation;
-}
-wasm_node! {
-    TsJsDocNullableType, ts_js_doc_nullable_type => ast_new_ts_js_doc_nullable_type;
-    type_annotation : TsType, type_annotation =>
-    ast_ts_js_doc_nullable_type_get_type_annotation, set_type_annotation =>
-    ast_ts_js_doc_nullable_type_set_type_annotation; postfix : bool, postfix =>
-    ast_ts_js_doc_nullable_type_get_postfix, set_postfix =>
-    ast_ts_js_doc_nullable_type_set_postfix;
-}
-wasm_node! {
-    TsJsDocNonNullableType, ts_js_doc_non_nullable_type =>
-    ast_new_ts_js_doc_non_nullable_type; type_annotation : TsType, type_annotation =>
-    ast_ts_js_doc_non_nullable_type_get_type_annotation, set_type_annotation =>
-    ast_ts_js_doc_non_nullable_type_set_type_annotation; postfix : bool, postfix =>
-    ast_ts_js_doc_non_nullable_type_get_postfix, set_postfix =>
-    ast_ts_js_doc_non_nullable_type_set_postfix;
-}
-wasm_node! {
-    TsJsDocUnknownType, ts_js_doc_unknown_type => ast_new_ts_js_doc_unknown_type;
-}
-wasm_node! {
-    TsUnionType, ts_union_type => ast_new_ts_union_type; types : SubRange < TsType >,
-    types => ast_ts_union_type_get_types, set_types => ast_ts_union_type_set_types;
-}
-wasm_node! {
-    TsIntersectionType, ts_intersection_type => ast_new_ts_intersection_type; types :
-    SubRange < TsType >, types => ast_ts_intersection_type_get_types, set_types =>
-    ast_ts_intersection_type_set_types;
-}
-wasm_node! {
-    TsConditionalType, ts_conditional_type => ast_new_ts_conditional_type; check_type :
-    TsType, check_type => ast_ts_conditional_type_get_check_type, set_check_type =>
-    ast_ts_conditional_type_set_check_type; extends_type : TsType, extends_type =>
-    ast_ts_conditional_type_get_extends_type, set_extends_type =>
-    ast_ts_conditional_type_set_extends_type; true_type : TsType, true_type =>
-    ast_ts_conditional_type_get_true_type, set_true_type =>
-    ast_ts_conditional_type_set_true_type; false_type : TsType, false_type =>
-    ast_ts_conditional_type_get_false_type, set_false_type =>
-    ast_ts_conditional_type_set_false_type;
-}
-wasm_node! {
-    TsInferType, ts_infer_type => ast_new_ts_infer_type; type_parameter :
-    TsTypeParameter, type_parameter => ast_ts_infer_type_get_type_parameter,
-    set_type_parameter => ast_ts_infer_type_set_type_parameter;
-}
-wasm_node! {
-    TsTypeOperator, ts_type_operator => ast_new_ts_type_operator; operator :
-    TsTypeOperatorKind, operator => ast_ts_type_operator_get_operator, set_operator =>
-    ast_ts_type_operator_set_operator; type_annotation : TsType, type_annotation =>
-    ast_ts_type_operator_get_type_annotation, set_type_annotation =>
-    ast_ts_type_operator_set_type_annotation;
-}
-wasm_node! {
-    TsParenthesizedType, ts_parenthesized_type => ast_new_ts_parenthesized_type;
-    type_annotation : TsType, type_annotation =>
-    ast_ts_parenthesized_type_get_type_annotation, set_type_annotation =>
-    ast_ts_parenthesized_type_set_type_annotation;
-}
-wasm_node! {
-    TsFunctionType, ts_function_type => ast_new_ts_function_type; type_parameters :
-    Option < TsTypeParameterDeclaration >, type_parameters =>
-    ast_ts_function_type_get_type_parameters, set_type_parameters =>
-    ast_ts_function_type_set_type_parameters; this_param : Option < TsThisParameter >,
-    this_param => ast_ts_function_type_get_this_param, set_this_param =>
-    ast_ts_function_type_set_this_param; params : FormalParameters, params =>
-    ast_ts_function_type_get_params, set_params => ast_ts_function_type_set_params;
-    return_type : TsTypeAnnotation, return_type => ast_ts_function_type_get_return_type,
-    set_return_type => ast_ts_function_type_set_return_type;
-}
-wasm_node! {
-    TsConstructorType, ts_constructor_type => ast_new_ts_constructor_type;
-    type_parameters : Option < TsTypeParameterDeclaration >, type_parameters =>
-    ast_ts_constructor_type_get_type_parameters, set_type_parameters =>
-    ast_ts_constructor_type_set_type_parameters; params : FormalParameters, params =>
-    ast_ts_constructor_type_get_params, set_params => ast_ts_constructor_type_set_params;
-    return_type : TsTypeAnnotation, return_type =>
-    ast_ts_constructor_type_get_return_type, set_return_type =>
-    ast_ts_constructor_type_set_return_type; r#abstract : bool, r#abstract =>
-    ast_ts_constructor_type_get_abstract, set_abstract =>
-    ast_ts_constructor_type_set_abstract;
-}
-wasm_node! {
-    TsTypePredicate, ts_type_predicate => ast_new_ts_type_predicate; parameter_name :
-    TsTypePredicateName, parameter_name => ast_ts_type_predicate_get_parameter_name,
-    set_parameter_name => ast_ts_type_predicate_set_parameter_name; type_annotation :
-    Option < TsTypeAnnotation >, type_annotation =>
-    ast_ts_type_predicate_get_type_annotation, set_type_annotation =>
-    ast_ts_type_predicate_set_type_annotation; asserts : bool, asserts =>
-    ast_ts_type_predicate_get_asserts, set_asserts => ast_ts_type_predicate_set_asserts;
-}
-wasm_node! {
-    TsTypeLiteral, ts_type_literal => ast_new_ts_type_literal; members : SubRange <
-    TsTypeElement >, members => ast_ts_type_literal_get_members, set_members =>
-    ast_ts_type_literal_set_members;
-}
-wasm_node! {
-    TsMappedType, ts_mapped_type => ast_new_ts_mapped_type; key : BindingIdentifier, key
-    => ast_ts_mapped_type_get_key, set_key => ast_ts_mapped_type_set_key; constraint :
-    TsType, constraint => ast_ts_mapped_type_get_constraint, set_constraint =>
-    ast_ts_mapped_type_set_constraint; name_type : Option < TsType >, name_type =>
-    ast_ts_mapped_type_get_name_type, set_name_type => ast_ts_mapped_type_set_name_type;
-    type_annotation : Option < TsType >, type_annotation =>
-    ast_ts_mapped_type_get_type_annotation, set_type_annotation =>
-    ast_ts_mapped_type_set_type_annotation; optional : TsMappedTypeModifier, optional =>
-    ast_ts_mapped_type_get_optional, set_optional => ast_ts_mapped_type_set_optional;
-    readonly : TsMappedTypeModifier, readonly => ast_ts_mapped_type_get_readonly,
-    set_readonly => ast_ts_mapped_type_set_readonly;
-}
-wasm_node! {
-    TsPropertySignature, ts_property_signature => ast_new_ts_property_signature; key :
-    PropertyKey, key => ast_ts_property_signature_get_key, set_key =>
-    ast_ts_property_signature_set_key; type_annotation : Option < TsTypeAnnotation >,
-    type_annotation => ast_ts_property_signature_get_type_annotation, set_type_annotation
-    => ast_ts_property_signature_set_type_annotation; computed : bool, computed =>
-    ast_ts_property_signature_get_computed, set_computed =>
-    ast_ts_property_signature_set_computed; optional : bool, optional =>
-    ast_ts_property_signature_get_optional, set_optional =>
-    ast_ts_property_signature_set_optional; readonly : bool, readonly =>
-    ast_ts_property_signature_get_readonly, set_readonly =>
-    ast_ts_property_signature_set_readonly;
-}
-wasm_node! {
-    TsMethodSignature, ts_method_signature => ast_new_ts_method_signature; key :
-    PropertyKey, key => ast_ts_method_signature_get_key, set_key =>
-    ast_ts_method_signature_set_key; type_parameters : Option <
-    TsTypeParameterDeclaration >, type_parameters =>
-    ast_ts_method_signature_get_type_parameters, set_type_parameters =>
-    ast_ts_method_signature_set_type_parameters; this_param : Option < TsThisParameter >,
-    this_param => ast_ts_method_signature_get_this_param, set_this_param =>
-    ast_ts_method_signature_set_this_param; params : FormalParameters, params =>
-    ast_ts_method_signature_get_params, set_params => ast_ts_method_signature_set_params;
-    return_type : Option < TsTypeAnnotation >, return_type =>
-    ast_ts_method_signature_get_return_type, set_return_type =>
-    ast_ts_method_signature_set_return_type; kind : TsMethodSignatureKind, kind =>
-    ast_ts_method_signature_get_kind, set_kind => ast_ts_method_signature_set_kind;
-    computed : bool, computed => ast_ts_method_signature_get_computed, set_computed =>
-    ast_ts_method_signature_set_computed; optional : bool, optional =>
-    ast_ts_method_signature_get_optional, set_optional =>
-    ast_ts_method_signature_set_optional;
-}
-wasm_node! {
-    TsCallSignatureDeclaration, ts_call_signature_declaration =>
-    ast_new_ts_call_signature_declaration; type_parameters : Option <
-    TsTypeParameterDeclaration >, type_parameters =>
-    ast_ts_call_signature_declaration_get_type_parameters, set_type_parameters =>
-    ast_ts_call_signature_declaration_set_type_parameters; this_param : Option <
-    TsThisParameter >, this_param => ast_ts_call_signature_declaration_get_this_param,
-    set_this_param => ast_ts_call_signature_declaration_set_this_param; params :
-    FormalParameters, params => ast_ts_call_signature_declaration_get_params, set_params
-    => ast_ts_call_signature_declaration_set_params; return_type : Option <
-    TsTypeAnnotation >, return_type => ast_ts_call_signature_declaration_get_return_type,
-    set_return_type => ast_ts_call_signature_declaration_set_return_type;
-}
-wasm_node! {
-    TsConstructSignatureDeclaration, ts_construct_signature_declaration =>
-    ast_new_ts_construct_signature_declaration; type_parameters : Option <
-    TsTypeParameterDeclaration >, type_parameters =>
-    ast_ts_construct_signature_declaration_get_type_parameters, set_type_parameters =>
-    ast_ts_construct_signature_declaration_set_type_parameters; params :
-    FormalParameters, params => ast_ts_construct_signature_declaration_get_params,
-    set_params => ast_ts_construct_signature_declaration_set_params; return_type : Option
-    < TsTypeAnnotation >, return_type =>
-    ast_ts_construct_signature_declaration_get_return_type, set_return_type =>
-    ast_ts_construct_signature_declaration_set_return_type;
-}
-wasm_node! {
-    TsIndexSignature, ts_index_signature => ast_new_ts_index_signature; parameters :
-    SubRange < TsIndexSignatureParameter >, parameters =>
-    ast_ts_index_signature_get_parameters, set_parameters =>
-    ast_ts_index_signature_set_parameters; type_annotation : TsTypeAnnotation,
-    type_annotation => ast_ts_index_signature_get_type_annotation, set_type_annotation =>
-    ast_ts_index_signature_set_type_annotation; readonly : bool, readonly =>
-    ast_ts_index_signature_get_readonly, set_readonly =>
-    ast_ts_index_signature_set_readonly; r#static : bool, r#static =>
-    ast_ts_index_signature_get_static, set_static => ast_ts_index_signature_set_static;
-}
-wasm_node! {
-    TsTypeAliasDeclaration, ts_type_alias_declaration =>
-    ast_new_ts_type_alias_declaration; id : BindingIdentifier, id =>
-    ast_ts_type_alias_declaration_get_id, set_id => ast_ts_type_alias_declaration_set_id;
-    type_parameters : Option < TsTypeParameterDeclaration >, type_parameters =>
-    ast_ts_type_alias_declaration_get_type_parameters, set_type_parameters =>
-    ast_ts_type_alias_declaration_set_type_parameters; type_annotation : TsType,
-    type_annotation => ast_ts_type_alias_declaration_get_type_annotation,
-    set_type_annotation => ast_ts_type_alias_declaration_set_type_annotation; declare :
-    bool, declare => ast_ts_type_alias_declaration_get_declare, set_declare =>
-    ast_ts_type_alias_declaration_set_declare;
-}
-wasm_node! {
-    TsInterfaceDeclaration, ts_interface_declaration => ast_new_ts_interface_declaration;
-    id : BindingIdentifier, id => ast_ts_interface_declaration_get_id, set_id =>
-    ast_ts_interface_declaration_set_id; type_parameters : Option <
-    TsTypeParameterDeclaration >, type_parameters =>
-    ast_ts_interface_declaration_get_type_parameters, set_type_parameters =>
-    ast_ts_interface_declaration_set_type_parameters; extends : SubRange <
-    TsInterfaceHeritage >, extends => ast_ts_interface_declaration_get_extends,
-    set_extends => ast_ts_interface_declaration_set_extends; body : TsInterfaceBody, body
-    => ast_ts_interface_declaration_get_body, set_body =>
-    ast_ts_interface_declaration_set_body; declare : bool, declare =>
-    ast_ts_interface_declaration_get_declare, set_declare =>
-    ast_ts_interface_declaration_set_declare;
-}
-wasm_node! {
-    TsInterfaceBody, ts_interface_body => ast_new_ts_interface_body; body : SubRange <
-    TsTypeElement >, body => ast_ts_interface_body_get_body, set_body =>
-    ast_ts_interface_body_set_body;
-}
-wasm_node! {
-    TsInterfaceHeritage, ts_interface_heritage => ast_new_ts_interface_heritage;
-    expression : Expr, expression => ast_ts_interface_heritage_get_expression,
-    set_expression => ast_ts_interface_heritage_set_expression; type_arguments : Option <
-    TsTypeParameterInstantiation >, type_arguments =>
-    ast_ts_interface_heritage_get_type_arguments, set_type_arguments =>
-    ast_ts_interface_heritage_set_type_arguments;
-}
-wasm_node! {
-    TsClassImplements, ts_class_implements => ast_new_ts_class_implements; expression :
-    Expr, expression => ast_ts_class_implements_get_expression, set_expression =>
-    ast_ts_class_implements_set_expression; type_arguments : Option <
-    TsTypeParameterInstantiation >, type_arguments =>
-    ast_ts_class_implements_get_type_arguments, set_type_arguments =>
-    ast_ts_class_implements_set_type_arguments;
-}
-wasm_node! {
-    TsEnumDeclaration, ts_enum_declaration => ast_new_ts_enum_declaration; id :
-    BindingIdentifier, id => ast_ts_enum_declaration_get_id, set_id =>
-    ast_ts_enum_declaration_set_id; body : TsEnumBody, body =>
-    ast_ts_enum_declaration_get_body, set_body => ast_ts_enum_declaration_set_body;
-    is_const : bool, is_const => ast_ts_enum_declaration_get_is_const, set_is_const =>
-    ast_ts_enum_declaration_set_is_const; declare : bool, declare =>
-    ast_ts_enum_declaration_get_declare, set_declare =>
-    ast_ts_enum_declaration_set_declare;
-}
-wasm_node! {
-    TsEnumBody, ts_enum_body => ast_new_ts_enum_body; members : SubRange < TsEnumMember
-    >, members => ast_ts_enum_body_get_members, set_members =>
-    ast_ts_enum_body_set_members;
-}
-wasm_node! {
-    TsEnumMember, ts_enum_member => ast_new_ts_enum_member; id : TsEnumMemberName, id =>
-    ast_ts_enum_member_get_id, set_id => ast_ts_enum_member_set_id; initializer : Option
-    < Expr >, initializer => ast_ts_enum_member_get_initializer, set_initializer =>
-    ast_ts_enum_member_set_initializer; computed : bool, computed =>
-    ast_ts_enum_member_get_computed, set_computed => ast_ts_enum_member_set_computed;
-}
-wasm_node! {
-    TsModuleDeclaration, ts_module_declaration => ast_new_ts_module_declaration; id :
-    TsModuleName, id => ast_ts_module_declaration_get_id, set_id =>
-    ast_ts_module_declaration_set_id; attributes : Option < TsTypeLiteral >, attributes
-    => ast_ts_module_declaration_get_attributes, set_attributes =>
-    ast_ts_module_declaration_set_attributes; body : Option < TsModuleBody >, body =>
-    ast_ts_module_declaration_get_body, set_body => ast_ts_module_declaration_set_body;
-    kind : TsModuleDeclarationKind, kind => ast_ts_module_declaration_get_kind, set_kind
-    => ast_ts_module_declaration_set_kind; declare : bool, declare =>
-    ast_ts_module_declaration_get_declare, set_declare =>
-    ast_ts_module_declaration_set_declare;
-}
-wasm_node! {
-    TsModuleBlock, ts_module_block => ast_new_ts_module_block; directives : SubRange <
-    Directive >, directives => ast_ts_module_block_get_directives, set_directives =>
-    ast_ts_module_block_set_directives; body : SubRange < Stmt >, body =>
-    ast_ts_module_block_get_body, set_body => ast_ts_module_block_set_body;
-}
-wasm_node! {
-    TsGlobalDeclaration, ts_global_declaration => ast_new_ts_global_declaration; id :
-    IdentifierName, id => ast_ts_global_declaration_get_id, set_id =>
-    ast_ts_global_declaration_set_id; body : TsModuleBlock, body =>
-    ast_ts_global_declaration_get_body, set_body => ast_ts_global_declaration_set_body;
-    declare : bool, declare => ast_ts_global_declaration_get_declare, set_declare =>
-    ast_ts_global_declaration_set_declare;
-}
-wasm_node! {
-    TsParameterProperty, ts_parameter_property => ast_new_ts_parameter_property;
-    decorators : SubRange < Decorator >, decorators =>
-    ast_ts_parameter_property_get_decorators, set_decorators =>
-    ast_ts_parameter_property_set_decorators; parameter : FormalParameter, parameter =>
-    ast_ts_parameter_property_get_parameter, set_parameter =>
-    ast_ts_parameter_property_set_parameter; r#override : bool, r#override =>
-    ast_ts_parameter_property_get_override, set_override =>
-    ast_ts_parameter_property_set_override; readonly : bool, readonly =>
-    ast_ts_parameter_property_get_readonly, set_readonly =>
-    ast_ts_parameter_property_set_readonly; accessibility : Accessibility, accessibility
-    => ast_ts_parameter_property_get_accessibility, set_accessibility =>
-    ast_ts_parameter_property_set_accessibility;
-}
-wasm_node! {
-    TsThisParameter, ts_this_parameter => ast_new_ts_this_parameter; type_annotation :
-    Option < TsTypeAnnotation >, type_annotation =>
-    ast_ts_this_parameter_get_type_annotation, set_type_annotation =>
-    ast_ts_this_parameter_set_type_annotation;
-}
-wasm_node! {
-    TsAsExpression, ts_as_expression => ast_new_ts_as_expression; expression : Expr,
-    expression => ast_ts_as_expression_get_expression, set_expression =>
-    ast_ts_as_expression_set_expression; type_annotation : TsType, type_annotation =>
-    ast_ts_as_expression_get_type_annotation, set_type_annotation =>
-    ast_ts_as_expression_set_type_annotation;
-}
-wasm_node! {
-    TsSatisfiesExpression, ts_satisfies_expression => ast_new_ts_satisfies_expression;
-    expression : Expr, expression => ast_ts_satisfies_expression_get_expression,
-    set_expression => ast_ts_satisfies_expression_set_expression; type_annotation :
-    TsType, type_annotation => ast_ts_satisfies_expression_get_type_annotation,
-    set_type_annotation => ast_ts_satisfies_expression_set_type_annotation;
-}
-wasm_node! {
-    TsTypeAssertion, ts_type_assertion => ast_new_ts_type_assertion; type_annotation :
-    TsType, type_annotation => ast_ts_type_assertion_get_type_annotation,
-    set_type_annotation => ast_ts_type_assertion_set_type_annotation; expression : Expr,
-    expression => ast_ts_type_assertion_get_expression, set_expression =>
-    ast_ts_type_assertion_set_expression;
-}
-wasm_node! {
-    TsNonNullExpression, ts_non_null_expression => ast_new_ts_non_null_expression;
-    expression : Expr, expression => ast_ts_non_null_expression_get_expression,
-    set_expression => ast_ts_non_null_expression_set_expression;
-}
-wasm_node! {
-    TsInstantiationExpression, ts_instantiation_expression =>
-    ast_new_ts_instantiation_expression; expression : Expr, expression =>
-    ast_ts_instantiation_expression_get_expression, set_expression =>
-    ast_ts_instantiation_expression_set_expression; type_arguments :
-    TsTypeParameterInstantiation, type_arguments =>
-    ast_ts_instantiation_expression_get_type_arguments, set_type_arguments =>
-    ast_ts_instantiation_expression_set_type_arguments;
-}
-wasm_node! {
-    TsExportAssignment, ts_export_assignment => ast_new_ts_export_assignment; expression
-    : Expr, expression => ast_ts_export_assignment_get_expression, set_expression =>
-    ast_ts_export_assignment_set_expression;
-}
-wasm_node! {
-    TsNamespaceExportDeclaration, ts_namespace_export_declaration =>
-    ast_new_ts_namespace_export_declaration; id : IdentifierName, id =>
-    ast_ts_namespace_export_declaration_get_id, set_id =>
-    ast_ts_namespace_export_declaration_set_id;
-}
-wasm_node! {
-    TsImportEqualsDeclaration, ts_import_equals_declaration =>
-    ast_new_ts_import_equals_declaration; id : BindingIdentifier, id =>
-    ast_ts_import_equals_declaration_get_id, set_id =>
-    ast_ts_import_equals_declaration_set_id; module_reference : TsModuleReference,
-    module_reference => ast_ts_import_equals_declaration_get_module_reference,
-    set_module_reference => ast_ts_import_equals_declaration_set_module_reference;
-    import_kind : ImportOrExportKind, import_kind =>
-    ast_ts_import_equals_declaration_get_import_kind, set_import_kind =>
-    ast_ts_import_equals_declaration_set_import_kind;
-}
-wasm_node! {
-    TsExternalModuleReference, ts_external_module_reference =>
-    ast_new_ts_external_module_reference; expression : StringLiteral, expression =>
-    ast_ts_external_module_reference_get_expression, set_expression =>
-    ast_ts_external_module_reference_set_expression;
-}
-wasm_node! {
-    TsIndexSignatureParameter, ts_index_signature_parameter =>
-    ast_new_ts_index_signature_parameter; name : BindingIdentifier, name =>
-    ast_ts_index_signature_parameter_get_name, set_name =>
-    ast_ts_index_signature_parameter_set_name; type_annotation : TsTypeAnnotation,
-    type_annotation => ast_ts_index_signature_parameter_get_type_annotation,
-    set_type_annotation => ast_ts_index_signature_parameter_set_type_annotation;
-}
-wasm_node! {
-    JsxElement, jsx_element => ast_new_jsx_element; opening_element : JsxOpeningElement,
-    opening_element => ast_jsx_element_get_opening_element, set_opening_element =>
-    ast_jsx_element_set_opening_element; children : SubRange < JsxChild >, children =>
-    ast_jsx_element_get_children, set_children => ast_jsx_element_set_children;
-    closing_element : Option < JsxClosingElement >, closing_element =>
-    ast_jsx_element_get_closing_element, set_closing_element =>
-    ast_jsx_element_set_closing_element;
-}
-wasm_node! {
-    JsxOpeningElement, jsx_opening_element => ast_new_jsx_opening_element; name :
-    JsxElementName, name => ast_jsx_opening_element_get_name, set_name =>
-    ast_jsx_opening_element_set_name; type_arguments : Option <
-    TsTypeParameterInstantiation >, type_arguments =>
-    ast_jsx_opening_element_get_type_arguments, set_type_arguments =>
-    ast_jsx_opening_element_set_type_arguments; attributes : SubRange < JsxAttributeItem
-    >, attributes => ast_jsx_opening_element_get_attributes, set_attributes =>
-    ast_jsx_opening_element_set_attributes; self_closing : bool, self_closing =>
-    ast_jsx_opening_element_get_self_closing, set_self_closing =>
-    ast_jsx_opening_element_set_self_closing;
-}
-wasm_node! {
-    JsxClosingElement, jsx_closing_element => ast_new_jsx_closing_element; name :
-    JsxElementName, name => ast_jsx_closing_element_get_name, set_name =>
-    ast_jsx_closing_element_set_name;
-}
-wasm_node! {
-    JsxFragment, jsx_fragment => ast_new_jsx_fragment; opening_fragment :
-    JsxOpeningFragment, opening_fragment => ast_jsx_fragment_get_opening_fragment,
-    set_opening_fragment => ast_jsx_fragment_set_opening_fragment; children : SubRange <
-    JsxChild >, children => ast_jsx_fragment_get_children, set_children =>
-    ast_jsx_fragment_set_children; closing_fragment : JsxClosingFragment,
-    closing_fragment => ast_jsx_fragment_get_closing_fragment, set_closing_fragment =>
-    ast_jsx_fragment_set_closing_fragment;
-}
-wasm_node! {
-    JsxOpeningFragment, jsx_opening_fragment => ast_new_jsx_opening_fragment;
-}
-wasm_node! {
-    JsxClosingFragment, jsx_closing_fragment => ast_new_jsx_closing_fragment;
-}
-wasm_node! {
-    JsxIdentifier, jsx_identifier => ast_new_jsx_identifier; name : AstUtf8, name =>
-    ast_jsx_identifier_get_name, set_name => ast_jsx_identifier_set_name;
-}
-wasm_node! {
-    JsxNamespacedName, jsx_namespaced_name => ast_new_jsx_namespaced_name; namespace :
-    JsxIdentifier, namespace => ast_jsx_namespaced_name_get_namespace, set_namespace =>
-    ast_jsx_namespaced_name_set_namespace; name : JsxIdentifier, name =>
-    ast_jsx_namespaced_name_get_name, set_name => ast_jsx_namespaced_name_set_name;
-}
-wasm_node! {
-    JsxMemberExpression, jsx_member_expression => ast_new_jsx_member_expression; object :
-    JsxMemberExpressionObject, object => ast_jsx_member_expression_get_object, set_object
-    => ast_jsx_member_expression_set_object; property : JsxIdentifier, property =>
-    ast_jsx_member_expression_get_property, set_property =>
-    ast_jsx_member_expression_set_property;
-}
-wasm_node! {
-    JsxAttribute, jsx_attribute => ast_new_jsx_attribute; name : JsxAttributeName, name
-    => ast_jsx_attribute_get_name, set_name => ast_jsx_attribute_set_name; value : Option
-    < JsxAttributeValue >, value => ast_jsx_attribute_get_value, set_value =>
-    ast_jsx_attribute_set_value;
-}
-wasm_node! {
-    JsxSpreadAttribute, jsx_spread_attribute => ast_new_jsx_spread_attribute; argument :
-    Expr, argument => ast_jsx_spread_attribute_get_argument, set_argument =>
-    ast_jsx_spread_attribute_set_argument;
-}
-wasm_node! {
-    JsxExpressionContainer, jsx_expression_container => ast_new_jsx_expression_container;
-    expression : JsxExpression, expression =>
-    ast_jsx_expression_container_get_expression, set_expression =>
-    ast_jsx_expression_container_set_expression;
-}
-wasm_node! {
-    JsxEmptyExpression, jsx_empty_expression => ast_new_jsx_empty_expression;
-}
-wasm_node! {
-    JsxText, jsx_text => ast_new_jsx_text; value : AstUtf8, value =>
-    ast_jsx_text_get_value, set_value => ast_jsx_text_set_value;
-}
-wasm_node! {
-    JsxSpreadChild, jsx_spread_child => ast_new_jsx_spread_child; expression : Expr,
-    expression => ast_jsx_spread_child_get_expression, set_expression =>
-    ast_jsx_spread_child_set_expression;
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_intersection_type_set_types(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TsIntersectionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_types(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_conditional_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_conditional_type(
+        decode_span(span),
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_conditional_type_get_check_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsConditionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .check_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_conditional_type_set_check_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsConditionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_check_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_conditional_type_get_extends_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsConditionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .extends_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_conditional_type_set_extends_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsConditionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_extends_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_conditional_type_get_true_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsConditionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .true_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_conditional_type_set_true_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsConditionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_true_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_conditional_type_get_false_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsConditionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .false_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_conditional_type_set_false_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsConditionalType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_false_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_infer_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_infer_type(decode_span(span), unsafe {
+        TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_infer_type_get_type_parameter(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsInferType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameter(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_infer_type_set_type_parameter(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInferType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameter(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypeParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_operator(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_operator(
+        decode_span(span),
+        unsafe { std::mem::transmute::<u8, TsTypeOperatorKind>(0) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_operator_get_operator(
+    ctx: &OwnedAst,
+    node: u32,
+) -> TsTypeOperatorKind {
+    unsafe { TsTypeOperator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .operator(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_operator_set_operator(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: TsTypeOperatorKind,
+) {
+    unsafe { TsTypeOperator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_operator(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_operator_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeOperator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_operator_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeOperator::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_parenthesized_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_parenthesized_type(decode_span(span), unsafe {
+        TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parenthesized_type_get_type_annotation(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsParenthesizedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parenthesized_type_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsParenthesizedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_function_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_function_type(
+        decode_span(span),
+        None,
+        None,
+        unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_type_get_type_parameters(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunctionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_type_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsFunctionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_type_get_this_param(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunctionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .this_param(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_type_set_this_param(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsFunctionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_this_param(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsThisParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_type_get_params(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunctionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .params(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_type_set_params(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsFunctionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_params(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_type_get_return_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsFunctionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .return_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_function_type_set_return_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsFunctionType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_return_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_constructor_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_constructor_type(
+        decode_span(span),
+        None,
+        unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_constructor_type_get_type_parameters(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsConstructorType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_constructor_type_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsConstructorType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_constructor_type_get_params(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsConstructorType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .params(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_constructor_type_set_params(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsConstructorType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_params(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_constructor_type_get_return_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsConstructorType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .return_type(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_constructor_type_set_return_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsConstructorType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_return_type(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_constructor_type_get_abstract(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsConstructorType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#abstract(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_constructor_type_set_abstract(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsConstructorType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_abstract(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_predicate(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_predicate(
+        decode_span(span),
+        unsafe {
+            TsTypePredicateName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+        },
+        None,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_predicate_get_parameter_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypePredicate::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .parameter_name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_predicate_set_parameter_name(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypePredicate::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_parameter_name(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypePredicateName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_predicate_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypePredicate::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_predicate_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypePredicate::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_predicate_get_asserts(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsTypePredicate::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .asserts(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_predicate_set_asserts(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsTypePredicate::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_asserts(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_literal(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_literal(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_literal_get_members(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsTypeLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .members(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_literal_set_members(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TsTypeLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_members(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_mapped_type(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_mapped_type(
+        decode_span(span),
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+        unsafe { std::mem::transmute::<u8, TsMappedTypeModifier>(0) },
+        unsafe { std::mem::transmute::<u8, TsMappedTypeModifier>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_get_constraint(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .constraint(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_set_constraint(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_constraint(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_get_name_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .name_type(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_set_name_type(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name_type(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_get_optional(
+    ctx: &OwnedAst,
+    node: u32,
+) -> TsMappedTypeModifier {
+    unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .optional(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_set_optional(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: TsMappedTypeModifier,
+) {
+    unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_get_readonly(
+    ctx: &OwnedAst,
+    node: u32,
+) -> TsMappedTypeModifier {
+    unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .readonly(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_mapped_type_set_readonly(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: TsMappedTypeModifier,
+) {
+    unsafe { TsMappedType::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_readonly(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_property_signature(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_property_signature(
+        decode_span(span),
+        unsafe { PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        false,
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_get_type_annotation(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_set_computed(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_set_optional(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_get_readonly(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .readonly(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_property_signature_set_readonly(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsPropertySignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_readonly(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_method_signature(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_method_signature(
+        decode_span(span),
+        unsafe { PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+        unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        unsafe { std::mem::transmute::<u8, TsMethodSignatureKind>(0) },
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_get_key(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .key(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_set_key(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_key(unsafe { ctx.ast_mut() }, unsafe {
+            PropertyKey::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_get_type_parameters(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_get_this_param(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .this_param(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_set_this_param(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_this_param(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsThisParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_get_params(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .params(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_set_params(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_params(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_get_return_type(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .return_type(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_set_return_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_return_type(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_get_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> TsMethodSignatureKind {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_set_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: TsMethodSignatureKind,
+) {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_set_computed(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_get_optional(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .optional(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_method_signature_set_optional(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsMethodSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_optional(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_call_signature_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_call_signature_declaration(
+        decode_span(span),
+        None,
+        None,
+        unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_call_signature_declaration_get_type_parameters(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe {
+        TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_call_signature_declaration_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_call_signature_declaration_get_this_param(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe {
+        TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .this_param(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_call_signature_declaration_set_this_param(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_this_param(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsThisParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_call_signature_declaration_get_params(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe {
+        TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .params(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_call_signature_declaration_set_params(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_params(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_call_signature_declaration_get_return_type(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe {
+        TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .return_type(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_call_signature_declaration_set_return_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_return_type(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_construct_signature_declaration(
+    ctx: &mut OwnedAst,
+    span: u64,
+) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_construct_signature_declaration(
+        decode_span(span),
+        None,
+        unsafe { FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_construct_signature_declaration_get_type_parameters(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe {
+        TsConstructSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_construct_signature_declaration_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe {
+        TsConstructSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .set_type_parameters(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_construct_signature_declaration_get_params(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe {
+        TsConstructSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .params(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_construct_signature_declaration_set_params(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe {
+        TsConstructSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .set_params(unsafe { ctx.ast_mut() }, unsafe {
+        FormalParameters::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+    });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_construct_signature_declaration_get_return_type(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe {
+        TsConstructSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .return_type(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_construct_signature_declaration_set_return_type(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe {
+        TsConstructSignatureDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .set_return_type(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_index_signature(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_index_signature(
+        decode_span(span),
+        SubRange::empty(),
+        unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_get_parameters(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsIndexSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .parameters(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_set_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TsIndexSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_parameters(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsIndexSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsIndexSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_get_readonly(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsIndexSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .readonly(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_set_readonly(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsIndexSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_readonly(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_get_static(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsIndexSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#static(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_set_static(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsIndexSignature::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_static(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_alias_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_alias_declaration(
+        decode_span(span),
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_alias_declaration_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_alias_declaration_set_id(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_id(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_alias_declaration_get_type_parameters(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_alias_declaration_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_alias_declaration_get_type_annotation(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_alias_declaration_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_alias_declaration_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_alias_declaration_set_declare(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_interface_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_interface_declaration(
+        decode_span(span),
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        SubRange::empty(),
+        unsafe { TsInterfaceBody::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_set_id(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_id(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_get_type_parameters(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_parameters(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_set_type_parameters(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_parameters(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_get_extends(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .extends(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_set_extends(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_extends(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_set_body(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            TsInterfaceBody::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_declaration_set_declare(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInterfaceDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_interface_body(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_interface_body(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_body_get_body(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsInterfaceBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .body(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_body_set_body(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TsInterfaceBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_body(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_interface_heritage(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_interface_heritage(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_heritage_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsInterfaceHeritage::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_heritage_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInterfaceHeritage::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_heritage_get_type_arguments(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsInterfaceHeritage::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_interface_heritage_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInterfaceHeritage::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_class_implements(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_class_implements(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_class_implements_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsClassImplements::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_class_implements_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsClassImplements::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_class_implements_get_type_arguments(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsClassImplements::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_class_implements_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsClassImplements::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_enum_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_enum_declaration(
+        decode_span(span),
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsEnumBody::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_declaration_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsEnumDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_declaration_set_id(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsEnumDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_id(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_declaration_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsEnumDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_declaration_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsEnumDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            TsEnumBody::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_declaration_get_is_const(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsEnumDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .is_const(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_declaration_set_is_const(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsEnumDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_is_const(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_declaration_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsEnumDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_declaration_set_declare(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsEnumDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_enum_body(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_enum_body(decode_span(span), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_body_get_members(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsEnumBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .members(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_body_set_members(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TsEnumBody::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_members(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_enum_member(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_enum_member(
+        decode_span(span),
+        unsafe { TsEnumMemberName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_member_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsEnumMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_member_set_id(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsEnumMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_id(unsafe { ctx.ast_mut() }, unsafe {
+            TsEnumMemberName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_member_get_initializer(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsEnumMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .initializer(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_member_set_initializer(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsEnumMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_initializer(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_member_get_computed(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsEnumMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .computed(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_enum_member_set_computed(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsEnumMember::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_computed(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_module_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_module_declaration(
+        decode_span(span),
+        unsafe { TsModuleName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        None,
+        unsafe { std::mem::transmute::<u8, TsModuleDeclarationKind>(0) },
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_set_id(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_id(unsafe { ctx.ast_mut() }, unsafe {
+            TsModuleName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_get_attributes(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .attributes(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_set_attributes(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_attributes(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsModuleBody::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_get_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> TsModuleDeclarationKind {
+    unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_set_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: TsModuleDeclarationKind,
+) {
+    unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_declaration_set_declare(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsModuleDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_module_block(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_module_block(decode_span(span), SubRange::empty(), SubRange::empty())
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_block_get_directives(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsModuleBlock::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .directives(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_block_set_directives(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TsModuleBlock::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_directives(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_block_get_body(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { TsModuleBlock::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .body(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_module_block_set_body(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { TsModuleBlock::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_body(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_global_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_global_declaration(
+        decode_span(span),
+        unsafe { IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsModuleBlock::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_global_declaration_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsGlobalDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_global_declaration_set_id(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsGlobalDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_id(unsafe { ctx.ast_mut() }, unsafe {
+            IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_global_declaration_get_body(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsGlobalDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .body(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_global_declaration_set_body(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { TsGlobalDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_body(unsafe { ctx.ast_mut() }, unsafe {
+            TsModuleBlock::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_global_declaration_get_declare(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsGlobalDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .declare(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_global_declaration_set_declare(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsGlobalDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_declare(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_parameter_property(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_parameter_property(
+        decode_span(span),
+        SubRange::empty(),
+        unsafe { FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        false,
+        false,
+        unsafe { std::mem::transmute::<u8, Accessibility>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_get_decorators(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe {
+                TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+            }
+            .decorators(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_set_decorators(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_decorators(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_get_parameter(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .parameter(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_set_parameter(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_parameter(unsafe { ctx.ast_mut() }, unsafe {
+            FormalParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_get_override(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .r#override(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_set_override(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_override(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_get_readonly(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .readonly(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_set_readonly(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_readonly(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_get_accessibility(
+    ctx: &OwnedAst,
+    node: u32,
+) -> Accessibility {
+    unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .accessibility(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_parameter_property_set_accessibility(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: Accessibility,
+) {
+    unsafe { TsParameterProperty::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_accessibility(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_this_parameter(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_this_parameter(decode_span(span), None)
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_this_parameter_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsThisParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_this_parameter_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsThisParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_as_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_as_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_as_expression_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsAsExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_as_expression_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsAsExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_as_expression_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsAsExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_as_expression_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsAsExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_satisfies_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_satisfies_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_satisfies_expression_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsSatisfiesExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_satisfies_expression_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsSatisfiesExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_satisfies_expression_get_type_annotation(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsSatisfiesExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_satisfies_expression_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsSatisfiesExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_type_assertion(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_type_assertion(
+        decode_span(span),
+        unsafe { TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_assertion_get_type_annotation(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeAssertion::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_assertion_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeAssertion::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsType::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_assertion_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsTypeAssertion::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_type_assertion_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsTypeAssertion::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_non_null_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_non_null_expression(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_non_null_expression_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsNonNullExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_non_null_expression_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsNonNullExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_instantiation_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_instantiation_expression(
+        decode_span(span),
+        unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe {
+            TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                u32::MAX,
+            ))
+        },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_instantiation_expression_get_expression(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsInstantiationExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_instantiation_expression_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInstantiationExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_instantiation_expression_get_type_arguments(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsInstantiationExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_instantiation_expression_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsInstantiationExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_export_assignment(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_export_assignment(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_export_assignment_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsExportAssignment::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_export_assignment_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsExportAssignment::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_namespace_export_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_namespace_export_declaration(decode_span(span), unsafe {
+        IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_namespace_export_declaration_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe {
+        TsNamespaceExportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_namespace_export_declaration_set_id(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe {
+        TsNamespaceExportDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node))
+    }
+    .set_id(unsafe { ctx.ast_mut() }, unsafe {
+        IdentifierName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+    });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_import_equals_declaration(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_import_equals_declaration(
+        decode_span(span),
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsModuleReference::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { std::mem::transmute::<u8, ImportOrExportKind>(0) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_equals_declaration_get_id(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsImportEqualsDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .id(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_equals_declaration_set_id(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsImportEqualsDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_id(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_equals_declaration_get_module_reference(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsImportEqualsDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .module_reference(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_equals_declaration_set_module_reference(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsImportEqualsDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_module_reference(unsafe { ctx.ast_mut() }, unsafe {
+            TsModuleReference::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_equals_declaration_get_import_kind(
+    ctx: &OwnedAst,
+    node: u32,
+) -> ImportOrExportKind {
+    unsafe { TsImportEqualsDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .import_kind(unsafe { ctx.ast() })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_import_equals_declaration_set_import_kind(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: ImportOrExportKind,
+) {
+    unsafe { TsImportEqualsDeclaration::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_import_kind(unsafe { ctx.ast_mut() }, value);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_external_module_reference(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_external_module_reference(decode_span(span), unsafe {
+        StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_external_module_reference_get_expression(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsExternalModuleReference::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_external_module_reference_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsExternalModuleReference::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            StringLiteral::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_ts_index_signature_parameter(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.ts_index_signature_parameter(
+        decode_span(span),
+        unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_parameter_get_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { TsIndexSignatureParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_parameter_set_name(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsIndexSignatureParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            BindingIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_parameter_get_type_annotation(
+    ctx: &OwnedAst,
+    node: u32,
+) -> u32 {
+    (unsafe { TsIndexSignatureParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_annotation(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_ts_index_signature_parameter_set_type_annotation(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { TsIndexSignatureParameter::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_annotation(unsafe { ctx.ast_mut() }, unsafe {
+            TsTypeAnnotation::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_element(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_element(
+        decode_span(span),
+        unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        SubRange::empty(),
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_element_get_opening_element(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .opening_element(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_element_set_opening_element(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_opening_element(unsafe { ctx.ast_mut() }, unsafe {
+            JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_element_get_children(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { JsxElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .children(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_element_set_children(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { JsxElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_children(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_element_get_closing_element(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .closing_element(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_element_set_closing_element(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_closing_element(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                JsxClosingElement::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_opening_element(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_opening_element(
+        decode_span(span),
+        unsafe { JsxElementName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+        SubRange::empty(),
+        false,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_opening_element_get_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_opening_element_set_name(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            JsxElementName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_opening_element_get_type_arguments(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .type_arguments(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_opening_element_set_type_arguments(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_type_arguments(
+            unsafe { ctx.ast_mut() },
+            (value != u32::MAX).then(|| unsafe {
+                TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::from_raw_unchecked(
+                    value,
+                ))
+            }),
+        );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_opening_element_get_attributes(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .attributes(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_opening_element_set_attributes(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u64,
+) {
+    unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_attributes(unsafe { ctx.ast_mut() }, {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_opening_element_get_self_closing(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .self_closing(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_opening_element_set_self_closing(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_self_closing(unsafe { ctx.ast_mut() }, (value) != 0);
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_closing_element(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_closing_element(decode_span(span), unsafe {
+        JsxElementName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_closing_element_get_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxClosingElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_closing_element_set_name(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { JsxClosingElement::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            JsxElementName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_fragment(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_fragment(
+        decode_span(span),
+        unsafe { JsxOpeningFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        SubRange::empty(),
+        unsafe { JsxClosingFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_fragment_get_opening_fragment(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .opening_fragment(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_fragment_set_opening_fragment(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_opening_fragment(unsafe { ctx.ast_mut() }, unsafe {
+            JsxOpeningFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_fragment_get_children(ctx: &OwnedAst, node: u32) -> u64 {
+    {
+        let (start, end) = repr::sub_range_bounds(
+            unsafe { JsxFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+                .children(unsafe { ctx.ast() }),
+        );
+        pack(start.raw(), end.raw())
+    }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_fragment_set_children(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { JsxFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_children(
+        unsafe { ctx.ast_mut() },
+        {
+            let (start, end) = unpack(value);
+            unsafe {
+                repr::sub_range_from_bounds(
+                    ExtraDataId::from_raw(start),
+                    ExtraDataId::from_raw(end),
+                )
+            }
+        },
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_fragment_get_closing_fragment(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .closing_fragment(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_fragment_set_closing_fragment(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_closing_fragment(unsafe { ctx.ast_mut() }, unsafe {
+            JsxClosingFragment::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_opening_fragment(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_opening_fragment(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_closing_fragment(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_closing_fragment(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_identifier(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_identifier(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_identifier_get_name(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { JsxIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .name(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_identifier_set_name(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { JsxIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_namespaced_name(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_namespaced_name(
+        decode_span(span),
+        unsafe { JsxIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        unsafe { JsxIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_namespaced_name_get_namespace(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxNamespacedName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .namespace(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_namespaced_name_set_namespace(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxNamespacedName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_namespace(unsafe { ctx.ast_mut() }, unsafe {
+            JsxIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_namespaced_name_get_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxNamespacedName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_namespaced_name_set_name(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { JsxNamespacedName::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            JsxIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_member_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_member_expression(
+        decode_span(span),
+        unsafe {
+            JsxMemberExpressionObject::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+        },
+        unsafe { JsxIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_member_expression_get_object(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxMemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .object(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_member_expression_set_object(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxMemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_object(unsafe { ctx.ast_mut() }, unsafe {
+            JsxMemberExpressionObject::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_member_expression_get_property(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxMemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .property(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_member_expression_set_property(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxMemberExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_property(unsafe { ctx.ast_mut() }, unsafe {
+            JsxIdentifier::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_attribute(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_attribute(
+        decode_span(span),
+        unsafe { JsxAttributeName::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
+        None,
+    )
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_attribute_get_name(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .name(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_attribute_set_name(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { JsxAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_name(unsafe { ctx.ast_mut() }, unsafe {
+            JsxAttributeName::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_attribute_get_value(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .value(unsafe { ctx.ast() }))
+    .map_or(u32::MAX, |v| v.node_id().raw())
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_attribute_set_value(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { JsxAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }.set_value(
+        unsafe { ctx.ast_mut() },
+        (value != u32::MAX).then(|| unsafe {
+            JsxAttributeValue::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        }),
+    );
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_spread_attribute(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_spread_attribute(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_spread_attribute_get_argument(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxSpreadAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .argument(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_spread_attribute_set_argument(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxSpreadAttribute::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_argument(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_expression_container(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_expression_container(decode_span(span), unsafe {
+        JsxExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_expression_container_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxExpressionContainer::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_expression_container_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxExpressionContainer::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            JsxExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_empty_expression(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_empty_expression(decode_span(span)).node_id().raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_text(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_text(decode_span(span), unsafe { repr::utf8_from_raw(0) })
+        .node_id()
+        .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_text_get_value(ctx: &OwnedAst, node: u32) -> u64 {
+    repr::utf8_to_raw(
+        unsafe { JsxText::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .value(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_text_set_value(ctx: &mut OwnedAst, node: u32, value: u64) {
+    unsafe { JsxText::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_value(unsafe { ctx.ast_mut() }, unsafe {
+            repr::utf8_from_raw(value)
+        });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_jsx_spread_child(ctx: &mut OwnedAst, span: u64) -> u32 {
+    let ast = unsafe { ctx.ast_mut() };
+    ast.jsx_spread_child(decode_span(span), unsafe {
+        Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX))
+    })
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_spread_child_get_expression(ctx: &OwnedAst, node: u32) -> u32 {
+    (unsafe { JsxSpreadChild::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .expression(unsafe { ctx.ast() }))
+    .node_id()
+    .raw()
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_jsx_spread_child_set_expression(
+    ctx: &mut OwnedAst,
+    node: u32,
+    value: u32,
+) {
+    unsafe { JsxSpreadChild::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_expression(unsafe { ctx.ast_mut() }, unsafe {
+            Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(value))
+        });
 }

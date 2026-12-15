@@ -11,5 +11,3 @@ mod allocator;
 mod provider;
 #[cfg(target_arch = "wasm32")]
 mod transfer_input;
-#[cfg(target_arch = "wasm32")]
-mod wire;

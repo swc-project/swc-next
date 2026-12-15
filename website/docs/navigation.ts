@@ -130,6 +130,10 @@ export const sidebar = {
         {
           "text": "FFI",
           "link": "/architecture/ffi"
+        },
+        {
+          "text": "Wasm Plugin",
+          "link": "/architecture/wasm-plugin"
         }
       ]
     }

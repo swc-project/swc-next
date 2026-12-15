@@ -7,16 +7,17 @@ use swc_next_allocator::{
 
 use super::Tables;
 use crate::{
-    Ast, Comment, ExtraDataUnit, NodeId, NodeKind, Span, native::ast_payload::NodePayload,
+    Ast, Comment, NodeId, NodeKind, Span,
+    native::{ExtraDataUnit, ast_payload::NodePayload},
 };
 
-struct ReservedTable {
+struct UninitTable {
     ptr: NonNull<u8>,
     len: usize,
     cap: usize,
 }
 
-impl ReservedTable {
+impl UninitTable {
     fn new<T>(allocator: &Allocator, len: usize, capacity: usize) -> Self {
         let capacity = capacity.min(isize::MAX as usize / size_of::<T>());
         assert!(
@@ -36,7 +37,7 @@ impl ReservedTable {
         }
     }
 
-    fn range(&self) -> (NonNull<u8>, usize) {
+    fn buffer(&self) -> (NonNull<u8>, usize) {
         (self.ptr, self.len)
     }
 
@@ -51,13 +52,14 @@ impl ReservedTable {
 }
 
 /// Uninitialized arena storage for a new AST's columns.
-pub struct ReservedTables<'a> {
+pub struct UninitTables<'a> {
     allocator: &'a Allocator,
-    tables: Tables<ReservedTable>,
+    tables: Tables<UninitTable>,
 }
 
-impl<'a> ReservedTables<'a> {
-    /// Reserves each column with a (logical length, capacity) pair in its native units.
+impl<'a> UninitTables<'a> {
+    /// Allocates uninitialized storage for each column with a `(len, capacity)`
+    /// pair in its native element units.
     pub fn new(
         allocator: &'a Allocator,
         (nodes, node_cap): (usize, usize),
@@ -72,27 +74,27 @@ impl<'a> ReservedTables<'a> {
         Self {
             allocator,
             tables: Tables {
-                spans: ReservedTable::new::<Span>(allocator, nodes, node_cap),
-                kinds: ReservedTable::new::<NodeKind>(allocator, nodes, node_cap),
-                flags: ReservedTable::new::<u8>(allocator, nodes, node_cap),
-                payloads: ReservedTable::new::<NodePayload>(allocator, nodes, node_cap),
-                extra: ReservedTable::new::<ExtraDataUnit>(allocator, extra, extra_cap),
-                strings: ReservedTable::new::<u8>(allocator, strings, string_cap),
-                comments: ReservedTable::new::<Comment>(allocator, comments, comment_cap),
+                spans: UninitTable::new::<Span>(allocator, nodes, node_cap),
+                kinds: UninitTable::new::<NodeKind>(allocator, nodes, node_cap),
+                flags: UninitTable::new::<u8>(allocator, nodes, node_cap),
+                payloads: UninitTable::new::<NodePayload>(allocator, nodes, node_cap),
+                extra: UninitTable::new::<ExtraDataUnit>(allocator, extra, extra_cap),
+                strings: UninitTable::new::<u8>(allocator, strings, string_cap),
+                comments: UninitTable::new::<Comment>(allocator, comments, comment_cap),
             },
         }
     }
 
-    /// Returns the addresses and byte lengths to initialize before importing.
-    pub fn ranges(&self) -> Tables<(NonNull<u8>, usize)> {
+    /// Returns the raw buffer addresses and byte lengths to initialize before adopting.
+    pub fn buffers(&self) -> Tables<(NonNull<u8>, usize)> {
         Tables {
-            spans: self.tables.spans.range(),
-            kinds: self.tables.kinds.range(),
-            flags: self.tables.flags.range(),
-            payloads: self.tables.payloads.range(),
-            extra: self.tables.extra.range(),
-            strings: self.tables.strings.range(),
-            comments: self.tables.comments.range(),
+            spans: self.tables.spans.buffer(),
+            kinds: self.tables.kinds.buffer(),
+            flags: self.tables.flags.buffer(),
+            payloads: self.tables.payloads.buffer(),
+            extra: self.tables.extra.buffer(),
+            strings: self.tables.strings.buffer(),
+            comments: self.tables.comments.buffer(),
         }
     }
 

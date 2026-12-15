@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use crate::{Ast, ExtraDataId, NodeId, brand::Brand, node_id::AstNode};
+use crate::{Ast, ExtraDataId, NodeId, brand::Brand, handle::AstNode};
 
 use super::sealed::{AstNode as SealedAstNode, SubRangeNode as SealedSubRangeNode};
 
@@ -82,6 +82,7 @@ impl<T> SubRange<T> {
     }
 
     #[inline]
+    #[allow(dead_code)]
     pub(crate) fn rebrand<U>(self) -> SubRange<U> {
         SubRange {
             start: self.start,
@@ -334,69 +335,5 @@ mod tests {
         );
         nodes.replace_slot(ast, nodes.first().unwrap(), None);
         assert!(nodes.get_node(ast, 0).unwrap().is_none());
-
-        let empty = unsafe { ast.add_sub_range_from_raw_ids::<crate::Stmt>(&[]) };
-        assert!(empty.is_empty());
-
-        let third = ast.stmt_empty_statement(Span::new(1, 1));
-        let fourth = ast.stmt_empty_statement(Span::new(2, 2));
-        let fifth = ast.stmt_empty_statement(Span::new(3, 3));
-        let small_ids = [first.node_id(), second.node_id(), third.node_id()];
-        let small = unsafe { ast.add_sub_range_from_raw_ids::<crate::Stmt>(&small_ids) };
-        assert_eq!(small.len(), 3);
-        assert_eq!(small.get_node(ast, 0).unwrap().node_id(), first.node_id());
-        assert_eq!(small.get_node(ast, 1).unwrap().node_id(), second.node_id());
-        assert_eq!(small.get_node(ast, 2).unwrap().node_id(), third.node_id());
-
-        let large_ids = [
-            first.node_id(),
-            second.node_id(),
-            third.node_id(),
-            fourth.node_id(),
-            fifth.node_id(),
-        ];
-        let large = unsafe { ast.add_sub_range_from_raw_ids::<crate::Stmt>(&large_ids) };
-        assert_eq!(large.len(), 5);
-        for (i, expected) in large_ids.iter().enumerate() {
-            assert_eq!(large.get_node(ast, i).unwrap().node_id(), *expected);
-        }
-
-        let none = crate::NodeId::from_raw_unchecked(u32::MAX);
-        let opt_small_ids = [first.node_id(), none, second.node_id()];
-        let opt_small =
-            unsafe { ast.add_sub_range_from_raw_ids::<Option<crate::Stmt>>(&opt_small_ids) };
-        assert_eq!(
-            opt_small.get_node(ast, 0).unwrap().map(AstNode::node_id),
-            Some(first.node_id())
-        );
-        assert!(opt_small.get_node(ast, 1).unwrap().is_none());
-        assert_eq!(
-            opt_small.get_node(ast, 2).unwrap().map(AstNode::node_id),
-            Some(second.node_id())
-        );
-
-        let opt_large_ids = [
-            none,
-            first.node_id(),
-            none,
-            second.node_id(),
-            third.node_id(),
-        ];
-        let opt_large =
-            unsafe { ast.add_sub_range_from_raw_ids::<Option<crate::Stmt>>(&opt_large_ids) };
-        assert!(opt_large.get_node(ast, 0).unwrap().is_none());
-        assert_eq!(
-            opt_large.get_node(ast, 1).unwrap().map(AstNode::node_id),
-            Some(first.node_id())
-        );
-        assert!(opt_large.get_node(ast, 2).unwrap().is_none());
-        assert_eq!(
-            opt_large.get_node(ast, 3).unwrap().map(AstNode::node_id),
-            Some(second.node_id())
-        );
-        assert_eq!(
-            opt_large.get_node(ast, 4).unwrap().map(AstNode::node_id),
-            Some(third.node_id())
-        );
     }
 }

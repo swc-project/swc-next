@@ -227,5 +227,5 @@ fn embedded_provider() {
     assert_eq!(hash, super::super::provider::HASH);
 
     let dir = temp_cache_dir("embedded");
-    let _runtime = crate::js::wasm_plugin::WasmPluginRuntime::new(Some(&dir.root)).unwrap();
+    let _runtime = WasmPluginRuntime::new(Some(&dir.root)).unwrap();
 }

@@ -5,7 +5,7 @@ use quote::{format_ident, quote};
 use crate::{
     AST_CRATE_PATH,
     generator::ast_payload::{direct_payload_field, direct_to_raw, payload_member},
-    output::{RawOutput, RustOutput, output_path},
+    output::{RawOutput, RustOutput, module_output_path},
     schema::{AstEnum, AstStruct, AstType, Layout, LayoutMode, Schema},
     util::{
         extra_data_unit_count, generate_field_to_extra_data, generate_field_to_u32,
@@ -14,35 +14,38 @@ use crate::{
 };
 
 pub fn ast_builder(schema: &Schema) -> RawOutput {
-    let build_functions = schema.types.iter().filter_map(|ty| match ty {
+    let struct_builders = schema.types.iter().filter_map(|ty| match ty {
         AstType::Struct(ast) => Some(generate_build_function_for_struct(ast, schema)),
         _ => None,
     });
+    let enum_builders = enum_builders(schema);
 
     let output = quote! {
-            #![allow(
-                unused,
-                clippy::useless_conversion,
-                clippy::identity_op,
-                clippy::too_many_arguments
-            )]
-            use crate::*;
-            use super::ast_payload::*;
-            use swc_next_allocator::Idx;
+        #![allow(
+            unused,
+            clippy::useless_conversion,
+            clippy::identity_op,
+            clippy::too_many_arguments
+        )]
+        use crate::native::ast_payload::*;
+        use crate::native::{ExtraData, ExtraDataUnit};
+        use crate::*;
+        use swc_next_allocator::Idx;
 
-            impl<'a, B> Ast<'a, B> {
-                #(#build_functions)*
-            }
+        impl<'a, B> Ast<'a, B> {
+            #(#struct_builders)*
+            #(#enum_builders)*
+        }
     };
 
     RustOutput {
-        path: output_path(AST_CRATE_PATH, "ast_builder"),
+        path: module_output_path(AST_CRATE_PATH, "native", "ast_builder"),
         tokens: output,
     }
     .into()
 }
 
-pub(super) fn enum_builders(schema: &Schema) -> impl Iterator<Item = TokenStream> + '_ {
+pub(crate) fn enum_builders(schema: &Schema) -> impl Iterator<Item = TokenStream> + '_ {
     schema.types.iter().filter_map(|ty| {
         let AstType::Enum(ast) = ty else {
             return None;

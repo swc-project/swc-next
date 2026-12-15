@@ -5,14 +5,34 @@ use std::{
 };
 
 use swc_next_allocator::{Allocator, wtf8::Wtf8};
-use swc_next_ecma_ast::{ffi::raw as storage, *};
+use swc_next_ecma_ast::{ffi::repr, *};
 
 use crate::{
     abi::{ABI_VERSION, DESCRIPTOR_WORDS, Sections},
     allocator::AstArena,
     transfer_input::Input,
-    wire::{OptionalWire, Wire, WireInit, pack, wasm_enum},
 };
+
+#[inline]
+fn pack(low: u32, high: u32) -> u64 {
+    u64::from(low) | (u64::from(high) << 32)
+}
+
+#[inline]
+fn unpack(raw: u64) -> (u32, u32) {
+    (raw as u32, (raw >> 32) as u32)
+}
+
+#[inline]
+fn encode_span(span: Span) -> u64 {
+    pack(span.start, span.end)
+}
+
+#[inline]
+fn decode_span(raw: u64) -> Span {
+    let (start, end) = unpack(raw);
+    Span::new(start, end)
+}
 
 // The AST is dropped before its arena and source buffer. Guest-created ASTs
 // borrow the input arena, and the final result takes its ownership.
@@ -174,67 +194,40 @@ extern "C" fn swc_ast_abi() -> u64 {
     ABI_VERSION
 }
 
-macro_rules! wasm_node {
-    ($node:ident, $builder:ident => $new:ident;
-     $($arg:ident: $ty:ty, $getter:ident => $get:ident, $setter:ident => $set:ident;)*) => {
-        #[unsafe(no_mangle)]
-        unsafe extern "C" fn $new(ctx: &mut OwnedAst, span: u64) -> u32 {
-            unsafe { ctx.ast_mut() }
-                .$builder(
-                    Span::decode(span),
-                    $(<$ty>::decode(<$ty as WireInit>::INIT)),*
-                )
-                .encode()
-        }
-
-        $(
-            #[unsafe(no_mangle)]
-            unsafe extern "C" fn $get(ctx: &OwnedAst, node: u32) -> <$ty as Wire>::Raw {
-                $node::decode(node).$getter(unsafe { ctx.ast() }).encode()
-            }
-
-            #[unsafe(no_mangle)]
-            unsafe extern "C" fn $set(ctx: &mut OwnedAst, node: u32, value: <$ty as Wire>::Raw) {
-                $node::decode(node).$setter(unsafe { ctx.ast_mut() }, <$ty>::decode(value));
-            }
-        )*
-    };
-}
-
 include!("generated/wasm_accessors.rs");
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_root(ctx: &OwnedAst) -> u32 {
-    storage::root(unsafe { ctx.ast() })
+    repr::root(unsafe { ctx.ast() })
         .expect("AST has no root")
         .index() as u32
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_set_root(ctx: &mut OwnedAst, node: u32) {
-    unsafe { storage::set_root(ctx.ast_mut(), NodeId::from_raw(node)) };
+    unsafe { repr::set_root(ctx.ast_mut(), NodeId::from_raw(node)) };
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_node_kind(ctx: &OwnedAst, node: u32) -> NodeKind {
-    unsafe { storage::node_kind_unchecked(ctx.ast(), NodeId::from_raw(node)) }
+    unsafe { repr::node_kind_unchecked(ctx.ast(), NodeId::from_raw(node)) }
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_kind_slots(ctx: &OwnedAst) -> u64 {
-    let (table, len) = storage::kind_slots(unsafe { ctx.ast() });
+    let (table, len) = repr::kind_slots(unsafe { ctx.ast() });
     // The addresses are offsets within the live box exposed by the handle.
     pack(table.addr() as u32, len.addr() as u32)
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_span(ctx: &OwnedAst, node: u32) -> u64 {
-    unsafe { storage::span(ctx.ast(), NodeId::from_raw(node)) }.encode()
+    encode_span(unsafe { repr::span(ctx.ast(), NodeId::from_raw(node)) })
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_set_span(ctx: &mut OwnedAst, node: u32, span: u64) {
-    unsafe { storage::set_span(ctx.ast_mut(), NodeId::from_raw(node), Span::decode(span)) };
+    unsafe { repr::set_span(ctx.ast_mut(), NodeId::from_raw(node), decode_span(span)) };
 }
 
 #[unsafe(no_mangle)]
@@ -249,22 +242,22 @@ unsafe extern "C" fn ast_extra_count(ctx: &OwnedAst) -> u32 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_read_list_slot(ctx: &OwnedAst, slot: u32) -> u32 {
-    unsafe { storage::read_list_slot(ctx.ast(), ExtraDataId::from_raw(slot)) }
+    unsafe { repr::read_list_slot(ctx.ast(), ExtraDataId::from_raw(slot)) }
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_extra_data_start(ctx: &OwnedAst, node: u32) -> u32 {
-    unsafe { storage::extra_data_start(ctx.ast(), NodeId::from_raw(node)).index() as u32 }
+    unsafe { repr::extra_data_start(ctx.ast(), NodeId::from_raw(node)).index() as u32 }
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_write_list_slot(ctx: &mut OwnedAst, slot: u32, node: u32) {
-    unsafe { storage::write_list_slot(ctx.ast_mut(), ExtraDataId::from_raw(slot), node) };
+    unsafe { repr::write_list_slot(ctx.ast_mut(), ExtraDataId::from_raw(slot), node) };
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_push_list_slot(ctx: &mut OwnedAst, node: u32) {
-    unsafe { storage::push_list_slot(ctx.ast_mut(), node) };
+    unsafe { repr::push_list_slot(ctx.ast_mut(), node) };
 }
 
 #[unsafe(no_mangle)]
@@ -302,9 +295,7 @@ unsafe extern "C" fn ast_set_data(ctx: &mut OwnedAst, old: u32, new: u32) {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_replace_data(ctx: &mut OwnedAst, old: u32, new: u32) {
-    unsafe {
-        storage::replace_node_data(ctx.ast_mut(), NodeId::from_raw(old), NodeId::from_raw(new))
-    }
+    unsafe { repr::replace_node_data(ctx.ast_mut(), NodeId::from_raw(old), NodeId::from_raw(new)) }
 }
 
 #[unsafe(no_mangle)]
@@ -336,7 +327,7 @@ unsafe extern "C" fn ast_finish_replacement(input: u32, result: &mut OwnedAst) {
     let ast = unsafe { result.ast_mut() };
     // SAFETY: The source bytes are identical and the result takes ownership
     // of the input buffer before the input is destroyed.
-    unsafe { storage::rebind_source(ast, input.ctx.source()) };
+    unsafe { repr::rebind_source(ast, input.ctx.source()) };
     result.arena = input.arena;
     result.source = input.source;
 }
@@ -357,29 +348,21 @@ unsafe extern "C" fn ast_source(ctx: &OwnedAst) -> u64 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_get_string(ctx: &OwnedAst, id: u64) -> u64 {
-    region(
-        unsafe { ctx.ast() }
-            .get_wtf8(AstWtf8::decode(id))
-            .as_bytes(),
-    )
+    region(unsafe { ctx.ast().get_wtf8(repr::wtf8_from_raw(id)) }.as_bytes())
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_add_utf8(ctx: &mut OwnedAst, ptr: *const u8, len: usize) -> u64 {
     // SAFETY: The plugin borrows its string to this call in shared memory.
     let bytes = unsafe { slice::from_raw_parts(ptr, len) };
-    unsafe { ctx.ast_mut() }
-        .add_utf8(std::str::from_utf8(bytes).unwrap())
-        .encode()
+    repr::utf8_to_raw(unsafe { ctx.ast_mut() }.add_utf8(std::str::from_utf8(bytes).unwrap()))
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_add_wtf8(ctx: &mut OwnedAst, ptr: *const u8, len: usize) -> u64 {
     // SAFETY: The plugin borrows its string to this call in shared memory.
     let bytes = unsafe { slice::from_raw_parts(ptr, len) };
-    unsafe { ctx.ast_mut() }
-        .add_wtf8(Wtf8::from_bytes(bytes).unwrap())
-        .encode()
+    repr::wtf8_to_raw(unsafe { ctx.ast_mut() }.add_wtf8(Wtf8::from_bytes(bytes).unwrap()))
 }
 
 #[unsafe(no_mangle)]
@@ -400,7 +383,7 @@ unsafe extern "C" fn ast_comment(ctx: &OwnedAst, index: u32) -> Comment {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_push_comment(ctx: &mut OwnedAst, comment: &Comment) {
-    unsafe { storage::push_comment(ctx.ast_mut(), *comment) };
+    unsafe { repr::push_comment(ctx.ast_mut(), *comment) };
 }
 
 #[unsafe(no_mangle)]
@@ -418,5 +401,5 @@ unsafe extern "C" fn ast_retain_comments(ctx: &mut OwnedAst, keep: *const u8, le
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_set_comment_attachment(ctx: &mut OwnedAst, index: u32, offset: u32) {
-    unsafe { storage::set_comment_attachment(ctx.ast_mut(), index as usize, offset) };
+    unsafe { repr::set_comment_attachment(ctx.ast_mut(), index as usize, offset) };
 }

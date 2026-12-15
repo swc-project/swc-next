@@ -9,7 +9,7 @@ use super::ast_node::concrete_node_kinds;
 use super::ast_payload::{direct_payload_field, direct_to_raw, payload_member, raw_to_direct};
 use crate::{
     AST_CRATE_PATH,
-    output::{RawOutput, RustOutput, output_path},
+    output::{RawOutput, RustOutput, module_output_path},
     schema::{AstEnum, AstStruct, AstStructField, AstType, Layout, Schema},
     util::{
         extra_data_unit_count, generate_extra_data_to_field, generate_field_to_extra_data,
@@ -19,21 +19,33 @@ use crate::{
 };
 
 pub fn ast_property(schema: &Schema) -> RawOutput {
-    let impls = schema.types.iter().filter_map(|ty| match ty {
+    let struct_impls = schema.types.iter().filter_map(|ty| match ty {
         AstType::Struct(ast) => Some(generate_property_for_struct(ast, schema)),
+        _ => None,
+    });
+    let enum_impls = schema.types.iter().filter_map(|ty| match ty {
+        AstType::Enum(ast) => Some(generate_property_for_enum(ast, schema)),
         _ => None,
     });
 
     let output = quote! {
-            #![allow(unused, clippy::useless_conversion, clippy::identity_op, clippy::erasing_op, clippy::let_and_return)]
-            use crate::*;
-            use swc_next_allocator::Idx;
+        #![allow(
+            unused,
+            clippy::useless_conversion,
+            clippy::identity_op,
+            clippy::erasing_op,
+            clippy::let_and_return
+        )]
+        use crate::native::{ExtraData, ExtraDataUnit};
+        use crate::*;
+        use swc_next_allocator::Idx;
 
-            #(#impls)*
+        #(#struct_impls)*
+        #(#enum_impls)*
     };
 
     RustOutput {
-        path: output_path(AST_CRATE_PATH, "ast_property"),
+        path: module_output_path(AST_CRATE_PATH, "native", "ast_property"),
         tokens: output,
     }
     .into()
@@ -429,7 +441,7 @@ fn generate_invalidations(field: &AstStructField) -> TokenStream {
     quote!(#(#invalidations)*)
 }
 
-pub(super) fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
+pub(crate) fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
     let name = format_ident!("{}", ast.name);
     let node_kind = node_kind_access(quote!(ast), quote!(self.0));
     let has_contextual_variants = ast.name == "ExportDefaultDeclarationKind";

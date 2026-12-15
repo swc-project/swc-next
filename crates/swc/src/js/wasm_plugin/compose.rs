@@ -1,6 +1,5 @@
-mod inline;
-
 use std::{collections::HashMap, convert::Infallible};
+
 use wasm_encoder::{
     CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, ExportKind,
     ExportSection, FunctionSection, GlobalSection, GlobalType, MemorySection, MemoryType, Module,
@@ -14,6 +13,8 @@ use wasmparser::{
 use wasmtime::{Result, bail, ensure, error::Context};
 
 use self::inline::Accessors;
+
+mod inline;
 
 pub(super) struct Prepared {
     bytes: &'static [u8],

@@ -77,8 +77,8 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
         path: output_path(AST_CRATE_PATH, "ast_node"),
         tokens: quote! {
             #![allow(unused)]
-            use crate::{Ast, GetSpan, SetSpan, ast::*, brand::Brand, node_id::*};
-            use crate::node_id::sealed::AstNode as SealedAstNode;
+            use crate::{Ast, GetSpan, SetSpan, ast::*, brand::Brand, handle::*};
+            use crate::handle::sealed::AstNode as SealedAstNode;
 
             #node_kind
             #enum_data

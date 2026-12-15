@@ -12,54 +12,28 @@ use swc_next_allocator::{
     Allocator, IndexSlice, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8,
 };
 
-use crate::{brand::Brand, node_id::SubRangeNode, *};
+use crate::{brand::Brand, handle::SubRangeNode, *};
 
-use super::wire::{OptionalWire, Wire, WireInit, unpack, wasm_enum};
-
-// The provider receives AST addresses as Rust references, which lower to the
-// same Wasm i32 type as the handle used by these imports.
-macro_rules! wasm_node {
-    ($brand:ident, $node:ident, $builder:ident => $new:ident;
-     $($arg:ident: $ty:ty, $raw_ty:ty, $getter:ident => $get:ident, $setter:ident => $set:ident;)*) => {
-        #[link(wasm_import_module = "swc_ast_v1")]
-        unsafe extern "C" {
-            fn $new(ctx: u32, span: u64) -> u32;
-            $(
-                fn $get(ctx: u32, node: u32) -> <$raw_ty as Wire>::Raw;
-                fn $set(ctx: u32, node: u32, value: <$raw_ty as Wire>::Raw);
-            )*
-        }
-
-        impl<$brand> Ast<'_, $brand> {
-            #[inline]
-            #[allow(clippy::too_many_arguments)]
-            pub fn $builder(&mut self, span: Span, $($arg: $ty),*) -> $node<$brand> {
-                let node = unsafe { $new(self.handle, span.encode()) };
-                $(
-                    unsafe { $set(self.handle, node, $arg.encode()) };
-                )*
-                $node::decode(node)
-            }
-        }
-
-        impl<$brand> $node<$brand> {
-            $(
-                #[inline]
-                pub fn $getter(self, ast: &Ast<'_, $brand>) -> $ty {
-                    <$ty>::decode(unsafe { $get(ast.handle, self.encode()) })
-                }
-
-                #[inline]
-                pub fn $setter(self, ast: &mut Ast<'_, $brand>, $arg: $ty) {
-                    unsafe { $set(ast.handle, self.encode(), $arg.encode()) }
-                }
-            )*
-        }
-    };
+#[inline]
+pub(super) fn pack(low: u32, high: u32) -> u64 {
+    u64::from(low) | (u64::from(high) << 32)
 }
 
-#[path = "../generated/wasm_accessors.rs"]
-mod ast_accessors;
+#[inline]
+pub(super) fn unpack(raw: u64) -> (u32, u32) {
+    (raw as u32, (raw >> 32) as u32)
+}
+
+#[inline]
+pub(super) fn encode_span(span: Span) -> u64 {
+    pack(span.start, span.end)
+}
+
+#[inline]
+fn decode_span(raw: u64) -> Span {
+    let (start, end) = unpack(raw);
+    Span::new(start, end)
+}
 
 #[link(wasm_import_module = "swc_ast_v1")]
 unsafe extern "C" {
@@ -111,7 +85,7 @@ unsafe extern "C" {
 /// scope a fresh brand. Raw access via [`AstCtx::ast_mut`] requires keeping
 /// handles from different ASTs separate, including root handles.
 pub struct Ast<'a, B = Brand<'static>> {
-    handle: u32,
+    pub(super) handle: u32,
     kinds: KindSlots,
     owned: bool,
     allocator: &'a Allocator,
@@ -156,7 +130,7 @@ impl<'a, B> Ast<'a, B> {
             NodeKind::Program,
             "AST root is not a program"
         );
-        Program::decode(root.index() as u32)
+        unsafe { Program::from_node_id_unchecked(root) }
     }
 
     pub fn root_expression(&self) -> Expr<B> {
@@ -165,7 +139,7 @@ impl<'a, B> Ast<'a, B> {
             self.node_kind(root).is_expr(),
             "AST root is not an expression"
         );
-        Expr::decode(root.index() as u32)
+        unsafe { Expr::from_node_id_unchecked(root) }
     }
 
     pub fn root_statement(&self) -> Stmt<B> {
@@ -174,7 +148,7 @@ impl<'a, B> Ast<'a, B> {
             self.node_kind(root).is_stmt(),
             "AST root is not a statement"
         );
-        Stmt::decode(root.index() as u32)
+        unsafe { Stmt::from_node_id_unchecked(root) }
     }
 
     pub fn add_sub_range<N: SubRangeNode<B>, I: IntoIterator<Item = N>>(
@@ -201,15 +175,15 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub fn set_root_program(&mut self, root: Program<B>) {
-        unsafe { ast_set_root(self.handle, root.encode()) };
+        unsafe { ast_set_root(self.handle, root.node_id().raw()) };
     }
 
     pub fn set_root_expression(&mut self, root: Expr<B>) {
-        unsafe { ast_set_root(self.handle, root.encode()) };
+        unsafe { ast_set_root(self.handle, root.node_id().raw()) };
     }
 
     pub fn set_root_statement(&mut self, root: Stmt<B>) {
-        unsafe { ast_set_root(self.handle, root.encode()) };
+        unsafe { ast_set_root(self.handle, root.node_id().raw()) };
     }
 
     pub fn reserve(&mut self, additional_nodes: usize, additional_extra_data: usize) {
@@ -312,12 +286,16 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub fn add_utf8(&mut self, value: &str) -> AstUtf8<B> {
-        AstUtf8::decode(unsafe { ast_add_utf8(self.handle, value.as_ptr(), value.len()) })
+        let (start, end) =
+            unpack(unsafe { ast_add_utf8(self.handle, value.as_ptr(), value.len()) });
+        AstUtf8::new(start, end)
     }
 
     pub fn add_wtf8(&mut self, value: &Wtf8) -> AstWtf8<B> {
         let bytes = value.as_bytes();
-        AstWtf8::decode(unsafe { ast_add_wtf8(self.handle, bytes.as_ptr(), bytes.len()) })
+        let (start, end) =
+            unpack(unsafe { ast_add_wtf8(self.handle, bytes.as_ptr(), bytes.len()) });
+        AstWtf8::new(start, end)
     }
 
     /// Borrows immutable string bytes for the source/allocator lifetime.
@@ -345,7 +323,7 @@ impl<'a, B> Ast<'a, B> {
         // the call. Pooled strings in a guest-created AST are allocated in the
         // caller's arena. The only other bytes returned here come from the
         // primary source, since guest-created ASTs already cache their source.
-        unsafe { read_bytes(ast_get_string(self.handle, id.encode())) }
+        unsafe { read_bytes(ast_get_string(self.handle, id.raw())) }
     }
 
     pub fn empty_utf8(&self) -> AstUtf8<B> {
@@ -383,7 +361,7 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub fn span(&self, node: NodeId<B>) -> Span {
-        Span::decode(unsafe { ast_span(self.handle, node.index() as u32) })
+        decode_span(unsafe { ast_span(self.handle, node.index() as u32) })
     }
 
     #[inline(always)]
@@ -398,7 +376,7 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub(crate) unsafe fn set_span_unchecked(&mut self, node: NodeId<B>, span: Span) {
-        unsafe { ast_set_span(self.handle, node.index() as u32, span.encode()) };
+        unsafe { ast_set_span(self.handle, node.index() as u32, encode_span(span)) };
     }
 
     pub(crate) unsafe fn read_list_slot(&self, slot: ExtraDataId) -> u32 {
@@ -413,46 +391,43 @@ impl<'a, B> Ast<'a, B> {
         ExtraDataId::from_raw(unsafe { ast_extra_data_start(self.handle, node.index() as u32) })
     }
 
-    pub(crate) unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
-        ExtraDataUnit::from_raw_node_id(unsafe { self.read_list_slot(offset) })
-    }
-
-    pub(crate) unsafe fn read_extra_data(&self, offset: ExtraDataId) -> ExtraData {
+    #[inline]
+    pub(crate) unsafe fn read_extra_pair(&self, offset: ExtraDataId) -> (u32, u32) {
         let start = offset.index() as u32;
-        ExtraData {
-            units: [
-                ExtraDataUnit {
-                    word: unsafe { ast_read_list_slot(self.handle, start) },
-                },
-                ExtraDataUnit {
-                    word: unsafe { ast_read_list_slot(self.handle, start + 1) },
-                },
-            ],
+        unsafe {
+            (
+                ast_read_list_slot(self.handle, start),
+                ast_read_list_slot(self.handle, start + 1),
+            )
         }
     }
 
+    #[cold]
+    #[inline(never)]
     pub(crate) unsafe fn write_extra_unit_cold(
         &mut self,
         start: usize,
         field_offset: usize,
-        value: ExtraDataUnit,
+        value: u32,
     ) {
         unsafe {
-            ast_write_list_slot(self.handle, (start + field_offset) as u32, value.raw());
+            ast_write_list_slot(self.handle, (start + field_offset) as u32, value);
         }
     }
 
-    pub(crate) unsafe fn write_extra_data_cold(
+    #[cold]
+    #[inline(never)]
+    pub(crate) unsafe fn write_extra_pair_cold(
         &mut self,
         start: usize,
         field_offset: usize,
-        value: ExtraData,
+        low: u32,
+        high: u32,
     ) {
         let offset = start + field_offset;
-        let units = unsafe { value.units };
         unsafe {
-            ast_write_list_slot(self.handle, offset as u32, units[0].raw());
-            ast_write_list_slot(self.handle, (offset + 1) as u32, units[1].raw());
+            ast_write_list_slot(self.handle, offset as u32, low);
+            ast_write_list_slot(self.handle, (offset + 1) as u32, high);
         }
     }
 }

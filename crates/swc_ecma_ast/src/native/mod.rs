@@ -1,15 +1,13 @@
-#[path = "ffi/mod.rs"]
+mod extra_data;
 pub mod ffi;
 #[cfg(feature = "internal_ffi2")]
-#[path = "ffi2/mod.rs"]
 pub mod ffi2;
-
-#[path = "generated/ast_builder.rs"]
-mod ast_builder;
-#[path = "generated/ast_payload.rs"]
-mod ast_payload;
-#[path = "generated/ast_property.rs"]
-mod ast_property;
+mod generated {
+    mod ast_builder;
+    pub(super) mod ast_payload;
+    mod ast_property;
+}
+mod string_pool;
 
 use std::marker::PhantomData;
 
@@ -19,11 +17,15 @@ use swc_next_allocator::{
     vec::{ArenaIndexVec, ArenaVec, multi_index_vec},
 };
 
-use self::ast_payload::NodePayload;
+use self::{
+    ast_payload::NodePayload,
+    extra_data::{ExtraData, ExtraDataUnit},
+    generated::ast_payload,
+    string_pool::StringPool,
+};
 use crate::{
-    AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, Expr, ExtraData, ExtraDataId,
-    ExtraDataUnit, Lang, NodeId, NodeKind, Program, SourceType, Span, Stmt, SubRange, brand,
-    node_id::SubRangeNode, strings::StringPool,
+    AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, Expr, ExtraDataId, Lang, NodeId, NodeKind,
+    Program, SourceType, Span, Stmt, SubRange, brand, handle::SubRangeNode,
 };
 
 const _: () = {
@@ -145,7 +147,13 @@ impl<'a, B> Ast<'a, B> {
     }
 
     #[inline]
-    fn add_node(&mut self, span: Span, kind: NodeKind, flags: u8, data: NodePayload) -> NodeId<B> {
+    pub(crate) fn add_node(
+        &mut self,
+        span: Span,
+        kind: NodeKind,
+        flags: u8,
+        data: NodePayload,
+    ) -> NodeId<B> {
         let raw = self.nodes.push(span, kind, flags, data);
         NodeId::new(raw.raw())
     }
@@ -338,13 +346,14 @@ impl<'a, B> Ast<'a, B> {
     }
 
     #[inline(always)]
-    pub(crate) unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
-        unsafe { *self.extra_data.get_unchecked(offset) }
-    }
-
-    #[inline]
     pub(crate) unsafe fn read_list_slot(&self, slot: ExtraDataId) -> u32 {
         unsafe { self.extra_data.get_unchecked(slot).optional_node_id }
+    }
+
+    #[inline(always)]
+    pub(crate) unsafe fn read_extra_pair(&self, offset: ExtraDataId) -> (u32, u32) {
+        let range = unsafe { self.read_extra_data(offset).sub_range };
+        (range.start.raw(), range.end.raw())
     }
 
     #[inline]
@@ -606,7 +615,7 @@ impl<B> Ast<'_, B> {
     /// # Safety
     /// `offset` must identify two initialized units assigned to this field.
     #[inline]
-    unsafe fn write_extra_data(&mut self, offset: ExtraDataId, value: ExtraData) {
+    pub(crate) unsafe fn write_extra_data(&mut self, offset: ExtraDataId, value: ExtraData) {
         debug_assert!(offset.index() + 2 <= self.extra_data.len());
         // SAFETY: Both types have four-byte alignment; the caller guarantees two units.
         unsafe {
@@ -620,7 +629,7 @@ impl<B> Ast<'_, B> {
 
     /// Append pre-encoded extra data and return its starting index.
     #[inline]
-    fn add_extra_data_slice(&mut self, data: &[ExtraDataUnit]) -> ExtraDataId {
+    pub(crate) fn add_extra_data_slice(&mut self, data: &[ExtraDataUnit]) -> ExtraDataId {
         let start = self.next_extra_data_id();
         self.extra_data.extend_from_slice_copy(data);
         start
@@ -632,34 +641,122 @@ impl<B> Ast<'_, B> {
         &mut self,
         start: usize,
         field_offset: usize,
-        value: ExtraDataUnit,
+        value: u32,
     ) {
         let offset = unsafe { start.unchecked_add(field_offset) };
         debug_assert!(offset < self.extra_data.len());
         unsafe {
             *self
                 .extra_data
-                .get_unchecked_mut(ExtraDataId::from_usize_unchecked(offset)) = value;
+                .get_unchecked_mut(ExtraDataId::from_usize_unchecked(offset)) =
+                ExtraDataUnit { word: value };
         }
     }
 
     #[cold]
     #[inline(never)]
-    pub(crate) unsafe fn write_extra_data_cold(
+    pub(crate) unsafe fn write_extra_pair_cold(
         &mut self,
         start: usize,
         field_offset: usize,
-        value: ExtraData,
+        low: u32,
+        high: u32,
     ) {
         let offset = unsafe { start.unchecked_add(field_offset) };
         debug_assert!(offset + 2 <= self.extra_data.len());
         unsafe {
-            self.write_extra_data(ExtraDataId::from_usize_unchecked(offset), value);
+            self.write_extra_data(
+                ExtraDataId::from_usize_unchecked(offset),
+                ExtraData {
+                    units: [ExtraDataUnit { word: low }, ExtraDataUnit { word: high }],
+                },
+            );
         }
     }
 
     #[inline]
     fn next_extra_data_id(&self) -> ExtraDataId {
         self.extra_data.next_idx()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+
+    use crate::{AstCtx, AstNode, Span};
+
+    #[test]
+    fn raw_node_lists() {
+        let allocator = Allocator::new();
+        let mut context = AstCtx::new("", &allocator);
+        // SAFETY: Every handle below is created and used within this AST.
+        let ast = unsafe { context.ast_mut() };
+        let first = ast.stmt_empty_statement(Span::new(0, 0));
+        let second = ast.stmt_empty_statement(Span::new(0, 0));
+        let third = ast.stmt_empty_statement(Span::new(1, 1));
+        let fourth = ast.stmt_empty_statement(Span::new(2, 2));
+        let fifth = ast.stmt_empty_statement(Span::new(3, 3));
+
+        let empty = unsafe { ast.add_sub_range_from_raw_ids::<crate::Stmt>(&[]) };
+        assert!(empty.is_empty());
+
+        let small_ids = [first.node_id(), second.node_id(), third.node_id()];
+        let small = unsafe { ast.add_sub_range_from_raw_ids::<crate::Stmt>(&small_ids) };
+        assert_eq!(small.len(), 3);
+        assert_eq!(small.get_node(ast, 0).unwrap().node_id(), first.node_id());
+        assert_eq!(small.get_node(ast, 1).unwrap().node_id(), second.node_id());
+        assert_eq!(small.get_node(ast, 2).unwrap().node_id(), third.node_id());
+
+        let large_ids = [
+            first.node_id(),
+            second.node_id(),
+            third.node_id(),
+            fourth.node_id(),
+            fifth.node_id(),
+        ];
+        let large = unsafe { ast.add_sub_range_from_raw_ids::<crate::Stmt>(&large_ids) };
+        assert_eq!(large.len(), 5);
+        for (i, expected) in large_ids.iter().enumerate() {
+            assert_eq!(large.get_node(ast, i).unwrap().node_id(), *expected);
+        }
+
+        let none = crate::NodeId::from_raw_unchecked(u32::MAX);
+        let opt_small_ids = [first.node_id(), none, second.node_id()];
+        let opt_small =
+            unsafe { ast.add_sub_range_from_raw_ids::<Option<crate::Stmt>>(&opt_small_ids) };
+        assert_eq!(
+            opt_small.get_node(ast, 0).unwrap().map(AstNode::node_id),
+            Some(first.node_id())
+        );
+        assert!(opt_small.get_node(ast, 1).unwrap().is_none());
+        assert_eq!(
+            opt_small.get_node(ast, 2).unwrap().map(AstNode::node_id),
+            Some(second.node_id())
+        );
+
+        let opt_large_ids = [
+            none,
+            first.node_id(),
+            none,
+            second.node_id(),
+            third.node_id(),
+        ];
+        let opt_large =
+            unsafe { ast.add_sub_range_from_raw_ids::<Option<crate::Stmt>>(&opt_large_ids) };
+        assert!(opt_large.get_node(ast, 0).unwrap().is_none());
+        assert_eq!(
+            opt_large.get_node(ast, 1).unwrap().map(AstNode::node_id),
+            Some(first.node_id())
+        );
+        assert!(opt_large.get_node(ast, 2).unwrap().is_none());
+        assert_eq!(
+            opt_large.get_node(ast, 3).unwrap().map(AstNode::node_id),
+            Some(second.node_id())
+        );
+        assert_eq!(
+            opt_large.get_node(ast, 4).unwrap().map(AstNode::node_id),
+            Some(third.node_id())
+        );
     }
 }

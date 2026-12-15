@@ -1,10 +1,6 @@
-use crate::*;
+use std::mem::{align_of, size_of};
 
-swc_next_allocator::define_index_type! {
-    #[repr(transparent)]
-    pub struct ExtraDataId = u32;
-    MAX_INDEX = u32::MAX as usize;
-}
+use crate::{AstUtf8, AstWtf8, NodeId, Span, SubRange};
 
 /// One four-byte storage unit in the AST extra-data table.
 ///
@@ -47,9 +43,17 @@ pub union ExtraData {
     pub(crate) span: Span,
 }
 
+const _: () = {
+    assert!(size_of::<ExtraDataUnit>() == 4);
+    assert!(align_of::<ExtraDataUnit>() == align_of::<u32>());
+    assert!(size_of::<ExtraData>() == 2 * size_of::<ExtraDataUnit>());
+    assert!(align_of::<ExtraData>() == align_of::<u32>());
+};
+
 #[cfg(test)]
 mod tests {
-    use crate::{ExtraData, ExtraDataId, ExtraDataUnit, SubRange};
+    use super::{ExtraData, ExtraDataUnit};
+    use crate::{ExtraDataId, SubRange};
 
     #[test]
     fn canonical_storage() {
