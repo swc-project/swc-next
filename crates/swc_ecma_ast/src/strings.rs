@@ -1,9 +1,13 @@
 use std::{
     fmt,
-    hash::{BuildHasher, Hash, Hasher},
+    hash::{Hash, Hasher},
     marker::PhantomData,
 };
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
+use std::hash::BuildHasher;
+
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 use swc_next_allocator::{
     Allocator,
     hash_table::{Entry, FxBuildHasher, HashTable as ArenaHashTable},
@@ -92,8 +96,18 @@ macro_rules! define_ast_string {
             }
 
             #[inline]
+            #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
             pub(crate) const fn rebrand<U>(self) -> $name<U> {
                 $name::new(self.start, self.end)
+            }
+
+            #[cfg(any(
+                feature = "internal_raw_ast",
+                all(target_arch = "wasm32", feature = "wasm_plugin")
+            ))]
+            #[inline]
+            pub(crate) const fn raw(self) -> u64 {
+                self.start as u64 | ((self.end as u64) << 32)
             }
         }
 
@@ -123,11 +137,6 @@ impl<B> AstUtf8<B> {
     pub(crate) const fn from_raw(raw: u64) -> Self {
         Self::new(raw as u32, (raw >> 32) as u32)
     }
-
-    #[inline]
-    pub(crate) const fn raw(self) -> u64 {
-        self.start as u64 | ((self.end as u64) << 32)
-    }
 }
 
 impl<B> From<AstUtf8<B>> for AstWtf8<B> {
@@ -137,12 +146,14 @@ impl<B> From<AstUtf8<B>> for AstWtf8<B> {
     }
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 pub(crate) struct StringPool<'a> {
     pub(crate) source: &'a str,
     extra: ArenaVec<'a, u8>,
     dedup: ArenaHashTable<'a, (u32, u32)>,
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 impl<'a> StringPool<'a> {
     pub fn new_in(allocator: &'a Allocator, source: &'a str) -> Self {
         assert!(source.len() <= u32::MAX as usize);
@@ -187,8 +198,8 @@ impl<'a> StringPool<'a> {
             assert!(start <= end && end <= self.extra.len());
             // SAFETY: The checked range contains initialized bytes. `extra` is
             // private and only appended to, so existing bytes are never changed.
-            // ArenaVec's RawVec allocates and copies when growing, without
-            // freeing the old buffer; dropping it does not free the buffer either.
+            // The buffer allocates and copies when growing, keeping old bytes
+            // alive in the backing arena even when the pool is dropped.
             // Thus this allocation and its bytes remain valid for the allocator's
             // lifetime, even after StringPool is dropped or grows. Use the raw
             // buffer pointer so this reference is not derived from a temporary
@@ -214,6 +225,25 @@ impl<'a> StringPool<'a> {
 
     pub(crate) fn extra_bytes(&self) -> &[u8] {
         &self.extra
+    }
+
+    #[cfg(feature = "internal_raw_ast")]
+    pub(crate) fn replace_extra_bytes(&mut self, bytes: &[u8]) {
+        if let Some(suffix) = bytes.strip_prefix(self.extra.as_slice()) {
+            self.extra.extend_from_slice_copy(suffix);
+        } else {
+            // References previously returned by get_bytes may still be alive.
+            let mut extra = ArenaVec::with_capacity_in(bytes.len(), self.extra.bump());
+            extra.extend_from_slice_copy(bytes);
+            self.extra = extra;
+            self.dedup.clear();
+        }
+    }
+
+    #[cfg(feature = "internal_raw_ast")]
+    pub(crate) fn adopt_extra(&mut self, bytes: ArenaVec<'a, u8>) {
+        debug_assert!(self.extra.is_empty());
+        self.extra = bytes;
     }
 
     #[cfg(feature = "internal_ffi2")]
@@ -252,7 +282,7 @@ impl<'a> StringPool<'a> {
                 (source_len + extra_start, source_len + extra_end)
             }
             Entry::Vacant(entry) => {
-                let extra_start = self.extra.len();
+                let extra_start = extra.len();
                 let start = self
                     .source
                     .len()
@@ -271,7 +301,7 @@ impl<'a> StringPool<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", feature = "wasm_plugin"))))]
 mod tests {
     use super::*;
     use crate::Ast;

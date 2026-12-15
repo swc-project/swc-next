@@ -119,9 +119,7 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
             let field_inner_ident = inner_ty.repr_ident(schema);
             match inner_ty {
                 AstType::Struct(_) | AstType::Enum(_) => quote! {
-                    (raw != u32::MAX).then(|| {
-                        #field_inner_ident(NodeId::new(raw))
-                    })
+                    (raw != u32::MAX).then(|| #field_inner_ident(NodeId::new(raw)))
                 },
                 AstType::Primitive(primitive)
                     if matches!(primitive.name, "ScopeId" | "SymbolId") =>

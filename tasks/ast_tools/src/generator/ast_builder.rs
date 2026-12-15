@@ -14,27 +14,10 @@ use crate::{
 };
 
 pub fn ast_builder(schema: &Schema) -> RawOutput {
-    let mut build_functions = TokenStream::new();
-    for ty in schema.types.iter() {
-        match ty {
-            AstType::Struct(ast_struct) => {
-                build_functions.extend(generate_build_function_for_struct(ast_struct, schema))
-            }
-            AstType::Enum(ast_enum) => {
-                let enum_name = format_ident!("{}", ast_enum.name);
-                let mut context = RecursiveEnumContext {
-                    ret_ty: quote!(#enum_name<B>),
-                    ..Default::default()
-                };
-                build_functions.extend(generate_build_function_for_enum(
-                    ast_enum,
-                    schema,
-                    &mut context,
-                ));
-            }
-            _ => continue,
-        };
-    }
+    let build_functions = schema.types.iter().filter_map(|ty| match ty {
+        AstType::Struct(ast) => Some(generate_build_function_for_struct(ast, schema)),
+        _ => None,
+    });
 
     let output = quote! {
             #![allow(
@@ -44,11 +27,11 @@ pub fn ast_builder(schema: &Schema) -> RawOutput {
                 clippy::too_many_arguments
             )]
             use crate::*;
-            use crate::generated::ast_payload::*;
+            use super::ast_payload::*;
             use swc_next_allocator::Idx;
 
             impl<'a, B> Ast<'a, B> {
-                #build_functions
+                #(#build_functions)*
             }
     };
 
@@ -57,6 +40,20 @@ pub fn ast_builder(schema: &Schema) -> RawOutput {
         tokens: output,
     }
     .into()
+}
+
+pub(super) fn enum_builders(schema: &Schema) -> impl Iterator<Item = TokenStream> + '_ {
+    schema.types.iter().filter_map(|ty| {
+        let AstType::Enum(ast) = ty else {
+            return None;
+        };
+        let enum_name = format_ident!("{}", ast.name);
+        let mut context = RecursiveEnumContext {
+            ret_ty: quote!(#enum_name<B>),
+            ..Default::default()
+        };
+        Some(generate_build_function_for_enum(ast, schema, &mut context))
+    })
 }
 
 fn generate_build_function_for_struct(ast: &AstStruct, schema: &Schema) -> TokenStream {
@@ -282,7 +279,7 @@ fn generate_build_function_for_enum(
                 let args = generate_fn_args(ast_struct);
                 let constructor = safe_ident(&ast_struct.name.to_case(Case::Snake));
                 let body = recursive_context.constructor.iter().rev().fold(
-                    quote!( self.#constructor(span, #args).into() ),
+                    quote!( self.#constructor(span, #args) ),
                     |acc, constructor| quote!(#constructor(#acc)),
                 );
 

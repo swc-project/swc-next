@@ -1,3 +1,4 @@
+use super::ast_node::node_kind_access;
 use std::collections::HashSet;
 
 use convert_case::{Case, Casing};
@@ -18,23 +19,17 @@ use crate::{
 };
 
 pub fn ast_property(schema: &Schema) -> RawOutput {
-    let mut impls = TokenStream::new();
-    for ty in schema.types.iter() {
-        match ty {
-            AstType::Struct(ast_struct) => {
-                impls.extend(generate_property_for_struct(ast_struct, schema))
-            }
-            AstType::Enum(ast_enum) => impls.extend(generate_property_for_enum(ast_enum, schema)),
-            _ => continue,
-        };
-    }
+    let impls = schema.types.iter().filter_map(|ty| match ty {
+        AstType::Struct(ast) => Some(generate_property_for_struct(ast, schema)),
+        _ => None,
+    });
 
     let output = quote! {
             #![allow(unused, clippy::useless_conversion, clippy::identity_op, clippy::erasing_op, clippy::let_and_return)]
             use crate::*;
             use swc_next_allocator::Idx;
 
-            #impls
+            #(#impls)*
     };
 
     RustOutput {
@@ -434,8 +429,9 @@ fn generate_invalidations(field: &AstStructField) -> TokenStream {
     quote!(#(#invalidations)*)
 }
 
-fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
+pub(super) fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
     let name = format_ident!("{}", ast.name);
+    let node_kind = node_kind_access(quote!(ast), quote!(self.0));
     let has_contextual_variants = ast.name == "ExportDefaultDeclarationKind";
 
     let mut is_variant = TokenStream::new();
@@ -458,8 +454,7 @@ fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
                 quote!(matches!(ast.node_kind(self.0), #(NodeKind::#node_kinds)|*))
             }
         };
-        let kind_load = has_contextual_variants
-            .then(|| quote!(let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };));
+        let kind_load = has_contextual_variants.then(|| quote!(let kind = #node_kind;));
         is_variant.extend(quote! {
             #[inline]
             pub fn #is_fn_name(self, ast: &Ast<'_, B>) -> bool {
@@ -485,7 +480,7 @@ fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
         as_variant.extend(quote! {
             #[inline]
             pub fn #as_fn_name(self, ast: &Ast<'_, B>) -> Option<#variant_branded_type> {
-                let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+                let kind = #node_kind;
                 if #classified_check {
                     Some(#variant_type(self.0))
                 } else {

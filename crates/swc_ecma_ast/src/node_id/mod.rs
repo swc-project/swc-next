@@ -1,7 +1,9 @@
+mod ast_node;
 mod extra_data;
 mod node;
 mod sub_range;
 
+pub use ast_node::AstNode;
 pub use extra_data::ExtraDataId;
 pub(crate) use extra_data::{ExtraData, ExtraDataUnit};
 pub use node::*;

@@ -1,10 +1,6 @@
 use std::marker::PhantomData;
 
-use crate::{
-    Ast, ExtraDataId, ExtraDataUnit,
-    brand::Brand,
-    node_id::{AstNode, NodeId},
-};
+use crate::{Ast, ExtraDataId, NodeId, brand::Brand, node_id::AstNode};
 
 use super::sealed::{AstNode as SealedAstNode, SubRangeNode as SealedSubRangeNode};
 
@@ -199,8 +195,7 @@ impl<T> SubRange<T> {
     {
         // SAFETY: A typed sub-range index identifies a slot assigned to `T`.
         unsafe {
-            *ast.extra_data.get_unchecked_mut(at.inner) =
-                ExtraDataUnit::from_raw_node_id(new.into_raw_node_id());
+            ast.write_list_slot(at.inner, new.into_raw_node_id());
         };
     }
 
@@ -298,11 +293,11 @@ impl<'a, B> Ast<'a, B> {
     #[inline]
     pub fn get_node_in_sub_range<T: SubRangeNode<B>>(&self, id: NodeExtraDataId<T>) -> T {
         // SAFETY: A typed sub-range index identifies a slot containing `T`.
-        unsafe { T::from_raw_node_id(self.extra_data.get_unchecked(id.inner).optional_node_id) }
+        unsafe { T::from_raw_node_id(self.read_list_slot(id.inner)) }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", feature = "wasm_plugin"))))]
 mod tests {
     use swc_next_allocator::Allocator;
 

@@ -4011,14 +4011,14 @@ impl<B> AstNode<B> for Program<B> {
 impl<B> GetSpan<B> for Program<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Program<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4042,14 +4042,14 @@ impl<B> AstNode<B> for Stmt<B> {
 impl<B> GetSpan<B> for Stmt<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Stmt<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4200,14 +4200,14 @@ impl<B> AstNode<B> for Decl<B> {
 impl<B> GetSpan<B> for Decl<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Decl<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4283,14 +4283,14 @@ impl<B> AstNode<B> for Expr<B> {
 impl<B> GetSpan<B> for Expr<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Expr<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4516,14 +4516,14 @@ impl<B> AstNode<B> for BindingPattern<B> {
 impl<B> GetSpan<B> for BindingPattern<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BindingPattern<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4579,14 +4579,14 @@ impl<B> AstNode<B> for AssignmentTarget<B> {
 impl<B> GetSpan<B> for AssignmentTarget<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for AssignmentTarget<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4627,14 +4627,14 @@ impl<B> AstNode<B> for SimpleAssignmentTarget<B> {
 impl<B> GetSpan<B> for SimpleAssignmentTarget<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for SimpleAssignmentTarget<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4690,14 +4690,14 @@ impl<B> AstNode<B> for PropertyKey<B> {
 impl<B> GetSpan<B> for PropertyKey<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for PropertyKey<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4733,14 +4733,14 @@ impl<B> AstNode<B> for ModuleExportName<B> {
 impl<B> GetSpan<B> for ModuleExportName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ModuleExportName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4776,14 +4776,14 @@ impl<B> AstNode<B> for Argument<B> {
 impl<B> GetSpan<B> for Argument<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Argument<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4819,14 +4819,14 @@ impl<B> AstNode<B> for ObjectPropertyKind<B> {
 impl<B> GetSpan<B> for ObjectPropertyKind<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ObjectPropertyKind<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4862,14 +4862,14 @@ impl<B> AstNode<B> for ForStatementInit<B> {
 impl<B> GetSpan<B> for ForStatementInit<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ForStatementInit<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4905,14 +4905,14 @@ impl<B> AstNode<B> for ForStatementLeft<B> {
 impl<B> GetSpan<B> for ForStatementLeft<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ForStatementLeft<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4948,14 +4948,14 @@ impl<B> AstNode<B> for ArrowFunctionBody<B> {
 impl<B> GetSpan<B> for ArrowFunctionBody<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ArrowFunctionBody<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -4991,14 +4991,14 @@ impl<B> AstNode<B> for FormalParameterItem<B> {
 impl<B> GetSpan<B> for FormalParameterItem<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for FormalParameterItem<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5034,14 +5034,14 @@ impl<B> AstNode<B> for FormalParameterPattern<B> {
 impl<B> GetSpan<B> for FormalParameterPattern<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for FormalParameterPattern<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5082,14 +5082,14 @@ impl<B> AstNode<B> for ClassElement<B> {
 impl<B> GetSpan<B> for ClassElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ClassElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5140,14 +5140,14 @@ impl<B> AstNode<B> for ImportDeclarationSpecifier<B> {
 impl<B> GetSpan<B> for ImportDeclarationSpecifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ImportDeclarationSpecifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5188,14 +5188,14 @@ impl<B> AstNode<B> for ExportDefaultDeclarationKind<B> {
 impl<B> GetSpan<B> for ExportDefaultDeclarationKind<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ExportDefaultDeclarationKind<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5246,14 +5246,14 @@ impl<B> AstNode<B> for Super<B> {
 impl<B> GetSpan<B> for Super<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Super<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5277,14 +5277,14 @@ impl<B> AstNode<B> for ThisExpression<B> {
 impl<B> GetSpan<B> for ThisExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ThisExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5308,14 +5308,14 @@ impl<B> AstNode<B> for StringLiteral<B> {
 impl<B> GetSpan<B> for StringLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for StringLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5339,14 +5339,14 @@ impl<B> AstNode<B> for NumericLiteral<B> {
 impl<B> GetSpan<B> for NumericLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for NumericLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5370,14 +5370,14 @@ impl<B> AstNode<B> for BigIntLiteral<B> {
 impl<B> GetSpan<B> for BigIntLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BigIntLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5401,14 +5401,14 @@ impl<B> AstNode<B> for BooleanLiteral<B> {
 impl<B> GetSpan<B> for BooleanLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BooleanLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5432,14 +5432,14 @@ impl<B> AstNode<B> for NullLiteral<B> {
 impl<B> GetSpan<B> for NullLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for NullLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5463,14 +5463,14 @@ impl<B> AstNode<B> for RegExpLiteral<B> {
 impl<B> GetSpan<B> for RegExpLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for RegExpLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5494,14 +5494,14 @@ impl<B> AstNode<B> for TemplateLiteral<B> {
 impl<B> GetSpan<B> for TemplateLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TemplateLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5525,14 +5525,14 @@ impl<B> AstNode<B> for TemplateElement<B> {
 impl<B> GetSpan<B> for TemplateElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TemplateElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5556,14 +5556,14 @@ impl<B> AstNode<B> for IdentifierReference<B> {
 impl<B> GetSpan<B> for IdentifierReference<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for IdentifierReference<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5587,14 +5587,14 @@ impl<B> AstNode<B> for PrivateIdentifier<B> {
 impl<B> GetSpan<B> for PrivateIdentifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for PrivateIdentifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5618,14 +5618,14 @@ impl<B> AstNode<B> for BindingIdentifier<B> {
 impl<B> GetSpan<B> for BindingIdentifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BindingIdentifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5649,14 +5649,14 @@ impl<B> AstNode<B> for IdentifierName<B> {
 impl<B> GetSpan<B> for IdentifierName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for IdentifierName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5680,14 +5680,14 @@ impl<B> AstNode<B> for LabelIdentifier<B> {
 impl<B> GetSpan<B> for LabelIdentifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for LabelIdentifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5711,14 +5711,14 @@ impl<B> AstNode<B> for AssignmentPattern<B> {
 impl<B> GetSpan<B> for AssignmentPattern<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for AssignmentPattern<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5742,14 +5742,14 @@ impl<B> AstNode<B> for BindingRestElement<B> {
 impl<B> GetSpan<B> for BindingRestElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BindingRestElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5773,14 +5773,14 @@ impl<B> AstNode<B> for ArrayPattern<B> {
 impl<B> GetSpan<B> for ArrayPattern<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ArrayPattern<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5804,14 +5804,14 @@ impl<B> AstNode<B> for ObjectPattern<B> {
 impl<B> GetSpan<B> for ObjectPattern<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ObjectPattern<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5835,14 +5835,14 @@ impl<B> AstNode<B> for BindingProperty<B> {
 impl<B> GetSpan<B> for BindingProperty<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BindingProperty<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5866,14 +5866,14 @@ impl<B> AstNode<B> for BinaryExpression<B> {
 impl<B> GetSpan<B> for BinaryExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BinaryExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5897,14 +5897,14 @@ impl<B> AstNode<B> for LogicalExpression<B> {
 impl<B> GetSpan<B> for LogicalExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for LogicalExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5928,14 +5928,14 @@ impl<B> AstNode<B> for ConditionalExpression<B> {
 impl<B> GetSpan<B> for ConditionalExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ConditionalExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5959,14 +5959,14 @@ impl<B> AstNode<B> for UnaryExpression<B> {
 impl<B> GetSpan<B> for UnaryExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for UnaryExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -5990,14 +5990,14 @@ impl<B> AstNode<B> for UpdateExpression<B> {
 impl<B> GetSpan<B> for UpdateExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for UpdateExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6021,14 +6021,14 @@ impl<B> AstNode<B> for AssignmentExpression<B> {
 impl<B> GetSpan<B> for AssignmentExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for AssignmentExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6052,14 +6052,14 @@ impl<B> AstNode<B> for VariableDeclaration<B> {
 impl<B> GetSpan<B> for VariableDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for VariableDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6083,14 +6083,14 @@ impl<B> AstNode<B> for VariableDeclarator<B> {
 impl<B> GetSpan<B> for VariableDeclarator<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for VariableDeclarator<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6114,14 +6114,14 @@ impl<B> AstNode<B> for IfStatement<B> {
 impl<B> GetSpan<B> for IfStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for IfStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6145,14 +6145,14 @@ impl<B> AstNode<B> for SwitchStatement<B> {
 impl<B> GetSpan<B> for SwitchStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for SwitchStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6176,14 +6176,14 @@ impl<B> AstNode<B> for SwitchCase<B> {
 impl<B> GetSpan<B> for SwitchCase<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for SwitchCase<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6207,14 +6207,14 @@ impl<B> AstNode<B> for ForStatement<B> {
 impl<B> GetSpan<B> for ForStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ForStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6238,14 +6238,14 @@ impl<B> AstNode<B> for ForInStatement<B> {
 impl<B> GetSpan<B> for ForInStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ForInStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6269,14 +6269,14 @@ impl<B> AstNode<B> for ForOfStatement<B> {
 impl<B> GetSpan<B> for ForOfStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ForOfStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6300,14 +6300,14 @@ impl<B> AstNode<B> for TryStatement<B> {
 impl<B> GetSpan<B> for TryStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TryStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6331,14 +6331,14 @@ impl<B> AstNode<B> for CatchClause<B> {
 impl<B> GetSpan<B> for CatchClause<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for CatchClause<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6362,14 +6362,14 @@ impl<B> AstNode<B> for BreakStatement<B> {
 impl<B> GetSpan<B> for BreakStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BreakStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6393,14 +6393,14 @@ impl<B> AstNode<B> for ContinueStatement<B> {
 impl<B> GetSpan<B> for ContinueStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ContinueStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6424,14 +6424,14 @@ impl<B> AstNode<B> for LabeledStatement<B> {
 impl<B> GetSpan<B> for LabeledStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for LabeledStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6455,14 +6455,14 @@ impl<B> AstNode<B> for ExpressionStatement<B> {
 impl<B> GetSpan<B> for ExpressionStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ExpressionStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6486,14 +6486,14 @@ impl<B> AstNode<B> for ReturnStatement<B> {
 impl<B> GetSpan<B> for ReturnStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ReturnStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6517,14 +6517,14 @@ impl<B> AstNode<B> for ThrowStatement<B> {
 impl<B> GetSpan<B> for ThrowStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ThrowStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6548,14 +6548,14 @@ impl<B> AstNode<B> for DebuggerStatement<B> {
 impl<B> GetSpan<B> for DebuggerStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for DebuggerStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6579,14 +6579,14 @@ impl<B> AstNode<B> for EmptyStatement<B> {
 impl<B> GetSpan<B> for EmptyStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for EmptyStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6610,14 +6610,14 @@ impl<B> AstNode<B> for Directive<B> {
 impl<B> GetSpan<B> for Directive<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Directive<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6641,14 +6641,14 @@ impl<B> AstNode<B> for Decorator<B> {
 impl<B> GetSpan<B> for Decorator<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Decorator<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6672,14 +6672,14 @@ impl<B> AstNode<B> for Class<B> {
 impl<B> GetSpan<B> for Class<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Class<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6703,14 +6703,14 @@ impl<B> AstNode<B> for ClassBody<B> {
 impl<B> GetSpan<B> for ClassBody<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ClassBody<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6734,14 +6734,14 @@ impl<B> AstNode<B> for MethodDefinition<B> {
 impl<B> GetSpan<B> for MethodDefinition<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for MethodDefinition<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6765,14 +6765,14 @@ impl<B> AstNode<B> for PropertyDefinition<B> {
 impl<B> GetSpan<B> for PropertyDefinition<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for PropertyDefinition<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6796,14 +6796,14 @@ impl<B> AstNode<B> for StaticBlock<B> {
 impl<B> GetSpan<B> for StaticBlock<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for StaticBlock<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6827,14 +6827,14 @@ impl<B> AstNode<B> for Function<B> {
 impl<B> GetSpan<B> for Function<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Function<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6858,14 +6858,14 @@ impl<B> AstNode<B> for FunctionBody<B> {
 impl<B> GetSpan<B> for FunctionBody<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for FunctionBody<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6889,14 +6889,14 @@ impl<B> AstNode<B> for BlockStatement<B> {
 impl<B> GetSpan<B> for BlockStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for BlockStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6920,14 +6920,14 @@ impl<B> AstNode<B> for WhileStatement<B> {
 impl<B> GetSpan<B> for WhileStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for WhileStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6951,14 +6951,14 @@ impl<B> AstNode<B> for DoWhileStatement<B> {
 impl<B> GetSpan<B> for DoWhileStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for DoWhileStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -6982,14 +6982,14 @@ impl<B> AstNode<B> for WithStatement<B> {
 impl<B> GetSpan<B> for WithStatement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for WithStatement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7013,14 +7013,14 @@ impl<B> AstNode<B> for FormalParameters<B> {
 impl<B> GetSpan<B> for FormalParameters<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for FormalParameters<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7044,14 +7044,14 @@ impl<B> AstNode<B> for FormalParameter<B> {
 impl<B> GetSpan<B> for FormalParameter<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for FormalParameter<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7075,14 +7075,14 @@ impl<B> AstNode<B> for FormalParameterRest<B> {
 impl<B> GetSpan<B> for FormalParameterRest<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for FormalParameterRest<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7106,14 +7106,14 @@ impl<B> AstNode<B> for ArrayExpression<B> {
 impl<B> GetSpan<B> for ArrayExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ArrayExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7137,14 +7137,14 @@ impl<B> AstNode<B> for ObjectExpression<B> {
 impl<B> GetSpan<B> for ObjectExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ObjectExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7168,14 +7168,14 @@ impl<B> AstNode<B> for SpreadElement<B> {
 impl<B> GetSpan<B> for SpreadElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for SpreadElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7199,14 +7199,14 @@ impl<B> AstNode<B> for ObjectProperty<B> {
 impl<B> GetSpan<B> for ObjectProperty<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ObjectProperty<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7230,14 +7230,14 @@ impl<B> AstNode<B> for ParenthesizedExpression<B> {
 impl<B> GetSpan<B> for ParenthesizedExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ParenthesizedExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7261,14 +7261,14 @@ impl<B> AstNode<B> for ArrowFunctionExpression<B> {
 impl<B> GetSpan<B> for ArrowFunctionExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ArrowFunctionExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7292,14 +7292,14 @@ impl<B> AstNode<B> for SequenceExpression<B> {
 impl<B> GetSpan<B> for SequenceExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for SequenceExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7323,14 +7323,14 @@ impl<B> AstNode<B> for MemberExpression<B> {
 impl<B> GetSpan<B> for MemberExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for MemberExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7354,14 +7354,14 @@ impl<B> AstNode<B> for CallExpression<B> {
 impl<B> GetSpan<B> for CallExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for CallExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7385,14 +7385,14 @@ impl<B> AstNode<B> for ChainExpression<B> {
 impl<B> GetSpan<B> for ChainExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ChainExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7416,14 +7416,14 @@ impl<B> AstNode<B> for TaggedTemplateExpression<B> {
 impl<B> GetSpan<B> for TaggedTemplateExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TaggedTemplateExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7447,14 +7447,14 @@ impl<B> AstNode<B> for NewExpression<B> {
 impl<B> GetSpan<B> for NewExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for NewExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7478,14 +7478,14 @@ impl<B> AstNode<B> for AwaitExpression<B> {
 impl<B> GetSpan<B> for AwaitExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for AwaitExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7509,14 +7509,14 @@ impl<B> AstNode<B> for YieldExpression<B> {
 impl<B> GetSpan<B> for YieldExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for YieldExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7540,14 +7540,14 @@ impl<B> AstNode<B> for MetaProperty<B> {
 impl<B> GetSpan<B> for MetaProperty<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for MetaProperty<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7571,14 +7571,14 @@ impl<B> AstNode<B> for ImportExpression<B> {
 impl<B> GetSpan<B> for ImportExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ImportExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7602,14 +7602,14 @@ impl<B> AstNode<B> for ImportDeclaration<B> {
 impl<B> GetSpan<B> for ImportDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ImportDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7633,14 +7633,14 @@ impl<B> AstNode<B> for ImportSpecifier<B> {
 impl<B> GetSpan<B> for ImportSpecifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ImportSpecifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7664,14 +7664,14 @@ impl<B> AstNode<B> for ImportDefaultSpecifier<B> {
 impl<B> GetSpan<B> for ImportDefaultSpecifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ImportDefaultSpecifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7695,14 +7695,14 @@ impl<B> AstNode<B> for ImportNamespaceSpecifier<B> {
 impl<B> GetSpan<B> for ImportNamespaceSpecifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ImportNamespaceSpecifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7726,14 +7726,14 @@ impl<B> AstNode<B> for ImportAttribute<B> {
 impl<B> GetSpan<B> for ImportAttribute<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ImportAttribute<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7757,14 +7757,14 @@ impl<B> AstNode<B> for ExportNamedDeclaration<B> {
 impl<B> GetSpan<B> for ExportNamedDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ExportNamedDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7788,14 +7788,14 @@ impl<B> AstNode<B> for ExportDefaultDeclaration<B> {
 impl<B> GetSpan<B> for ExportDefaultDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ExportDefaultDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7819,14 +7819,14 @@ impl<B> AstNode<B> for ExportAllDeclaration<B> {
 impl<B> GetSpan<B> for ExportAllDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ExportAllDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7850,14 +7850,14 @@ impl<B> AstNode<B> for ExportSpecifier<B> {
 impl<B> GetSpan<B> for ExportSpecifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for ExportSpecifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7881,14 +7881,14 @@ impl<B> AstNode<B> for Hashbang<B> {
 impl<B> GetSpan<B> for Hashbang<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for Hashbang<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -7912,14 +7912,14 @@ impl<B> AstNode<B> for TsType<B> {
 impl<B> GetSpan<B> for TsType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8135,14 +8135,14 @@ impl<B> AstNode<B> for TsTypeName<B> {
 impl<B> GetSpan<B> for TsTypeName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8178,14 +8178,14 @@ impl<B> AstNode<B> for TsQualifiedNameLeft<B> {
 impl<B> GetSpan<B> for TsQualifiedNameLeft<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsQualifiedNameLeft<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8236,14 +8236,14 @@ impl<B> AstNode<B> for TsImportTypeQualifier<B> {
 impl<B> GetSpan<B> for TsImportTypeQualifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsImportTypeQualifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8279,14 +8279,14 @@ impl<B> AstNode<B> for TsTypeQueryExprName<B> {
 impl<B> GetSpan<B> for TsTypeQueryExprName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeQueryExprName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8327,14 +8327,14 @@ impl<B> AstNode<B> for TsLiteral<B> {
 impl<B> GetSpan<B> for TsLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8390,14 +8390,14 @@ impl<B> AstNode<B> for TsTupleElement<B> {
 impl<B> GetSpan<B> for TsTupleElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTupleElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8433,14 +8433,14 @@ impl<B> AstNode<B> for TsTypeElement<B> {
 impl<B> GetSpan<B> for TsTypeElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8491,14 +8491,14 @@ impl<B> AstNode<B> for TsTypePredicateName<B> {
 impl<B> GetSpan<B> for TsTypePredicateName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypePredicateName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8534,14 +8534,14 @@ impl<B> AstNode<B> for TsEnumMemberName<B> {
 impl<B> GetSpan<B> for TsEnumMemberName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsEnumMemberName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8582,14 +8582,14 @@ impl<B> AstNode<B> for TsModuleName<B> {
 impl<B> GetSpan<B> for TsModuleName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsModuleName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8630,14 +8630,14 @@ impl<B> AstNode<B> for TsModuleBody<B> {
 impl<B> GetSpan<B> for TsModuleBody<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsModuleBody<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8673,14 +8673,14 @@ impl<B> AstNode<B> for TsModuleReference<B> {
 impl<B> GetSpan<B> for TsModuleReference<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsModuleReference<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8716,14 +8716,14 @@ impl<B> AstNode<B> for TsFunction<B> {
 impl<B> GetSpan<B> for TsFunction<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsFunction<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8747,14 +8747,14 @@ impl<B> AstNode<B> for TsMethodDefinition<B> {
 impl<B> GetSpan<B> for TsMethodDefinition<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsMethodDefinition<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8778,14 +8778,14 @@ impl<B> AstNode<B> for TsTypeAnnotation<B> {
 impl<B> GetSpan<B> for TsTypeAnnotation<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeAnnotation<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8809,14 +8809,14 @@ impl<B> AstNode<B> for TsAnyKeyword<B> {
 impl<B> GetSpan<B> for TsAnyKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsAnyKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8840,14 +8840,14 @@ impl<B> AstNode<B> for TsUnknownKeyword<B> {
 impl<B> GetSpan<B> for TsUnknownKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsUnknownKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8871,14 +8871,14 @@ impl<B> AstNode<B> for TsNeverKeyword<B> {
 impl<B> GetSpan<B> for TsNeverKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsNeverKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8902,14 +8902,14 @@ impl<B> AstNode<B> for TsVoidKeyword<B> {
 impl<B> GetSpan<B> for TsVoidKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsVoidKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8933,14 +8933,14 @@ impl<B> AstNode<B> for TsNullKeyword<B> {
 impl<B> GetSpan<B> for TsNullKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsNullKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8964,14 +8964,14 @@ impl<B> AstNode<B> for TsUndefinedKeyword<B> {
 impl<B> GetSpan<B> for TsUndefinedKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsUndefinedKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -8995,14 +8995,14 @@ impl<B> AstNode<B> for TsStringKeyword<B> {
 impl<B> GetSpan<B> for TsStringKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsStringKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9026,14 +9026,14 @@ impl<B> AstNode<B> for TsNumberKeyword<B> {
 impl<B> GetSpan<B> for TsNumberKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsNumberKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9057,14 +9057,14 @@ impl<B> AstNode<B> for TsBigIntKeyword<B> {
 impl<B> GetSpan<B> for TsBigIntKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsBigIntKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9088,14 +9088,14 @@ impl<B> AstNode<B> for TsBooleanKeyword<B> {
 impl<B> GetSpan<B> for TsBooleanKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsBooleanKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9119,14 +9119,14 @@ impl<B> AstNode<B> for TsSymbolKeyword<B> {
 impl<B> GetSpan<B> for TsSymbolKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsSymbolKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9150,14 +9150,14 @@ impl<B> AstNode<B> for TsObjectKeyword<B> {
 impl<B> GetSpan<B> for TsObjectKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsObjectKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9181,14 +9181,14 @@ impl<B> AstNode<B> for TsIntrinsicKeyword<B> {
 impl<B> GetSpan<B> for TsIntrinsicKeyword<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsIntrinsicKeyword<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9212,14 +9212,14 @@ impl<B> AstNode<B> for TsThisType<B> {
 impl<B> GetSpan<B> for TsThisType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsThisType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9243,14 +9243,14 @@ impl<B> AstNode<B> for TsTypeReference<B> {
 impl<B> GetSpan<B> for TsTypeReference<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeReference<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9274,14 +9274,14 @@ impl<B> AstNode<B> for TsQualifiedName<B> {
 impl<B> GetSpan<B> for TsQualifiedName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsQualifiedName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9305,14 +9305,14 @@ impl<B> AstNode<B> for TsTypeQuery<B> {
 impl<B> GetSpan<B> for TsTypeQuery<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeQuery<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9336,14 +9336,14 @@ impl<B> AstNode<B> for TsImportType<B> {
 impl<B> GetSpan<B> for TsImportType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsImportType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9367,14 +9367,14 @@ impl<B> AstNode<B> for TsTypeParameter<B> {
 impl<B> GetSpan<B> for TsTypeParameter<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeParameter<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9398,14 +9398,14 @@ impl<B> AstNode<B> for TsTypeParameterDeclaration<B> {
 impl<B> GetSpan<B> for TsTypeParameterDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeParameterDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9429,14 +9429,14 @@ impl<B> AstNode<B> for TsTypeParameterInstantiation<B> {
 impl<B> GetSpan<B> for TsTypeParameterInstantiation<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeParameterInstantiation<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9460,14 +9460,14 @@ impl<B> AstNode<B> for TsLiteralType<B> {
 impl<B> GetSpan<B> for TsLiteralType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsLiteralType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9491,14 +9491,14 @@ impl<B> AstNode<B> for TsTemplateLiteralType<B> {
 impl<B> GetSpan<B> for TsTemplateLiteralType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTemplateLiteralType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9522,14 +9522,14 @@ impl<B> AstNode<B> for TsArrayType<B> {
 impl<B> GetSpan<B> for TsArrayType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsArrayType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9553,14 +9553,14 @@ impl<B> AstNode<B> for TsIndexedAccessType<B> {
 impl<B> GetSpan<B> for TsIndexedAccessType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsIndexedAccessType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9584,14 +9584,14 @@ impl<B> AstNode<B> for TsTupleType<B> {
 impl<B> GetSpan<B> for TsTupleType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTupleType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9615,14 +9615,14 @@ impl<B> AstNode<B> for TsNamedTupleMember<B> {
 impl<B> GetSpan<B> for TsNamedTupleMember<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsNamedTupleMember<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9646,14 +9646,14 @@ impl<B> AstNode<B> for TsOptionalType<B> {
 impl<B> GetSpan<B> for TsOptionalType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsOptionalType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9677,14 +9677,14 @@ impl<B> AstNode<B> for TsRestType<B> {
 impl<B> GetSpan<B> for TsRestType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsRestType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9708,14 +9708,14 @@ impl<B> AstNode<B> for TsJsDocNullableType<B> {
 impl<B> GetSpan<B> for TsJsDocNullableType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsJsDocNullableType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9739,14 +9739,14 @@ impl<B> AstNode<B> for TsJsDocNonNullableType<B> {
 impl<B> GetSpan<B> for TsJsDocNonNullableType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsJsDocNonNullableType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9770,14 +9770,14 @@ impl<B> AstNode<B> for TsJsDocUnknownType<B> {
 impl<B> GetSpan<B> for TsJsDocUnknownType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsJsDocUnknownType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9801,14 +9801,14 @@ impl<B> AstNode<B> for TsUnionType<B> {
 impl<B> GetSpan<B> for TsUnionType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsUnionType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9832,14 +9832,14 @@ impl<B> AstNode<B> for TsIntersectionType<B> {
 impl<B> GetSpan<B> for TsIntersectionType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsIntersectionType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9863,14 +9863,14 @@ impl<B> AstNode<B> for TsConditionalType<B> {
 impl<B> GetSpan<B> for TsConditionalType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsConditionalType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9894,14 +9894,14 @@ impl<B> AstNode<B> for TsInferType<B> {
 impl<B> GetSpan<B> for TsInferType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsInferType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9925,14 +9925,14 @@ impl<B> AstNode<B> for TsTypeOperator<B> {
 impl<B> GetSpan<B> for TsTypeOperator<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeOperator<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9956,14 +9956,14 @@ impl<B> AstNode<B> for TsParenthesizedType<B> {
 impl<B> GetSpan<B> for TsParenthesizedType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsParenthesizedType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -9987,14 +9987,14 @@ impl<B> AstNode<B> for TsFunctionType<B> {
 impl<B> GetSpan<B> for TsFunctionType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsFunctionType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10018,14 +10018,14 @@ impl<B> AstNode<B> for TsConstructorType<B> {
 impl<B> GetSpan<B> for TsConstructorType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsConstructorType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10049,14 +10049,14 @@ impl<B> AstNode<B> for TsTypePredicate<B> {
 impl<B> GetSpan<B> for TsTypePredicate<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypePredicate<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10080,14 +10080,14 @@ impl<B> AstNode<B> for TsTypeLiteral<B> {
 impl<B> GetSpan<B> for TsTypeLiteral<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeLiteral<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10111,14 +10111,14 @@ impl<B> AstNode<B> for TsMappedType<B> {
 impl<B> GetSpan<B> for TsMappedType<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsMappedType<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10142,14 +10142,14 @@ impl<B> AstNode<B> for TsPropertySignature<B> {
 impl<B> GetSpan<B> for TsPropertySignature<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsPropertySignature<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10173,14 +10173,14 @@ impl<B> AstNode<B> for TsMethodSignature<B> {
 impl<B> GetSpan<B> for TsMethodSignature<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsMethodSignature<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10204,14 +10204,14 @@ impl<B> AstNode<B> for TsCallSignatureDeclaration<B> {
 impl<B> GetSpan<B> for TsCallSignatureDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsCallSignatureDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10235,14 +10235,14 @@ impl<B> AstNode<B> for TsConstructSignatureDeclaration<B> {
 impl<B> GetSpan<B> for TsConstructSignatureDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsConstructSignatureDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10266,14 +10266,14 @@ impl<B> AstNode<B> for TsIndexSignature<B> {
 impl<B> GetSpan<B> for TsIndexSignature<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsIndexSignature<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10297,14 +10297,14 @@ impl<B> AstNode<B> for TsTypeAliasDeclaration<B> {
 impl<B> GetSpan<B> for TsTypeAliasDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeAliasDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10328,14 +10328,14 @@ impl<B> AstNode<B> for TsInterfaceDeclaration<B> {
 impl<B> GetSpan<B> for TsInterfaceDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsInterfaceDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10359,14 +10359,14 @@ impl<B> AstNode<B> for TsInterfaceBody<B> {
 impl<B> GetSpan<B> for TsInterfaceBody<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsInterfaceBody<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10390,14 +10390,14 @@ impl<B> AstNode<B> for TsInterfaceHeritage<B> {
 impl<B> GetSpan<B> for TsInterfaceHeritage<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsInterfaceHeritage<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10421,14 +10421,14 @@ impl<B> AstNode<B> for TsClassImplements<B> {
 impl<B> GetSpan<B> for TsClassImplements<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsClassImplements<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10452,14 +10452,14 @@ impl<B> AstNode<B> for TsEnumDeclaration<B> {
 impl<B> GetSpan<B> for TsEnumDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsEnumDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10483,14 +10483,14 @@ impl<B> AstNode<B> for TsEnumBody<B> {
 impl<B> GetSpan<B> for TsEnumBody<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsEnumBody<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10514,14 +10514,14 @@ impl<B> AstNode<B> for TsEnumMember<B> {
 impl<B> GetSpan<B> for TsEnumMember<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsEnumMember<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10545,14 +10545,14 @@ impl<B> AstNode<B> for TsModuleDeclaration<B> {
 impl<B> GetSpan<B> for TsModuleDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsModuleDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10576,14 +10576,14 @@ impl<B> AstNode<B> for TsModuleBlock<B> {
 impl<B> GetSpan<B> for TsModuleBlock<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsModuleBlock<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10607,14 +10607,14 @@ impl<B> AstNode<B> for TsGlobalDeclaration<B> {
 impl<B> GetSpan<B> for TsGlobalDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsGlobalDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10638,14 +10638,14 @@ impl<B> AstNode<B> for TsParameterProperty<B> {
 impl<B> GetSpan<B> for TsParameterProperty<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsParameterProperty<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10669,14 +10669,14 @@ impl<B> AstNode<B> for TsThisParameter<B> {
 impl<B> GetSpan<B> for TsThisParameter<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsThisParameter<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10700,14 +10700,14 @@ impl<B> AstNode<B> for TsAsExpression<B> {
 impl<B> GetSpan<B> for TsAsExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsAsExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10731,14 +10731,14 @@ impl<B> AstNode<B> for TsSatisfiesExpression<B> {
 impl<B> GetSpan<B> for TsSatisfiesExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsSatisfiesExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10762,14 +10762,14 @@ impl<B> AstNode<B> for TsTypeAssertion<B> {
 impl<B> GetSpan<B> for TsTypeAssertion<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsTypeAssertion<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10793,14 +10793,14 @@ impl<B> AstNode<B> for TsNonNullExpression<B> {
 impl<B> GetSpan<B> for TsNonNullExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsNonNullExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10824,14 +10824,14 @@ impl<B> AstNode<B> for TsInstantiationExpression<B> {
 impl<B> GetSpan<B> for TsInstantiationExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsInstantiationExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10855,14 +10855,14 @@ impl<B> AstNode<B> for TsExportAssignment<B> {
 impl<B> GetSpan<B> for TsExportAssignment<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsExportAssignment<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10886,14 +10886,14 @@ impl<B> AstNode<B> for TsNamespaceExportDeclaration<B> {
 impl<B> GetSpan<B> for TsNamespaceExportDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsNamespaceExportDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10917,14 +10917,14 @@ impl<B> AstNode<B> for TsImportEqualsDeclaration<B> {
 impl<B> GetSpan<B> for TsImportEqualsDeclaration<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsImportEqualsDeclaration<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10948,14 +10948,14 @@ impl<B> AstNode<B> for TsExternalModuleReference<B> {
 impl<B> GetSpan<B> for TsExternalModuleReference<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsExternalModuleReference<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -10979,14 +10979,14 @@ impl<B> AstNode<B> for TsIndexSignatureParameter<B> {
 impl<B> GetSpan<B> for TsIndexSignatureParameter<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for TsIndexSignatureParameter<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11010,14 +11010,14 @@ impl<B> AstNode<B> for JsxElementName<B> {
 impl<B> GetSpan<B> for JsxElementName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxElementName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11058,14 +11058,14 @@ impl<B> AstNode<B> for JsxMemberExpressionObject<B> {
 impl<B> GetSpan<B> for JsxMemberExpressionObject<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxMemberExpressionObject<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11101,14 +11101,14 @@ impl<B> AstNode<B> for JsxAttributeName<B> {
 impl<B> GetSpan<B> for JsxAttributeName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxAttributeName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11144,14 +11144,14 @@ impl<B> AstNode<B> for JsxAttributeItem<B> {
 impl<B> GetSpan<B> for JsxAttributeItem<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxAttributeItem<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11187,14 +11187,14 @@ impl<B> AstNode<B> for JsxAttributeValue<B> {
 impl<B> GetSpan<B> for JsxAttributeValue<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxAttributeValue<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11240,14 +11240,14 @@ impl<B> AstNode<B> for JsxExpression<B> {
 impl<B> GetSpan<B> for JsxExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11283,14 +11283,14 @@ impl<B> AstNode<B> for JsxChild<B> {
 impl<B> GetSpan<B> for JsxChild<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxChild<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11341,14 +11341,14 @@ impl<B> AstNode<B> for JsxElement<B> {
 impl<B> GetSpan<B> for JsxElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11372,14 +11372,14 @@ impl<B> AstNode<B> for JsxOpeningElement<B> {
 impl<B> GetSpan<B> for JsxOpeningElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxOpeningElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11403,14 +11403,14 @@ impl<B> AstNode<B> for JsxClosingElement<B> {
 impl<B> GetSpan<B> for JsxClosingElement<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxClosingElement<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11434,14 +11434,14 @@ impl<B> AstNode<B> for JsxFragment<B> {
 impl<B> GetSpan<B> for JsxFragment<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxFragment<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11465,14 +11465,14 @@ impl<B> AstNode<B> for JsxOpeningFragment<B> {
 impl<B> GetSpan<B> for JsxOpeningFragment<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxOpeningFragment<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11496,14 +11496,14 @@ impl<B> AstNode<B> for JsxClosingFragment<B> {
 impl<B> GetSpan<B> for JsxClosingFragment<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxClosingFragment<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11527,14 +11527,14 @@ impl<B> AstNode<B> for JsxIdentifier<B> {
 impl<B> GetSpan<B> for JsxIdentifier<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxIdentifier<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11558,14 +11558,14 @@ impl<B> AstNode<B> for JsxNamespacedName<B> {
 impl<B> GetSpan<B> for JsxNamespacedName<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxNamespacedName<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11589,14 +11589,14 @@ impl<B> AstNode<B> for JsxMemberExpression<B> {
 impl<B> GetSpan<B> for JsxMemberExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxMemberExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11620,14 +11620,14 @@ impl<B> AstNode<B> for JsxAttribute<B> {
 impl<B> GetSpan<B> for JsxAttribute<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxAttribute<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11651,14 +11651,14 @@ impl<B> AstNode<B> for JsxSpreadAttribute<B> {
 impl<B> GetSpan<B> for JsxSpreadAttribute<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxSpreadAttribute<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11682,14 +11682,14 @@ impl<B> AstNode<B> for JsxExpressionContainer<B> {
 impl<B> GetSpan<B> for JsxExpressionContainer<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxExpressionContainer<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11713,14 +11713,14 @@ impl<B> AstNode<B> for JsxEmptyExpression<B> {
 impl<B> GetSpan<B> for JsxEmptyExpression<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxEmptyExpression<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11744,14 +11744,14 @@ impl<B> AstNode<B> for JsxText<B> {
 impl<B> GetSpan<B> for JsxText<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxText<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11775,14 +11775,14 @@ impl<B> AstNode<B> for JsxSpreadChild<B> {
 impl<B> GetSpan<B> for JsxSpreadChild<B> {
     #[inline]
     fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+        unsafe { ast.span_unchecked(self.0) }
     }
 }
 impl<B> SetSpan<B> for JsxSpreadChild<B> {
     #[inline]
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+            ast.set_span_unchecked(self.0, span);
         }
     }
 }
@@ -11796,7 +11796,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn stmt_data(&self, node: Stmt<B>) -> StmtData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::BlockStatement => StmtData::BlockStatement(BlockStatement(node.0)),
             NodeKind::BreakStatement => StmtData::BreakStatement(BreakStatement(node.0)),
             NodeKind::ContinueStatement => StmtData::ContinueStatement(ContinueStatement(node.0)),
@@ -11848,7 +11848,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn decl_data(&self, node: Decl<B>) -> DeclData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_decl());
         let repr = AstEnumDataRepr {
             kind,
@@ -11858,7 +11858,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn expr_data(&self, node: Expr<B>) -> ExprData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_expr());
         let repr = AstEnumDataRepr {
             kind,
@@ -11868,7 +11868,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn binding_pattern_data(&self, node: BindingPattern<B>) -> BindingPatternData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::BindingIdentifier => {
                 BindingPatternData::BindingIdentifier(BindingIdentifier(node.0))
             }
@@ -11903,7 +11903,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn assignment_target_data(&self, node: AssignmentTarget<B>) -> AssignmentTargetData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => {
                 AssignmentTargetData::SimpleAssignmentTarget(SimpleAssignmentTarget(node.0))
             }
@@ -11936,7 +11936,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: SimpleAssignmentTarget<B>,
     ) -> SimpleAssignmentTargetData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_simple_assignment_target());
         let repr = AstEnumDataRepr {
             kind,
@@ -11950,7 +11950,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn property_key_data(&self, node: PropertyKey<B>) -> PropertyKeyData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::IdentifierName => PropertyKeyData::IdentifierName(IdentifierName(node.0)),
             NodeKind::IdentifierReference => PropertyKeyData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => PropertyKeyData::Expr(Expr(node.0)),
@@ -11997,7 +11997,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn module_export_name_data(&self, node: ModuleExportName<B>) -> ModuleExportNameData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_module_export_name());
         let repr = AstEnumDataRepr {
             kind,
@@ -12007,7 +12007,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn argument_data(&self, node: Argument<B>) -> ArgumentData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => ArgumentData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ArgumentData::Expr(Expr(node.0)),
             NodeKind::Super => ArgumentData::Expr(Expr(node.0)),
@@ -12057,7 +12057,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: ObjectPropertyKind<B>,
     ) -> ObjectPropertyKindData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_object_property_kind());
         let repr = AstEnumDataRepr {
             kind,
@@ -12067,7 +12067,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn for_statement_init_data(&self, node: ForStatementInit<B>) -> ForStatementInitData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::VariableDeclaration => {
                 ForStatementInitData::VariableDeclaration(VariableDeclaration(node.0))
             }
@@ -12116,7 +12116,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn for_statement_left_data(&self, node: ForStatementLeft<B>) -> ForStatementLeftData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::VariableDeclaration => {
                 ForStatementLeftData::VariableDeclaration(VariableDeclaration(node.0))
             }
@@ -12149,7 +12149,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn arrow_function_body_data(&self, node: ArrowFunctionBody<B>) -> ArrowFunctionBodyData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::FunctionBody => ArrowFunctionBodyData::FunctionBody(FunctionBody(node.0)),
             NodeKind::IdentifierReference => ArrowFunctionBodyData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ArrowFunctionBodyData::Expr(Expr(node.0)),
@@ -12199,7 +12199,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: FormalParameterItem<B>,
     ) -> FormalParameterItemData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_formal_parameter_item());
         let repr = AstEnumDataRepr {
             kind,
@@ -12216,7 +12216,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: FormalParameterPattern<B>,
     ) -> FormalParameterPatternData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_formal_parameter_pattern());
         let repr = AstEnumDataRepr {
             kind,
@@ -12230,7 +12230,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn class_element_data(&self, node: ClassElement<B>) -> ClassElementData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_class_element());
         let repr = AstEnumDataRepr {
             kind,
@@ -12243,7 +12243,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: ImportDeclarationSpecifier<B>,
     ) -> ImportDeclarationSpecifierData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_import_declaration_specifier());
         let repr = AstEnumDataRepr {
             kind,
@@ -12260,7 +12260,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: ExportDefaultDeclarationKind<B>,
     ) -> ExportDefaultDeclarationKindData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
             NodeKind::Super => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
@@ -12336,7 +12336,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_type_data(&self, node: TsType<B>) -> TsTypeData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_type());
         let repr = AstEnumDataRepr {
             kind,
@@ -12346,7 +12346,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_type_name_data(&self, node: TsTypeName<B>) -> TsTypeNameData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_type_name());
         let repr = AstEnumDataRepr {
             kind,
@@ -12359,7 +12359,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: TsQualifiedNameLeft<B>,
     ) -> TsQualifiedNameLeftData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_qualified_name_left());
         let repr = AstEnumDataRepr {
             kind,
@@ -12376,7 +12376,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: TsImportTypeQualifier<B>,
     ) -> TsImportTypeQualifierData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_import_type_qualifier());
         let repr = AstEnumDataRepr {
             kind,
@@ -12393,7 +12393,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: TsTypeQueryExprName<B>,
     ) -> TsTypeQueryExprNameData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => {
                 TsTypeQueryExprNameData::TsTypeName(TsTypeName(node.0))
             }
@@ -12407,7 +12407,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_literal_data(&self, node: TsLiteral<B>) -> TsLiteralData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_literal());
         let repr = AstEnumDataRepr {
             kind,
@@ -12417,7 +12417,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_tuple_element_data(&self, node: TsTupleElement<B>) -> TsTupleElementData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::TsAnyKeyword => TsTupleElementData::TsType(TsType(node.0)),
             NodeKind::TsUnknownKeyword => TsTupleElementData::TsType(TsType(node.0)),
             NodeKind::TsNeverKeyword => TsTupleElementData::TsType(TsType(node.0)),
@@ -12464,7 +12464,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_type_element_data(&self, node: TsTypeElement<B>) -> TsTypeElementData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_type_element());
         let repr = AstEnumDataRepr {
             kind,
@@ -12477,7 +12477,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: TsTypePredicateName<B>,
     ) -> TsTypePredicateNameData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_type_predicate_name());
         let repr = AstEnumDataRepr {
             kind,
@@ -12491,7 +12491,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_enum_member_name_data(&self, node: TsEnumMemberName<B>) -> TsEnumMemberNameData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_enum_member_name());
         let repr = AstEnumDataRepr {
             kind,
@@ -12501,7 +12501,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_module_name_data(&self, node: TsModuleName<B>) -> TsModuleNameData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_module_name());
         let repr = AstEnumDataRepr {
             kind,
@@ -12511,7 +12511,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_module_body_data(&self, node: TsModuleBody<B>) -> TsModuleBodyData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_ts_module_body());
         let repr = AstEnumDataRepr {
             kind,
@@ -12521,7 +12521,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn ts_module_reference_data(&self, node: TsModuleReference<B>) -> TsModuleReferenceData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => TsModuleReferenceData::TsTypeName(TsTypeName(node.0)),
             NodeKind::TsQualifiedName => TsModuleReferenceData::TsTypeName(TsTypeName(node.0)),
             NodeKind::TsExternalModuleReference => {
@@ -12532,7 +12532,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn jsx_element_name_data(&self, node: JsxElementName<B>) -> JsxElementNameData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_element_name());
         let repr = AstEnumDataRepr {
             kind,
@@ -12545,7 +12545,7 @@ impl<'a, B> Ast<'a, B> {
         &self,
         node: JsxMemberExpressionObject<B>,
     ) -> JsxMemberExpressionObjectData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_member_expression_object());
         let repr = AstEnumDataRepr {
             kind,
@@ -12559,7 +12559,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn jsx_attribute_name_data(&self, node: JsxAttributeName<B>) -> JsxAttributeNameData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_attribute_name());
         let repr = AstEnumDataRepr {
             kind,
@@ -12569,7 +12569,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn jsx_attribute_item_data(&self, node: JsxAttributeItem<B>) -> JsxAttributeItemData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_attribute_item());
         let repr = AstEnumDataRepr {
             kind,
@@ -12579,7 +12579,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn jsx_attribute_value_data(&self, node: JsxAttributeValue<B>) -> JsxAttributeValueData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_attribute_value());
         let repr = AstEnumDataRepr {
             kind,
@@ -12589,7 +12589,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn jsx_expression_data(&self, node: JsxExpression<B>) -> JsxExpressionData<B> {
-        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+        match unsafe { self.node_kind_unchecked(node.0) } {
             NodeKind::IdentifierReference => JsxExpressionData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => JsxExpressionData::Expr(Expr(node.0)),
             NodeKind::Super => JsxExpressionData::Expr(Expr(node.0)),
@@ -12638,7 +12638,7 @@ impl<'a, B> Ast<'a, B> {
     }
     #[inline]
     pub fn jsx_child_data(&self, node: JsxChild<B>) -> JsxChildData<B> {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+        let kind = unsafe { self.node_kind_unchecked(node.0) };
         debug_assert!(kind.is_jsx_child());
         let repr = AstEnumDataRepr {
             kind,

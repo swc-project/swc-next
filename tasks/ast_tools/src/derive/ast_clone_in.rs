@@ -11,7 +11,7 @@ use crate::{
     util::safe_ident,
 };
 
-use crate::generator::ast_node::concrete_node_kinds;
+use crate::generator::ast_node::{concrete_node_kinds, node_kind_access};
 
 pub fn ast_clone_in(schema: &Schema) -> RawOutput {
     let mut impls = TokenStream::new();
@@ -136,13 +136,14 @@ fn generate_clone_in_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
         });
     }
 
+    let node_kind = node_kind_access(quote!(ast), quote!(self.0));
     let node_id_getter = quote! {
         impl<'a, B> CloneIn<'a, B> for #name<B> {
             type Cloned = #name<B>;
 
             #[inline]
             fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
-                let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
+                let kind = #node_kind;
                 match kind {
                     #arms
                     _ => unsafe { std::hint::unreachable_unchecked() },
