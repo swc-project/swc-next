@@ -387,11 +387,12 @@ impl<'a, B> Ast<'a, B> {
         unsafe { ast_write_list_slot(self.handle, slot.index() as u32, node) };
     }
 
-    pub(super) unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
+    pub(crate) unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
         ExtraDataId::from_raw(unsafe { ast_extra_data_start(self.handle, node.index() as u32) })
     }
 
-    pub(super) unsafe fn read_extra_pair(&self, offset: ExtraDataId) -> (u32, u32) {
+    #[inline]
+    pub(crate) unsafe fn read_extra_pair(&self, offset: ExtraDataId) -> (u32, u32) {
         let start = offset.index() as u32;
         unsafe {
             (
@@ -401,7 +402,9 @@ impl<'a, B> Ast<'a, B> {
         }
     }
 
-    pub(super) unsafe fn write_extra_unit_cold(
+    #[cold]
+    #[inline(never)]
+    pub(crate) unsafe fn write_extra_unit_cold(
         &mut self,
         start: usize,
         field_offset: usize,
@@ -412,7 +415,9 @@ impl<'a, B> Ast<'a, B> {
         }
     }
 
-    pub(super) unsafe fn write_extra_pair_cold(
+    #[cold]
+    #[inline(never)]
+    pub(crate) unsafe fn write_extra_pair_cold(
         &mut self,
         start: usize,
         field_offset: usize,

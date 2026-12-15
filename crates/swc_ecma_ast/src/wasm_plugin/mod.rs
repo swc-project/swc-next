@@ -2,14 +2,10 @@ mod ast;
 mod generated {
     mod ast_builder;
     mod ast_property;
-    pub(super) mod ast_visitor;
 }
 
 pub use ast::{Ast, run as run_wasm_plugin};
 use ast::{encode_span, pack, unpack};
-pub use generated::ast_visitor::{
-    Traverse, TraverseMut, TraverseMutWith, TraverseWith, Visit, VisitMut, VisitMutWith, VisitWith,
-};
 
 /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
 ///

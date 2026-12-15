@@ -6,7 +6,6 @@ mod generated {
     mod ast_builder;
     pub(super) mod ast_payload;
     mod ast_property;
-    pub(super) mod ast_visitor;
 }
 mod string_pool;
 
@@ -18,9 +17,6 @@ use swc_next_allocator::{
     vec::{ArenaIndexVec, ArenaVec, multi_index_vec},
 };
 
-pub use self::generated::ast_visitor::{
-    Traverse, TraverseMut, TraverseMutWith, TraverseWith, Visit, VisitMut, VisitMutWith, VisitWith,
-};
 use self::{
     ast_payload::NodePayload,
     extra_data::{ExtraData, ExtraDataUnit},
@@ -350,13 +346,14 @@ impl<'a, B> Ast<'a, B> {
     }
 
     #[inline(always)]
-    pub(crate) unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
-        unsafe { *self.extra_data.get_unchecked(offset) }
-    }
-
-    #[inline]
     pub(crate) unsafe fn read_list_slot(&self, slot: ExtraDataId) -> u32 {
         unsafe { self.extra_data.get_unchecked(slot).optional_node_id }
+    }
+
+    #[inline(always)]
+    pub(crate) unsafe fn read_extra_pair(&self, offset: ExtraDataId) -> (u32, u32) {
+        let range = unsafe { self.read_extra_data(offset).sub_range };
+        (range.start.raw(), range.end.raw())
     }
 
     #[inline]
@@ -644,29 +641,36 @@ impl<B> Ast<'_, B> {
         &mut self,
         start: usize,
         field_offset: usize,
-        value: ExtraDataUnit,
+        value: u32,
     ) {
         let offset = unsafe { start.unchecked_add(field_offset) };
         debug_assert!(offset < self.extra_data.len());
         unsafe {
             *self
                 .extra_data
-                .get_unchecked_mut(ExtraDataId::from_usize_unchecked(offset)) = value;
+                .get_unchecked_mut(ExtraDataId::from_usize_unchecked(offset)) =
+                ExtraDataUnit { word: value };
         }
     }
 
     #[cold]
     #[inline(never)]
-    pub(crate) unsafe fn write_extra_data_cold(
+    pub(crate) unsafe fn write_extra_pair_cold(
         &mut self,
         start: usize,
         field_offset: usize,
-        value: ExtraData,
+        low: u32,
+        high: u32,
     ) {
         let offset = unsafe { start.unchecked_add(field_offset) };
         debug_assert!(offset + 2 <= self.extra_data.len());
         unsafe {
-            self.write_extra_data(ExtraDataId::from_usize_unchecked(offset), value);
+            self.write_extra_data(
+                ExtraDataId::from_usize_unchecked(offset),
+                ExtraData {
+                    units: [ExtraDataUnit { word: low }, ExtraDataUnit { word: high }],
+                },
+            );
         }
     }
 

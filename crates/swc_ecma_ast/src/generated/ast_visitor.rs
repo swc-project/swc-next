@@ -7834,10 +7834,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Program<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -7857,10 +7855,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Program<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -9057,10 +9053,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -9083,10 +9077,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -9216,10 +9208,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrayPattern
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -9263,10 +9253,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ObjectPatter
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -9510,10 +9498,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9535,10 +9521,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9592,10 +9576,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Stmt(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Stmt(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9632,10 +9614,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchStatem
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -9676,10 +9656,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchCase<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -9720,10 +9698,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9742,10 +9718,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9903,10 +9877,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| CatchClause(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| CatchClause(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9925,10 +9897,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| BlockStatement(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| BlockStatement(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9971,10 +9941,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10185,10 +10153,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10217,10 +10183,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -10242,10 +10206,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10264,10 +10226,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(4usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -10289,10 +10249,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(5usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10363,10 +10321,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10432,10 +10388,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10472,10 +10426,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10497,10 +10449,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(4usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10556,10 +10506,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -10581,10 +10529,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10623,10 +10569,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10677,10 +10621,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FunctionBody
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10700,10 +10642,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FunctionBody
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10817,10 +10757,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10864,10 +10802,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10896,10 +10832,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10921,10 +10855,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10955,10 +10887,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -10987,10 +10917,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11142,10 +11070,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11240,10 +11166,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -11265,10 +11189,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -11322,10 +11244,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -11382,10 +11302,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -11407,10 +11325,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -11502,10 +11418,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportExpres
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11536,10 +11450,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) = <SubRange<ImportDeclarationSpecifier<B>> as VisitMutWith<
@@ -11568,10 +11480,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -11688,10 +11598,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -11714,10 +11622,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| StringLiteral(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| StringLiteral(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11739,10 +11645,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -11822,10 +11726,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -12488,10 +12390,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -12513,10 +12413,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -12555,10 +12453,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -12592,10 +12488,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -12895,10 +12789,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -12917,10 +12809,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsImportTypeQualifier(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsImportTypeQualifier(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -12942,10 +12832,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -12985,10 +12873,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13007,10 +12893,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13094,10 +12978,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -13120,10 +13002,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -13466,10 +13346,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13659,10 +13537,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13681,10 +13557,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13746,10 +13620,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -13771,10 +13643,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13813,10 +13683,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13859,10 +13727,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13901,10 +13767,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13966,10 +13830,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14003,10 +13865,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsIndexSigna
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) = <SubRange<TsIndexSignatureParameter<B>> as VisitMutWith<
@@ -14053,10 +13913,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -14113,10 +13971,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -14138,10 +13994,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -14331,10 +14185,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeLiteral(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeLiteral(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14356,10 +14208,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsModuleBody(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsModuleBody(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14393,10 +14243,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBloc
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -14416,10 +14264,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBloc
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -14473,10 +14319,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsParameterP
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -14970,10 +14814,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -14993,10 +14835,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| JsxClosingElement(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| JsxClosingElement(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -15036,10 +14876,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = ast.read_list_slot(offset);
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -15061,10 +14899,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =
@@ -15121,10 +14957,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let (start, end) = ast.read_extra_pair(offset);
-                    SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-                }
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
             }
         };
         if let Some(field_value) =

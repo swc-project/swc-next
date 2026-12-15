@@ -4,10 +4,7 @@ use quote::{format_ident, quote};
 
 use crate::{
     AST_CRATE_PATH,
-    generator::{
-        ast_builder::enum_builders, ast_property::generate_property_for_enum,
-        ast_visitor::wasm_ast_visitor,
-    },
+    generator::{ast_builder::enum_builders, ast_property::generate_property_for_enum},
     output::{RawOutput, RustOutput, module_output_path, output_path},
     schema::{AstStruct, AstType, Schema},
     util::safe_ident,
@@ -25,14 +22,9 @@ enum Side {
     Guest,
 }
 
-pub(crate) fn wasm_accessors(schema: &Schema) -> [RawOutput; 4] {
+pub(crate) fn wasm_accessors(schema: &Schema) -> [RawOutput; 3] {
     let (builder, property) = guest_accessors(schema);
-    [
-        provider_accessors(schema),
-        builder,
-        property,
-        wasm_ast_visitor(schema),
-    ]
+    [provider_accessors(schema), builder, property]
 }
 
 fn provider_accessors(schema: &Schema) -> RawOutput {

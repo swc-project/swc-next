@@ -6,12 +6,9 @@ use quote::{format_ident, quote};
 
 use crate::{
     AST_CRATE_PATH,
-    output::{RawOutput, RustOutput, module_output_path},
+    output::{RawOutput, RustOutput, output_path},
     schema::{AstType, FieldLocation, Schema, TypeId},
-    util::{
-        extra_data_unit_count, generate_extra_data_to_field, generate_field_to_extra_data,
-        safe_ident,
-    },
+    util::safe_ident,
 };
 
 use super::ast_node::{concrete_node_kinds, node_kind_access};
@@ -33,29 +30,7 @@ fn is_ts_type_root(name: &str) -> bool {
     )
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum VisitorBackend {
-    Native,
-    WasmPlugin,
-}
-
 pub fn ast_visitor(schema: &Schema) -> RawOutput {
-    generate_ast_visitor(
-        schema,
-        VisitorBackend::Native,
-        module_output_path(AST_CRATE_PATH, "native", "ast_visitor"),
-    )
-}
-
-pub(crate) fn wasm_ast_visitor(schema: &Schema) -> RawOutput {
-    generate_ast_visitor(
-        schema,
-        VisitorBackend::WasmPlugin,
-        module_output_path(AST_CRATE_PATH, "wasm_plugin", "ast_visitor"),
-    )
-}
-
-fn generate_ast_visitor(schema: &Schema, backend: VisitorBackend, path: String) -> RawOutput {
     let node_kind = node_kind_access(quote!(visitor.ast()), quote!(self.0));
     let mut visit_functions = TokenStream::new();
     let mut visit_with_impls = TokenStream::new();
@@ -167,52 +142,12 @@ fn generate_ast_visitor(schema: &Schema, backend: VisitorBackend, path: String) 
                         <#field_ty_ident as VisitWith<'a, V, B>>::visit_with(#field_value, visitor);
                     });
                     if let FieldLocation::Extra { index } = ast.layout.fields[field_index] {
-                        let (read_expr, write_back) = match backend {
-                            VisitorBackend::Native => {
-                                let unit_count = extra_data_unit_count(field_ty, schema);
-                                let data = if unit_count == 2 {
-                                    quote!(ast.read_extra_data(offset))
-                                } else {
-                                    quote!(ast.read_extra_unit(offset))
-                                };
-                                let read_expr =
-                                    generate_extra_data_to_field(field_ty, data, schema);
-                                let write_back = if field.attrs.invalidates.is_empty() {
-                                    let val_expr = generate_field_to_extra_data(
-                                        field_ty,
-                                        quote!(field_value),
-                                        schema,
-                                    );
-                                    if unit_count == 2 {
-                                        quote! {
-                                            unsafe {
-                                                visitor.ast().write_extra_data_cold(_extra_start, #index, #val_expr);
-                                            }
-                                        }
-                                    } else {
-                                        quote! {
-                                            unsafe {
-                                                visitor.ast().write_extra_unit_cold(_extra_start, #index, #val_expr);
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    quote! {
-                                        self.#setter_name(visitor.ast(), field_value);
-                                    }
-                                };
-                                (read_expr, write_back)
-                            }
-                            VisitorBackend::WasmPlugin => {
-                                let read_expr = generate_wasm_extra_read(field_ty, schema);
-                                let write_back = if field.attrs.invalidates.is_empty() {
-                                    generate_wasm_extra_write(field_ty, index, schema)
-                                } else {
-                                    quote! {
-                                        self.#setter_name(visitor.ast(), field_value);
-                                    }
-                                };
-                                (read_expr, write_back)
+                        let read_expr = generate_extra_read(field_ty, schema);
+                        let write_back = if field.attrs.invalidates.is_empty() {
+                            generate_extra_write(field_ty, index, schema)
+                        } else {
+                            quote! {
+                                self.#setter_name(visitor.ast(), field_value);
                             }
                         };
                         visit_mut_children.extend(quote! {
@@ -608,21 +543,11 @@ fn generate_ast_visitor(schema: &Schema, backend: VisitorBackend, path: String) 
     let traverse = generate_traverse(schema);
     let traverse_mut = generate_traverse_mut(schema);
 
-    let extra_imports = match backend {
-        VisitorBackend::Native => quote! {
-            use crate::native::{ExtraData, ExtraDataUnit};
-            use swc_next_allocator::Idx;
-        },
-        VisitorBackend::WasmPlugin => quote! {
-            use swc_next_allocator::Idx;
-        },
-    };
-
     let visitors = quote! {
             #![allow(unused, clippy::useless_conversion, clippy::single_match)]
             use crate::*;
             use crate::brand::Brand;
-            #extra_imports
+            use swc_next_allocator::Idx;
             use crate::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
 
             pub trait Visit<'a, B = Brand<'static>> {
@@ -658,7 +583,7 @@ fn generate_ast_visitor(schema: &Schema, backend: VisitorBackend, path: String) 
     };
 
     RustOutput {
-        path,
+        path: output_path(AST_CRATE_PATH, "ast_visitor"),
         tokens: visitors,
     }
     .into()
@@ -1228,41 +1153,38 @@ fn generate_mut_enum_dispatch(node: &crate::schema::AstEnum, schema: &Schema) ->
     }
 }
 
-fn generate_wasm_extra_read(field_ty: &AstType, schema: &Schema) -> TokenStream {
+fn generate_extra_read(field_ty: &AstType, schema: &Schema) -> TokenStream {
     match field_ty {
         AstType::Struct(_) | AstType::Enum(_) => {
             let ty = field_ty.repr_ident(schema);
             quote!(#ty(NodeId::new(ast.read_list_slot(offset))))
         }
-        AstType::SubRange(_) => quote! {{
+        AstType::SubRange(_) => quote! {
             let (start, end) = ast.read_extra_pair(offset);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
-        }},
+        },
         AstType::Option(option) => match &schema.types[option.inner_type_id] {
             AstType::Struct(_) | AstType::Enum(_) => {
                 let ty = schema.types[option.inner_type_id].repr_ident(schema);
-                quote! {{
+                quote! {
                     let raw = ast.read_list_slot(offset);
                     (raw != u32::MAX).then(|| #ty(NodeId::new(raw)))
-                }}
+                }
             }
-            AstType::SubRange(_) => quote! {{
+            AstType::SubRange(_) => quote! {
                 let (start, end) = ast.read_extra_pair(offset);
                 (start != u32::MAX || end != u32::MAX)
                     .then(|| SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end)))
-            }},
-            other => unreachable!(
-                "unexpected visited Wasm extra-data option: {}",
-                other.name()
-            ),
+            },
+            other => unreachable!("unexpected visited extra-data option: {}", other.name()),
         },
         AstType::Primitive(p) => {
-            unreachable!("unexpected visited Wasm extra-data primitive: {}", p.name)
+            unreachable!("unexpected visited extra-data primitive: {}", p.name)
         }
     }
 }
 
-fn generate_wasm_extra_write(field_ty: &AstType, index: usize, schema: &Schema) -> TokenStream {
+fn generate_extra_write(field_ty: &AstType, index: usize, schema: &Schema) -> TokenStream {
     match field_ty {
         AstType::Struct(_) | AstType::Enum(_) => quote! {
             unsafe {
@@ -1298,13 +1220,10 @@ fn generate_wasm_extra_write(field_ty: &AstType, index: usize, schema: &Schema) 
                     visitor.ast().write_extra_pair_cold(_extra_start, #index, start, end);
                 }
             },
-            other => unreachable!(
-                "unexpected visited Wasm extra-data option: {}",
-                other.name()
-            ),
+            other => unreachable!("unexpected visited extra-data option: {}", other.name()),
         },
         AstType::Primitive(p) => {
-            unreachable!("unexpected visited Wasm extra-data primitive: {}", p.name)
+            unreachable!("unexpected visited extra-data primitive: {}", p.name)
         }
     }
 }

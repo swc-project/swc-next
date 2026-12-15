@@ -19,10 +19,7 @@ mod visit;
 cfg_select! {
     all(target_arch = "wasm32", feature = "wasm_plugin") => {
         mod wasm_plugin;
-        pub use wasm_plugin::{
-            Ast, Traverse, TraverseMut, TraverseMutWith, TraverseWith, Visit, VisitMut,
-            VisitMutWith, VisitWith,
-        };
+        pub use wasm_plugin::Ast;
 
         #[doc(hidden)]
         pub mod __private {
@@ -31,14 +28,11 @@ cfg_select! {
     }
     _ => {
         mod native;
+        pub use native::Ast;
         pub use native::ffi;
         #[cfg(feature = "internal_ffi2")]
         #[doc(hidden)]
         pub use native::ffi2;
-        pub use native::{
-            Ast, Traverse, TraverseMut, TraverseMutWith, TraverseWith, Visit, VisitMut,
-            VisitMutWith, VisitWith,
-        };
 
         /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
         ///
@@ -54,7 +48,8 @@ cfg_select! {
 
 mod generated {
     mod ast_clone_in;
-    pub mod ast_node;
+    pub(crate) mod ast_node;
+    pub(crate) mod ast_visitor;
 }
 
 pub use ast::*;
@@ -63,6 +58,7 @@ pub use comment::*;
 pub use derive::*;
 pub use diagnostic::*;
 pub use generated::ast_node::*;
+pub use generated::ast_visitor::*;
 pub use handle::{
     AstNode, AstUtf8, AstWtf8, ExtraDataId, NodeId, ReferenceId, ScopeId, SubRange, SymbolId,
 };
