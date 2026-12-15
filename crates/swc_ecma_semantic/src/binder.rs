@@ -184,7 +184,7 @@ impl SymbolFlags {
         self | other
     }
 
-    pub(crate) fn with(mut self, flag: Self, value: bool) -> Self {
+    fn with(mut self, flag: Self, value: bool) -> Self {
         self.set(flag, value);
         self
     }
@@ -662,7 +662,7 @@ bitflags::bitflags! {
     /// import does not claim every space merely because it can be referenced
     /// in every space.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub(crate) struct TsDeclarationSpaces: u8 {
+    struct TsDeclarationSpaces: u8 {
         const VALUE = 1 << 0;
         const TYPE = 1 << 1;
         const NAMESPACE = 1 << 2;
@@ -864,15 +864,65 @@ enum DeclarationDestination {
 pub(crate) struct PreparedDeclaration {
     declaration: PendingDeclaration,
     destination: DeclarationDestination,
+    // Keep the body-local and canonical member candidates separate. They can
+    // legally occupy disjoint TypeScript declaration spaces under one name.
     local: Option<SymbolId>,
     shared: Option<SymbolId>,
     // The symbol that receives this declaration after conflict checking.
     existing: Option<SymbolId>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct DeclarationConflictCandidate {
+    pub(crate) symbol: SymbolId,
+    kind: DeclarationConflictKind,
+}
+
+#[derive(Clone, Copy)]
+enum DeclarationConflictKind {
+    Symbol,
+    // A private lexical declaration in a namespace body only conflicts with
+    // the canonical member contributions declared in that same body.
+    Scope(ScopeId),
+}
+
 impl PreparedDeclaration {
+    pub(crate) fn name(self) -> AstWtf8 {
+        self.declaration.name
+    }
+
+    pub(crate) fn node(self) -> NodeId {
+        self.declaration.node
+    }
+
+    pub(crate) fn target(self) -> ScopeId {
+        self.declaration.binding.scope
+    }
+
     pub(crate) fn flags(self) -> SymbolFlags {
         self.declaration.binding.flags
+    }
+
+    pub(crate) fn excludes(self) -> SymbolFlags {
+        self.declaration.binding.excludes
+    }
+
+    pub(crate) fn conflict_candidates(self) -> impl Iterator<Item = DeclarationConflictCandidate> {
+        let local = self.local.map(|symbol| DeclarationConflictCandidate {
+            symbol,
+            kind: DeclarationConflictKind::Symbol,
+        });
+        let distinct_shared = self.shared.filter(|&shared| Some(shared) != self.local);
+        let shared_scope = matches!(self.destination, DeclarationDestination::Scope)
+            .then_some(self.declaration.binding.scope);
+        let shared = distinct_shared.map(|symbol| DeclarationConflictCandidate {
+            symbol,
+            kind: shared_scope.map_or(
+                DeclarationConflictKind::Symbol,
+                DeclarationConflictKind::Scope,
+            ),
+        });
+        local.into_iter().chain(shared)
     }
 }
 
@@ -1741,6 +1791,45 @@ impl<'a> SymbolTracker<'a> {
         });
         self.node_semantic[node] = NodeSemanticId::from_symbol(id);
         declaration_id
+    }
+
+    #[inline]
+    pub fn declare_js_binding_identifier(
+        &mut self,
+        tree: &Ast<'a>,
+        identifier: BindingIdentifier,
+        scope: &ScopeTree<'a>,
+        current_scope: ScopeId,
+    ) {
+        debug_assert!(!tree.is_ts());
+        debug_assert_eq!(self.scope_maps.len(), scope.list.len());
+        if self.pending.flags.is_empty() {
+            return;
+        }
+        let node = identifier.node_id();
+        let name = identifier.name(tree);
+        let declaration_id = self.declare_scope_binding(tree, name.into(), node);
+        if self.pending.flags.is_hoisting_var() && current_scope != self.pending.scope {
+            self.record_hoisting_var(tree, name, declaration_id, scope, current_scope);
+        }
+    }
+
+    pub(crate) fn declare_prepared_binding_identifier(
+        &mut self,
+        tree: &Ast<'a>,
+        identifier: BindingIdentifier,
+        scope: &ScopeTree<'a>,
+        current_scope: ScopeId,
+        prepared: PreparedDeclaration,
+    ) {
+        let Some((node, name)) = self.binding_identifier_declaration(tree, identifier, scope)
+        else {
+            return;
+        };
+        debug_assert_eq!(prepared.node(), node);
+        debug_assert_eq!(prepared.name(), name.into());
+        let declaration_id = self.declare_prepared(tree, prepared);
+        self.finish_binding_identifier(tree, name, declaration_id, scope, current_scope);
     }
 
     pub(crate) fn prepare_ts_enum_member(
@@ -2670,6 +2759,63 @@ impl<'a> SymbolTracker<'a> {
         self.symbols[id]
     }
 
+    #[inline]
+    pub(crate) fn conflict_candidate_info(
+        &self,
+        candidate: DeclarationConflictCandidate,
+    ) -> (SymbolFlags, NodeId) {
+        match candidate.kind {
+            DeclarationConflictKind::Symbol => {
+                let symbol = self.symbols[candidate.symbol];
+                let declaration = self.declarations[symbol.declaration];
+                return (symbol.flags, declaration.node);
+            }
+            DeclarationConflictKind::Scope(_) => {}
+        }
+        let mut declarations = self.conflict_candidate_declarations(candidate);
+        let first = declarations
+            .next()
+            .expect("a scoped conflict candidate has a declaration in that scope");
+        let flags = declarations.fold(first.flags, |flags, declaration| {
+            merge_symbol_flags(flags, declaration.flags)
+        });
+        (flags, first.node)
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn has_non_ambient_class_declaration(
+        &self,
+        candidate: DeclarationConflictCandidate,
+    ) -> bool {
+        self.conflict_candidate_declarations(candidate)
+            .any(|declaration| {
+                declaration.flags.contains(SymbolFlags::CLASS)
+                    && !declaration.flags.contains(SymbolFlags::AMBIENT)
+            })
+    }
+
+    fn conflict_candidate_declarations(
+        &self,
+        candidate: DeclarationConflictCandidate,
+    ) -> impl Iterator<Item = Declaration> + '_ {
+        let symbol = self.symbols[candidate.symbol];
+        let first = std::iter::once(symbol.declaration);
+        let rest = self
+            .redeclarations
+            .get(&candidate.symbol)
+            .into_iter()
+            .flatten()
+            .copied();
+        first
+            .chain(rest)
+            .map(|declaration| self.declarations[declaration])
+            .filter(move |declaration| match candidate.kind {
+                DeclarationConflictKind::Scope(scope) => declaration.scope == scope,
+                _ => true,
+            })
+    }
+
     pub fn symbol_of_node(&self, node: NodeId) -> Option<SymbolId> {
         self.node_semantic[node].symbol()
     }
@@ -2688,6 +2834,13 @@ impl<'a> SymbolTracker<'a> {
         let slot = &mut self.node_semantic[node];
         debug_assert!(slot.is_none() || slot.scope().is_some());
         *slot = NodeSemanticId::from_scope(id);
+    }
+
+    /// The `binding_identifier` node of the earliest declaration of `id`.
+    /// Later declarations merged into the symbol do not change it.
+    pub fn first_decl_of(&self, id: SymbolId) -> NodeId {
+        let declaration_id = self.symbols[id].declaration;
+        self.declarations[declaration_id].node
     }
 
     /// The binding of `name` declared directly in `scope`, excluding
@@ -2710,6 +2863,67 @@ impl<'a> SymbolTracker<'a> {
             })
     }
 
+    /// Checks whether an existing symbol has an overlapping declaration in
+    /// the same binding scope whose exported/local visibility differs from
+    /// the incoming declaration.
+    /// TypeScript permits that difference across merged namespace bodies and
+    /// across disjoint declaration spaces, but not within one body and space.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn has_same_scope_export_visibility_conflict(
+        &self,
+        prepared: PreparedDeclaration,
+        symbol: SymbolId,
+    ) -> bool {
+        // Default exports are checked by TypeScript's separate TS2652 rule.
+        // This path implements only the named-export/local TS2395 invariant.
+        let flags = prepared.flags();
+        let target = prepared.target();
+        if flags.contains(SymbolFlags::IS_DEFAULT) {
+            return false;
+        }
+        let incoming_exported = flags.contains(SymbolFlags::EXPORTED);
+        let incoming_spaces = ts_declaration_spaces(flags);
+        if incoming_spaces.is_empty() {
+            return false;
+        }
+        let first = self.symbols[symbol].declaration;
+        if self.declaration_has_export_visibility_conflict(
+            first,
+            target,
+            incoming_exported,
+            incoming_spaces,
+        ) {
+            return true;
+        }
+        self.redeclarations
+            .get(&symbol)
+            .is_some_and(|declarations| {
+                declarations.iter().copied().any(|declaration| {
+                    self.declaration_has_export_visibility_conflict(
+                        declaration,
+                        target,
+                        incoming_exported,
+                        incoming_spaces,
+                    )
+                })
+            })
+    }
+
+    fn declaration_has_export_visibility_conflict(
+        &self,
+        declaration: DeclarationId,
+        scope: ScopeId,
+        incoming_exported: bool,
+        incoming_spaces: TsDeclarationSpaces,
+    ) -> bool {
+        let declaration = self.declarations[declaration];
+        declaration.scope == scope
+            && !declaration.flags.contains(SymbolFlags::IS_DEFAULT)
+            && declaration.flags.contains(SymbolFlags::EXPORTED) != incoming_exported
+            && ts_declaration_spaces(declaration.flags).intersects(incoming_spaces)
+    }
+
     /// The binding of `name` at `scope`, including a hoisting `var` passing
     /// through on its way to its hoist target.
     pub fn binding(&self, scope: ScopeId, name: &[u8]) -> Option<SymbolId> {
@@ -2726,6 +2940,27 @@ impl<'a> SymbolTracker<'a> {
         self.hoisting_variables
             .get(&scope)
             .and_then(|map| map.get(name).copied())
+    }
+
+    pub(crate) fn hoisting_conflict(
+        &self,
+        prepared: PreparedDeclaration,
+        name: &[u8],
+    ) -> Option<Declaration> {
+        // Passing vars are conflict-only declarations, never binding candidates.
+        // Only declarations that exclude var need the scope's hoisting map.
+        if !prepared
+            .excludes()
+            .contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+        {
+            return None;
+        }
+        let scope = match prepared.destination {
+            DeclarationDestination::TsMember { body_scope, .. } => body_scope?,
+            _ => prepared.target(),
+        };
+        let declaration = self.hoisting_declaration(scope, name)?;
+        Some(self.declarations[declaration])
     }
 
     /// Finalizes the tracker into a complete [`Semantic`]. Builds the
@@ -2871,55 +3106,6 @@ impl<'a> SymbolTracker<'a> {
             ts_scope_containers: self.ts_scope_containers,
             ts_containers: self.ts_containers,
             ts_import_alias_spaces,
-        }
-    }
-
-    /// Finalizes only the scope, symbol, and declaration tables needed by
-    /// syntax checking, skipping reference resolution and use-index construction.
-    pub fn finalize_for_syntax_checks(mut self, mut scopes: ScopeTree<'a>) -> Semantic<'a> {
-        debug_assert_eq!(self.export_state, ExportState::None);
-        debug_assert!(self.ts_container_stack.is_empty());
-        debug_assert!(self.ts_enum_owner_stack.is_empty());
-        if self.scope_maps.len() < scopes.list.len() {
-            self.sync_scope_maps(scopes.list.len());
-        }
-        for &scope in self.ts_scope_containers.keys() {
-            scopes.list[scope]
-                .flags
-                .insert(ScopeFlags::HAS_TS_CONTAINERS);
-        }
-        if !self.ts_namespace_export_aliases.is_empty() {
-            self.resolve_ts_namespace_export_aliases();
-        }
-        let symbol_count = self.symbols.len();
-        let mut redeclared = ArenaVec::new_in(self.allocator);
-        if !self.redeclarations.is_empty() {
-            redeclared.resize(symbol_count.div_ceil(64), 0u64);
-            for &symbol in self.redeclarations.keys() {
-                let index = symbol.index();
-                redeclared[index >> 6] |= 1u64 << (index & 63);
-            }
-        }
-        Semantic {
-            scopes,
-            symbols: self.symbols,
-            symbol_links: self.symbol_links,
-            references: self.references,
-            jsx_usages: self.jsx_usages,
-            declarations: self.declarations,
-            redeclarations: self.redeclarations,
-            redeclared,
-            use_ids: ArenaVec::new_in(self.allocator),
-            use_ranges: ArenaIndexVec::new_in(self.allocator),
-            scope_maps: self.scope_maps,
-            internal_names: self.internal_names,
-            hoisting_variables: self.hoisting_variables,
-            node_semantic: self.node_semantic,
-            ts_namespace_members: self.ts_namespace_members,
-            ts_enum_members: self.ts_enum_members,
-            ts_scope_containers: self.ts_scope_containers,
-            ts_containers: self.ts_containers,
-            ts_import_alias_spaces: ArenaHashMap::new_in(self.allocator),
         }
     }
 
@@ -3941,7 +4127,7 @@ fn symbol_flags_clear_const_enum_only(flags: SymbolFlags) -> bool {
             && !flags.contains(SymbolFlags::CONST_ENUM_ONLY_MODULE)
 }
 
-pub(crate) fn merge_symbol_flags(existing: SymbolFlags, incoming: SymbolFlags) -> SymbolFlags {
+fn merge_symbol_flags(existing: SymbolFlags, incoming: SymbolFlags) -> SymbolFlags {
     let mut merged = existing.merge(incoming);
     if merged.contains(SymbolFlags::CONST_ENUM_ONLY_MODULE)
         && (symbol_flags_clear_const_enum_only(existing)
@@ -3958,7 +4144,7 @@ pub(crate) fn merge_symbol_flags(existing: SymbolFlags, incoming: SymbolFlags) -
     merged
 }
 
-pub(crate) fn ts_declaration_spaces(flags: SymbolFlags) -> TsDeclarationSpaces {
+fn ts_declaration_spaces(flags: SymbolFlags) -> TsDeclarationSpaces {
     if flags.intersects(SymbolFlags::ANY_IMPORT) {
         // TypeScript derives import-clause and namespace-import spaces from
         // the resolved target. This single-file binder intentionally does not

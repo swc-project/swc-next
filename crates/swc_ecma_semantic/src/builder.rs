@@ -42,7 +42,7 @@ use swc_next_ecma_ast::{
 
 use crate::{
     ReferenceFlags, ReferenceSpace, Semantic, SymbolFlags, SyntaxChecks,
-    binder::{Excludes, ExportState, SymbolTracker},
+    binder::{Excludes, ExportState, PreparedDeclaration, SymbolTracker},
     ecmascript,
     scope::{Scope, ScopeFlags, ScopeKind, ScopeTree},
 };
@@ -115,26 +115,13 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
 
     pub fn build(mut self) -> (Semantic<'a>, Vec<Diagnostic>) {
         self.finish();
-        let check_redecl = self.check_syntax.redeclarations();
-        let ast = self.ast;
-        let mut diagnostics = self.diagnostics;
-        let semantic = self.symbols.finalize(ast, self.scope);
-        if check_redecl {
-            declarations::check_redeclarations(ast, &semantic, &mut diagnostics);
-        }
-        (semantic, diagnostics)
+        let semantic = self.symbols.finalize(self.ast, self.scope);
+        (semantic, self.diagnostics)
     }
 
     pub fn into_diagnostics(mut self) -> Vec<Diagnostic> {
         self.finish();
-        let check_redecl = self.check_syntax.redeclarations();
-        let ast = self.ast;
-        let mut diagnostics = self.diagnostics;
-        if check_redecl {
-            let semantic = self.symbols.finalize_for_syntax_checks(self.scope);
-            declarations::check_redeclarations(ast, &semantic, &mut diagnostics);
-        }
-        diagnostics
+        self.diagnostics
     }
 
     fn finish(&mut self) {
@@ -243,13 +230,15 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     }
 
     /// Kept out-of-line so syntax checks do not bloat hot binding code.
-    #[cold]
     #[inline(never)]
-    fn check_binding_identifier_cold(&mut self, node: BindingIdentifier) {
+    fn check_binding_identifier_cold(
+        &mut self,
+        node: BindingIdentifier,
+    ) -> Option<PreparedDeclaration> {
         self.enter_node(node.node_id());
         let tree = self.ast;
         let name = tree.get_utf8(node.name(tree)).as_bytes();
-        js::check_binding_identifier(self, node, name);
+        let prepared = js::check_binding_identifier(self, node, name);
         if tree.is_ts() && name == b"await" {
             ts::check_contextual_await(
                 self,
@@ -259,6 +248,57 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         }
         let current = self.path.pop();
         debug_assert_eq!(current, Some(node.node_id()));
+        prepared
+    }
+
+    #[cold]
+    fn report_redeclaration(
+        &mut self,
+        tree: &Ast<'a>,
+        name: &[u8],
+        node: NodeId,
+        existing_node: NodeId,
+        existing_flags: SymbolFlags,
+    ) {
+        let name = String::from_utf8_lossy(name);
+        let current_span = tree.span(node);
+        let existing_span = tree.span(existing_node);
+        let kind = existing_flags.diagnostic_kind();
+        let article = if matches!(kind.as_bytes()[0], b'a' | b'e' | b'i' | b'o' | b'u') {
+            "an"
+        } else {
+            "a"
+        };
+        let name = name.as_ref();
+        let message = ["Identifier '", name, "' has already been declared"].concat();
+        let first = [
+            "'",
+            name,
+            "' was first declared as ",
+            article,
+            " ",
+            kind,
+            " here",
+        ]
+        .concat();
+        let help = [
+            "Consider removing or renaming this declaration of '",
+            name,
+            "'",
+        ]
+        .concat();
+        self.report(
+            current_span,
+            message,
+            ReportOptions {
+                help: Some(Cow::Owned(help)),
+                labels: vec![
+                    self.label(existing_span, first),
+                    self.label(current_span, "cannot be redeclared here"),
+                ],
+                ..ReportOptions::default()
+            },
+        );
     }
 
     #[cold]
@@ -1363,9 +1403,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
         if self.has_checks {
             self.path.push(node.node_id());
         }
-        if self.is_ts || self.has_checks {
-            self.reference_flags = self.default_reference_flags;
-        }
+        self.reference_flags = self.default_reference_flags;
     }
 
     #[inline(always)]
@@ -1640,13 +1678,35 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
 
     #[inline]
     fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
-        if self.check_syntax.binding_identifiers() {
-            self.check_binding_identifier_cold(node);
+        let prepared = if self.check_syntax.binding_identifiers() {
+            self.check_binding_identifier_cold(node)
         } else {
             self.take_reference_flags();
+            None
+        };
+        if let Some(prepared) = prepared {
+            self.symbols.declare_prepared_binding_identifier(
+                self.ast,
+                node,
+                &self.scope,
+                self.current_scope,
+                prepared,
+            );
+        } else if !self.is_ts {
+            self.symbols.declare_js_binding_identifier(
+                self.ast,
+                node,
+                &self.scope,
+                self.current_scope,
+            );
+        } else {
+            self.symbols.declare_binding_identifier(
+                self.ast,
+                node,
+                &self.scope,
+                self.current_scope,
+            );
         }
-        self.symbols
-            .declare_binding_identifier(self.ast, node, &self.scope, self.current_scope);
     }
 
     #[inline]
@@ -2071,14 +2131,13 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
                         decl_flags.insert(SymbolFlags::IS_DEFAULT);
                     }
                 }
-                let excludes = Excludes::FUNCTION
-                    .with(SymbolFlags::CLASS, true)
-                    .with(SymbolFlags::FUNCTION_SCOPED_VAR, !hoist_scope)
-                    .with(
-                        SymbolFlags::FUNCTION_IMPLEMENTATION,
-                        !hoist_scope && !annex_b_block_function,
-                    )
-                    .with(SymbolFlags::NON_ANNEX_B_FUNCTION, annex_b_block_function);
+                let mut excludes = Excludes::FUNCTION | SymbolFlags::CLASS;
+                excludes.set(SymbolFlags::FUNCTION_SCOPED_VAR, !hoist_scope);
+                excludes.set(
+                    SymbolFlags::FUNCTION_IMPLEMENTATION,
+                    !hoist_scope && !annex_b_block_function,
+                );
+                excludes.set(SymbolFlags::NON_ANNEX_B_FUNCTION, annex_b_block_function);
                 self.symbols.declare_js_simple_binding(
                     tree,
                     ident,
@@ -2560,6 +2619,9 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
             )
         };
         if let Some(prepared) = prepared {
+            if self.check_syntax.redeclarations() {
+                declarations::check_prepared_redeclaration(self, prepared);
+            }
             let tree = self.ast;
             self.symbols.declare_prepared_ts_enum_member(tree, prepared);
         }
@@ -2581,7 +2643,12 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
         self.in_ts_module_name = was_in_ts_module_name;
         node.attributes(self.ast).visit_with(self);
         let tree = self.ast;
-        let _declarations = self.symbols.enter_ts_module_body(tree, node);
+        let declarations = self.symbols.enter_ts_module_body(tree, node);
+        if self.check_syntax.redeclarations() {
+            for prepared in declarations {
+                declarations::check_prepared_redeclaration(self, prepared);
+            }
+        }
         node.body(self.ast).visit_with(self);
         self.symbols.exit_ts_module_body();
         self.symbols.restore_context(saved_ctx);
@@ -3259,58 +3326,4 @@ impl Default for ReportOptions {
             labels: Vec::new(),
         }
     }
-}
-
-#[cold]
-pub(super) fn push_redeclaration(
-    diagnostics: &mut Vec<Diagnostic>,
-    tree: &Ast<'_>,
-    name: &[u8],
-    node: NodeId,
-    existing_node: NodeId,
-    existing_flags: SymbolFlags,
-) {
-    let name = String::from_utf8_lossy(name);
-    let current_span = tree.span(node);
-    let existing_span = tree.span(existing_node);
-    let kind = existing_flags.diagnostic_kind();
-    let article = if matches!(kind.as_bytes()[0], b'a' | b'e' | b'i' | b'o' | b'u') {
-        "an"
-    } else {
-        "a"
-    };
-    let name = name.as_ref();
-    let message = ["Identifier '", name, "' has already been declared"].concat();
-    let first = [
-        "'",
-        name,
-        "' was first declared as ",
-        article,
-        " ",
-        kind,
-        " here",
-    ]
-    .concat();
-    let help = [
-        "Consider removing or renaming this declaration of '",
-        name,
-        "'",
-    ]
-    .concat();
-    diagnostics.push(Diagnostic {
-        severity: Severity::Error,
-        message: Cow::Owned(message),
-        span: current_span,
-        help: Some(Cow::Owned(help)),
-        labels: vec![
-            Label {
-                span: existing_span,
-                message: Cow::Owned(first),
-            },
-            Label {
-                span: current_span,
-                message: Cow::Borrowed("cannot be redeclared here"),
-            },
-        ],
-    });
 }

@@ -113,11 +113,11 @@ pub(super) fn check_binding_identifier<'traverse>(
     builder: &mut SemanticBuilder<'traverse, '_>,
     identifier: BindingIdentifier,
     name: &'traverse [u8],
-) {
+) -> Option<PreparedDeclaration> {
     let node_id = identifier.node_id();
     let flags = builder.symbols.pending.flags;
     if flags.is_empty() {
-        return;
+        return None;
     }
     let strict_binding =
         !builder.in_type_position() && builder.is_strict() && !flags.contains(SymbolFlags::AMBIENT);
@@ -142,9 +142,21 @@ pub(super) fn check_binding_identifier<'traverse>(
             ReportOptions::default(),
         );
     }
+    let prepared = if builder.check_syntax.redeclarations() {
+        let prepared = builder.symbols.prepare_declaration(
+            builder.ast,
+            identifier.name(builder.ast).into(),
+            node_id,
+        );
+        builder.check_redeclaration(node_id, name, prepared);
+        Some(prepared)
+    } else {
+        None
+    };
     if builder.symbols.export_state.is_named() {
         builder.record_exported_name(name, node_id);
     }
+    prepared
 }
 
 pub(super) fn check_label_identifier(

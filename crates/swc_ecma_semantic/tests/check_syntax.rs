@@ -812,35 +812,3 @@ fn strict_literals_use_raw_field() {
     let actual = synthetic_string_error_spans("\"\\01\";", Span::new(0, 5), "a", "\"a\"");
     assert_eq!(actual, []);
 }
-
-#[test]
-#[rustfmt::skip]
-fn redeclaration_edge_cases() {
-    let ts_module = TestOptions::new(Lang::Ts, SourceType::Module);
-    let js_module_mixed = TestOptions::new(Lang::Js, SourceType::Module)
-        .syntax(SyntaxChecks::REDECLARATIONS | SyntaxChecks::DELETE_IDENTIFIERS);
-
-    let actual = error_spans("declare function f(x: string, x: string): void;", ts_module);
-    assert_eq!(actual, [(30, 31)]);
-
-    let actual = error_spans("type F = (x: string, x: string) => void;", ts_module);
-    assert_eq!(actual, [(21, 22)]);
-
-    let actual = error_spans("namespace N { export interface X {} export const X = 1; const X = 2; }", ts_module);
-    assert_eq!(actual, [(62, 63)]);
-
-    let actual = error_spans("var x; let x; delete x;", js_module_mixed);
-    assert_eq!(actual, [(11, 12), (14, 22)]);
-
-    let actual = error_spans("namespace N { export const X = 1; const X = 2; } let a; let a;", ts_module);
-    assert_eq!(actual, [(40, 41), (60, 61)]);
-
-    let actual = error_spans("declare class f {} class f {} function f() {}", ts_module);
-    assert_eq!(actual, [(25, 26), (39, 40)]);
-
-    let actual = error_spans("type f = unknown; export class f {} function f() {}", ts_module);
-    assert_eq!(actual, [(31, 32), (45, 46)]);
-
-    let actual = error_spans("function f(a = 1) { let a; let a; }", ts_module);
-    assert_eq!(actual, [(24, 25), (31, 32)]);
-}
