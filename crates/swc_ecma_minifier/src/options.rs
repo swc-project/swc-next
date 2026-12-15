@@ -46,8 +46,9 @@ pub struct MangleOptions {
     /// Empty by default.
     pub reserved: Vec<String>,
     /// Mangle top-level bindings too (exported names are always kept).
-    /// Enable only when no external code accesses top-level bindings.
-    /// Disabled by default.
+    /// Always enabled for a module, whose top-level bindings other code
+    /// cannot see. For a script, enable only when no external code accesses
+    /// top-level bindings. Disabled by default.
     pub top_level: bool,
 }
 
@@ -236,7 +237,9 @@ pub struct CompressOptions {
     /// `typeof a != "undefined"` to `"u" > typeof a`. Enabled by default.
     pub typeofs: bool,
     /// Optimize top-level bindings (remove unused declarations, inline
-    /// constants). Exported bindings are always kept. Disabled by default.
+    /// constants). Exported bindings are always kept. Always enabled for a
+    /// module, whose top-level bindings other code cannot see. Disabled by
+    /// default.
     pub top_level: bool,
     /// Remove unused local declarations, unused function/class expression
     /// names, unused `catch` bindings (ES2019), and write-only `var`s,

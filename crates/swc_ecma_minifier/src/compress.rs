@@ -5068,9 +5068,17 @@ mod tests {
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
 
+    /// Parser options for a script, whose top-level bindings other code can
+    /// see, so that test functions are kept.
+    fn script_options() -> Options {
+        Options {
+            source_type: swc_next_ecma_ast::SourceType::Script,
+            ..Options::default()
+        }
+    }
+
     pub(super) fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> Ast<'a> {
-        let result =
-            Parser::init(allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let result = Parser::init(allocator, source, script_options(), NoTokenParserConfig).parse();
         assert!(result.diagnostics.is_empty());
         unsafe { result.ast.into_ast() }
     }
@@ -5113,7 +5121,7 @@ mod tests {
         let allocator = Allocator::new();
         let options = Options {
             preserve_parens: true,
-            ..Options::default()
+            ..script_options()
         };
         let result = Parser::init(&allocator, "typeof (x);", options, NoTokenParserConfig).parse();
         let mut ast = result.ast;
@@ -5127,7 +5135,7 @@ mod tests {
     }
 
     pub(super) fn minify_with_comments(source: &str) -> String {
-        minify_parsed_with_comments(source, Options::default())
+        minify_parsed_with_comments(source, script_options())
     }
 
     fn minify_parsed_with_comments(source: &str, options: Options) -> String {
@@ -5147,7 +5155,7 @@ mod tests {
     fn parenthesized_eval() {
         let options = Options {
             preserve_parens: true,
-            ..Options::default()
+            ..script_options()
         };
         let output =
             minify_parsed_with_comments("function f(local){return ((eval))('local')}", options);
@@ -5158,7 +5166,7 @@ mod tests {
         let allocator = Allocator::new();
         let parser = Options {
             preserve_parens: true,
-            ..Options::default()
+            ..script_options()
         };
         let result = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
         assert!(result.diagnostics.is_empty());
@@ -5272,7 +5280,7 @@ mod tests {
 
         let options = Options {
             preserve_parens: false,
-            ..Options::default()
+            ..script_options()
         };
         let output =
             minify_parsed_with_comments("function f(C){(/*#__PURE__*/new C()).m()}", options);
@@ -5281,7 +5289,7 @@ mod tests {
 
         let options = Options {
             preserve_parens: false,
-            ..Options::default()
+            ..script_options()
         };
         let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
         let output = minify_parsed_with_comments(&output, options);
@@ -5415,7 +5423,7 @@ mod tests {
     fn drop_console_spans(source: &str) -> String {
         let allocator = Allocator::new();
         let result =
-            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+            Parser::init(&allocator, source, script_options(), NoTokenParserConfig).parse();
         let mut ast = result.ast;
         // SAFETY: The handles below come from this AST.
         let tree: &mut Ast<'_> = unsafe { ast.ast_mut() };
@@ -5460,7 +5468,7 @@ mod tests {
     fn minify_spanless(source: &str) -> String {
         let allocator = Allocator::new();
         let result =
-            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+            Parser::init(&allocator, source, script_options(), NoTokenParserConfig).parse();
         let mut ast = result.ast;
         // SAFETY: The handles below come from this AST, and a span can be set
         // through a handle of any kind.
@@ -5491,7 +5499,7 @@ mod tests {
     fn minify_edited(source: &str, edit: impl FnOnce(&mut Ast<'_>)) -> String {
         let allocator = Allocator::new();
         let result =
-            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+            Parser::init(&allocator, source, script_options(), NoTokenParserConfig).parse();
         let mut ast = result.ast;
         // SAFETY: The edit uses only handles from this AST.
         edit(unsafe { ast.ast_mut() });
@@ -5681,7 +5689,7 @@ mod tests {
     }
 
     pub(super) fn minify_compress_with(source: &str, compress: CompressOptions) -> String {
-        minify_compress_source(source, swc_next_ecma_ast::SourceType::Module, compress)
+        minify_compress_source(source, swc_next_ecma_ast::SourceType::Script, compress)
     }
 
     pub(super) fn minify_compress(source: &str) -> String {
@@ -5695,14 +5703,14 @@ mod tests {
     pub(super) fn minify_with_compress(source: &str, compress: CompressOptions) -> String {
         let output = minify_compress_once(
             source,
-            swc_next_ecma_ast::SourceType::Module,
+            swc_next_ecma_ast::SourceType::Script,
             compress.clone(),
             true,
         );
         assert_eq!(
             minify_compress_once(
                 &output,
-                swc_next_ecma_ast::SourceType::Module,
+                swc_next_ecma_ast::SourceType::Script,
                 compress,
                 true
             ),
@@ -5712,7 +5720,7 @@ mod tests {
     }
 
     pub(super) fn minify_once(source: &str, options: &MinifierOptions) -> String {
-        minify_once_with_source_type(source, swc_next_ecma_ast::SourceType::Module, options)
+        minify_once_with_source_type(source, swc_next_ecma_ast::SourceType::Script, options)
     }
 
     fn minify_once_with_source_type(
@@ -5753,6 +5761,17 @@ mod tests {
         output
     }
 
+    /// Like `minify_script_stable`, for a strict script. The output leaves
+    /// out the `"use strict"` directive.
+    pub(super) fn minify_strict_stable(source: &str, options: &MinifierOptions) -> String {
+        const DIRECTIVE: &str = "\"use strict\";";
+        let output = minify_script_stable(&format!("{DIRECTIVE}{source}"), options);
+        output
+            .strip_prefix(DIRECTIVE)
+            .unwrap_or_else(|| panic!("the directive is kept: {output}"))
+            .to_owned()
+    }
+
     pub(super) fn minify_stable(source: &str, options: &MinifierOptions) -> String {
         let output = minify_once(source, options);
         let repeat = MinifierOptions {
@@ -5766,7 +5785,7 @@ mod tests {
     /// Minifies `source` with `compress` (no mangling) and asserts single-pass
     /// stability.
     pub(super) fn minify_compress_stable(source: &str, compress: CompressOptions) -> String {
-        minify_compress_source(source, swc_next_ecma_ast::SourceType::Module, compress)
+        minify_compress_source(source, swc_next_ecma_ast::SourceType::Script, compress)
     }
 
     pub(super) fn no_mangle() -> MinifierOptions {

@@ -241,7 +241,8 @@ pub struct JsCompressConfig {
     /// Shorten `typeof` comparisons with `"undefined"`.
     pub typeofs: Option<bool>,
     /// Remove unused top-level declarations and inline top-level constants.
-    /// Exported bindings are kept. Defaults to false.
+    /// Exported bindings are kept. Always on for a module, which is how the
+    /// source is parsed. Defaults to false.
     pub top_level: Option<bool>,
     /// Remove unused local declarations, unused function/class expression
     /// names, unused `catch` bindings (ES2019), and write-only `var`s,
@@ -333,8 +334,8 @@ pub struct JsMangleConfig {
     pub props: Option<BoolOr<JsManglePropsConfig>>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
-    /// Mangle top-level names too. Exported names are kept. Defaults to
-    /// false.
+    /// Mangle top-level names too. Exported names are kept. Always on for a
+    /// module, which is how the source is parsed. Defaults to false.
     pub top_level: Option<bool>,
 }
 
@@ -533,15 +534,15 @@ mod tests {
             ..JsCompressConfig::default()
         };
 
-        let output = minify_compact("function f(x){if(x&(8|16))return x&(1<<9)}", None);
-        assert_eq!(output, "function f(x){if(x&24)return x&512}");
+        let output = minify_compact("export function f(x){if(x&(8|16))return x&(1<<9)}", None);
+        assert_eq!(output, "export function f(x){if(x&24)return x&512}");
         assert_eq!(minify_compact(&output, None), output);
 
-        let output = minify_compact("function f(a,b,c){return(a+b)*c}", None);
-        assert_eq!(output, "function f(a,b,c){return(a+b)*c}");
+        let output = minify_compact("export function f(a,b,c){return(a+b)*c}", None);
+        assert_eq!(output, "export function f(a,b,c){return(a+b)*c}");
 
-        let output = minify_compact("function f(a){return(a?.b).c}", None);
-        assert_eq!(output, "function f(a){return(a?.b).c}");
+        let output = minify_compact("export function f(a){return(a?.b).c}", None);
+        assert_eq!(output, "export function f(a){return(a?.b).c}");
 
         let output = minify_compact("({a:1});", Some(keep_effects.clone()));
         assert_eq!(output, "({a:1});");
@@ -549,14 +550,14 @@ mod tests {
         let output = minify_compact("(\"use strict\");", Some(keep_effects.clone()));
         assert_eq!(output, "(\"use strict\");");
 
-        let output = minify_compact("function f(){(\"use strict\");}", Some(keep_effects));
-        assert_eq!(output, "function f(){(\"use strict\")}");
+        let output = minify_compact("export function f(){(\"use strict\");}", Some(keep_effects));
+        assert_eq!(output, "export function f(){(\"use strict\")}");
 
-        let output = minify_compact("function f(a){return(-a)**2}", None);
-        assert_eq!(output, "function f(a){return(-a)**2}");
+        let output = minify_compact("export function f(a){return(-a)**2}", None);
+        assert_eq!(output, "export function f(a){return(-a)**2}");
 
-        let output = minify_compact("function f(){return(-1)**2}", Some(no_eval));
-        assert_eq!(output, "function f(){return(-1)**2}");
+        let output = minify_compact("export function f(){return(-1)**2}", Some(no_eval));
+        assert_eq!(output, "export function f(){return(-1)**2}");
 
         let output = minify_compact("export const f=()=>({a:1});", None);
         assert_eq!(output, "export const f=()=>({a:1});");
@@ -588,7 +589,7 @@ mod tests {
         assert!(!output.code.contains("foo"));
 
         let output = minify_js(
-            "function f(foo){return /* #__PURE__ */ (foo())}",
+            "export function f(foo){return /* #__PURE__ */ (foo())}",
             JsMinifyApiOptions {
                 comments: Some(CommentsOption::All),
                 minifier: Some(JsMinifierConfig {
@@ -603,7 +604,10 @@ mod tests {
             },
         );
         assert!(!has_error(&output));
-        assert_eq!(output.code, "function f(foo){return/* #__PURE__ */ foo()}");
+        assert_eq!(
+            output.code,
+            "export function f(foo){return/* #__PURE__ */ foo()}"
+        );
 
         let output = minify_js(
             "/* #__PURE__ */ (function(){effect()})();",
@@ -626,7 +630,7 @@ mod tests {
                 ..JsMinifyApiOptions::default()
             };
             let output = minify_js(
-                "function f(){function fn(){g()}/* #__NOINLINE__ */(fn())}",
+                "export function f(){function fn(){g()}/* #__NOINLINE__ */(fn())}",
                 options,
             );
             assert!(!has_error(&output));

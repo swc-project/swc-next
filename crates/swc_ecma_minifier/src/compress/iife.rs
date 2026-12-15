@@ -3259,7 +3259,7 @@ impl Substitute<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{
-        minify_script_stable, minify_stable, minify_with_comments, no_mangle,
+        minify_script_stable, minify_stable, minify_strict_stable, minify_with_comments, no_mangle,
     };
     use crate::{CompressOptions, MinifierOptions};
 
@@ -3476,7 +3476,7 @@ mod tests {
             mangle: None,
         };
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(ctx){var re=/[a-z][A-Z]/;function hasWord(s){return re.test(s)}function words(s){return hasWord(s)?s.split(\" \"):[s]}return words}",
             &opts,
         );
@@ -3485,7 +3485,7 @@ mod tests {
             "function m(ctx){var re=/[a-z][A-Z]/;return function(s){return re.test(s)?s.split(\" \"):[s]}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var g=/[a-z]/g;function matchAll(e){return e.match(g)||[]}return function(e){return matchAll(e)}}",
             &opts,
         );
@@ -3494,7 +3494,7 @@ mod tests {
             "function m(){var g=/[a-z]/g;return function(e){return e.match(g)||[]}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(ctx){var re=/[a-z][A-Z]/;function hasWord(s){return re.test(s)}function words(s){return hasWord(s)?s.split(\" \"):[s]}return words(ctx)}",
             &opts,
         );
@@ -3510,7 +3510,7 @@ mod tests {
             }),
             mangle: None,
         };
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){const fn=s=>s+1;function wrap(s){return fn(s)}return s=>wrap(s)}",
             &no_arrows,
         );
@@ -3519,7 +3519,7 @@ mod tests {
             "function m(){let fn=s=>s+1;return s=>function(s){return fn(s)}(s)}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){const fn=s=>s+1;function wrap(s){return fn(s)}return function(s){return wrap(s)}}",
             &opts,
         );
@@ -3528,7 +3528,7 @@ mod tests {
             "function m(){let fn=s=>s+1;return function(s){return(s=>fn(s))(s)}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){function target(){return 1}function get(s){return use(target,s)}return function(s){return get(s)}}",
             &opts,
         );
@@ -3537,7 +3537,7 @@ mod tests {
             "function m(){function target(){return 1}return function(s){return use(target,s)}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=/[a-z]/;function test(s){return re.test(s)}return class{static{use(test(\"b\"))}}}",
             &opts,
         );
@@ -3546,7 +3546,7 @@ mod tests {
             "function m(){var re=/[a-z]/;return class{static{use(re.test(\"b\"))}}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=/[a-z]/;function test(s){return re.test(s)}return class{p=test(\"a\")}}",
             &opts,
         );
@@ -3555,7 +3555,7 @@ mod tests {
             "function m(){var re=/[a-z]/;return class{p=re.test(\"a\")}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=/[a-z]/;class C extends(function(s){return re.test(s)})(\"a\"){}return 1}",
             &opts,
         );
@@ -3564,7 +3564,7 @@ mod tests {
             "function m(){var re=/[a-z]/;return(s=>re.test(s))(\"a\"),1}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(ctx=1){var re=/[a-z]/;return function(s){return(s=>re.test(s))(s)?s.split(\" \"):[s]}}",
             &opts,
         );
@@ -3573,7 +3573,7 @@ mod tests {
             "function m(ctx=1){var re=/[a-z]/;return function(s){return re.test(s)?s.split(\" \"):[s]}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "var re=/[a-z]/;export default function(s){return(s=>re.test(s))(s)?s.split(\" \"):[s]}",
             &top_level,
         );
@@ -3582,19 +3582,19 @@ mod tests {
             "var re=/[a-z]/;export default function(s){return re.test(s)?s.split(\" \"):[s]}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "var re=/[a-z]/;export default(s=>re.test(s))(\"a\");",
             &top_level,
         );
         assert_eq!(out, "var re=/[a-z]/;export default(s=>re.test(s))(\"a\");");
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var Box=(function(){function Box(){this.a=1}Box.prototype.v=function(){};return Box})();var box=new Box();function reset(key){box=new Box(key)}var validate=function(key){if(key)reset(key);box.v()};var C=(function(){function C(){validate()}return C})();return C}",
             &opts,
         );
         assert!(out.contains("new Box(key)"));
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=/[a-z]/;function f(flag){return flag&&re.test(\"a\")}return function(){return f(0)}}",
             &opts,
         );
@@ -3603,7 +3603,7 @@ mod tests {
             "function m(){var re=/[a-z]/;return function(){return(flag=>flag&&re.test(\"a\"))(0)}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(x){var re=/[a-z]/;function f(a){return typeof re===\"object\"?a:x}return function(){return f(x)}}",
             &opts,
         );
@@ -3612,7 +3612,7 @@ mod tests {
             "function m(x){var re=/[a-z]/;return function(){return(a=>\"object\"==typeof re?a:x)(x)}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=make();return(function(){return function(){return re.test(\"x\")}})()}",
             &opts,
         );
@@ -3621,13 +3621,13 @@ mod tests {
             "function m(){var re=make();return function(){return re.test(\"x\")}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=make();return(()=>()=>re.test(\"x\"))()}",
             &opts,
         );
         assert_eq!(out, "function m(){var re=make();return()=>re.test(\"x\")}");
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=make();return(function(){return class{p=re.test(\"x\")}})()}",
             &opts,
         );
@@ -3636,7 +3636,7 @@ mod tests {
             "function m(){var re=make();return class{p=re.test(\"x\")}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=make();return(function(){return class{static{use(re.test(\"x\"))}}})()}",
             &opts,
         );
@@ -3645,7 +3645,7 @@ mod tests {
             "function m(){var re=make();return class{static{use(re.test(\"x\"))}}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=make();return(function(){return class extends re.Base{}})()}",
             &opts,
         );
@@ -3654,7 +3654,7 @@ mod tests {
             "function m(){var re=make();return(()=>class extends re.Base{})()}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){return(function(){return function(){var re=make();return(function(){return re.test(\"x\")})()}})()}",
             &opts,
         );
@@ -3663,7 +3663,7 @@ mod tests {
             "function m(){return function(){var re=make();return(()=>re.test(\"x\"))()}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){return(function(){return class{static{var re=make();use((function(){return re.test(\"x\")})())}}})()}",
             &opts,
         );
@@ -3672,7 +3672,7 @@ mod tests {
             "function m(){return class{static{var re=make();use((()=>re.test(\"x\"))())}}}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){const fn=s=>s+1;return(function(){return()=>fn(1)})()}",
             &no_arrows,
         );
@@ -3681,7 +3681,7 @@ mod tests {
             "function m(){let fn=s=>s+1;return function(){return()=>fn(1)}()}"
         );
 
-        let out = minify_stable(
+        let out = minify_strict_stable(
             "function m(){var re=make();(function(){return function(){return re.test(\"x\")}})();return 1}",
             &opts,
         );

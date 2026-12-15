@@ -1,11 +1,10 @@
 minifier_snapshot * swc
 ========================
-Positive Passed: 193/870 (22.18%)
+Positive Passed: 195/870 (22.41%)
 Negative Passed: 97/104 (93.27%)
 Panicked: 0/974 (0.00%)
 Skipped: 57/974 (5.85%)
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/destructuring-for-in-redeclare/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/exported-bindings/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/iife-number-member-object/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/iife-script-top-level/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/bit-ctx-flags/labeled-continue-nested-block/input.js - output differs from reference output
@@ -318,7 +317,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8907/input.js
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8919/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8923/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8953/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8974/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/9007/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/9030/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/9148/input.js - output differs from reference output

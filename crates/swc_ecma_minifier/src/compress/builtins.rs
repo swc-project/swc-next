@@ -1359,7 +1359,7 @@ mod tests {
     }
 
     fn minify(source: &str) -> String {
-        minify_compress_source(source, SourceType::Module, CompressOptions::default())
+        minify_compress_source(source, SourceType::Script, CompressOptions::default())
     }
 
     fn minify_script(source: &str) -> String {
@@ -1463,7 +1463,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(mod,x){return Object(mod.run)(x)}",
-                SourceType::Module,
+                SourceType::Script,
                 no_pristine(),
             ),
             "function f(mod,x){return Object(mod.run)(x)}"
@@ -1576,7 +1576,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(){return new Uint32Array(0)}",
-                SourceType::Module,
+                SourceType::Script,
                 no_pristine(),
             ),
             "function f(){return new Uint32Array(0)}"
@@ -1610,9 +1610,9 @@ mod tests {
             "function f(){return[]}"
         );
 
-        assert_eq!(minify("const a=new Array(0);use(a)"), "let a=[];use(a);");
+        assert_eq!(minify("const a=new Array(0);use(a)"), "const a=[];use(a);");
 
-        assert_eq!(minify("const a=Array(0);use(a)"), "let a=[];use(a);");
+        assert_eq!(minify("const a=Array(0);use(a)"), "const a=[];use(a);");
 
         assert_eq!(
             minify("function f(){return Array(\"a\")}"),
@@ -1697,7 +1697,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(){return new Array(0)}",
-                SourceType::Module,
+                SourceType::Script,
                 no_pristine(),
             ),
             "function f(){return new Array(0)}"
@@ -1728,7 +1728,7 @@ mod tests {
 
         assert_eq!(
             minify("const f=()=>Object();use(f)"),
-            "let f=()=>({});use(f);"
+            "const f=()=>({});use(f);"
         );
 
         assert_eq!(
@@ -1749,7 +1749,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(){return new Object()}",
-                SourceType::Module,
+                SourceType::Script,
                 no_pristine(),
             ),
             "function f(){return new Object}"
@@ -1881,7 +1881,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(x){return Boolean(x)}",
-                SourceType::Module,
+                SourceType::Script,
                 no_pristine(),
             ),
             "function f(x){return Boolean(x)}"
@@ -2068,7 +2068,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(){return Number.isNaN(0/0)}",
-                SourceType::Module,
+                SourceType::Script,
                 es5
             ),
             "function f(){return Number.isNaN(0/0)}"
@@ -2088,7 +2088,7 @@ mod tests {
         let input = "const N=globalThis.Number;N.isNaN=x;function f(){return Number.isNaN(0/0)}";
         assert_eq!(
             minify(input),
-            "function f(){return Number.isNaN(0/0)}let N=globalThis.Number;N.isNaN=x;"
+            "function f(){return Number.isNaN(0/0)}const N=globalThis.Number;N.isNaN=x;"
         );
 
         let input = "function patch(N){N.isNaN=()=>false}patch(globalThis.Number);console.log(Number.isNaN(0/0))";
@@ -2216,7 +2216,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(){return RegExp('a','s')}",
-                SourceType::Module,
+                SourceType::Script,
                 es5.clone()
             ),
             "function f(){return RegExp(\"a\",\"s\")}"
@@ -2230,7 +2230,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(){return RegExp('a','d')}",
-                SourceType::Module,
+                SourceType::Script,
                 es2022
             ),
             "function f(){return/a/d}"
@@ -2249,7 +2249,7 @@ mod tests {
         assert_eq!(
             minify_with(
                 "function f(){return new RegExp('a','g')}",
-                SourceType::Module,
+                SourceType::Script,
                 no_pristine()
             ),
             "function f(){return new RegExp(\"a\",\"g\")}"

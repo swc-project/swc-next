@@ -1,4 +1,4 @@
-function f(a) {
+export function f(a) {
   function g() {
     return a;
   }

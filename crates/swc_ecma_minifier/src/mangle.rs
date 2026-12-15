@@ -2,8 +2,9 @@
 //!
 //! Assigns the shortest names to the most frequently used bindings using
 //! character frequencies from the rest of the file, reusing names in inner
-//! scopes that do not reference outer bindings. Top-level names stay intact
-//! unless `MangleOptions::top_level` is enabled; exports are always kept.
+//! scopes that do not reference outer bindings. Top-level names of a script
+//! stay intact unless `MangleOptions::top_level` is enabled; exports are
+//! always kept.
 //!
 //! ```js
 //! // Before

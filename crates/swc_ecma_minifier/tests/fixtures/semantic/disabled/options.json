@@ -1,4 +1,5 @@
 {
+  "source_type": "script",
   "minify": {
     "compress": {
       "globalDefs": false,

@@ -377,7 +377,7 @@ mod tests {
         assert_eq!(output, "class C{404(){}static 0=1}");
 
         let output = minify_stable("const { \"404\": v } = o;", &no_mangle);
-        assert_eq!(output, "let{404:v}=o;");
+        assert_eq!(output, "const{404:v}=o;");
 
         let output = minify_stable("x = { \"404\": a[\"404\"] };", &no_properties);
         assert_eq!(output, "x={\"404\":a[\"404\"]};");
@@ -429,7 +429,7 @@ mod tests {
 
         let input = "const { [\"name\"]: a, [\"404\"]: b, [\"__proto__\"]: c } = o;";
         let output = minify_stable(input, &no_mangle);
-        assert_eq!(output, "let{name:a,404:b,__proto__:c}=o;");
+        assert_eq!(output, "const{name:a,404:b,__proto__:c}=o;");
 
         let output = minify_stable("x = { [\"name\"]: 1 };", &no_properties);
         assert_eq!(output, "x={[\"name\"]:1};");

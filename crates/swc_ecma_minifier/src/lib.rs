@@ -26,7 +26,7 @@
 #![deny(clippy::all)]
 #![deny(unused)]
 
-use swc_next_ecma_ast::AstCtx;
+use swc_next_ecma_ast::{AstCtx, SourceType};
 
 mod compress;
 mod dynamic;
@@ -60,6 +60,10 @@ impl Minifier {
     /// `eval` call or a `with` statement, and the unresolved names that such
     /// dynamic lookup can shadow.
     ///
+    /// Other code cannot see the top-level bindings of a module, so both
+    /// `top_level` options are enabled for a module AST, as Terser's `module`
+    /// option does.
+    ///
     /// With `compress: None` and `mangle: None`, the AST is left unchanged and
     /// analysis is skipped.
     ///
@@ -67,9 +71,17 @@ impl Minifier {
     ///
     /// Panics if compression or mangling is enabled and the AST root is not a
     /// program.
-    pub fn minify(ast: &mut AstCtx<'_>, options: MinifierOptions) {
+    pub fn minify(ast: &mut AstCtx<'_>, mut options: MinifierOptions) {
         if options.compress.is_none() && options.mangle.is_none() {
             return;
+        }
+        if ast.source_type() == SourceType::Module {
+            if let Some(compress) = &mut options.compress {
+                compress.top_level = true;
+            }
+            if let Some(mangle) = &mut options.mangle {
+                mangle.top_level = true;
+            }
         }
         let compress = options.compress.unwrap_or_else(CompressOptions::disabled);
         compress::compress(ast, compress, options.mangle.as_ref());
