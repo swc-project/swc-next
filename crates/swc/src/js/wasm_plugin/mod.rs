@@ -2,7 +2,7 @@
 //!
 //! Enable the `wasm_plugin` feature on `swc_next`. The AST provider built from
 //! `swc_next_ecma_ast_provider` is bundled into this crate; `ast_tools`
-//! regenerates `crates/swc/src/js/transformer/wasm_plugin/prebuilt/provider.wasm`.
+//! regenerates `crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm`.
 //! Enable the `wasm_plugin` feature on the plugin's `swc_next_ecma_ast` dependency.
 //! Build the provider in a separate Cargo invocation using the native AST backend.
 //! Compile the plugin as a `wasm32-unknown-unknown` cdylib using
@@ -14,9 +14,6 @@
 //! one stack and the guest allocator. Provider calls become local Wasm calls
 //! eligible for inlining. Create a worker per concurrent caller with
 //! [`WasmPluginModule::instantiate`].
-
-#[cfg(any(target_family = "wasm", not(target_endian = "little")))]
-compile_error!("`wasm_plugin` requires a non-wasm little-endian target");
 
 use std::{ops::Range, path::Path};
 

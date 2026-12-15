@@ -109,7 +109,7 @@ jobs:
       - name: Verify bundled AST provider
         run: |
           cargo run --locked -p ast_tools
-          git diff --exit-code -- crates/swc/src/js/transformer/wasm_plugin/prebuilt
+          git diff --exit-code -- crates/swc/src/js/wasm_plugin/prebuilt
       - name: Run Wasm plugin tests
         run: >-
           cargo test --locked -p swc_next -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
