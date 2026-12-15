@@ -831,4 +831,16 @@ fn redeclaration_edge_cases() {
 
     let actual = error_spans("var x; let x; delete x;", js_module_mixed);
     assert_eq!(actual, [(11, 12), (14, 22)]);
+
+    let actual = error_spans("namespace N { export const X = 1; const X = 2; } let a; let a;", ts_module);
+    assert_eq!(actual, [(40, 41), (60, 61)]);
+
+    let actual = error_spans("declare class f {} class f {} function f() {}", ts_module);
+    assert_eq!(actual, [(25, 26), (39, 40)]);
+
+    let actual = error_spans("type f = unknown; export class f {} function f() {}", ts_module);
+    assert_eq!(actual, [(31, 32), (45, 46)]);
+
+    let actual = error_spans("function f(a = 1) { let a; let a; }", ts_module);
+    assert_eq!(actual, [(24, 25), (31, 32)]);
 }

@@ -18,19 +18,32 @@ pub(super) fn check_redeclarations(
     semantic: &Semantic<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    check_same_symbol_redeclarations(ast, semantic, diagnostics);
+    let before = diagnostics.len();
+    let reported_decls = check_same_symbol_redeclarations(ast, semantic, diagnostics);
     check_ts_namespace_visibility_conflicts(ast, semantic, diagnostics);
-    check_outer_parameter_conflicts(ast, semantic, diagnostics);
+    check_outer_parameter_conflicts(ast, semantic, &reported_decls, diagnostics);
     check_hoisting_var_conflicts(ast, semantic, diagnostics);
+    if diagnostics.len() > before && diagnostics.len() > 1 {
+        // Stable insertion sort keeps code small (avoids driftsort bloat) and
+        // preserves source order across deferred redeclaration sub-passes.
+        for i in 1..diagnostics.len() {
+            let mut j = i;
+            while j > 0 && diagnostics[j - 1].span.start > diagnostics[j].span.start {
+                diagnostics.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+    }
 }
 
 fn check_same_symbol_redeclarations(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     diagnostics: &mut Vec<Diagnostic>,
-) {
+) -> Vec<DeclarationId> {
+    let mut reported_decls = Vec::new();
     if semantic.redeclarations.is_empty() {
-        return;
+        return reported_decls;
     }
     let is_ts = ast.is_ts();
     let is_module = ast.is_module();
@@ -55,27 +68,27 @@ fn check_same_symbol_redeclarations(
         // traversal with `record_node = false`), which never produce early errors.
         let mut real_decls = std::iter::once(symbol.declaration)
             .chain(rest.iter().copied())
-            .map(|id| semantic.declaration(id))
-            .filter(|decl| semantic.symbol_of(decl.node) == Some(symbol_id));
-        let Some(first_decl) = real_decls.next() else {
+            .map(|id| (id, semantic.declaration(id)))
+            .filter(|&(_, decl)| semantic.symbol_of(decl.node) == Some(symbol_id));
+        let Some((_, first_decl)) = real_decls.next() else {
             continue;
         };
 
         let mut accumulated_flags = first_decl.flags;
         let mut has_non_ambient_class = first_decl.flags.contains(SymbolFlags::CLASS)
             && !first_decl.flags.contains(SymbolFlags::AMBIENT);
+        let mut has_exported_seen = first_decl.flags.contains(SymbolFlags::EXPORTED);
         let mut seen_decls: Vec<Declaration> = Vec::new();
         seen_decls.push(first_decl);
 
-        for decl in real_decls {
+        for (decl_id, decl) in real_decls {
             let flags = decl.flags;
             let target = decl.scope;
             let excludes = declaration_excludes(ast, semantic, decl);
 
             let mut reported = false;
             if is_ts
-                && (flags.contains(SymbolFlags::EXPORTED)
-                    || accumulated_flags.contains(SymbolFlags::EXPORTED))
+                && (flags.contains(SymbolFlags::EXPORTED) || has_exported_seen)
                 && !flags.contains(SymbolFlags::IS_DEFAULT)
             {
                 let incoming_exported = flags.contains(SymbolFlags::EXPORTED);
@@ -125,6 +138,7 @@ fn check_same_symbol_redeclarations(
                         first_decl.node,
                         accumulated_flags,
                     );
+                    reported = true;
                 } else if accumulated_flags.contains(SymbolFlags::PARAMETER)
                     && flags.contains(SymbolFlags::PARAMETER)
                 {
@@ -147,20 +161,27 @@ fn check_same_symbol_redeclarations(
                                 first_decl.node,
                                 accumulated_flags,
                             );
+                            reported = true;
                         }
                     }
                 }
             }
 
+            if reported {
+                reported_decls.push(decl_id);
+            }
+
             if !accumulated_flags.intersects(excludes) {
                 accumulated_flags = merge_symbol_flags(accumulated_flags, flags);
-                if flags.contains(SymbolFlags::CLASS) && !flags.contains(SymbolFlags::AMBIENT) {
-                    has_non_ambient_class = true;
-                }
             }
+            if flags.contains(SymbolFlags::CLASS) && !flags.contains(SymbolFlags::AMBIENT) {
+                has_non_ambient_class = true;
+            }
+            has_exported_seen |= flags.contains(SymbolFlags::EXPORTED);
             seen_decls.push(decl);
         }
     }
+    reported_decls
 }
 
 fn check_ts_namespace_visibility_conflicts(
@@ -249,6 +270,7 @@ fn check_ts_namespace_visibility_conflicts(
 fn check_outer_parameter_conflicts(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
+    reported_decls: &[DeclarationId],
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let mut conflicts: Vec<(DeclarationId, &[u8], NodeId, NodeId, SymbolFlags)> = Vec::new();
@@ -293,6 +315,9 @@ fn check_outer_parameter_conflicts(
             }
             let outer_node = semantic.declaration(outer_sym.declaration).node;
             for decl_id in semantic.declaration_ids(sym_id) {
+                if reported_decls.contains(&decl_id) {
+                    continue;
+                }
                 let decl = semantic.declaration(decl_id);
                 if decl.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
                     continue;

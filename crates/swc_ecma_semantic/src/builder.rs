@@ -120,11 +120,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         let mut diagnostics = self.diagnostics;
         let semantic = self.symbols.finalize(ast, self.scope);
         if check_redecl {
-            let before = diagnostics.len();
             declarations::check_redeclarations(ast, &semantic, &mut diagnostics);
-            if before > 0 && diagnostics.len() > before {
-                diagnostics.sort_by_key(|diag| diag.span.start);
-            }
         }
         (semantic, diagnostics)
     }
@@ -135,12 +131,8 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         let ast = self.ast;
         let mut diagnostics = self.diagnostics;
         if check_redecl {
-            let before = diagnostics.len();
             let semantic = self.symbols.finalize_for_syntax_checks(self.scope);
             declarations::check_redeclarations(ast, &semantic, &mut diagnostics);
-            if before > 0 && diagnostics.len() > before {
-                diagnostics.sort_by_key(|diag| diag.span.start);
-            }
         }
         diagnostics
     }
