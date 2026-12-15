@@ -1,0 +1,56 @@
+{
+  "name": "@swc-next/plugin-react-remove-properties",
+  "version": "0.11.0",
+  "description": "SWC Next JS plugin to remove matching JSX properties",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swc-project/swc-next.git",
+    "directory": "plugins/js/react-remove-properties"
+  },
+  "main": "./dist/index.js",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build:js": "rslib build",
+    "prepack": "pnpm build:js",
+    "test": "pnpm build:js && node --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "@swc-next/core": ">=0.11.0"
+  },
+  "peerDependenciesMeta": {
+    "@swc-next/core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@rslib/core": "catalog:",
+    "@swc-next/core": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "jsx",
+    "plugin",
+    "react",
+    "swc",
+    "swc-next"
+  ],
+  "license": "Apache-2.0"
+}

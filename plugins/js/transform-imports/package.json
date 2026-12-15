@@ -1,0 +1,56 @@
+{
+  "name": "@swc-next/plugin-transform-imports",
+  "version": "0.11.0",
+  "description": "SWC Next JS plugin to rewrite module imports and exports into granular paths",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swc-project/swc-next.git",
+    "directory": "plugins/js/transform-imports"
+  },
+  "main": "./dist/index.js",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build:js": "rslib build",
+    "prepack": "pnpm build:js",
+    "test": "pnpm build:js && node --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "@swc-next/core": ">=0.11.0"
+  },
+  "peerDependenciesMeta": {
+    "@swc-next/core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@rslib/core": "catalog:",
+    "@swc-next/core": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "imports",
+    "plugin",
+    "swc",
+    "swc-next",
+    "transform-imports"
+  ],
+  "license": "Apache-2.0"
+}

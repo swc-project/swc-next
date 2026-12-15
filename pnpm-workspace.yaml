@@ -1,6 +1,7 @@
 packages:
   - npm/*
   - packages/*
+  - plugins/js/*
   - tasks/benchmark/js-plugin
   - website/*
 
