@@ -86,10 +86,3 @@ impl std::fmt::Debug for Span {
         write!(f, "{}..{}", self.start, self.end)
     }
 }
-
-impl<B> From<FormalParameterPattern<B>> for BindingPattern<B> {
-    fn from(pattern: FormalParameterPattern<B>) -> Self {
-        // SAFETY: all formal parameter binding variants are also BindingPattern variants.
-        unsafe { Self::from_node_id_unchecked(pattern.node_id()) }
-    }
-}
