@@ -764,13 +764,11 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         let tree = self.ast;
         loop {
             if member.computed(tree) {
-                let obj_id = member.object(tree).node_id();
-                if self.is_ts {
-                    let prev = self.replace_reference_flags(object_flags);
-                    self.visit_expr_inline(obj_id);
-                    self.replace_reference_flags(prev);
+                let object = member.object(tree);
+                if self.is_ts && object_flags != self.default_reference_flags {
+                    self.visit_with_reference_flags(object, object_flags);
                 } else {
-                    self.visit_expr_inline(obj_id);
+                    self.visit_expr_inline(object.node_id());
                 }
                 self.visit_expr_inline(member.property(tree).node_id());
                 return;
@@ -786,10 +784,8 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 }
                 NodeKindData::ThisExpression(_) => return,
                 other => {
-                    if self.is_ts {
-                        let prev = self.replace_reference_flags(object_flags);
-                        self.visit_expr_complex(other);
-                        self.replace_reference_flags(prev);
+                    if self.is_ts && object_flags != self.default_reference_flags {
+                        self.visit_with_reference_flags(object, object_flags);
                     } else {
                         self.visit_expr_complex(other);
                     }
@@ -1055,7 +1051,12 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     node.visit_with(self);
                     return;
                 }
-                _ => {
+                other => {
+                    debug_assert!(
+                        false,
+                        "unhandled node kind in visit_expr_complex: {:?}",
+                        other
+                    );
                     self.take_reference_flags();
                     return;
                 }
@@ -1071,6 +1072,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         self.symbols
             .record_jsx_usage(node.node_id(), current, false);
         let opening = node.opening_element(tree);
+        self.enter_ts_container(opening.node_id());
         self.symbols
             .add_jsx_opening_element_reference(tree, opening, current);
         if self.is_ts {
@@ -1104,6 +1106,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 }
             }
         }
+        self.leave_ts_container(opening.node_id());
         self.visit_jsx_children_fast(node.children(tree));
         if let Some(closing) = node.closing_element(tree) {
             self.symbols
@@ -1296,11 +1299,11 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     return;
                 }
                 NodeKindData::SwitchStatement(switch_stmt) => {
+                    self.enter_ts_container(switch_stmt.node_id());
                     self.visit_expr_inline(switch_stmt.discriminant(tree).node_id());
                     let cases = switch_stmt.cases(tree);
                     if !cases.is_empty() {
                         let saved_scope = self.push_block_scope(switch_stmt.node_id());
-                        self.enter_ts_container(switch_stmt.node_id());
                         for case in cases.iter() {
                             let case = tree.get_node_in_sub_range(case);
                             if let Some(test) = case.test(tree) {
@@ -1312,8 +1315,8 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                             }
                         }
                         self.current_scope = saved_scope;
-                        self.leave_ts_container(switch_stmt.node_id());
                     }
+                    self.leave_ts_container(switch_stmt.node_id());
                     return;
                 }
                 NodeKindData::TryStatement(try_stmt) => {
