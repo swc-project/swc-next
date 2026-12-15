@@ -24,11 +24,11 @@ export interface AstNode {
  * do not retain it beyond the receiving synchronous hook or detach its methods.
  * Use context methods for structural edits; assign scalar properties directly.
  */
-export interface WalkContext<State = unknown> {
+export interface WalkContext<State = unknown, Node extends AstNode = AstNode> {
   /** Current node, updated by `replace`; the hook's node argument is unchanged. */
-  readonly node: AstNode;
+  readonly node: Node;
   /** Parent node, or `null` at the root. */
-  readonly parent: AstNode | null;
+  readonly parent: Node | null;
   /** Child field on the parent, or `null` at the root. */
   readonly key: string | null;
   /** Array index, or `null` at the root, in scalar fields, or after removal. */
@@ -36,7 +36,7 @@ export interface WalkContext<State = unknown> {
   /** State passed to this walk without cloning; `undefined` when omitted. */
   readonly state: State;
   /** A new snapshot ordered from root to parent, excluding the current node. */
-  ancestors(): AstNode[];
+  ancestors(): Node[];
   /** Enter only: skip children and remaining enter hooks, but still run leave hooks. */
   skip(): void;
   /** End the entire walk after this hook, without pending leave hooks. */
@@ -60,22 +60,32 @@ export interface WalkContext<State = unknown> {
 }
 
 /** A synchronous callback that must return `undefined`; edit through the context. */
-export type WalkHandler<Node extends AstNode = AstNode, State = unknown> = (
-  node: Node,
-  context: WalkContext<State>,
-) => void;
+export type WalkHandler<
+  Node extends AstNode = AstNode,
+  State = unknown,
+  TreeNode extends AstNode = AstNode,
+> = (node: Node, context: WalkContext<State, TreeNode>) => void;
 
 /** A function runs on enter; an object can register enter and/or leave callbacks. */
-export type WalkHook<Node extends AstNode = AstNode, State = unknown> =
-  | WalkHandler<Node, State>
-  | { enter?: WalkHandler<Node, State>; leave?: WalkHandler<Node, State> };
+export type WalkHook<
+  Node extends AstNode = AstNode,
+  State = unknown,
+  TreeNode extends AstNode = AstNode,
+> =
+  | WalkHandler<Node, State, TreeNode>
+  | {
+      enter?: WalkHandler<Node, State, TreeNode>;
+      leave?: WalkHandler<Node, State, TreeNode>;
+    };
 
 type NodeOfType<
   Node extends AstNode,
   Type extends NodeType,
 > = Node extends unknown
   ? Type extends Node["type"]
-    ? Node & { type: Type }
+    ? Node["type"] extends Type
+      ? Node
+      : Node & { type: Type }
     : never
   : never;
 
@@ -84,14 +94,15 @@ type NodeOfType<
  * Supply a discriminated `Node` union for field-level typing.
  */
 export type WalkHooks<State = unknown, Node extends AstNode = AstNode> = {
-  [Type in Node["type"]]?: WalkHook<NodeOfType<Node, Type>, State>;
+  [Type in Node["type"]]?: WalkHook<NodeOfType<Node, Type>, State, Node>;
 } & {
-  enter?: WalkHandler<Node, State>;
-  leave?: WalkHandler<Node, State>;
+  enter?: WalkHandler<Node, State, Node>;
+  leave?: WalkHandler<Node, State, Node>;
 } & {
   -readonly [Alias in keyof typeof aliases]?: WalkHook<
     NodeOfType<Node, (typeof aliases)[Alias][number]>,
-    State
+    State,
+    Node
   >;
 };
 
