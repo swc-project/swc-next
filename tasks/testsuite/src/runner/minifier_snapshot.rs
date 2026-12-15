@@ -18,6 +18,10 @@ pub struct MinifierSnapshotRunner;
 impl<C: MinifierSnapshotCase> Runner<C> for MinifierSnapshotRunner {
     const NAME: &'static str = "minifier_snapshot";
 
+    fn should_run(case: &C) -> bool {
+        case.has_snapshot()
+    }
+
     fn run(case: &C) -> TestResult {
         let path = case.relative_path().to_path_buf();
         match catch_unwind(AssertUnwindSafe(|| run_case(case))) {
