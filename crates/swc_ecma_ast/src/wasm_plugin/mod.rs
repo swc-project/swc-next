@@ -1,8 +1,10 @@
 #[cfg(target_arch = "wasm32")]
-mod backend;
+mod ast;
 
 #[cfg(target_arch = "wasm32")]
-pub use backend::{Ast, run as run_wasm_plugin};
+pub use ast::{Ast, run as run_wasm_plugin};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use ast::{encode_span, pack, unpack};
 
 /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
 ///

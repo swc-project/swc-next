@@ -6,6 +6,7 @@ pub mod ffi2;
 
 #[path = "generated/ast_payload.rs"]
 pub(crate) mod ast_payload;
+mod string_pool;
 
 use std::marker::PhantomData;
 
@@ -15,11 +16,11 @@ use swc_next_allocator::{
     vec::{ArenaIndexVec, ArenaVec, multi_index_vec},
 };
 
-use self::ast_payload::NodePayload;
+use self::{ast_payload::NodePayload, string_pool::StringPool};
 use crate::{
     AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, Expr, ExtraData, ExtraDataId,
     ExtraDataUnit, Lang, NodeId, NodeKind, Program, SourceType, Span, Stmt, SubRange, brand,
-    node_id::SubRangeNode, strings::StringPool,
+    node_id::SubRangeNode,
 };
 
 const _: () = {

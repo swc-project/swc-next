@@ -15,17 +15,17 @@ use swc_next_allocator::{
 use crate::{brand::Brand, node_id::SubRangeNode, *};
 
 #[inline]
-fn pack(low: u32, high: u32) -> u64 {
+pub(crate) fn pack(low: u32, high: u32) -> u64 {
     u64::from(low) | (u64::from(high) << 32)
 }
 
 #[inline]
-fn unpack(raw: u64) -> (u32, u32) {
+pub(crate) fn unpack(raw: u64) -> (u32, u32) {
     (raw as u32, (raw >> 32) as u32)
 }
 
 #[inline]
-fn encode_span(span: Span) -> u64 {
+pub(crate) fn encode_span(span: Span) -> u64 {
     pack(span.start, span.end)
 }
 
@@ -34,9 +34,6 @@ fn decode_span(raw: u64) -> Span {
     let (start, end) = unpack(raw);
     Span::new(start, end)
 }
-
-#[path = "../generated/wasm_accessors.rs"]
-mod ast_accessors;
 
 #[link(wasm_import_module = "swc_ast_v1")]
 unsafe extern "C" {
@@ -88,7 +85,7 @@ unsafe extern "C" {
 /// scope a fresh brand. Raw access via [`AstCtx::ast_mut`] requires keeping
 /// handles from different ASTs separate, including root handles.
 pub struct Ast<'a, B = Brand<'static>> {
-    handle: u32,
+    pub(crate) handle: u32,
     kinds: KindSlots,
     owned: bool,
     allocator: &'a Allocator,

@@ -23,6 +23,11 @@ mod wasm_plugin;
 cfg_select! {
     all(target_arch = "wasm32", feature = "wasm_plugin") => {
         pub use wasm_plugin::Ast;
+
+        #[doc(hidden)]
+        pub mod __private {
+            pub use crate::wasm_plugin::run_wasm_plugin;
+        }
     }
     _ => {
         mod native;
@@ -40,6 +45,8 @@ mod generated {
     pub mod ast_node;
     mod ast_property;
     pub(crate) mod ast_visitor;
+    #[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
+    mod wasm_accessors;
 }
 
 use node_id::{ExtraData, ExtraDataUnit};
@@ -56,12 +63,6 @@ pub use semantic::{ReferenceId, ScopeId, SymbolId};
 pub use strings::{AstUtf8, AstWtf8};
 pub use syntax::*;
 pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
-
-#[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
-#[doc(hidden)]
-pub mod __private {
-    pub use crate::wasm_plugin::run_wasm_plugin;
-}
 
 pub const DUMMY_SP: Span = Span { start: 0, end: 0 };
 
