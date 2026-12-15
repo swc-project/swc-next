@@ -2510,6 +2510,21 @@ fn fill_entry_document(width: u16, write: impl FnOnce(&mut Writer<'_>)) -> Strin
 
 #[test]
 fn fill_separator_layouts() {
+    let words = |width| {
+        fill_entry_document(width, |writer| {
+            writer.fill_entry(|writer| writer.text("界"));
+            writer.fill_entry(Writer::line);
+            writer.fill_entry(|writer| writer.text("e\u{301}"));
+            writer.fill_entry(Writer::soft_line);
+            writer.fill_entry(|writer| writer.text("yz"));
+        })
+    };
+    assert_eq!(words(6), "界 e\u{301}yz");
+
+    assert_eq!(words(4), "界 e\u{301}\nyz");
+
+    assert_eq!(words(3), "界\ne\u{301}yz");
+
     let separator_lines = fill_entry_document(5, |writer| {
         writer.fill_entry(|writer| writer.text("a"));
         writer.fill_entry(|writer| {
