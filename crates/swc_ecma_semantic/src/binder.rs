@@ -1690,6 +1690,11 @@ impl<'a> SymbolTracker<'a> {
     }
 
     #[inline]
+    pub(crate) fn record_annex_b_function(&mut self, name: BindingIdentifier, scope: ScopeId) {
+        self.annex_b_functions.push(AnnexBFunction { name, scope });
+    }
+
+    #[inline]
     pub(crate) fn declare_js_simple_binding(
         &mut self,
         tree: &Ast<'a>,
@@ -2667,6 +2672,13 @@ impl<'a> SymbolTracker<'a> {
 
     pub fn symbol_of_node(&self, node: NodeId) -> Option<SymbolId> {
         self.node_semantic[node].symbol()
+    }
+
+    /// Reserves room for `additional` bindings in `scope`, so that scopes
+    /// with many declarations do not rehash their names while they grow.
+    #[inline]
+    pub(crate) fn reserve_bindings(&mut self, scope: ScopeId, additional: usize) {
+        self.scope_maps[scope].reserve(additional);
     }
 
     #[inline]

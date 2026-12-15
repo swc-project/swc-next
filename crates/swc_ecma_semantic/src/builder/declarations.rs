@@ -9,6 +9,8 @@ use crate::{
     scope::{ScopeFlags, ScopeKind},
 };
 
+/// Checks redeclaration errors after building `Semantic`, inspecting only
+/// redeclared symbols and sparse conflict tables instead of every binding.
 #[cold]
 #[inline(never)]
 pub(super) fn check_redeclarations(
