@@ -1560,6 +1560,16 @@ fn live_uses_with_count(
     )
 }
 
+/// Whether a function declaration in a scope of `kind` can move to its use.
+/// A program scope holds only the functions that `top_level` makes local.
+#[inline]
+fn is_function_home(kind: ScopeKind) -> bool {
+    matches!(
+        kind,
+        ScopeKind::Function | ScopeKind::Global | ScopeKind::Module
+    )
+}
+
 /// Classifies the live uses of a non-Annex-B `FunctionDeclaration` that has at
 /// least two live uses.
 fn classify_function_uses(
@@ -1573,7 +1583,7 @@ fn classify_function_uses(
 ) -> LiveUses {
     let semantic = context.semantic;
     let scope = semantic.scope(declaration.scope);
-    if scope.kind != ScopeKind::Function || scope.node == function.node_id() {
+    if !is_function_home(scope.kind) || scope.node == function.node_id() {
         return LiveUses::Many;
     }
     let extent = context.order.extent(function.node_id());
@@ -2302,9 +2312,9 @@ fn function_of_resolved(
         // A function in a block can also bind a name in the function scope.
         // The name of a function that is the body of an `if` is declared in
         // the function's own scope. Like unused declarations, only functions
-        // of a function's own scope are removed.
+        // of a function's own scope or of the program are removed.
         let scope = semantic.scope(scope);
-        if scope.kind != ScopeKind::Function || scope.node == function.node_id() {
+        if !is_function_home(scope.kind) || scope.node == function.node_id() {
             return Err(Found::Never);
         }
         return Ok(ResolvedFunction {
@@ -3447,8 +3457,31 @@ struct Shadow {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{minify_stable, no_mangle};
+    use super::super::tests::{minify_script_stable, minify_stable, no_mangle};
     use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn move_top_level_function_declarations() {
+        let top_level = MinifierOptions {
+            compress: Some(CompressOptions {
+                top_level: true,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let out = minify_script_stable("function f(){console.log(1)}f();", &top_level);
+        assert_eq!(out, "console.log(1);");
+
+        let out = minify_script_stable("function f(a){return a+1}console.log(f(2));", &top_level);
+        assert_eq!(out, "console.log(3);");
+
+        let out = minify_script_stable("function f(){return f}console.log(f());", &top_level);
+        assert_eq!(out, "console.log(function f(){return f}());");
+
+        let out = minify_script_stable("function f(){console.log(1)}f();", &no_mangle());
+        assert_eq!(out, "function f(){console.log(1)}f();");
+    }
 
     #[test]
     fn move_recursive_function_declarations() {
