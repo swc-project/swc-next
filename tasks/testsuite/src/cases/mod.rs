@@ -66,6 +66,12 @@ pub trait MinifierSnapshotCase: Case {
 
     /// Output of the reference minifier. An absent oracle skips the case.
     fn expected_output(&self) -> Option<&str>;
+
+    /// Whether the snapshot runner uses this case. Execution-only fixtures
+    /// return `false`, so they do not count as skipped snapshot cases.
+    fn has_snapshot(&self) -> bool {
+        true
+    }
 }
 
 /// How a minifier execution differential test is executed and checked.

@@ -19,7 +19,14 @@ use crate::{
     util::read_optional,
 };
 
-const SWC_MINIFIER_DIRS: &[&str] = &["fixture", "pass-1", "pass-default"];
+/// SWC minifier suites, as `(directory, snapshot)` pairs. The `exec` suite has
+/// no reference output, so only the execution runner uses it.
+const SWC_MINIFIER_DIRS: &[(&str, bool)] = &[
+    ("exec", false),
+    ("fixture", true),
+    ("pass-1", true),
+    ("pass-default", true),
+];
 
 /// SWC minifier fixtures. The reference output is SWC's `output.js`.
 #[derive(Debug)]
@@ -33,13 +40,15 @@ pub struct SwcMinifierCase {
     exec_mode: Option<ExecMode>,
     expected_stdout: Option<String>,
     source_type: SourceType,
+    /// Whether the minifier snapshot runner uses this case.
+    snapshot: bool,
 }
 
 impl SwcMinifierCase {
     fn try_read() -> io::Result<Vec<Self>> {
         let root = fixtures().join("swc/crates/swc_ecma_minifier/tests");
         let mut cases = Vec::new();
-        for directory in SWC_MINIFIER_DIRS {
+        for &(directory, snapshot) in SWC_MINIFIER_DIRS {
             let suite_root = root.join(directory);
             // The walk skips dot-prefixed directories, which SWC uses to
             // disable fixtures.
@@ -105,6 +114,7 @@ impl SwcMinifierCase {
                     exec_mode,
                     expected_stdout,
                     source_type,
+                    snapshot,
                     path,
                 });
             }
@@ -186,6 +196,10 @@ impl MinifierSnapshotCase for SwcMinifierCase {
 
     fn expected_output(&self) -> Option<&str> {
         self.expected.as_deref()
+    }
+
+    fn has_snapshot(&self) -> bool {
+        self.snapshot
     }
 }
 
