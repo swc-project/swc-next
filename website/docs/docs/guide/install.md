@@ -17,7 +17,7 @@ npm install @swc-next/core
 
 It provides `parseSync`, `generateSync`, `transformSync`, and `walk`:
 
-```js
+```js filename="index.mjs"
 import { parseSync, generateSync } from "@swc-next/core";
 
 const { program } = parseSync("const answer = 42;");
@@ -36,7 +36,7 @@ npm install @swc-next/core-wasm
 
 Call `init()` once before parsing, transforming, or printing. It loads the WebAssembly binary bundled with the package.
 
-```js
+```js filename="main.js"
 import init, { parseSync, generateSync } from "@swc-next/core-wasm";
 
 await init();
