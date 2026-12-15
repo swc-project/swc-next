@@ -35,7 +35,7 @@ fn decode_span(raw: u64) -> Span {
     Span::new(start, end)
 }
 
-#[link(wasm_import_module = "swc_ast_v1")]
+#[link(wasm_import_module = "swc_ast")]
 unsafe extern "C" {
     fn ast_root(ctx: u32) -> u32;
     fn ast_set_root(ctx: u32, node: u32);

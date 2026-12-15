@@ -74,7 +74,7 @@ fn guest_accessors(schema: &Schema) -> (RawOutput, RawOutput) {
             use super::super::encode_span;
             use crate::*;
 
-            #[link(wasm_import_module = "swc_ast_v1")]
+            #[link(wasm_import_module = "swc_ast")]
             unsafe extern "C" {
                 #(#new_extern_fns)*
             }
@@ -102,7 +102,7 @@ fn guest_accessors(schema: &Schema) -> (RawOutput, RawOutput) {
             use super::super::{pack, unpack};
             use crate::*;
 
-            #[link(wasm_import_module = "swc_ast_v1")]
+            #[link(wasm_import_module = "swc_ast")]
             unsafe extern "C" {
                 #(#field_extern_fns)*
             }

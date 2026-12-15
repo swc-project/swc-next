@@ -331,7 +331,7 @@ fn resolve(
         .iter()
         .map(|import| {
             let export = match (from_provider, import.module.as_ref(), import.name.as_ref()) {
-                (false, "swc_ast_v1", name) => name,
+                (false, "swc_ast", name) => name,
                 (true, "swc_ast_allocator", "alloc") => "swc_ast_guest_alloc",
                 (true, "swc_ast_allocator", "dealloc") => "swc_ast_guest_dealloc",
                 (true, "swc_ast_allocator", "realloc") => "swc_ast_guest_realloc",

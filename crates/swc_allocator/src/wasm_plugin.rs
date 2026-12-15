@@ -9,7 +9,7 @@ use std::{
 use allocator_api2::alloc::{AllocError, Allocator as AllocatorApi};
 use bumpalo::AllocErr;
 
-#[link(wasm_import_module = "swc_ast_v1")]
+#[link(wasm_import_module = "swc_ast")]
 unsafe extern "C" {
     fn ast_allocator_alloc(handle: u32, size: usize, align: usize) -> *mut u8;
     fn ast_allocator_allocated_bytes(handle: u32) -> usize;

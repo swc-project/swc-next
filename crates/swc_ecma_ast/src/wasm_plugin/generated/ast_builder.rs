@@ -2,7 +2,7 @@
 #![allow(unused, clippy::too_many_arguments)]
 use super::super::encode_span;
 use crate::*;
-#[link(wasm_import_module = "swc_ast_v1")]
+#[link(wasm_import_module = "swc_ast")]
 unsafe extern "C" {
     fn ast_new_program(ctx: u32, span: u64) -> u32;
     fn ast_new_super(ctx: u32, span: u64) -> u32;
