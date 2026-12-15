@@ -39,11 +39,11 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             return Ok(unsupported);
         }
         let (lang, source_type) = match request.language.to_ascii_lowercase().as_str() {
-            language @ ("json" | "jsonc") => {
-                let kind = if language == "jsonc" {
-                    SourceKind::Jsonc
-                } else {
-                    SourceKind::Json
+            language @ ("json" | "jsonc" | "json-stringify") => {
+                let kind = match language {
+                    "json" => SourceKind::Json,
+                    "jsonc" => SourceKind::Jsonc,
+                    _ => SourceKind::JsonStringify,
                 };
                 let producer = JsonDocumentProducer::new(kind);
                 return Ok(context

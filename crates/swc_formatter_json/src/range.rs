@@ -91,6 +91,8 @@ impl<'a> Selection<'a> {
 /// Selections inside a property or value marked with `prettier-ignore` also yield no edit.
 /// A selection spanning properties expands to their object. Selecting the
 /// entire source is equivalent to [format()], including the final line ending.
+/// Stringify and package manifests expand any nonempty selection to the
+/// whole document so every property stays in the same layout.
 ///
 /// Empty or unchanged selections yield no edit. Invalid byte boundaries are
 /// errors. A nonempty selection validates the complete document.
@@ -100,7 +102,7 @@ pub fn format_range(
     kind: SourceKind,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
-    let Some(Selection { range, position }) = selection(source, requested)? else {
+    let Some(Selection { range, position }) = selection(source, requested, kind)? else {
         return Ok(None);
     };
     let replacement = match position {
@@ -133,7 +135,7 @@ impl RangeDocumentProducer for JsonDocumentProducer {
         requested: Range<usize>,
         options: &SyntaxOptions,
     ) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
-        let Some(Selection { range, position }) = selection(source, requested)? else {
+        let Some(Selection { range, position }) = selection(source, requested, self.kind)? else {
             return Ok(None);
         };
         if let Some(position) = position {
@@ -165,6 +167,7 @@ impl RangeDocumentProducer for JsonDocumentProducer {
 fn selection(
     source: &str,
     requested: Range<usize>,
+    kind: SourceKind,
 ) -> Result<Option<Selection<'_>>, FormatRangeError> {
     let Some(text) = source.get(requested.clone()) else {
         return Err(FormatRangeError::InvalidRange {
@@ -175,7 +178,9 @@ fn selection(
     if text.is_empty() {
         return Ok(None);
     }
-    if requested == (0..source.len()) {
+    if requested == (0..source.len())
+        || matches!(kind, SourceKind::JsonStringify | SourceKind::PackageJson)
+    {
         return Ok(Some(Selection::whole(source)));
     }
     Ok(select_value(source, trimmed(requested.start, text))?)

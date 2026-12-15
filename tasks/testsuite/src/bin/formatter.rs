@@ -12,7 +12,7 @@ use testsuite::{
 #[derive(Parser)]
 #[command(about = "Compare SWC formatter output with Prettier snapshots")]
 struct Args {
-    /// Run only the JSON and JSONC conformance suites.
+    /// Run only the JSON, JSONC and JSON.stringify conformance suites.
     #[arg(long)]
     json: bool,
     /// Run only the Markdown conformance suite.

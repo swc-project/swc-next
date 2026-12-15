@@ -38,6 +38,13 @@ use swc_next_formatter::json::{self, SourceKind};
 let output = json::format(r#"{"a":[1,2]}"#, SourceKind::Json, Default::default())?;
 ```
 
+Use `json::SourceKind::from_path` to select the layout by filename.
+`package.json`, `package-lock.json`, `composer.json`, and `.importmap` files
+use the JSON.stringify layout. Set `options.syntax.sort_package_json` to
+`true` to sort top-level fields and dependencies in `package.json` only.
+Sorting preserves script order and puts the `default` export condition last,
+which can change the resolved entry point.
+
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
 document produced by `swc_next_markdown_parser::parse`. JavaScript, JSX,
 TypeScript, TSX, JSON, JSONC and Markdown code fences use the built-in formatters. Unknown

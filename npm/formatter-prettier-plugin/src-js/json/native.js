@@ -11,15 +11,7 @@ export function formatRange(source, requested, options) {
   const config = options ?? {};
   if (typeof config !== "object" || Array.isArray(config))
     throw new TypeError("options must be an object");
-  const { lang = "json" } = config;
-  if (lang !== "json" && lang !== "jsonc") throw new TypeError("Invalid lang");
-  const docBuffer = formatJsonDoc(
-    binding,
-    source,
-    lang === "jsonc",
-    config,
-    range,
-  );
+  const docBuffer = formatJsonDoc(binding, source, config.lang, config, range);
   const bounds = decodeRangeRecord(
     readDocument(docBuffer).labelData,
     source.length,

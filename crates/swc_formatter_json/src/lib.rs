@@ -8,6 +8,9 @@ mod layout;
 mod numeric_array;
 mod printer;
 mod range;
+mod stringify;
+
+use std::path::Path;
 
 use swc_next_formatter_core::{
     Doc, GroupRequest, GroupScope, IndentScope, PrintOptions, Writer, format_number,
@@ -23,7 +26,9 @@ use numeric_array::NumericPrefix;
 use range::Position;
 pub use range::{FormatRangeError, format_range};
 
-/// Both formats accept comments and trailing commas around a JSON value.
+/// Selects the JSON grammar and formatting conventions for a source.
+/// Both stringify variants use strict JSON. Only a package manifest is
+/// eligible for field sorting.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SourceKind {
     /// Omit trailing commas.
@@ -31,6 +36,25 @@ pub enum SourceKind {
     Json,
     /// Also accept comment-only documents and follow [SyntaxOptions::trailing_commas].
     Jsonc,
+    /// Expand each nonempty container in a strict JSON document.
+    JsonStringify,
+    /// Format a package manifest with optional field sorting.
+    PackageJson,
+}
+
+impl SourceKind {
+    /// Match the basename before the extension, including nested packages.
+    pub fn from_path(path: impl AsRef<Path>) -> Option<Self> {
+        let name = path.as_ref().file_name()?.to_str()?.to_ascii_lowercase();
+        match name.as_str() {
+            "package.json" => Some(Self::PackageJson),
+            "package-lock.json" | "composer.json" => Some(Self::JsonStringify),
+            _ if name.ends_with(".importmap") => Some(Self::JsonStringify),
+            _ if name.ends_with(".json") => Some(Self::Json),
+            _ if name.ends_with(".jsonc") => Some(Self::Jsonc),
+            _ => None,
+        }
+    }
 }
 
 /// JSON layout choices independent of the shared document printer.
@@ -42,6 +66,10 @@ pub struct SyntaxOptions {
     pub preserve_object_breaks: bool,
     /// Add a comma to expanded objects and arrays in JSONC.
     pub trailing_commas: bool,
+    /// Sort top-level fields and dependencies for [SourceKind::PackageJson].
+    /// Preserve script order because wildcard tasks can run in declaration order.
+    /// Places `default` last in conditional exports, which can change resolution.
+    pub sort_package_json: bool,
 }
 
 impl Default for SyntaxOptions {
@@ -50,6 +78,7 @@ impl Default for SyntaxOptions {
             bracket_spacing: true,
             preserve_object_breaks: true,
             trailing_commas: true,
+            sort_package_json: false,
         }
     }
 }
@@ -63,9 +92,10 @@ pub struct FormatOptions {
 /// Format a complete document, preserving the BOM, comments and string escapes.
 /// Both JSON and JSONC accept comments and trailing commas. JSON always
 /// omits trailing commas in the output. JSONC follows the syntax options.
-/// Numbers are normalized without losing decimal precision.
-/// Whitespace-only documents are cleared. JSONC also accepts comments alone.
-/// Invalid input returns an error.
+/// Stringify layouts preserve number spelling and expand every nonempty
+/// container. Other layouts normalize numbers without losing precision.
+/// JSON and JSONC clear whitespace-only documents. JSONC also accepts
+/// comments alone. Invalid input returns an error.
 pub fn format(source: &str, kind: SourceKind, options: FormatOptions) -> Result<String, Error> {
     let session = FormatSession::new(options.layout);
     let context = session.context();
@@ -92,6 +122,10 @@ impl JsonDocumentProducer {
         Self { kind }
     }
 
+    fn sort_package_json(&self, syntax: SyntaxOptions) -> bool {
+        self.kind == SourceKind::PackageJson && syntax.sort_package_json
+    }
+
     fn syntax(&self, mut options: SyntaxOptions) -> SyntaxOptions {
         options.trailing_commas &= self.kind == SourceKind::Jsonc;
         options
@@ -104,7 +138,16 @@ impl JsonDocumentProducer {
         syntax: SyntaxOptions,
         position: Option<Position<'a>>,
     ) -> Result<String, Error> {
-        Formatter::print(context, source, self.kind, self.syntax(syntax), position)
+        match self.kind {
+            SourceKind::Json | SourceKind::Jsonc => {
+                Formatter::print(context, source, self.kind, self.syntax(syntax), position)
+            }
+            SourceKind::JsonStringify | SourceKind::PackageJson => stringify::print(
+                source,
+                self.sort_package_json(syntax),
+                context.print_options(),
+            ),
+        }
     }
 
     /// Write layout instructions in source order, stopping on the first error.
@@ -114,7 +157,17 @@ impl JsonDocumentProducer {
         source: &'a str,
         options: SyntaxOptions,
     ) -> Result<Writer<'a>, Error> {
-        Formatter::write(context, source, self.kind, self.syntax(options), true)
+        match self.kind {
+            SourceKind::Json | SourceKind::Jsonc => {
+                Formatter::write(context, source, self.kind, self.syntax(options), true)
+            }
+            SourceKind::JsonStringify | SourceKind::PackageJson => {
+                let mut writer =
+                    stringify::write(context, source, self.sort_package_json(options))?;
+                writer.hard_line();
+                Ok(writer)
+            }
+        }
     }
 }
 

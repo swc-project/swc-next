@@ -30,6 +30,7 @@ fn builtins(options: FormatOptions) -> BuiltinFormatters {
             bracket_spacing: options.bracket_spacing,
             preserve_object_breaks: options.object_wrap == formatter::ObjectWrap::Preserve,
             trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
+            ..Default::default()
         },
         markdown: crate::markdown::SyntaxOptions {
             single_quote: options.quote_style == formatter::QuoteStyle::Single,
