@@ -370,7 +370,7 @@ impl From<JsOperatorPosition> for formatter::OperatorPosition {
 
 #[cfg(feature = "bridge")]
 pub mod bridge {
-    use std::ops::Range;
+    use std::range::Range;
 
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
     use swc_next_ecma_ast::Severity;
@@ -432,7 +432,7 @@ pub mod bridge {
         source: String,
         parser: Option<ParserOptions>,
         options: Option<JsFormatterConfig>,
-        requested: Range<u32>,
+        requested: impl Into<Range<u32>>,
         defaults: FormatOptions,
         host: RangeHost<'_>,
     ) -> Result<FormatDocOutput, String> {

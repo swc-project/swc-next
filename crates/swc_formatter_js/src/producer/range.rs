@@ -1,8 +1,8 @@
-use std::{error::Error, fmt, ops::Range};
+use std::range::Range;
 
 use swc_next_ecma_ast::{AstCtx, Span};
 use swc_next_formatter_core::Writer;
-use swc_next_formatter_host::{FormatContext, RangeDocument, RangeDocumentProducer};
+use swc_next_formatter_host::{FormatContext, RangeDocument, RangeDocumentProducer, selected_text};
 
 use super::{
     EcmaDocumentProducer, PluginDocument, ast_to_writer, prepare_document, program_formatter,
@@ -10,46 +10,7 @@ use super::{
 use crate::{FormatError, SyntaxOptions, formatter::EmbeddedTemplates};
 
 /// An invalid source selection or a failure to format its program.
-#[derive(Debug)]
-pub enum FormatRangeError {
-    InvalidRange {
-        requested: Range<usize>,
-        source_len: usize,
-    },
-    Format(FormatError),
-}
-
-impl fmt::Display for FormatRangeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidRange {
-                requested,
-                source_len,
-            } => {
-                write!(
-                    f,
-                    "invalid UTF-8 byte range {requested:?} for source of length {source_len}"
-                )
-            }
-            Self::Format(error) => error.fmt(f),
-        }
-    }
-}
-
-impl Error for FormatRangeError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Format(error) => Some(error),
-            Self::InvalidRange { .. } => None,
-        }
-    }
-}
-
-impl From<FormatError> for FormatRangeError {
-    fn from(error: FormatError) -> Self {
-        Self::Format(error)
-    }
-}
+pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<FormatError>;
 
 impl RangeDocumentProducer for EcmaDocumentProducer {
     type RangeError = FormatRangeError;
@@ -58,7 +19,7 @@ impl RangeDocumentProducer for EcmaDocumentProducer {
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
-        requested: Range<usize>,
+        requested: Range<u32>,
         syntax: &SyntaxOptions,
     ) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
         let Some(span) = checked_span(source, requested)? else {
@@ -73,24 +34,19 @@ impl RangeDocumentProducer for EcmaDocumentProducer {
 /// retain the source, parentheses, and comments described by [`super::ast_to_writer`].
 pub fn ast_range_to_doc<'a>(
     ast: &'a AstCtx<'_>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
-    let Some(span) = checked_span(ast.source(), requested)? else {
+    let Some(span) = checked_span(ast.source(), requested.into())? else {
         return Ok(None);
     };
     selected_document(ast, span, context, syntax).map_err(Into::into)
 }
 
-fn checked_span(source: &str, requested: Range<usize>) -> Result<Option<Span>, FormatRangeError> {
-    if source.len() > u32::MAX as usize || source.get(requested.clone()).is_none() {
-        return Err(FormatRangeError::InvalidRange {
-            requested,
-            source_len: source.len(),
-        });
-    }
-    Ok((!requested.is_empty()).then(|| Span::new(requested.start as u32, requested.end as u32)))
+fn checked_span(source: &str, requested: Range<u32>) -> Result<Option<Span>, FormatRangeError> {
+    let text = selected_text(source, requested)?;
+    Ok((!text.is_empty()).then_some(Span::new(requested.start, requested.end)))
 }
 
 fn selected_document<'a>(
@@ -100,7 +56,7 @@ fn selected_document<'a>(
     syntax: SyntaxOptions,
 ) -> Result<Option<RangeDocument<'a>>, FormatError> {
     let source = ast.source();
-    if span.start == 0 && span.end as usize == source.len() {
+    if span.start == 0 && span.end == source.len() as u32 {
         let writer = ast_to_writer(ast, context, syntax)?;
         return Ok(Some(whole_range(source, context, writer)));
     }
@@ -136,7 +92,7 @@ impl<'a> From<RangeDocument<'a>> for PluginRangeDocument<'a> {
 }
 
 impl<'a> PluginRangeDocument<'a> {
-    pub fn source_range(&self) -> Range<usize> {
+    pub fn source_range(&self) -> Range<u32> {
         self.selection.source_range()
     }
 
@@ -183,7 +139,7 @@ fn whole_range<'a>(
         writer.write_doc(&doc);
         doc = writer.finish();
     }
-    RangeDocument::new(0..source.len(), "", "", doc)
+    RangeDocument::new(0..source.len() as u32, "", "", doc)
 }
 
 fn prepare_range<'a>(
@@ -194,7 +150,7 @@ fn prepare_range<'a>(
     formatted_arguments: Option<&'a [u32]>,
 ) -> Result<Option<PluginRangeDocument<'a>>, FormatError> {
     let source = ast.source();
-    if span.start == 0 && span.end as usize == source.len() {
+    if span.start == 0 && span.end == source.len() as u32 {
         let PluginDocument { writer, templates } =
             prepare_document(ast, context, syntax, formatted_arguments)?;
         return Ok(Some(PluginRangeDocument {
@@ -219,11 +175,11 @@ impl EcmaDocumentProducer {
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
-        requested: Range<usize>,
+        requested: impl Into<Range<u32>>,
         syntax: SyntaxOptions,
         formatted_arguments: Option<&'a [u32]>,
     ) -> Result<Option<PluginRangeDocument<'a>>, FormatRangeError> {
-        let Some(span) = checked_span(source, requested)? else {
+        let Some(span) = checked_span(source, requested.into())? else {
             return Ok(None);
         };
         let ast = self.parse_in(context, source)?;

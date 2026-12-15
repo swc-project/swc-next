@@ -161,13 +161,13 @@ fn classify(raw: &str, kind: CommentKind) -> Option<(Marker, &str)> {
     }
 }
 
-fn line_starts(source: &str) -> Vec<usize> {
+fn line_starts(source: &str) -> Vec<u32> {
     let mut starts = vec![0];
     let mut chars = source.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         match c {
-            '\r' if chars.next_if(|(_, c)| *c == '\n').is_some() => starts.push(at + 2),
-            '\r' | '\n' | '\u{2028}' | '\u{2029}' => starts.push(at + c.len_utf8()),
+            '\r' if chars.next_if(|(_, c)| *c == '\n').is_some() => starts.push(at as u32 + 2),
+            '\r' | '\n' | '\u{2028}' | '\u{2029}' => starts.push((at + c.len_utf8()) as u32),
             _ => {}
         }
     }
@@ -178,16 +178,14 @@ struct Tokens<'a> {
     source: &'a str,
     all: &'a [Token],
     code: Vec<Token>,
-    lines: Vec<usize>,
+    lines: Vec<u32>,
     diagnostic_counts: Vec<usize>,
     punctuation: Vec<Option<(usize, usize)>>,
 }
 
 impl Tokens<'_> {
     fn line(&self, offset: u32) -> usize {
-        self.lines
-            .partition_point(|&start| start <= offset as usize)
-            - 1
+        self.lines.partition_point(|&start| start <= offset) - 1
     }
 
     fn next(&self, offset: u32) -> Option<Token> {
@@ -210,24 +208,24 @@ impl Tokens<'_> {
                 .lines
                 .get(line + 1)
                 .copied()
-                .unwrap_or(self.source.len());
-            let text = self.source[start..end].trim();
+                .unwrap_or(self.source.len() as u32);
+            let text = self.source[start as usize..end as usize].trim();
             if text.is_empty() || text.starts_with("//") {
                 if self.diagnostic_counts[line] > 0 {
                     return (Target::Inactive, None);
                 }
                 continue;
             }
-            let first = self.code.partition_point(|t| (t.start() as usize) < start);
-            let last = self.code.partition_point(|t| (t.start() as usize) < end);
-            let all_first = self.all.partition_point(|t| (t.end() as usize) <= start);
-            let all_end = self.all.partition_point(|t| (t.start() as usize) < end);
+            let first = self.code.partition_point(|t| t.start() < start);
+            let last = self.code.partition_point(|t| t.start() < end);
+            let all_first = self.all.partition_point(|t| t.end() <= start);
+            let all_end = self.all.partition_point(|t| t.start() < end);
             let all = &self.all[all_first..all_end];
             if all.is_empty() {
                 // Blocks of comment text stop the search for a diagnostic on a later code line.
                 return (Target::Inactive, None);
             }
-            if (all[0].start() as usize) < start || all.last().unwrap().end() as usize > end {
+            if all[0].start() < start || all.last().unwrap().end() > end {
                 return (
                     Target::Unknown("diagnostic line intersects a multiline token"),
                     None,
@@ -240,8 +238,7 @@ impl Tokens<'_> {
                 .collect();
             return (
                 Target::Line {
-                    first,
-                    end: last,
+                    tokens: (first..last).into(),
                     punctuation,
                 },
                 Some(Span::new(all[0].start(), all.last().unwrap().end())),

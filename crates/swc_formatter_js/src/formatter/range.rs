@@ -239,8 +239,7 @@ impl<'ast> Formatter<'ast, '_> {
             return Ok(None);
         };
         self.embedded_templates = templates;
-        let source_range = span.start as usize..span.end as usize;
-        let prefix = source[..source_range.start]
+        let prefix = source[..span.start as usize]
             .rsplit(['\r', '\n', '\u{2028}', '\u{2029}'])
             .next()
             .unwrap();
@@ -249,7 +248,7 @@ impl<'ast> Formatter<'ast, '_> {
                 .trim_start_matches(is_source_horizontal_whitespace)
                 .len()];
         Ok(Some(RangeDocument::new(
-            source_range,
+            span.start..span.end,
             prefix,
             indent.trim_start_matches('\u{feff}'),
             doc,

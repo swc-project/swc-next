@@ -3,7 +3,7 @@
 //! The native host supplies [`BuiltinFormatters`] by default. Pass an
 //! [`EmbeddedDispatcher`] to choose how to format fenced content.
 
-use std::ops::Range;
+use std::range::Range;
 
 use swc_next_formatter_core::{Doc, PrintOptions};
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatSession};
@@ -53,7 +53,7 @@ pub fn format_ast(ast: &Document<'_>, options: FormatOptions) -> Result<String, 
 /// entire file uses the whole-document layout, including its final line ending.
 pub fn format_range(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
     format_range_with_dispatcher(source, requested, options, &options.builtin_formatters())
@@ -62,7 +62,7 @@ pub fn format_range(
 /// Format a range using the original source and definitions in a parsed document.
 pub fn format_ast_range(
     ast: &Document<'_>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
     format_ast_range_with_dispatcher(ast, requested, options, &options.builtin_formatters())
@@ -71,7 +71,7 @@ pub fn format_ast_range(
 /// Format a source selection with the supplied host for selected embedded blocks.
 pub fn format_range_with_dispatcher(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
     dispatcher: &dyn EmbeddedDispatcher,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
@@ -89,7 +89,7 @@ pub fn format_range_with_dispatcher(
 /// Format a parsed selection with the supplied host for selected embedded blocks.
 pub fn format_ast_range_with_dispatcher(
     ast: &Document<'_>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
     dispatcher: &dyn EmbeddedDispatcher,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {

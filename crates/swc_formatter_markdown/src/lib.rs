@@ -47,9 +47,9 @@ pub struct SyntaxOptions {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct FenceSlot {
     /// Start of the source block as a UTF-8 byte offset.
-    pub start: usize,
+    pub start: u32,
     /// Exclusive end of the source block as a UTF-8 byte offset.
-    pub end: usize,
+    pub end: u32,
     /// Language name from the info string.
     pub language: String,
     /// Remaining info string, if present.
@@ -65,8 +65,8 @@ pub struct FenceSlot {
 pub enum EmbeddedBlock {
     Fence(FenceSlot),
     FrontMatter {
-        start: usize,
-        end: usize,
+        start: u32,
+        end: u32,
         language: String,
         opening: String,
         closing: String,

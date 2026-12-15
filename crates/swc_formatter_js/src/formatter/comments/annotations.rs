@@ -67,8 +67,9 @@ impl<'ast> FileCommentAnalysis<'ast> {
                     has_file_directives || comment_is_file_directive(raw, comment.kind);
             }
 
-            let value = ast.get_utf8(comment.value(source.as_bytes()));
-            lint_markers.record(comment, value);
+            if let Some(value) = strip_delimiters(raw, comment.kind) {
+                lint_markers.record(comment, value);
+            }
         }
         let coverage_lines = lint_markers.coverage_lines(source, allocator);
         let lint_lines = LintLineCoverage::new(source, comments, lint_markers);
@@ -86,6 +87,19 @@ impl<'ast> FileCommentAnalysis<'ast> {
             has_target_annotations,
             has_file_directives,
         }
+    }
+}
+
+// Match Comment::text for an already sliced comment.
+#[inline]
+fn strip_delimiters(raw: &str, kind: CommentKind) -> Option<&str> {
+    match kind {
+        CommentKind::Block => raw.strip_prefix("/*")?.strip_suffix("*/"),
+        CommentKind::Line => raw
+            .strip_prefix("//")
+            .or_else(|| raw.strip_prefix("<!--"))
+            .or_else(|| raw.strip_prefix("-->"))
+            .or_else(|| raw.strip_prefix("#!")),
     }
 }
 
@@ -342,8 +356,25 @@ impl Formatter<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::CommentRoles;
+    use super::{CommentRoles, strip_delimiters};
     use crate::formatter::test_support::with_first_statement;
+    use swc_next_ecma_ast::{Comment, CommentKind, Span};
+
+    #[test]
+    fn comment_delimiters() {
+        fn check(raw: &str, kind: CommentKind) {
+            let comment = Comment::new(Span::new(0, raw.len() as u32), kind);
+            assert_eq!(strip_delimiters(raw, kind), comment.text(raw));
+        }
+
+        check("//", CommentKind::Line);
+        check("<!-- α", CommentKind::Line);
+        check("--> β", CommentKind::Line);
+        check("#!/bin/sh", CommentKind::Line);
+        check("/**/", CommentKind::Block);
+        check("/* open", CommentKind::Block);
+        check("// line", CommentKind::Block);
+    }
 
     #[test]
     fn overlapping_annotations() {

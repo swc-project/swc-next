@@ -1,4 +1,4 @@
-use std::ops::Range;
+use std::range::Range;
 
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
@@ -185,7 +185,7 @@ impl<'a> Formatter<'a, '_, '_> {
         container: Container<'_>,
         writer: &mut Writer<'a>,
     ) -> Result<bool, EmbeddedError> {
-        self.write_blocks(blocks, 0..blocks.len(), None, container, writer)
+        self.write_blocks(blocks, (0..blocks.len()).into(), None, container, writer)
     }
 
     pub(super) fn block_window(
@@ -222,7 +222,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     .is_some_and(|item| self.text(item.marker).ends_with(['*', ')'])),
                 _ => false,
             });
-            self.block_layout(blocks, window.clone(), before, container, alternate, false)
+            self.block_layout(blocks, window, before, container, alternate, false)
         } else {
             BlockLayout::default()
         };
@@ -239,7 +239,7 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         self.write_blocks(
             blocks,
-            index + 1..window.end,
+            (index + 1..window.end).into(),
             Some((first, layout.list.alternate_marker)),
             container,
             writer,
@@ -275,7 +275,7 @@ impl<'a> Formatter<'a, '_, '_> {
             let layout = if needs_block_layout(block) {
                 &self.block_layout(
                     blocks,
-                    index..window.end,
+                    (index..window.end).into(),
                     previous,
                     container,
                     alternate_list,

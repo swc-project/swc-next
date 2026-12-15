@@ -1,6 +1,6 @@
 //! Visual line boundaries and ECMAScript source line queries.
 
-use std::ops::Range;
+use std::range::Range;
 
 use swc_next_ecma_ast::{Comment, Span};
 
@@ -12,43 +12,44 @@ const LINE_TERMINATORS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
 /// A physical source line, excluding its ECMAScript line terminator.
 #[derive(Clone, Copy)]
 pub(super) struct SourceLine {
-    pub(super) start: usize,
-    pub(super) end: usize,
-    pub(super) next: usize,
+    pub(super) span: Span,
+    pub(super) next: u32,
 }
 
 impl SourceLine {
-    pub(super) fn containing(source: &str, offset: usize, lower_bound: usize) -> Self {
-        let start =
-            source[lower_bound..offset]
-                .rfind(LINE_TERMINATORS)
-                .map_or(lower_bound, |index| {
-                    let terminator = lower_bound + index;
-                    let width = if source.as_bytes()[terminator].is_ascii() {
-                        1
-                    } else {
-                        '\u{2028}'.len_utf8()
-                    };
-                    terminator + width
-                });
+    pub(super) fn containing(source: &str, offset: u32, lower_bound: u32) -> Self {
+        let start = source[lower_bound as usize..offset as usize]
+            .rfind(LINE_TERMINATORS)
+            .map_or(lower_bound, |index| {
+                let terminator = lower_bound as usize + index;
+                let width = if source.as_bytes()[terminator].is_ascii() {
+                    1
+                } else {
+                    '\u{2028}'.len_utf8()
+                };
+                (terminator + width) as u32
+            });
         Self::from_start(source, start, offset)
     }
 
-    pub(super) fn starting_at(source: &str, start: usize) -> Self {
+    pub(super) fn starting_at(source: &str, start: u32) -> Self {
         Self::from_start(source, start, start)
     }
 
-    fn from_start(source: &str, start: usize, search_start: usize) -> Self {
-        let end = source[search_start..]
+    fn from_start(source: &str, start: u32, search_start: u32) -> Self {
+        let end = source[search_start as usize..]
             .find(LINE_TERMINATORS)
-            .map_or(source.len(), |index| search_start + index);
+            .map_or(source.len(), |index| search_start as usize + index);
         let next = match source.as_bytes().get(end) {
             Some(b'\r') if source.as_bytes().get(end + 1) == Some(&b'\n') => end + 2,
             Some(b'\r' | b'\n') => end + 1,
             Some(_) => end + '\u{2028}'.len_utf8(),
             None => end,
         };
-        Self { start, end, next }
+        Self {
+            span: Span::new(start, end as u32),
+            next: next as u32,
+        }
     }
 }
 
@@ -116,7 +117,10 @@ fn layout_line_ending(source: &[u8]) -> Option<Range<usize>> {
     let start = memchr::memchr2(b'\n', b'\r', source)?;
     let end = start + 1;
     let crlf = source[start] == b'\r' && source.get(end) == Some(&b'\n');
-    Some(start..end + usize::from(crlf))
+    Some(Range {
+        start,
+        end: end + usize::from(crlf),
+    })
 }
 
 pub(super) fn split_line(source: &str) -> (&str, Option<&str>) {

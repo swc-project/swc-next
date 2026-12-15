@@ -1,14 +1,85 @@
-use std::ops::Range;
+use std::{error::Error, fmt, range::Range};
 
 use swc_next_formatter_core::{Doc, PrintOptions};
 
 use crate::{DocumentProducer, FormatContext};
 
+/// An invalid UTF-8 selection or a language-specific formatting failure.
+#[derive(Debug)]
+pub enum FormatRangeError<E> {
+    /// The source exceeds [`u32::MAX`] bytes or the range has invalid UTF-8 boundaries.
+    InvalidRange {
+        requested: Range<u32>,
+        // Even an input too large for a source offset must report its actual length.
+        source_len: usize,
+    },
+    /// Formatting failed after the source range was validated.
+    Format(E),
+}
+
+impl<E: fmt::Display> fmt::Display for FormatRangeError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidRange {
+                requested,
+                source_len,
+            } => write!(
+                f,
+                "invalid UTF-8 byte range {requested:?} for source of length {source_len}"
+            ),
+            Self::Format(error) => error.fmt(f),
+        }
+    }
+}
+
+impl<E: Error + 'static> Error for FormatRangeError<E> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidRange { .. } => None,
+            Self::Format(error) => Some(error),
+        }
+    }
+}
+
+impl<E> From<E> for FormatRangeError<E> {
+    fn from(error: E) -> Self {
+        Self::Format(error)
+    }
+}
+
+/// Validate both byte boundaries, including those of an empty selection.
+/// The entire input must be addressable because producers can expand a selection.
+pub fn selected_text<E>(source: &str, requested: Range<u32>) -> Result<&str, FormatRangeError<E>> {
+    if source.len() <= u32::MAX as usize
+        && let Some(text) = source.get(requested.start as usize..requested.end as usize)
+    {
+        return Ok(text);
+    }
+    Err(FormatRangeError::InvalidRange {
+        requested,
+        source_len: source.len(),
+    })
+}
+
 /// One replacement in the original source. Offsets are half-open UTF-8 byte offsets.
 #[derive(Debug, PartialEq, Eq)]
 pub struct FormatEdit {
-    pub source_range: Range<usize>,
+    pub source_range: Range<u32>,
     pub replacement: String,
+}
+
+impl FormatEdit {
+    /// Borrow the text that this edit replaces in the original source.
+    pub fn original_text<'a>(&self, source: &'a str) -> &'a str {
+        let Range { start, end } = self.source_range;
+        &source[start as usize..end as usize]
+    }
+
+    /// Replace the selected bytes in the original source.
+    pub fn apply_to(&self, source: &mut String) {
+        let Range { start, end } = self.source_range;
+        source.replace_range(start as usize..end as usize, &self.replacement);
+    }
 }
 
 /// A language producer that can select a single replacement in its original input.
@@ -20,14 +91,14 @@ pub trait RangeDocumentProducer: DocumentProducer {
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
-        requested: Range<usize>,
+        requested: Range<u32>,
         options: &Self::Options,
     ) -> Result<Option<RangeDocument<'a>>, Self::RangeError>;
 }
 
 /// A source range and its unprinted replacement, positioned on its original line.
 pub struct RangeDocument<'a> {
-    source_range: Range<usize>,
+    source_range: Range<u32>,
     document: Doc<'a>,
     line_prefix: &'a str,
     indent: &'a str,
@@ -36,21 +107,21 @@ pub struct RangeDocument<'a> {
 impl<'a> RangeDocument<'a> {
     /// Use the original line prefix for width and its indentation for subsequent lines.
     pub fn new(
-        source_range: Range<usize>,
+        source_range: impl Into<Range<u32>>,
         line_prefix: &'a str,
         indent: &'a str,
         document: Doc<'a>,
     ) -> Self {
         Self {
-            source_range,
+            source_range: source_range.into(),
             document,
             line_prefix,
             indent,
         }
     }
 
-    pub fn source_range(&self) -> Range<usize> {
-        self.source_range.clone()
+    pub fn source_range(&self) -> Range<u32> {
+        self.source_range
     }
 
     /// Transform the selected Doc while retaining its original range and line context.

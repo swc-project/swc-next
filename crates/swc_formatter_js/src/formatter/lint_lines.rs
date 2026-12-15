@@ -49,11 +49,11 @@ fn push_line(
     origin: Option<LineOrigin>,
     kind: LintLineKind,
 ) {
-    if line.start == line.end {
+    let span = line.span;
+    if span.start == span.end {
         return;
     }
     let Some(origin) = origin else { return };
-    let span = Span::new(line.start as u32, line.end as u32);
     if let Some(previous) = lines.last_mut().filter(|previous| previous.span == span) {
         previous.marker = None;
         if kind == LintLineKind::NextLine {
@@ -77,18 +77,18 @@ fn push_covered_lines(
     next_line: Option<LineOrigin>,
 ) {
     push_line(lines, line, same_line, LintLineKind::SameLine);
-    if next_line.is_some() && line.next < source.len() {
+    if next_line.is_some() && line.next < source.len() as u32 {
         let target = SourceLine::starting_at(source, line.next);
         // The source suffix before a covered line cannot acquire an extra
         // break. Keep this geometry separate from the line ESLint suppresses.
         if let Some(marker) = next_line.and_then(|origin| origin.marker)
-            && (marker.end as usize) < line.end
+            && marker.end < line.span.end
             && lines.last().is_none_or(|last| last.span.end <= marker.end)
-            && line_has_code(source, comments, marker.end as usize, line.end)
-            && line_has_code(source, comments, target.start, target.end)
+            && line_has_code(source, comments, Span::new(marker.end, line.span.end))
+            && line_has_code(source, comments, target.span)
         {
             lines.push(LintLine {
-                span: Span::new(marker.end, line.end as u32),
+                span: Span::new(marker.end, line.span.end),
                 marker: None,
                 kind: LintLineKind::MarkerSuffix,
             });
@@ -97,27 +97,27 @@ fn push_covered_lines(
     }
 }
 
-fn line_has_code(source: &str, comments: &mut &[Comment], mut start: usize, end: usize) -> bool {
+fn line_has_code(source: &str, comments: &mut &[Comment], Span { mut start, end }: Span) -> bool {
     while let [comment, rest @ ..] = *comments {
-        if comment.span.end as usize > start {
+        if comment.span.end > start {
             break;
         }
         *comments = rest;
     }
     let has_code = |start, end| {
         start < end
-            && !source[start..end]
+            && !source[start as usize..end as usize]
                 .trim_matches(is_source_whitespace)
                 .is_empty()
     };
     for comment in comments
         .iter()
-        .take_while(|comment| (comment.span.start as usize) < end)
+        .take_while(|comment| comment.span.start < end)
     {
-        if has_code(start, comment.span.start as usize) {
+        if has_code(start, comment.span.start) {
             return true;
         }
-        start = (comment.span.end as usize).min(end);
+        start = comment.span.end.min(end);
     }
     has_code(start, end)
 }
@@ -268,10 +268,10 @@ impl LintLineCoverage {
                 continue;
             }
             line_markers.push(index as u32);
-            let offset = span.end as usize;
+            let offset = span.end;
             // Reuse each line for all of its markers; later searches cannot
             // revisit the preceding line even when a comment spans lines.
-            if line.is_none_or(|line| offset > line.end) {
+            if line.is_none_or(|line| offset > line.span.end) {
                 let lower_bound = if let Some(previous) = line {
                     push_covered_lines(
                         source,
@@ -292,7 +292,7 @@ impl LintLineCoverage {
             match kind {
                 LintLineDirective::SameLine => {
                     let is_suffix = line.is_some_and(|line| {
-                        source[offset..line.end]
+                        source[offset as usize..line.span.end as usize]
                             .chars()
                             .all(super::source::is_source_horizontal_whitespace)
                     });

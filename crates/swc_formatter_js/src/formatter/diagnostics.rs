@@ -69,19 +69,17 @@ impl DiagnosticLines {
             let line = if covered.is_some() {
                 SourceLine::starting_at(source, next_start)
             } else if let Some(&offset) = directives.peek() {
-                SourceLine::containing(source, offset as usize, next_start)
+                SourceLine::containing(source, offset, next_start)
             } else {
                 break;
             };
-            let SourceLine { start, end, next } = line;
+            let Span { start, end } = line.span;
             let mut directive_end = None;
-            while let Some(comment_end) =
-                directives.next_if(|&comment_end| comment_end as usize <= end)
-            {
+            while let Some(comment_end) = directives.next_if(|&comment_end| comment_end <= end) {
                 directive_end.get_or_insert(comment_end);
             }
             let (sensitive_start, owner) = if let Some((owner, _)) = covered {
-                (start as u32, owner)
+                (start, owner)
             } else {
                 let owner = directive_end.expect("line contains the next directive");
                 (owner, owner)
@@ -90,8 +88,7 @@ impl DiagnosticLines {
                 source,
                 comments,
                 &mut comment_index,
-                start,
-                end,
+                line.span,
                 sensitive_start,
             );
             if covered.is_some()
@@ -100,7 +97,7 @@ impl DiagnosticLines {
                 statement_terminators.push(terminator);
             }
             lines.push(DiagnosticLine {
-                span: Span::new(start as u32, end as u32),
+                span: line.span,
                 sensitive_start,
                 directive_end: owner,
                 terminal_suffix_start,
@@ -109,7 +106,8 @@ impl DiagnosticLines {
                 has_following_content: false,
             });
             if let Some((_, owner_line)) = covered {
-                let text = source[start..end].trim_matches(is_directive_whitespace);
+                let text =
+                    source[start as usize..end as usize].trim_matches(is_directive_whitespace);
                 if !text.is_empty() && !text.starts_with("//") {
                     lines[owner_line].has_following_content = true;
                     covered = None;
@@ -118,10 +116,10 @@ impl DiagnosticLines {
             if let Some(owner) = directive_end {
                 covered = Some((owner, lines.len() - 1));
             }
-            if end == source.len() {
+            if end == source.len() as u32 {
                 break;
             }
-            next_start = next;
+            next_start = line.next;
         }
         Self {
             lines,
@@ -200,13 +198,12 @@ fn covered_line_tokens(
     source: &str,
     comments: &[Comment],
     comment_index: &mut usize,
-    start: usize,
-    end: usize,
+    Span { start, end }: Span,
     sensitive_start: u32,
 ) -> (u32, Option<Span>, Option<u32>) {
     while comments
         .get(*comment_index)
-        .is_some_and(|comment| comment.span.end as usize <= start)
+        .is_some_and(|comment| comment.span.end <= start)
     {
         *comment_index += 1;
     }
@@ -217,17 +214,17 @@ fn covered_line_tokens(
     while position < end {
         let comment = comments.get(*comment_index);
         if let Some(comment) = comment
-            && comment.span.start as usize <= position
+            && comment.span.start <= position
         {
-            position = (comment.span.end as usize).min(end);
-            if comment.span.end as usize <= end {
+            position = comment.span.end.min(end);
+            if comment.span.end <= end {
                 *comment_index += 1;
             }
             continue;
         }
-        let gap_end = comment.map_or(end, |comment| (comment.span.start as usize).min(end));
-        for (offset, character) in source[position..gap_end].char_indices() {
-            let token_start = (position + offset) as u32;
+        let gap_end = comment.map_or(end, |comment| comment.span.start.min(end));
+        for (offset, character) in source[position as usize..gap_end as usize].char_indices() {
+            let token_start = position + offset as u32;
             if token_start >= sensitive_start && !is_source_whitespace(character) {
                 let token_end = token_start + character.len_utf8() as u32;
                 only_opening &= character == '(';
@@ -238,7 +235,7 @@ fn covered_line_tokens(
             }
             if !is_source_whitespace(character) && !matches!(character, ')' | ']' | '}' | ',' | ';')
             {
-                suffix = position + offset + character.len_utf8();
+                suffix = token_start + character.len_utf8() as u32;
             }
         }
         position = gap_end;
@@ -247,7 +244,7 @@ fn covered_line_tokens(
     let terminator = tokens
         .filter(|tokens| suffix == start && source.as_bytes()[tokens.start as usize] == b';')
         .map(|tokens| tokens.start + 1);
-    (suffix as u32, tokens.filter(|_| only_opening), terminator)
+    (suffix, tokens.filter(|_| only_opening), terminator)
 }
 
 pub(super) fn is_diagnostic_directive(source: &str, kind: CommentKind) -> bool {

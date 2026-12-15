@@ -89,7 +89,7 @@ impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn list_layout(
         &self,
         blocks: &[Block],
-        window: std::ops::Range<usize>,
+        window: std::range::Range<usize>,
         previous: Option<&Block>,
         container: Container<'_>,
         previous_alternate: bool,

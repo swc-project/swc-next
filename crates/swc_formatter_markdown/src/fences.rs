@@ -189,8 +189,8 @@ impl<'a> Formatter<'a, '_, '_> {
             let id = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
             slots.push(DeferredBlock {
                 block: EmbeddedBlock::Fence(FenceSlot {
-                    start: block.span().start as usize,
-                    end: block.span().end as usize,
+                    start: block.span().start,
+                    end: block.span().end,
                     language: language.to_string(),
                     meta: meta.map(str::to_string),
                     source_info: source_info.map(str::to_owned),

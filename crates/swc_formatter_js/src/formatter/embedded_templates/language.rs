@@ -334,18 +334,18 @@ fn language_comments(
         while let Some((_, other)) = markers.next_if(|&(index, _)| index <= last) {
             language = language.min(other);
         }
-        let end = comments[last].span.end as usize;
-        let next = source[end..].trim_start_matches(is_source_whitespace);
+        let end = comments[last].span.end;
+        let next = source[end as usize..].trim_start_matches(is_source_whitespace);
         if !next.starts_with(['(', '`']) {
             continue;
         }
-        let start = source.len() - next.len();
+        let start = (source.len() - next.len()) as u32;
         // An end-of-line marker can trail the previous statement or list item.
         // Its owning node ends at the previous token, before any list comma.
         let breaks = ['\n', '\r', '\u{2028}', '\u{2029}'];
         let before = &source[..comments[first].span.start as usize];
         let prefix = before.trim_end_matches(is_source_whitespace);
-        let preceding = (source[end..start].contains(breaks)
+        let preceding = (source[end as usize..start as usize].contains(breaks)
             && !prefix.is_empty()
             && !before[prefix.len()..].contains(breaks))
         .then(|| {
@@ -356,7 +356,7 @@ fn language_comments(
                 .len() as u32
         });
         heads.insert(
-            start as u32,
+            start,
             LanguageComment {
                 language,
                 owner: None,

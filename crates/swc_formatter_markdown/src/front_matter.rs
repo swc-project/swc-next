@@ -81,8 +81,8 @@ impl<'a> Formatter<'a, '_, '_> {
             let label = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
             slots.push(crate::DeferredBlock {
                 block: EmbeddedBlock::FrontMatter {
-                    start: block.span().start as usize,
-                    end: matter.closing.end as usize,
+                    start: block.span().start,
+                    end: matter.closing.end,
                     language: language.to_owned(),
                     opening: format!("{delimiter}{explicit}"),
                     closing: closing.to_owned(),

@@ -4,7 +4,7 @@ mod source;
 #[cfg(test)]
 mod tests;
 
-use std::{fs, ops::Range, path::PathBuf, process::ExitCode};
+use std::{fs, path::PathBuf, process::ExitCode, range::Range};
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -44,8 +44,7 @@ enum Target {
     Node(usize, NodeKind),
     /// Half-open range of aligned source tokens with starts on the covered line.
     Line {
-        first: usize,
-        end: usize,
+        tokens: Range<usize>,
         punctuation: Vec<(usize, usize)>,
     },
     Inactive,
@@ -107,7 +106,7 @@ struct Snapshot {
 
 impl Snapshot {
     fn covered_code(&self, range: Range<usize>) -> impl Iterator<Item = usize> + '_ {
-        range.filter(|&i| {
+        range.into_iter().filter(|&i| {
             // Parentheses, commas and semicolons are recorded in gaps. Braces and
             // brackets also delimit syntax, but still participate in global AST/token alignment.
             !matches!(
@@ -180,18 +179,16 @@ fn compare(
             }
             (
                 Target::Line {
-                    first: a,
-                    end: b,
+                    tokens: a,
                     punctuation: p,
                 },
                 Target::Line {
-                    first: c,
-                    end: d,
+                    tokens: b,
                     punctuation: q,
                 },
             ) => {
-                let mut original = before.covered_code(*a..*b).peekable();
-                let mut candidate = after.covered_code(*c..*d).peekable();
+                let mut original = before.covered_code(*a).peekable();
+                let mut candidate = after.covered_code(*b).peekable();
                 if original.peek().is_none() && candidate.peek().is_some() {
                     Some("the source diagnostic line contained only delimiters")
                 } else if original.eq(candidate)
@@ -205,13 +202,13 @@ fn compare(
                     None
                 }
             }
-            (Target::Line { first, end, .. }, Target::Inactive)
-                if before.covered_code(*first..*end).next().is_none() =>
+            (Target::Line { tokens, .. }, Target::Inactive)
+                if before.covered_code(*tokens).next().is_none() =>
             {
                 Some("the source diagnostic line contained only delimiters")
             }
-            (Target::Inactive, Target::Line { first, end, .. })
-                if after.covered_code(*first..*end).next().is_none() =>
+            (Target::Inactive, Target::Line { tokens, .. })
+                if after.covered_code(*tokens).next().is_none() =>
             {
                 Some("the candidate diagnostic line contains only delimiters")
             }
@@ -237,17 +234,11 @@ fn compare(
                 "{label}: changed {:?} at source line {} and candidate line {}: {:?} -> {:?}",
                 old.marker, old.line, new.line, old.target, new.target
             );
-            if let (
-                Target::Line {
-                    first: a, end: b, ..
-                },
-                Target::Line {
-                    first: c, end: d, ..
-                },
-            ) = (&old.target, &new.target)
+            if let (Target::Line { tokens: a, .. }, Target::Line { tokens: b, .. }) =
+                (&old.target, &new.target)
             {
-                report_coverage("lost", *a..*b, *c..*d, before);
-                report_coverage("added", *c..*d, *a..*b, after);
+                report_coverage("lost", *a, *b, before);
+                report_coverage("added", *b, *a, after);
             }
         }
     }
