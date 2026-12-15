@@ -49,6 +49,8 @@ pub(super) struct InlineCandidate {
     binding: NodeId,
     scope: ScopeId,
     init: Expr,
+    /// Whether the declaration stays, because other code can see it.
+    keep: bool,
 }
 
 /// Inline candidates with a non-read-only use, kept off the hot path until
@@ -99,7 +101,50 @@ impl Reduction {
                 declarator,
             );
         }
+        self.collect_exposed_const_candidates(ast, context, declarations);
         self.finish_inline_candidates(ast, context, declarations);
+    }
+
+    /// Collects the `const` bindings that other code can see. Their reads
+    /// take a constant value, and their declarations stay.
+    pub(super) fn collect_exposed_const_candidates(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let semantic = context.semantic;
+        for &symbol in context.exposed_consts {
+            // An assignment to a `const` throws, and must stay.
+            if context.not_read_only.contains(symbol) {
+                continue;
+            }
+            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
+            let Some(declarator) = declarations.statement(symbol, declaration.node) else {
+                continue;
+            };
+            let Some(init) = declarator.init else {
+                continue;
+            };
+            if declarator.kind != VariableKind::Const
+                || ast.node_kind(semantic.scope(declaration.scope).node)
+                    == NodeKind::SwitchStatement
+                || !self.may_become_constant_init(ast, context, declarations, init)
+            {
+                continue;
+            }
+            self.inline_candidate_symbols.insert(symbol);
+            self.inline_candidates.push(InlineCandidate {
+                holder: None,
+                declarator: declarator.node,
+                extent: declarator.extent,
+                symbol,
+                binding: declaration.node,
+                scope: declaration.scope,
+                init,
+                keep: true,
+            });
+        }
     }
 
     pub(super) fn try_push_inline_candidate(
@@ -149,6 +194,7 @@ impl Reduction {
                     binding: declaration.node,
                     scope: declaration.scope,
                     init,
+                    keep: false,
                 };
                 if context.not_read_only.contains(symbol) {
                     let dormant = self.dormant_written.get_or_insert_default();
@@ -393,6 +439,7 @@ impl Reduction {
                 binding: declaration.node,
                 scope: declaration.scope,
                 init,
+                keep: false,
             });
             if context.options.dead_code {
                 for &use_id in semantic.uses(symbol) {
@@ -536,6 +583,7 @@ impl Reduction {
                 binding,
                 scope,
                 init,
+                keep,
             } = candidate;
             if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
                 continue;
@@ -572,7 +620,14 @@ impl Reduction {
             let Some(cost) = cost(value, context.options.booleans) else {
                 continue;
             };
-            let live: &[ReferenceId] = if self.removed_count == 0 {
+            let live: &[ReferenceId] = if keep {
+                // An export specifier names the binding and keeps it.
+                uses.clear();
+                uses.extend(self.live_uses(semantic, symbol).filter(|&id| {
+                    ast.node_kind(semantic.reference(id).node) == NodeKind::IdentifierReference
+                }));
+                &uses
+            } else if self.removed_count == 0 {
                 semantic.uses(symbol)
             } else {
                 uses.clear();
@@ -587,8 +642,12 @@ impl Reduction {
                     .all(|&id| semantic.reference(id).flags.is_read_only())
             );
             let name = (context.name_length)(ast, binding);
-            // The declarator `a=value,` is removed.
-            let limit = live.len() * name + name + cost + 2;
+            // The declarator `a=value,` is removed, unless it stays.
+            let limit = if keep {
+                live.len() * name
+            } else {
+                live.len() * name + name + cost + 2
+            };
             if live.len().saturating_mul(cost) > limit {
                 if !context.options.evaluate
                     || !reads_follow(
@@ -661,17 +720,20 @@ impl Reduction {
                 Value::String(value) => Constant::String(ast.add_wtf8(value)),
                 Value::BigInt => continue,
             };
-            self.removed.insert(binding);
-            self.constant_bindings.insert(binding);
             self.inlined_symbols.insert(symbol);
-            if let Some(state) = self.unused_states.get_mut(symbol.index()) {
-                *state = UnusedState::None;
-            }
             changed = true;
             for &id in live {
                 let node = semantic.reference(id).node;
                 self.inlined.insert(node, constant);
                 self.inlined_set.insert(node);
+            }
+            if keep {
+                continue;
+            }
+            self.removed.insert(binding);
+            self.constant_bindings.insert(binding);
+            if let Some(state) = self.unused_states.get_mut(symbol.index()) {
+                *state = UnusedState::None;
             }
             // The reads and writes in the removed declarator are removed.
             let mut ready = std::mem::take(&mut self.ready);

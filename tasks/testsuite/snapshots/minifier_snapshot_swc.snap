@@ -1,6 +1,6 @@
 minifier_snapshot * swc
 ========================
-Positive Passed: 191/870 (21.95%)
+Positive Passed: 193/870 (22.18%)
 Negative Passed: 97/104 (93.27%)
 Panicked: 0/974 (0.00%)
 Skipped: 57/974 (5.85%)
@@ -280,7 +280,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/7331/1/input.
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/7331/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/7402/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/7568/1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/7575/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/7591/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/7697/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/7714/1/input.js - output differs from reference output
@@ -494,7 +493,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/12816/pure/input.
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/6169/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/7690/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/7856/1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/7856/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/angular/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/angular/4/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/angular/5/input.js - output differs from reference output

@@ -123,7 +123,11 @@ export interface CompressConfig {
   pureFuncs?: Array<string>
   /** Move single-use local functions to their only reference. */
   reduceFuncs?: boolean
-  /** Inline safe local constants when the replacement is shorter. */
+  /**
+   * Inline safe local constants when the replacement is shorter. Reads of
+   * top-level and exported `const` bindings also take their values, and
+   * those declarations stay.
+   */
   reduceVars?: boolean
   /** Join expression statements with comma operators. */
   sequences?: boolean

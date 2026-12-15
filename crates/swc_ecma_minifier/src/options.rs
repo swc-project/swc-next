@@ -221,7 +221,9 @@ pub struct CompressOptions {
     /// `/* #__NOINLINE__ */`. Enabled by default.
     pub reduce_funcs: bool,
     /// Inline never-reassigned local constants when shorter and remove their
-    /// declarations. Enabled by default.
+    /// declarations. Reads of top-level and exported `const` bindings also
+    /// take their values when no longer than the name, and those declarations
+    /// stay. Enabled by default.
     pub reduce_vars: bool,
     /// Join adjacent expression statements with the comma operator and fold
     /// them into leading expressions of following statements. Enabled by

@@ -548,6 +548,9 @@ impl Candidates {
             IdSet::default()
         };
         let mut has_in_function = false;
+        // Top-level `const` bindings that other code can see, whose reads
+        // can still take their value.
+        let mut exposed_consts = Vec::new();
         // The bindings of `catch` clauses that are identifiers, which are
         // removed when they are unused.
         let mut catch_params = IdSet::default();
@@ -747,7 +750,20 @@ impl Candidates {
                     && uses.iter().all(|&id| {
                         ast.node_kind(semantic.reference(id).node) == NodeKind::IdentifierReference
                     });
-            if local_binding {
+            if !local_binding {
+                // No code can assign a `const` of the program scope, so its
+                // reads can take its value even when the declaration stays.
+                if options.reduce_vars
+                    && flags.contains(SymbolFlags::CONST_VAR)
+                    && !uses.is_empty()
+                    && matches!(
+                        semantic.scope(declaration.scope).kind,
+                        ScopeKind::Global | ScopeKind::Module
+                    )
+                {
+                    exposed_consts.push(entry.id);
+                }
+            } else {
                 in_function.insert(entry.id);
                 has_in_function = true;
                 if options.conditionals
@@ -1113,6 +1129,7 @@ impl Candidates {
             semantic: &semantic,
             options,
             in_function: &in_function,
+            exposed_consts: &exposed_consts,
             globals: &candidates.globals,
             globals_filter: reduce::GlobalsFilter::new(&candidates.globals, &candidates.flags),
             name_length: &name_length,
