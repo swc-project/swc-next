@@ -5,7 +5,7 @@
 ))]
 compile_error!("build the Wasm plugin guest and AST provider in separate Cargo invocations");
 
-mod assert_layout;
+mod assert_api;
 mod ast;
 mod ast_ctx;
 pub mod brand;
