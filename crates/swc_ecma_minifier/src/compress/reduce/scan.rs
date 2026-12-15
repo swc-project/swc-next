@@ -1206,6 +1206,18 @@ impl Scan<'_, '_> {
                 async_generator: self.async_generator,
             });
         }
+        if self.flag(SCAN_INLINE) && self.top_level_state != TopLevelState::TopLevel {
+            for id in body.iter() {
+                if let NodeKindData::VariableDeclaration(declaration) =
+                    ast.kind_data(ast.get_node_in_sub_range(id).node_id())
+                    && declaration.kind(ast) == VariableKind::Var
+                {
+                    self.declarations
+                        .var_blocks
+                        .insert(declaration.node_id(), block.node_id());
+                }
+            }
+        }
         let (non_final_jump, any_jump) = self.walk_stmt_list::<true>(body);
         let extent = self.order.finish(block.node_id(), start);
         self.record_unreachable_list(body, extent, non_final_jump);
