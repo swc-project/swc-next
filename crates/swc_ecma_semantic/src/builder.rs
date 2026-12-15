@@ -18,24 +18,25 @@ use swc_next_ecma_ast::{
     ExportDefaultDeclarationKindData, ExportNamedDeclaration, ExportSpecifier, Expr,
     ForInStatement, ForOfStatement, ForStatement, FormalParameterItemData, FormalParameters,
     Function, FunctionBody, FunctionType, IdentifierName, IdentifierReference, IfStatement,
-    ImportDeclaration, ImportOrExportKind, ImportSpecifier, JsxClosingElement, JsxIdentifier,
-    JsxOpeningElement, JsxText, Label, MemberExpression, MethodDefinition, NodeId, NodeKind,
-    NodeKindData, ObjectExpression, ObjectPattern, ObjectPropertyKindData, ParenthesizedExpression,
-    Program, PropertyDefinition, PropertyKey, PropertyKeyData, ScopeId, Severity, Span,
-    StaticBlock, Stmt, SwitchStatement, ThisExpression, TsArrayType, TsAsExpression,
-    TsCallSignatureDeclaration, TsClassImplements, TsConditionalType,
-    TsConstructSignatureDeclaration, TsConstructorType, TsEnumBody, TsEnumDeclaration,
-    TsEnumMember, TsExportAssignment, TsFunction, TsFunctionType, TsGlobalDeclaration,
-    TsImportEqualsDeclaration, TsImportType, TsIndexSignature, TsIndexedAccessType, TsInferType,
-    TsInterfaceBody, TsInterfaceDeclaration, TsInterfaceHeritage, TsIntersectionType,
-    TsJsDocNonNullableType, TsJsDocNullableType, TsJsDocUnknownType, TsLiteralType, TsMappedType,
-    TsMethodDefinition, TsMethodSignature, TsModuleBlock, TsModuleDeclaration, TsModuleNameData,
-    TsNamedTupleMember, TsNamespaceExportDeclaration, TsNonNullExpression, TsOptionalType,
-    TsParenthesizedType, TsPropertySignature, TsQualifiedName, TsRestType, TsSatisfiesExpression,
-    TsTemplateLiteralType, TsThisParameter, TsTupleType, TsType, TsTypeAliasDeclaration,
-    TsTypeAnnotation, TsTypeAssertion, TsTypeLiteral, TsTypeOperator, TsTypeParameter,
-    TsTypeParameterDeclaration, TsTypeParameterInstantiation, TsTypePredicate, TsTypeQuery,
-    TsTypeReference, TsUnionType, UnaryExpression, UnaryOperator, UpdateExpression,
+    ImportDeclaration, ImportOrExportKind, ImportSpecifier, JsxAttributeItemData,
+    JsxAttributeValueData, JsxChild, JsxChildData, JsxClosingElement, JsxElement,
+    JsxExpressionData, JsxFragment, JsxIdentifier, JsxOpeningElement, JsxText, Label,
+    MemberExpression, MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectExpression,
+    ObjectPattern, ObjectPropertyKindData, ParenthesizedExpression, Program, PropertyDefinition,
+    PropertyKey, PropertyKeyData, ScopeId, Severity, Span, StaticBlock, Stmt, SubRange,
+    SwitchStatement, ThisExpression, TsArrayType, TsAsExpression, TsCallSignatureDeclaration,
+    TsClassImplements, TsConditionalType, TsConstructSignatureDeclaration, TsConstructorType,
+    TsEnumBody, TsEnumDeclaration, TsEnumMember, TsExportAssignment, TsFunction, TsFunctionType,
+    TsGlobalDeclaration, TsImportEqualsDeclaration, TsImportType, TsIndexSignature,
+    TsIndexedAccessType, TsInferType, TsInterfaceBody, TsInterfaceDeclaration, TsInterfaceHeritage,
+    TsIntersectionType, TsJsDocNonNullableType, TsJsDocNullableType, TsJsDocUnknownType,
+    TsLiteralType, TsMappedType, TsMethodDefinition, TsMethodSignature, TsModuleBlock,
+    TsModuleDeclaration, TsModuleNameData, TsNamedTupleMember, TsNamespaceExportDeclaration,
+    TsNonNullExpression, TsOptionalType, TsParenthesizedType, TsPropertySignature, TsQualifiedName,
+    TsRestType, TsSatisfiesExpression, TsTemplateLiteralType, TsThisParameter, TsTupleType, TsType,
+    TsTypeAliasDeclaration, TsTypeAnnotation, TsTypeAssertion, TsTypeLiteral, TsTypeOperator,
+    TsTypeParameter, TsTypeParameterDeclaration, TsTypeParameterInstantiation, TsTypePredicate,
+    TsTypeQuery, TsTypeReference, TsUnionType, UnaryExpression, UnaryOperator, UpdateExpression,
     VariableDeclaration, VariableKind, Visit, VisitWith, WithStatement,
 };
 
@@ -166,8 +167,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         self.ts_namespace_depth > 0
     }
 
-    #[cold]
-    #[inline(never)]
+    #[inline(always)]
     fn check(&mut self, node_data: NodeKindData) {
         match node_data {
             NodeKindData::Program(_) => js::check_program(self),
@@ -581,7 +581,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             let tree = self.ast;
             for stmt in node.body(tree).iter() {
                 let stmt = tree.get_node_in_sub_range(stmt);
-                self.visit_stmt(stmt);
+                self.visit_stmt_fast(stmt);
             }
         } else {
             node.visit_children_with(self);
@@ -696,6 +696,16 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         }
     }
 
+    #[inline(never)]
+    fn record_ts_default_identifier_reference(&mut self, ident: IdentifierReference) {
+        self.symbols.add_identifier_reference(
+            self.ast,
+            ident,
+            self.current_scope,
+            self.default_reference_flags,
+        );
+    }
+
     /// Hot expression entry for normal read positions (`!has_checks`).
     /// Handles identifiers and common literals inline without touching `reference_flags`.
     #[inline(always)]
@@ -711,12 +721,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                         ReferenceFlags::default(),
                     );
                 } else {
-                    self.symbols.add_identifier_reference(
-                        tree,
-                        ident,
-                        self.current_scope,
-                        self.default_reference_flags,
-                    );
+                    self.record_ts_default_identifier_reference(ident);
                 }
             }
             NodeKindData::NumericLiteral(_)
@@ -858,14 +863,41 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 | NodeKindData::Super(_)
                 | NodeKindData::MetaProperty(_)
                 | NodeKindData::PrivateIdentifier(_) => return,
-                NodeKindData::MemberExpression(member) => {
-                    let object_flags = if self.is_ts {
-                        self.flags_with_space(self.default_reference_flags.space)
+                NodeKindData::MemberExpression(mut member) => {
+                    if !self.is_ts {
+                        loop {
+                            if member.computed(tree) {
+                                self.visit_expr_inline(member.object(tree).node_id());
+                                data = tree.kind_data(member.property(tree).node_id());
+                                break;
+                            }
+                            let obj_id = member.object(tree).node_id();
+                            match tree.kind_data(obj_id) {
+                                NodeKindData::MemberExpression(inner) => {
+                                    member = inner;
+                                }
+                                NodeKindData::IdentifierReference(ident) => {
+                                    self.symbols.add_js_identifier_reference(
+                                        tree,
+                                        ident,
+                                        self.current_scope,
+                                        ReferenceFlags::default(),
+                                    );
+                                    return;
+                                }
+                                NodeKindData::ThisExpression(_) => return,
+                                other => {
+                                    data = other;
+                                    break;
+                                }
+                            }
+                        }
                     } else {
-                        ReferenceFlags::default()
-                    };
-                    self.visit_member_chain_fast(member, object_flags);
-                    return;
+                        let object_flags =
+                            self.flags_with_space(self.default_reference_flags.space);
+                        self.visit_member_chain_fast(member, object_flags);
+                        return;
+                    }
                 }
                 NodeKindData::CallExpression(call) => {
                     let args = call.arguments(tree);
@@ -1036,13 +1068,11 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     }
                 }
                 NodeKindData::JsxElement(el) => {
-                    self.take_reference_flags();
-                    el.visit_with(self);
+                    self.visit_jsx_element_fast(el);
                     return;
                 }
                 NodeKindData::JsxFragment(fr) => {
-                    self.take_reference_flags();
-                    fr.visit_with(self);
+                    self.visit_jsx_fragment_fast(fr);
                     return;
                 }
                 NodeKindData::TsAsExpression(node) => {
@@ -1069,6 +1099,83 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     self.take_reference_flags();
                     return;
                 }
+            }
+        }
+    }
+
+    /// Direct JSX walker for `!has_checks` (covers both JSX and TSX), skipping
+    /// wrapper nodes (`JsxAttributeItem`, `JsxExpressionContainer`, `JsxText`).
+    fn visit_jsx_element_fast(&mut self, node: JsxElement) {
+        let tree = self.ast;
+        let current = self.current_scope;
+        self.symbols
+            .record_jsx_usage(node.node_id(), current, false);
+        let opening = node.opening_element(tree);
+        self.symbols
+            .add_jsx_opening_element_reference(tree, opening, current);
+        if self.is_ts {
+            opening.type_arguments(tree).visit_with(self);
+        }
+        for attr in opening.attributes(tree).iter() {
+            let attr = tree.get_node_in_sub_range(attr);
+            match tree.jsx_attribute_item_data(attr) {
+                JsxAttributeItemData::JsxAttribute(attr) => {
+                    if let Some(value) = attr.value(tree) {
+                        match tree.jsx_attribute_value_data(value) {
+                            JsxAttributeValueData::StringLiteral(_) => {}
+                            JsxAttributeValueData::JsxExpressionContainer(container) => {
+                                if let JsxExpressionData::Expr(expr) =
+                                    tree.jsx_expression_data(container.expression(tree))
+                                {
+                                    self.visit_expr_inline(expr.node_id());
+                                }
+                            }
+                            JsxAttributeValueData::JsxElement(el) => {
+                                self.visit_jsx_element_fast(el);
+                            }
+                            JsxAttributeValueData::JsxFragment(fr) => {
+                                self.visit_jsx_fragment_fast(fr);
+                            }
+                        }
+                    }
+                }
+                JsxAttributeItemData::JsxSpreadAttribute(spread) => {
+                    self.visit_expr_inline(spread.argument(tree).node_id());
+                }
+            }
+        }
+        self.visit_jsx_children_fast(node.children(tree));
+        if let Some(closing) = node.closing_element(tree) {
+            self.symbols
+                .add_jsx_closing_element_reference(tree, closing, current);
+        }
+    }
+
+    fn visit_jsx_fragment_fast(&mut self, node: JsxFragment) {
+        let tree = self.ast;
+        self.symbols
+            .record_jsx_usage(node.node_id(), self.current_scope, true);
+        self.visit_jsx_children_fast(node.children(tree));
+    }
+
+    fn visit_jsx_children_fast(&mut self, children: SubRange<JsxChild>) {
+        let tree = self.ast;
+        for child in children.iter() {
+            let child = tree.get_node_in_sub_range(child);
+            match tree.jsx_child_data(child) {
+                JsxChildData::JsxText(_) => {}
+                JsxChildData::JsxExpressionContainer(container) => {
+                    if let JsxExpressionData::Expr(expr) =
+                        tree.jsx_expression_data(container.expression(tree))
+                    {
+                        self.visit_expr_inline(expr.node_id());
+                    }
+                }
+                JsxChildData::JsxSpreadChild(spread) => {
+                    self.visit_expr_inline(spread.expression(tree).node_id());
+                }
+                JsxChildData::JsxElement(el) => self.visit_jsx_element_fast(el),
+                JsxChildData::JsxFragment(fr) => self.visit_jsx_fragment_fast(fr),
             }
         }
     }
@@ -1313,7 +1420,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
             let tree = self.ast;
             for stmt in node.body(tree).iter() {
                 let stmt = tree.get_node_in_sub_range(stmt);
-                self.visit_stmt(stmt);
+                self.visit_stmt_fast(stmt);
             }
         } else {
             node.visit_children_with(self);
@@ -1769,7 +1876,15 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
         };
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
-        node.visit_children_with(self);
+        if !self.has_checks {
+            let tree = self.ast;
+            for stmt in node.body(tree).iter() {
+                let stmt = tree.get_node_in_sub_range(stmt);
+                self.visit_stmt_fast(stmt);
+            }
+        } else {
+            node.visit_children_with(self);
+        }
         self.current_scope = saved_scope;
         self.leave_node(NodeKindData::BlockStatement(node));
         self.leave_ts_container(node.node_id());
@@ -1845,6 +1960,42 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
 
     fn visit_catch_clause(&mut self, node: CatchClause) {
         let tree = self.ast;
+        // Pure-JS fast path (`!has_checks && !is_ts`): bind simple catch params directly.
+        if !self.has_checks && !self.is_ts {
+            let saved_scope = self.push_block_scope(node.node_id());
+            let current = self.current_scope;
+            let shares_scope = if let Some(param) = node.param(tree) {
+                let param_id = param.node_id();
+                if let NodeKindData::BindingIdentifier(ident) = tree.kind_data(param_id) {
+                    self.symbols.declare_js_simple_binding(
+                        tree,
+                        ident,
+                        current,
+                        SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::CATCH_VAR,
+                        Excludes::CATCH_VAR,
+                    );
+                    true
+                } else {
+                    let saved = self.symbols.enter_catch_clause(current);
+                    param.visit_with(self);
+                    self.symbols.restore_context(saved);
+                    ecmascript::find_pattern_expression(tree, Some(param_id)).is_none()
+                }
+            } else {
+                true
+            };
+            let body = node.body(tree);
+            if shares_scope {
+                for stmt in body.body(tree).iter() {
+                    let stmt = tree.get_node_in_sub_range(stmt);
+                    self.visit_stmt_fast(stmt);
+                }
+            } else {
+                self.visit_block_statement(body);
+            }
+            self.current_scope = saved_scope;
+            return;
+        }
         let saved_scope = self.current_scope;
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
@@ -2057,27 +2208,45 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
             NodeKindData::FunctionBody(body) => Some(body),
             _ => None,
         };
-        let flags = match function_body {
-            Some(body) if self.has_retroactive_use_strict(body) => ScopeFlags::STRICT,
-            _ => self.inherit_strict_flag(),
+        let parent_strict = self
+            .scope
+            .get(saved_scope)
+            .flags
+            .contains(ScopeFlags::STRICT);
+        let flags = if parent_strict
+            || function_body.is_some_and(|body| self.has_retroactive_use_strict(body))
+        {
+            ScopeFlags::STRICT
+        } else {
+            ScopeFlags::empty()
         };
         self.push_scope(ScopeKind::Function, node.node_id(), flags);
         let export_state = self.symbols.enter_arrow_function_expression();
+        // Pure-JS fast path (`!has_checks && !is_ts`): direct params + inline expression body.
+        if !self.has_checks && !self.is_ts {
+            let params = node.params(tree);
+            if let Some(body) = function_body {
+                self.reserve_function_bindings(params, body);
+                let has_param_expr = self.visit_formal_parameters_js_fast(params);
+                self.visit_function_body_with_params(body, has_param_expr);
+            } else {
+                self.visit_formal_parameters_js_fast(params);
+                self.visit_expr_inline(body_node.node_id());
+            }
+            self.symbols.exit_arrow_function_expression(export_state);
+            self.current_scope = saved_scope;
+            return;
+        }
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         if self.is_ts {
             node.type_parameters(tree).visit_with(self);
         }
         let params = node.params(tree);
-        let has_param_expr = if !self.has_checks && !self.is_ts {
-            let has = self.visit_formal_parameters_js_fast(params);
-            function_body.is_some() && has
-        } else {
-            params.visit_with(self);
-            function_body.is_some()
-                && (!params.items(tree).is_empty() || params.rest(tree).is_some())
-                && ecmascript::find_parameter_expression(tree, params).is_some()
-        };
+        params.visit_with(self);
+        let has_param_expr = function_body.is_some()
+            && (!params.items(tree).is_empty() || params.rest(tree).is_some())
+            && ecmascript::find_parameter_expression(tree, params).is_some();
         if self.is_ts
             && let Some(return_type) = node.return_type(tree)
         {
@@ -2087,6 +2256,8 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
         }
         if let Some(body) = function_body {
             self.visit_function_body_with_params(body, has_param_expr);
+        } else if !self.has_checks {
+            self.visit_expr_inline(body_node.node_id());
         } else {
             body_node.visit_with(self);
         }
