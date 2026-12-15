@@ -19,8 +19,8 @@ use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, AssignmentExpression, AssignmentOperator, AssignmentTarget,
     AssignmentTargetData, Ast, BinaryOperator, CallExpression, ConditionalExpression, Expr,
-    ExprData, GetSpan, IfStatement, LogicalOperator, MemberExpression, NewExpression, NodeId,
-    NodeKindData, PropertyKey, PropertyKeyData, ReturnStatement, SetSpan,
+    ExprData, GetSpan, IfStatement, LogicalExpression, LogicalOperator, MemberExpression,
+    NewExpression, NodeId, NodeKindData, PropertyKey, PropertyKeyData, ReturnStatement, SetSpan,
     SimpleAssignmentTargetData, Span, Stmt, SubRange, UnaryOperator,
 };
 
@@ -140,7 +140,8 @@ impl Compressor {
                 let span = node.span(ast);
                 let (left, right) = (left.expression(ast), right.expression(ast));
                 let branches = self.branches();
-                let expression = conditional_ref(ast, &branches, span, test, left, right, true);
+                let expression =
+                    conditional_ref(ast, &branches, span, test, left, right, true, true);
                 return Some(ast.stmt_expression_statement(span, expression));
             }
             (NodeKindData::ReturnStatement(left), Some(NodeKindData::ReturnStatement(right)))
@@ -155,7 +156,8 @@ impl Compressor {
                 let left = left.argument(ast).unwrap_or_else(|| undefined(ast, span));
                 let right = right.argument(ast).unwrap_or_else(|| undefined(ast, span));
                 let branches = self.branches();
-                let expression = conditional_ref(ast, &branches, span, test, left, right, false);
+                let expression =
+                    conditional_ref(ast, &branches, span, test, left, right, false, false);
                 return Some(ast.stmt_return_statement(span, Some(expression)));
             }
             (NodeKindData::ThrowStatement(left), Some(NodeKindData::ThrowStatement(right))) => {
@@ -163,7 +165,8 @@ impl Compressor {
                 let left = left.argument(ast);
                 let right = right.argument(ast);
                 let branches = self.branches();
-                let expression = conditional_ref(ast, &branches, span, test, left, right, false);
+                let expression =
+                    conditional_ref(ast, &branches, span, test, left, right, false, false);
                 return Some(ast.stmt_throw_statement(span, expression));
             }
             _ => {}
@@ -229,6 +232,7 @@ impl Compressor {
             (alt_inner, alt_data),
             values,
             context.truthy,
+            context.unused,
             // `drop_value` removes a constant branch whose value is unused.
             context.unused && self.options.side_effects,
             !reference_position,
@@ -455,9 +459,12 @@ pub(super) fn conditional(
     alternate: Expr,
     truthy: bool,
 ) -> Expr {
-    conditional_ref(ast, &branches, span, test, consequent, alternate, truthy)
+    conditional_ref(
+        ast, &branches, span, test, consequent, alternate, truthy, false,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn conditional_ref(
     ast: &mut Ast<'_>,
     branches: &Branches<'_>,
@@ -466,6 +473,7 @@ fn conditional_ref(
     consequent: Expr,
     alternate: Expr,
     truthy: bool,
+    unused: bool,
 ) -> Expr {
     simplify(
         ast,
@@ -473,6 +481,7 @@ fn conditional_ref(
         LazySpan::Known(span),
         [test, consequent, alternate],
         truthy,
+        unused,
         false,
         true,
     )
@@ -487,12 +496,14 @@ fn conditional_ref(
 /// because the caller removes it. With `can_make_reference`, rewriting to a
 /// `MemberExpression` is allowed because the conditional is not in a call,
 /// `delete`, or tagged-template position.
+#[allow(clippy::too_many_arguments)]
 fn simplify(
     ast: &mut Ast<'_>,
     branches: &Branches<'_>,
     span: LazySpan,
     [test, consequent, alternate]: [Expr; 3],
     truthy: bool,
+    unused: bool,
     keep_constant: bool,
     can_make_reference: bool,
 ) -> Option<Expr> {
@@ -517,6 +528,7 @@ fn simplify(
         (alt_inner, alt_data),
         values,
         truthy,
+        unused,
         keep_constant,
         can_make_reference,
     )
@@ -532,6 +544,7 @@ fn simplify_after_choice(
     (alt_inner, alt_data): (Expr, ExprData),
     [cons_val, alt_val]: [Option<Value<'_>>; 2],
     truthy: bool,
+    unused: bool,
     keep_constant: bool,
     can_make_reference: bool,
 ) -> Option<Expr> {
@@ -548,6 +561,11 @@ fn simplify_after_choice(
         outer_booleans,
         truthy,
     ) {
+        return Some(expr);
+    }
+    if let ExprData::LogicalExpression(guarded) = alt_data
+        && let Some(expr) = merge_guard(ast, branches, span, test, consequent, guarded, unused)
+    {
         return Some(expr);
     }
     match (cons_data, alt_data) {
@@ -596,6 +614,7 @@ fn simplify_after_choice(
                     (cons_data, alt_data),
                     [cons_val, alt_val],
                     truthy,
+                    unused,
                     keep_constant,
                     can_make_reference,
                 )
@@ -612,6 +631,7 @@ fn simplify_after_choice(
                 (cons_data, alt_data),
                 [cons_val, alt_val],
                 truthy,
+                unused,
                 keep_constant,
                 can_make_reference,
             ) {
@@ -648,6 +668,7 @@ fn simplify_after_choice(
             (alt_data, cons_data),
             [alt_val, cons_val],
             truthy,
+            unused,
             keep_constant,
             can_make_reference,
         )
@@ -684,12 +705,50 @@ fn same_value(left: Value<'_>, right: Value<'_>) -> bool {
     }
 }
 
-/// Merges a nested conditional whose outer and inner branches share a pure
-/// constant when the combined logical test prints strictly shorter:
+/// Whether the branch `other` is the same as `dup`, whose constant value is
+/// `dup_val`: the same constant, or a structurally identical expression.
+fn same_branch(ast: &Ast<'_>, dup: Expr, dup_val: Option<Value<'_>>, other: Expr) -> bool {
+    if let Some(dup_val) = dup_val {
+        return Value::of(ast, other).is_some_and(|value| same_value(dup_val, value));
+    }
+    let mut budget = equiv::MAX_NODES;
+    equiv::expr_eq_budget(ast, dup, other, &mut budget)
+}
+
+/// A lower bound of the printed length of `expr`, for an expression that
+/// `equiv::expr_eq_budget` can match. A local name can be mangled to one
+/// character.
+fn min_printed_length(ast: &Ast<'_>, expr: Expr) -> i32 {
+    match ast.expr_data(skip_parentheses(ast, expr)) {
+        ExprData::ThisExpression(_) => 4,
+        ExprData::MemberExpression(member) => {
+            let object = min_printed_length(ast, member.object(ast));
+            match ast.property_key_data(member.property(ast)) {
+                PropertyKeyData::IdentifierName(name) if !member.computed(ast) => {
+                    let name = i32::try_from(ast.get_utf8(name.name(ast)).len()).unwrap_or(1);
+                    object + 1 + name
+                }
+                _ => object + 3,
+            }
+        }
+        ExprData::CallExpression(call) => min_printed_length(ast, call.callee(ast)) + 2,
+        ExprData::NewExpression(new) => min_printed_length(ast, new.callee(ast)) + 4,
+        ExprData::AssignmentExpression(_) | ExprData::BinaryExpression(_) => 3,
+        ExprData::UnaryExpression(unary) => min_printed_length(ast, unary.argument(ast)) + 1,
+        _ => 1,
+    }
+}
+
+/// Merges a nested conditional whose outer and inner branches are the same
+/// constant or structurally identical expressions when the combined logical
+/// test prints strictly shorter:
 /// - `a ? X : (b ? X : Y)` -> `(a || b) ? X : Y`
 /// - `a ? X : (b ? Y : X)` -> `(a || !b) ? X : Y`
 /// - `a ? (b ? X : Y) : Y` -> `(a && b) ? X : Y`
 /// - `a ? (b ? Y : X) : Y` -> `(a && !b) ? X : Y`
+///
+/// Only one of the two copies of `X` runs in either form, so `X` can have
+/// side effects.
 #[allow(clippy::too_many_arguments)]
 fn merge_conditional(
     ast: &mut Ast<'_>,
@@ -699,54 +758,61 @@ fn merge_conditional(
     (cons_data, alt_data): (ExprData, ExprData),
     [cons_val, alt_val]: [Option<Value<'_>>; 2],
     truthy: bool,
+    unused: bool,
     keep_constant: bool,
     can_make_reference: bool,
 ) -> Option<Expr> {
-    let (operator, inner_test, negate_inner, new_consequent, new_alternate, dup_val) =
+    let (operator, inner_test, negate_inner, new_consequent, new_alternate, dup, dropped, dup_val) =
         if let ExprData::ConditionalExpression(inner) = alt_data {
-            let dup_val = cons_val?;
             let (inner_cons, inner_alt) = (inner.consequent(ast), inner.alternate(ast));
-            if Value::of(ast, inner_cons).is_some_and(|v| same_value(dup_val, v)) {
+            if same_branch(ast, consequent, cons_val, inner_cons) {
                 (
                     LogicalOperator::Or,
                     inner.test(ast),
                     false,
                     consequent,
                     inner_alt,
-                    dup_val,
+                    consequent,
+                    inner_cons,
+                    cons_val,
                 )
-            } else if Value::of(ast, inner_alt).is_some_and(|v| same_value(dup_val, v)) {
+            } else if same_branch(ast, consequent, cons_val, inner_alt) {
                 (
                     LogicalOperator::Or,
                     inner.test(ast),
                     true,
                     consequent,
                     inner_cons,
-                    dup_val,
+                    consequent,
+                    inner_alt,
+                    cons_val,
                 )
             } else {
                 return None;
             }
         } else if let ExprData::ConditionalExpression(inner) = cons_data {
-            let dup_val = alt_val?;
             let (inner_cons, inner_alt) = (inner.consequent(ast), inner.alternate(ast));
-            if Value::of(ast, inner_alt).is_some_and(|v| same_value(dup_val, v)) {
+            if same_branch(ast, alternate, alt_val, inner_alt) {
                 (
                     LogicalOperator::And,
                     inner.test(ast),
                     false,
                     inner_cons,
                     alternate,
-                    dup_val,
+                    alternate,
+                    inner_alt,
+                    alt_val,
                 )
-            } else if Value::of(ast, inner_cons).is_some_and(|v| same_value(dup_val, v)) {
+            } else if same_branch(ast, alternate, alt_val, inner_cons) {
                 (
                     LogicalOperator::And,
                     inner.test(ast),
                     true,
                     inner_alt,
                     alternate,
-                    dup_val,
+                    alternate,
+                    inner_cons,
+                    alt_val,
                 )
             } else {
                 return None;
@@ -755,10 +821,14 @@ fn merge_conditional(
             return None;
         };
 
+    let dup_length = match dup_val {
+        Some(value) => value_length(Some(value), branches.booleans),
+        None => min_printed_length(ast, dup),
+    };
     // `?` and `:` (2 chars) are replaced by `||` or `&&` (2 chars).
     let removed = 2 * i32::from(test_parenthesized(ast, test))
         + 2 * i32::from(test_parenthesized(ast, inner_test))
-        + value_length(Some(dup_val), branches.booleans);
+        + dup_length;
     let a_cost = 2 * i32::from(parenthesized_in(ast, test, Some(operator)));
     let b_cost = if negate_inner {
         // `negation_cost` ignores outer parens for `SequenceExpression`, which
@@ -775,6 +845,10 @@ fn merge_conditional(
         return None;
     }
 
+    if dup_val.is_none() {
+        let mut removed = branches.removed_reads.borrow_mut();
+        equiv::record_removed_expr_reads(ast, dropped, branches.flags, &mut removed);
+    }
     let rhs = if negate_inner {
         negate_in(ast, inner_test, true, None, Some(operator))
     } else {
@@ -789,6 +863,7 @@ fn merge_conditional(
             span,
             [new_test, new_consequent, new_alternate],
             truthy,
+            unused,
             keep_constant,
             can_make_reference,
         )
@@ -801,6 +876,55 @@ fn merge_conditional(
             ))
         }),
     )
+}
+
+/// Rewrites `a ? X : b && X` as `(a || b) && X`. Both evaluate `a`, then
+/// `b` when `a` is falsy, and `X` when either is truthy, and both produce the
+/// falsy `b` otherwise. With `unused`, the result is built with `guard`, which
+/// can switch it to `!a && !b || X`.
+fn merge_guard(
+    ast: &mut Ast<'_>,
+    branches: &Branches<'_>,
+    span: LazySpan,
+    test: Expr,
+    consequent: Expr,
+    guarded: LogicalExpression,
+    unused: bool,
+) -> Option<Expr> {
+    if guarded.operator(ast) != LogicalOperator::And {
+        return None;
+    }
+    let (inner_test, dropped) = (guarded.left(ast), guarded.right(ast));
+    let mut budget = equiv::MAX_NODES;
+    if !equiv::expr_eq_budget(ast, consequent, dropped, &mut budget) {
+        return None;
+    }
+    // `?` and `:` and one copy of `X` are removed; `||` and the parentheses
+    // around `a || b` are added.
+    let removed =
+        2 + 2 * i32::from(test_parenthesized(ast, test)) + min_printed_length(ast, consequent);
+    let added = 4
+        + 2 * i32::from(parenthesized_in(ast, test, Some(LogicalOperator::Or)))
+        + 2 * i32::from(parenthesized_in(ast, inner_test, Some(LogicalOperator::Or)));
+    if added >= removed {
+        return None;
+    }
+    {
+        let mut removed = branches.removed_reads.borrow_mut();
+        equiv::record_removed_expr_reads(ast, dropped, branches.flags, &mut removed);
+    }
+    let span = span.get(ast);
+    let test_span = Span::new(test.span(ast).start, inner_test.span(ast).end);
+    let test = chain(ast, test_span, test, inner_test, LogicalOperator::Or);
+    if unused {
+        return Some(guard(ast, span, test, consequent, true));
+    }
+    Some(Expr::LogicalExpression(ast.logical_expression(
+        span,
+        test,
+        consequent,
+        LogicalOperator::And,
+    )))
 }
 
 /// Factors either a common stable base object (`c ? x[i] : x[j]` -> `x[c ? i : j]`)
@@ -848,7 +972,8 @@ fn factor_member(
                 branches.removed_reads.borrow_mut().push(removed);
             }
             let span = span.get(ast);
-            let index = conditional_ref(ast, branches, span, test, left_key, right_key, false);
+            let index =
+                conditional_ref(ast, branches, span, test, left_key, right_key, false, false);
             return Some(Expr::MemberExpression(ast.member_expression(
                 span,
                 left_obj,
@@ -865,7 +990,8 @@ fn factor_member(
         }
         if same_constant(ast, left_key, right_key) {
             let span = span.get(ast);
-            let object = conditional_ref(ast, branches, span, test, left_obj, right_obj, false);
+            let object =
+                conditional_ref(ast, branches, span, test, left_obj, right_obj, false, false);
             return Some(Expr::MemberExpression(ast.member_expression(
                 span,
                 object,
@@ -892,7 +1018,7 @@ fn factor_member(
         return None;
     }
     let span = span.get(ast);
-    let object = conditional_ref(ast, branches, span, test, left_obj, right_obj, false);
+    let object = conditional_ref(ast, branches, span, test, left_obj, right_obj, false, false);
     Some(Expr::MemberExpression(ast.member_expression(
         span,
         object,
@@ -997,7 +1123,9 @@ fn factor_call(
                 }
             }
             let span = span.get(ast);
-            let merged = conditional_ref(ast, branches, span, test, left_diff, right_diff, false);
+            let merged = conditional_ref(
+                ast, branches, span, test, left_diff, right_diff, false, false,
+            );
             let mut new_args = Vec::with_capacity(left_args.len());
             for (i, l_id) in left_args.iter().enumerate() {
                 if i == diff_idx {
@@ -1059,7 +1187,8 @@ fn factor_call(
                 }
             }
             let span = span.get(ast);
-            let object = conditional_ref(ast, branches, span, test, left_obj, right_obj, false);
+            let object =
+                conditional_ref(ast, branches, span, test, left_obj, right_obj, false, false);
             lm.set_object(ast, object);
             left.set_span(ast, span);
             Some(Expr::CallExpression(left))
@@ -1105,7 +1234,9 @@ fn factor_new(
         }
     }
     let span = span.get(ast);
-    let merged = conditional_ref(ast, branches, span, test, left_diff, right_diff, false);
+    let merged = conditional_ref(
+        ast, branches, span, test, left_diff, right_diff, false, false,
+    );
     let mut new_args = Vec::with_capacity(left_args.len());
     for (i, l_id) in left_args.iter().enumerate() {
         if i == diff_idx {
@@ -1187,7 +1318,7 @@ fn factor_trailing_effect(
         (false, false) => {
             let left = statements::sequence(ast, left_prefix);
             let right = statements::sequence(ast, right_prefix);
-            conditional_ref(ast, branches, span, test, left, right, true)
+            conditional_ref(ast, branches, span, test, left, right, true, true)
         }
         (false, true) => {
             let left = statements::sequence(ast, left_prefix);
@@ -1273,7 +1404,7 @@ fn hoist_assignment(
             .merge(left_ref, right_ref);
     }
     let span = span.get(ast);
-    let value = conditional_ref(ast, branches, span, test, first, second, false);
+    let value = conditional_ref(ast, branches, span, test, first, second, false, false);
     Some(Expr::AssignmentExpression(ast.assignment_expression(
         span,
         left_target,
@@ -1533,6 +1664,24 @@ mod tests {
             output,
             "function f(a,b){return a()||!b()?\"waiting\":\"ready\"}"
         );
+
+        let output = minify_no_mangle("function f(a,b){return a?g(a):b?g(a):h()}");
+        assert_eq!(output, "function f(a,b){return a||b?g(a):h()}");
+
+        let output = minify_no_mangle("function f(a,b){return a?b?g(a):h():h()}");
+        assert_eq!(output, "function f(a,b){return a&&b?g(a):h()}");
+
+        let output = minify_no_mangle("function f(a,b){return a?g(a):b?h():g(a)}");
+        assert_eq!(output, "function f(a,b){return a||!b?g(a):h()}");
+
+        let output = minify_no_mangle("function f(a,b){return a?g(a):b?g(b):h()}");
+        assert_eq!(output, "function f(a,b){return a?g(a):b?g(b):h()}");
+
+        let output = minify_no_mangle("function f(a,b){if(a)g.h();else if(b)g.h()}");
+        assert_eq!(output, "function f(a,b){(a||b)&&g.h()}");
+
+        let output = minify_no_mangle("function f(a,b){return a?x:b&&x}");
+        assert_eq!(output, "function f(a,b){return a?x:b&&x}");
     }
 
     #[test]
