@@ -102,7 +102,6 @@ body { letter-spacing: normal; line-height: 1.5; }
 .site-brand img { display: block; width: 72px; height: auto; }
 .rp-nav-menu { --rp-nav-menu-item-gap: 26px; }
 .rp-nav-menu__item__container { color: var(--rp-c-text-2); font-size: 14px; font-weight: 510; }
-.rp-nav-menu__item--active .rp-nav-menu__item__container { color: var(--rp-c-text-0); }
 .rp-nav__right { gap: 20px; }
 .rp-nav__others { gap: 20px; }
 .rp-search-button { min-width: 146px; height: 32px; background: var(--site-hover); }
