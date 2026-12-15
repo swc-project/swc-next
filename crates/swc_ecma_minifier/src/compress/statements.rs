@@ -2,8 +2,9 @@
 //! `hoist_funs`).
 //!
 //! Joins adjacent expression statements with commas, merges adjacent
-//! declarations of the same kind, unwraps redundant blocks, and hoists
-//! function declarations so neighboring statements can combine.
+//! declarations of the same kind, moves property assignments into a preceding
+//! object literal initializer, unwraps redundant blocks, and hoists function
+//! declarations so neighboring statements can combine.
 //!
 //! ```js
 //! // Before
@@ -20,18 +21,22 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BlockStatement, Expr, ExprData, ForInStatement, ForStatement,
-    ForStatementInit, ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, NodeKind,
-    NodeKindData, SetSpan, Span, Stmt, SubRange, VariableDeclaration, VariableDeclarator,
-    VariableKind,
+    ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast, BindingIdentifier,
+    BindingPatternData, BlockStatement, Expr, ExprData, ForInStatement, ForStatement,
+    ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, GetSpan, IfStatement,
+    NodeKind, NodeKindData, ObjectPropertyKind, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, PropertyKind, SetSpan, SimpleAssignmentTargetData, Span, Stmt, SubRange,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 
 use super::{
     booleans::{Branches, negate},
     conditionals::{join_returns, merge_if_returns},
     dead_code::is_lexical,
-    loops,
+    effects::may_have_side_effects,
+    equiv, loops,
     side_effects::iife_forms,
+    value::skip_parentheses,
     vars,
 };
 use crate::CompressOptions;
@@ -295,6 +300,19 @@ impl StatementList {
         }
     }
 
+    /// The last declarator of the open declaration run.
+    fn last_declarator(&self, ast: &Ast<'_>) -> Option<VariableDeclarator> {
+        let (_, first) = self.declaration_run?;
+        match self.declarators.last() {
+            Some(&last) => Some(last),
+            None => first
+                .declarators(ast)
+                .iter()
+                .next_back()
+                .map(|id| ast.get_node_in_sub_range(id)),
+        }
+    }
+
     #[inline]
     fn push(
         &mut self,
@@ -309,14 +327,34 @@ impl StatementList {
                 if self.defer_var_hoist {
                     self.resolve_declarations(ast, options);
                 }
+                let mut expression = expression.expression(ast);
+                let mut rewritten = false;
+                if options.join_vars
+                    && options.pristine_globals
+                    && self.expression_run.is_none()
+                    && let Some(last) = self.last_declarator(ast)
+                    && let Some(rest) = join_object_assignments(ast, branches, last, expression)
+                {
+                    self.materialize(ast);
+                    let Some(rest) = rest else {
+                        return;
+                    };
+                    expression = rest;
+                    rewritten = true;
+                }
                 self.flush_declarations(ast);
                 if self.expression_run.is_none() {
-                    self.expression_run = Some(statement);
+                    self.expression_run = Some(if rewritten {
+                        let span = expression.span(ast);
+                        ast.stmt_expression_statement(span, expression)
+                    } else {
+                        statement
+                    });
                     self.expression_count = 1;
                 } else {
                     self.materialize_expressions(ast);
                     self.expression_count += 1;
-                    push_expressions(ast, expression.expression(ast), &mut self.expressions);
+                    push_expressions(ast, expression, &mut self.expressions);
                 }
             }
             NodeKindData::VariableDeclaration(declaration) if options.join_vars => {
@@ -916,6 +954,249 @@ pub(super) fn sequence(ast: &mut Ast<'_>, expressions: &[Expr]) -> Expr {
         }
         [] => unreachable!(),
     }
+}
+
+/// Moves the leading assignments of `expression` to static properties of
+/// the binding that `declarator` initializes with an object literal into
+/// that literal: `var o = {}; o.a = 1, o.b = "c", g()` becomes
+/// `var o = { a: 1, b: "c" }; g()`.
+///
+/// Returns `None` when no assignment moves, `Some(None)` when all of
+/// `expression` moves, and otherwise the expressions that remain.
+///
+/// An assigned value has no side effects and does not read the binding
+/// outside nested functions, so it cannot observe the object before the
+/// assignment. A literal with an accessor or a `__proto__` entry is kept,
+/// because an assignment can call a setter that defining the property does
+/// not; the setters of `Object.prototype` are assumed to be standard
+/// (`pristine_globals`).
+fn join_object_assignments(
+    ast: &mut Ast<'_>,
+    branches: &Branches<'_>,
+    declarator: VariableDeclarator,
+    expression: Expr,
+) -> Option<Option<Expr>> {
+    let BindingPatternData::BindingIdentifier(binding) =
+        ast.binding_pattern_data(declarator.id(ast))
+    else {
+        return None;
+    };
+    let name = ast.get_utf8(binding.name(ast));
+    let init = declarator.init(ast)?;
+    let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
+        return None;
+    };
+    if !object.properties(ast).iter().all(|id| {
+        match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
+            ObjectPropertyKindData::ObjectProperty(property) => {
+                property.kind(ast) == PropertyKind::Init
+                    && (property.computed(ast) || !is_proto_key(ast, property.key(ast)))
+            }
+            ObjectPropertyKindData::SpreadElement(_) => true,
+        }
+    }) {
+        return None;
+    }
+    let mut keys: Vec<StaticKey<'_>> = Vec::new();
+    for id in object.properties(ast).iter() {
+        if let ObjectPropertyKindData::ObjectProperty(property) =
+            ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+            && !property.computed(ast)
+            && let Some(key) = static_key(ast, property.key(ast))
+        {
+            keys.push(key);
+        }
+    }
+    let mut expressions = Vec::new();
+    push_expressions(ast, expression, &mut expressions);
+    let mut moved = Vec::new();
+    for &item in &expressions {
+        let Some((key, value)) = property_assignment(ast, name, item) else {
+            break;
+        };
+        // A repeated key would print the earlier value too.
+        let Some(static_key) = static_key(ast, key) else {
+            break;
+        };
+        if keys.contains(&static_key) {
+            break;
+        }
+        keys.push(static_key);
+        moved.push((item, key, value));
+    }
+    if moved.is_empty() {
+        return None;
+    }
+    let mut properties: Vec<ObjectPropertyKind> = object
+        .properties(ast)
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .collect();
+    for &(item, key, value) in &moved {
+        if let ExprData::AssignmentExpression(assignment) = ast.expr_data(item)
+            && let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                ast.assignment_target_data(assignment.left(ast))
+            && let SimpleAssignmentTargetData::MemberExpression(member) =
+                ast.simple_assignment_target_data(target)
+        {
+            let mut removed = branches.removed_reads.borrow_mut();
+            equiv::record_removed_expr_reads(ast, member.object(ast), branches.flags, &mut removed);
+        }
+        let span = item.span(ast);
+        properties.push(ast.object_property_kind_object_property(
+            span,
+            key,
+            value,
+            PropertyKind::Init,
+            false,
+            false,
+            false,
+        ));
+    }
+    let range = ast.add_sub_range(properties);
+    object.set_properties(ast, range);
+    let rest = &expressions[moved.len()..];
+    Some((!rest.is_empty()).then(|| sequence(ast, rest)))
+}
+
+/// The key and value of `name.key = value` or `name["key"] = value` whose
+/// key is not `__proto__` and whose value can move into the object literal
+/// that initializes `name`; see `join_object_assignments`.
+fn property_assignment<'a>(
+    ast: &mut Ast<'a>,
+    name: &str,
+    item: Expr,
+) -> Option<(PropertyKey, Expr)> {
+    let ExprData::AssignmentExpression(assignment) = ast.expr_data(item) else {
+        return None;
+    };
+    if assignment.operator(ast) != AssignmentOperator::Assign {
+        return None;
+    }
+    let AssignmentTargetData::SimpleAssignmentTarget(target) =
+        ast.assignment_target_data(assignment.left(ast))
+    else {
+        return None;
+    };
+    let SimpleAssignmentTargetData::MemberExpression(member) =
+        ast.simple_assignment_target_data(target)
+    else {
+        return None;
+    };
+    if member.optional(ast) {
+        return None;
+    }
+    let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
+        return None;
+    };
+    if ast.get_utf8(object.name(ast)) != name {
+        return None;
+    }
+    let value = assignment.right(ast);
+    // An anonymous function or class would take its name from the key.
+    if may_have_side_effects(ast, value)
+        || reads_name(ast, value, name)
+        || crate::mangle::takes_name(ast, value, true, true)
+    {
+        return None;
+    }
+    let property = member.property(ast);
+    let key = if member.computed(ast) {
+        let PropertyKeyData::Expr(key) = ast.property_key_data(property) else {
+            return None;
+        };
+        match ast.expr_data(skip_parentheses(ast, key)) {
+            ExprData::StringLiteral(literal) => {
+                if ast.get_wtf8(literal.value(ast)).as_bytes() == b"__proto__" {
+                    return None;
+                }
+                property
+            }
+            ExprData::NumericLiteral(_) => property,
+            _ => return None,
+        }
+    } else {
+        if is_proto_key(ast, property) {
+            return None;
+        }
+        property
+    };
+    Some((key, value))
+}
+
+/// The name of a static property key.
+#[derive(PartialEq)]
+enum StaticKey<'a> {
+    Name(&'a [u8]),
+    Number(u64),
+}
+
+/// The name of a property key that is an identifier name or a string or
+/// numeric literal.
+fn static_key<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<StaticKey<'a>> {
+    match ast.property_key_data(key) {
+        PropertyKeyData::IdentifierName(name) => {
+            Some(StaticKey::Name(ast.get_utf8(name.name(ast)).as_bytes()))
+        }
+        PropertyKeyData::Expr(expr) => match ast.expr_data(skip_parentheses(ast, expr)) {
+            ExprData::StringLiteral(literal) => {
+                Some(StaticKey::Name(ast.get_wtf8(literal.value(ast)).as_bytes()))
+            }
+            ExprData::NumericLiteral(literal) => {
+                Some(StaticKey::Number(literal.value(ast).to_bits()))
+            }
+            _ => None,
+        },
+    }
+}
+
+/// Whether a non-computed property key is `__proto__`.
+fn is_proto_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
+    match ast.property_key_data(key) {
+        PropertyKeyData::IdentifierName(name) => ast.get_utf8(name.name(ast)) == "__proto__",
+        PropertyKeyData::Expr(expr) => matches!(
+            ast.expr_data(expr),
+            ExprData::StringLiteral(literal)
+                if ast.get_wtf8(literal.value(ast)).as_bytes() == b"__proto__"
+        ),
+    }
+}
+
+/// Whether `expr` reads `name` outside nested functions.
+fn reads_name(ast: &Ast<'_>, expr: Expr, name: &str) -> bool {
+    let mut finder = NameReads {
+        ast,
+        name,
+        found: false,
+    };
+    expr.visit_with(&mut finder);
+    finder.found
+}
+
+struct NameReads<'a, 'b> {
+    ast: &'b Ast<'a>,
+    name: &'b str,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for NameReads<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if let NodeKindData::IdentifierReference(reference) = node
+            && self.ast.get_utf8(reference.name(self.ast)) == self.name
+        {
+            self.found = true;
+        }
+    }
+
+    fn visit_function(&mut self, _node: Function) {}
+
+    fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
 }
 
 /// Whether a block's statements declare block-scoped names.

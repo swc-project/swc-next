@@ -1398,6 +1398,7 @@ impl Candidates {
         candidates.collapse.set_reads(
             reduction.collapse_reads,
             reduction.collapse_pairs,
+            reduction.collapse_groups,
             reduction.single_writes,
             &mut candidates.flags,
         );

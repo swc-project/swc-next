@@ -17,13 +17,16 @@
 //! ```
 
 use rustc_hash::FxHashSet;
-use swc_next_ecma_ast::{Ast, ExprData, NodeId, SymbolId, VariableKind};
+use swc_next_ecma_ast::{Ast, Expr, ExprData, NodeId, SymbolId, VariableKind};
 use swc_next_ecma_semantic::{Reference, SymbolFlags};
 
 #[cfg(debug_assertions)]
 use super::in_nested_code;
 use super::{Context, Declarations, Reduction};
-use crate::compress::{inline::folded, value::Value};
+use crate::compress::{
+    inline::folded,
+    value::{Value, skip_parentheses},
+};
 
 impl Reduction {
     /// Collects `collapse_vars` read targets (1–2 live reads of initialized
@@ -47,6 +50,11 @@ impl Reduction {
         let semantic = context.semantic;
         // Only the conditionals rewrite removes a repeated read.
         let max_uses = if context.options.conditionals { 2 } else { 1 };
+        // The statement-list rewrite removes the reads that assign the
+        // properties of an object literal; see `collect_collapse_group`.
+        let join_objects = context.options.join_vars
+            && context.options.sequences
+            && context.options.pristine_globals;
         let check_single_writes = collect_single_writes && !declarations.writes.is_empty();
         if declarations.declarator_list.len() >= 64 {
             let est = declarations.declarator_list.len() / 4;
@@ -73,7 +81,21 @@ impl Reduction {
                 // An alias target also gains the reads of its eliminated
                 // aliases, so its live count does not bound its reads.
                 let is_alias_target = self.alias_targets.contains(symbol);
-                if !is_alias_target && (live_count == 0 || live_count > max_uses) {
+                if !is_alias_target && live_count > max_uses {
+                    if join_objects && live_count <= MAX_GROUP_READS {
+                        self.collect_collapse_group(
+                            ast,
+                            context,
+                            declarations,
+                            symbol,
+                            binding,
+                            declarator,
+                            init,
+                        );
+                    }
+                    continue;
+                }
+                if !is_alias_target && live_count == 0 {
                     continue;
                 }
                 let info = semantic.symbol(symbol);
@@ -341,5 +363,86 @@ impl Reduction {
                 }
             }
         }
+    }
+}
+
+/// The most reads that a collapse group of an object literal tracks.
+const MAX_GROUP_READS: usize = 8;
+
+impl Reduction {
+    /// Records the reads of a binding initialized with an object literal in
+    /// `collapse_groups` when the initializer can move into any one of them:
+    /// each read follows the declarator in the same function and is not a
+    /// write.
+    #[cold]
+    #[inline(never)]
+    #[expect(clippy::too_many_arguments)]
+    fn collect_collapse_group(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+        binding: NodeId,
+        declarator: super::Declarator,
+        init: Expr,
+    ) {
+        if !matches!(
+            ast.expr_data(skip_parentheses(ast, init)),
+            ExprData::ObjectExpression(_)
+        ) {
+            return;
+        }
+        let semantic = context.semantic;
+        let info = semantic.symbol(symbol);
+        if !info.flags.intersects(
+            SymbolFlags::FUNCTION_SCOPED_VAR
+                | SymbolFlags::BLOCK_SCOPED_VAR
+                | SymbolFlags::CONST_VAR,
+        ) || (info.name.len() == 9
+            && matches!(
+                ast.get_wtf8(info.name).as_bytes(),
+                b"arguments" | b"__proto__"
+            ))
+        {
+            return;
+        }
+        let mut iter = semantic.declarations(symbol);
+        if iter.len() != 1 {
+            return;
+        }
+        let declaration = iter.next().unwrap();
+        debug_assert_eq!(declaration.node, binding);
+        if self.moved.blocks_collapse(declaration.node) {
+            return;
+        }
+        let kind = match declarator.kind {
+            VariableKind::Var => true,
+            VariableKind::Let | VariableKind::Const => {
+                !declarations.blocks_function(ast, info.name)
+            }
+            _ => false,
+        };
+        if !kind {
+            return;
+        }
+        let decl_boundary = context.scopes.enclosing_boundary(declaration.scope);
+        let mut reads = Vec::with_capacity(MAX_GROUP_READS);
+        for id in self.live_uses(semantic, symbol) {
+            let reference = semantic.reference(id);
+            let nested = reference.scope != declaration.scope
+                && context.scopes.enclosing_boundary(reference.scope) != decl_boundary;
+            if nested
+                || reference.symbol != Some(symbol)
+                || !reference.flags.is_read_only()
+                || context.order.start(reference.node) < declarator.extent.end
+            {
+                return;
+            }
+            reads.push(reference.node);
+        }
+        reads.sort_unstable_by_key(|&node| context.order.start(node));
+        self.collapse_groups
+            .insert(declaration.node, reads.into_boxed_slice());
     }
 }

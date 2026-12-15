@@ -60,6 +60,10 @@ pub(super) struct Collapse {
     /// The two reads of each binding whose initializer can move into the
     /// first read once the traversal removed the second, by binding.
     pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// The reads of each binding initialized with an object literal whose
+    /// initializer can move into the last remaining read once the traversal
+    /// removed the others, by binding.
+    groups: FxHashMap<NodeId, Box<[NodeId]>>,
     /// Reads duplicated by a rewrite, whose single- or two-read collapse plans
     /// are no longer valid.
     invalidated_reads: IdSet<NodeId>,
@@ -232,17 +236,19 @@ impl Collapse {
         &mut self,
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+        groups: FxHashMap<NodeId, Box<[NodeId]>>,
         single_writes: SingleWrites,
         flags: &mut NodeFlags,
     ) {
         for &binding in reads.keys() {
             flags.set_collapse_binding(binding);
         }
-        for &binding in pairs.keys() {
+        for &binding in pairs.keys().chain(groups.keys()) {
             flags.set_collapse_pair_binding(binding);
         }
         self.reads = reads;
         self.pairs = pairs;
+        self.groups = groups;
         self.invalidated_reads = IdSet::default();
         self.single_writes = RefCell::new(single_writes);
     }
@@ -250,7 +256,7 @@ impl Collapse {
     /// Invalidates any single- or two-read collapse plan targeting `read` when
     /// a rewrite duplicates `read`.
     pub(super) fn invalidate_read(&mut self, read: NodeId) {
-        if !self.reads.is_empty() || !self.pairs.is_empty() {
+        if !self.reads.is_empty() || !self.pairs.is_empty() || !self.groups.is_empty() {
             self.invalidated_reads.insert(read);
         }
         self.single_writes.get_mut().invalidate_read(read);
@@ -909,7 +915,9 @@ impl Compressor {
     #[inline]
     fn active_pair_read(&self, binding: NodeId) -> Option<NodeId> {
         let collapse = &self.candidates.collapse;
-        let &(first, second) = collapse.pairs.get(&binding)?;
+        let Some(&(first, second)) = collapse.pairs.get(&binding) else {
+            return self.active_group_read(binding);
+        };
         if !collapse.invalidated_reads.is_known_empty()
             && (collapse.invalidated_reads.contains(first)
                 || collapse.invalidated_reads.contains(second))
@@ -923,6 +931,29 @@ impl Compressor {
             Some(second)
         } else {
             None
+        }
+    }
+
+    /// Returns the remaining live read of a binding in `Collapse::groups` if
+    /// the traversal has removed all its other reads and none of its reads
+    /// has been invalidated.
+    #[cold]
+    #[inline(never)]
+    fn active_group_read(&self, binding: NodeId) -> Option<NodeId> {
+        let collapse = &self.candidates.collapse;
+        let reads = collapse.groups.get(&binding)?;
+        if !collapse.invalidated_reads.is_known_empty()
+            && reads
+                .iter()
+                .any(|&read| collapse.invalidated_reads.contains(read))
+        {
+            return None;
+        }
+        let removed = self.removed_reads.borrow();
+        let mut live = reads.iter().filter(|&&read| !removed.contains(read));
+        match (live.next(), live.next()) {
+            (Some(&read), None) => Some(read),
+            _ => None,
         }
     }
 

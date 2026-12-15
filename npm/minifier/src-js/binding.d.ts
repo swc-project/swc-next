@@ -79,8 +79,9 @@ export interface CompressConfig {
   inline?: boolean
   /**
    * Join adjacent declarations of the same kind, move `var` into a
-   * following `for` init, and hoist uninitialized `var` names to the first
-   * `var` in a function.
+   * following `for` init, hoist uninitialized `var` names to the first
+   * `var` in a function, and move following property assignments into an
+   * object literal initializer.
    */
   joinVars?: boolean
   /**
