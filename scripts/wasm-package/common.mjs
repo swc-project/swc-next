@@ -193,7 +193,7 @@ function bindingManifest(context) {
       `./${subpath}`,
       {
         types: `./${subpath}.d.ts`,
-        import: `./${subpath}.js`,
+        "module-sync": `./${subpath}.js`,
         default: `./${subpath}.js`,
       },
     ]),

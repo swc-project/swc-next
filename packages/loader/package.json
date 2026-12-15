@@ -14,7 +14,7 @@
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "import": "./index.js",
+      "module-sync": "./index.js",
       "default": "./index.js"
     }
   },

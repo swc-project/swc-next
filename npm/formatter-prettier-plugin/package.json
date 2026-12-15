@@ -5,22 +5,22 @@
   "exports": {
     "./javascript": {
       "types": "./dist/javascript/index.d.ts",
-      "import": "./dist/javascript/index.js",
+      "module-sync": "./dist/javascript/index.js",
       "default": "./dist/javascript/index.js"
     },
     "./javascript/native": {
       "types": "./dist/javascript/native.d.ts",
-      "import": "./dist/javascript/native.js",
+      "module-sync": "./dist/javascript/native.js",
       "default": "./dist/javascript/native.js"
     },
     "./markdown": {
       "types": "./dist/markdown/index.d.ts",
-      "import": "./dist/markdown/index.js",
+      "module-sync": "./dist/markdown/index.js",
       "default": "./dist/markdown/index.js"
     },
     "./markdown/native": {
       "types": "./dist/markdown/native.d.ts",
-      "import": "./dist/markdown/native.js",
+      "module-sync": "./dist/markdown/native.js",
       "default": "./dist/markdown/native.js"
     }
   },

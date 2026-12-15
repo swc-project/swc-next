@@ -13,12 +13,12 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
+      "module-sync": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./document": {
       "types": "./dist/document.d.ts",
-      "import": "./dist/document.js",
+      "module-sync": "./dist/document.js",
       "default": "./dist/document.js"
     }
   },
