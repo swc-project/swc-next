@@ -25,7 +25,7 @@ pub(crate) struct Parser<'a> {
     indexed_definitions: Option<&'a DefinitionIndex>,
     /// Reused to collect one container's projected rows before building its children.
     projected_lines: Vec<SourceLine>,
-    inline_scratch: inline::PendingNodes,
+    inline_scratch: inline::Scratch,
     inline_store: &'a mut crate::inline_store::InlineStore,
     pub needs_reference_lookup: Cell<bool>,
     pub definitions: Vec<DefinitionEntry>,
@@ -796,7 +796,7 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
         let line = *lines.get(index)?;
         definition_continuation(source, line, lines.get(index + 1).copied()).then_some(line)
     };
-    let mut input = inline::Input::for_inlines(source, &lines[..1]);
+    let mut input = inline::Input::for_inlines(source, &lines[..1], &mut Default::default());
     let start = input.text.len() - input.text.trim_start_matches([' ', '\t']).len();
     let mut close = start + 1;
     let mut n = 1;

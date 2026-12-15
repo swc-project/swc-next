@@ -86,20 +86,35 @@ impl<'a> Input<'a> {
         }
     }
 
-    pub(crate) fn for_inlines(source: &'a str, lines: &[SourceLine]) -> Self {
+    pub(crate) fn for_inlines(
+        source: &'a str,
+        lines: &[SourceLine],
+        scratch: &mut Projection,
+    ) -> Self {
         if let Some(span) = crate::source::contiguous_content(source, lines) {
             return Self::direct(span.text(source), span.start);
         }
-        Self::new(source, lines)
-    }
-
-    fn new(source: &'a str, lines: &[SourceLine]) -> Self {
-        let mut input = Self::direct("", lines.first().map_or(0, |line| line.content.start));
-        input.lines.reserve_exact(lines.len());
+        // A discontinuous paragraph will need both buffers, even if its
+        // first few lines could be borrowed. Start in owned storage.
+        let mut input = Self {
+            text: Cow::Owned(std::mem::take(&mut scratch.text)),
+            lines: std::mem::take(&mut scratch.lines),
+            ..Self::direct("", 0)
+        };
+        input.lines.reserve(lines.len());
         for &line in lines {
             input.append_line(source, line);
         }
         input
+    }
+
+    fn recycle(self, scratch: &mut Projection) {
+        if let Cow::Owned(mut text) = self.text {
+            text.clear();
+            scratch.text = text;
+            scratch.lines = self.lines;
+            scratch.lines.clear();
+        }
     }
 
     pub(crate) fn push_line(&mut self, source: &'a str, first: SourceLine, line: SourceLine) {
@@ -240,12 +255,26 @@ impl References<'_> {
     }
 }
 
-pub(super) type PendingNodes = SmallVec<[Inline; 1]>;
+type PendingNodes = SmallVec<[Inline; 1]>;
+
+#[derive(Default)]
+pub(super) struct Scratch {
+    nodes: PendingNodes,
+    projection: Projection,
+}
+
+// Only storage survives across paragraphs. Offsets, lookup cursors and
+// lookbehind indexes belong to the current input.
+#[derive(Default)]
+pub(super) struct Projection {
+    text: String,
+    lines: Vec<(usize, SourceLine)>,
+}
 
 pub(crate) struct Options<'a> {
     pub parse: ParseOptions,
     pub store: &'a mut InlineStore,
-    pub scratch: &'a mut PendingNodes,
+    pub scratch: &'a mut Scratch,
     pub table_cell: bool,
     pub references: References<'a>,
 }
@@ -291,7 +320,7 @@ pub(crate) fn parse_with_original_lines(
     {
         // These physical spans already contain every token. A synthetic paragraph
         // and its index would only be used to translate them back to source offsets.
-        let nodes = options.scratch;
+        let nodes = &mut options.scratch.nodes;
         nodes.clear();
         nodes.reserve(lines.len() * 2 - 1);
         for (index, line) in lines.iter().enumerate() {
@@ -320,7 +349,7 @@ pub(crate) fn parse_with_original_lines(
         }
         return options.store.append(nodes);
     }
-    let input = Input::for_inlines(source, lines);
+    let input = Input::for_inlines(source, lines, &mut options.scratch.projection);
     if input.text.is_empty() {
         return InlineNodes::default();
     }
@@ -351,7 +380,7 @@ pub(crate) fn parse_with_original_lines(
         work: budget,
         reference_emphasis: ReferenceEmphasis::default(),
     };
-    let nodes = options.scratch;
+    let nodes = &mut options.scratch.nodes;
     let checkpoint = parser.store.checkpoint();
     parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
     if !parser.reference_emphasis.closers.is_empty() {
@@ -363,7 +392,9 @@ pub(crate) fn parse_with_original_lines(
         parser.reference_emphasis.replay = true;
         parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
     }
-    parser.store.append(merged_text(nodes))
+    let result = parser.store.append(merged_text(nodes));
+    input.recycle(&mut options.scratch.projection);
+    result
 }
 
 /// Consecutive equal-width runs pair directly. Index the whole inline input once

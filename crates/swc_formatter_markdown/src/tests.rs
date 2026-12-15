@@ -898,6 +898,15 @@ fn prose_wrap_boundaries() {
     let source = "part #  \nvalue\n";
     assert_eq!(wrap(source), source);
 
+    let source = "lengthy\\\na b c\n";
+    assert_eq!(wrap(source), source);
+
+    let source = "a  \nword word\n";
+    assert_eq!(wrap(source), "a  \nword\nword\n");
+
+    let source = "a bcd  \nx y\n";
+    assert_eq!(wrap(source), "a\nbcd  \nx y\n");
+
     let source = "alpha\\\\ beta\n";
     assert_eq!(wrap(source), "alpha\\\\\nbeta\n");
 
@@ -1006,6 +1015,9 @@ fn prose_wrap_boundaries() {
 
     let source = "hello | h\\\n|---|\n";
     assert_eq!(wrap(source), "hello\n| h\\\n\\|---|\n");
+
+    let source = "x  \n    | -- | -- |\n";
+    assert_eq!(wrap(source), "x  \n\\| -- | --\n|\n");
 
     let width_eight = PrintOptions {
         line_width: 8,

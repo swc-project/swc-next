@@ -525,12 +525,12 @@ impl<'a> Prose<'a> {
             }
         }
         let row = &self.buffer[self.words[index].start..self.words[end].end];
-        let prefix = if is_table_delimiter_row(row) {
-            LinePrefix::Escape
+        if is_table_delimiter_row(row) {
+            // Once escaped, the row can wrap like the same literal text on reparse.
+            (index, LinePrefix::Escape)
         } else {
-            LinePrefix::None
-        };
-        (end, prefix)
+            (end, LinePrefix::None)
+        }
     }
 
     fn write_definition_prefix(&self, blank: bool, writer: &mut Writer<'_>) {
@@ -645,6 +645,10 @@ impl<'a> Prose<'a> {
             if word.before >= Separation::HardLine {
                 if setext {
                     word.prefix = LinePrefix::Escape;
+                } else if matches!(word.prefix, LinePrefix::Indent | LinePrefix::JoinOrIndent) {
+                    // The indentation protects a block opener such as "1. item".
+                    // Breaking after the marker can make it redundant on reparse.
+                    join_through = index + 1;
                 } else if word.prefix == LinePrefix::None {
                     if wrap == ProseWrap::Always && self.starts_table_delimiter(index, value) {
                         (join_through, word.prefix) = self.anchor_table_delimiter(index);
@@ -797,19 +801,17 @@ impl<'a> Formatter<'a, '_, '_> {
                     }
                     writer.fill_entry(|writer| {
                         write_word(part, writer);
-                        // A Markdown hard break belongs to the content being
-                        // laid out, like a newline inside an inline node.
-                        while let Some(part) =
-                            parts.next_if(|part| part.before >= Separation::ExplicitLine)
-                        {
-                            write_separator(writer, part.before);
-                            write_word(part, writer);
+                        // Measure the marker with this word, but keep the break
+                        // in its own separator so the next word starts a new fit.
+                        if let Some(next) = parts.peek() {
+                            writer.text(next.before.trailing_spaces());
                         }
                     });
                 }
             });
         } else {
             for part in &prose.words {
+                writer.text(part.before.trailing_spaces());
                 write_separator(writer, part.before);
                 write_word(part, writer);
             }
@@ -1279,7 +1281,6 @@ fn write_separator(writer: &mut Writer<'_>, separation: Separation) {
             writer.hard_line()
         }
         Separation::SoftLineAfterBackslash | Separation::SpaceHardBreak => {
-            writer.text(separation.trailing_spaces());
             writer.literal_line_with_indent();
         }
     }
