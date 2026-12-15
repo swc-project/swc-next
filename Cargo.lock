@@ -1734,6 +1734,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "js_exec"
+version = "0.0.0"
+dependencies = [
+ "rquickjs",
+]
+
+[[package]]
 name = "jsonc-parser"
 version = "0.34.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4678,11 +4685,11 @@ version = "0.0.0"
 dependencies = [
  "base64",
  "clap",
+ "js_exec",
  "jsonc-parser",
  "jwalk",
  "rayon",
  "regex",
- "rquickjs",
  "saphyr",
  "serde",
  "serde_json",
