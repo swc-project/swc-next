@@ -77,10 +77,10 @@ fn guest() -> Vec<u8> {
     let gets = "local.get $ast call $get drop\n".repeat(32);
     wat::parse_str(format!(
         r#"(module
-            (import "swc_ast_v1" "ast_array_pattern_get_rest" (func $get (param i32) (result i32)))
-            (import "swc_ast_v1" "ast_test_alloc" (func $alloc (param i32) (result i32)))
-            (import "swc_ast_v1" "swc_ast_init_from_input_tables" (func $init (param i32 i32 i32 i32) (result i32)))
-            (import "swc_ast_v1" "swc_ast_write_result_descriptor" (func $describe (param i32 i32)))
+            (import "swc_ast" "ast_array_pattern_get_rest" (func $get (param i32) (result i32)))
+            (import "swc_ast" "ast_test_alloc" (func $alloc (param i32) (result i32)))
+            (import "swc_ast" "swc_ast_init_from_input_tables" (func $init (param i32 i32 i32 i32) (result i32)))
+            (import "swc_ast" "swc_ast_write_result_descriptor" (func $describe (param i32 i32)))
             (memory 1) (global (mut i32) (i32.const 8))
             (data (i32.const 32) "guest")
             (func (export "swc_ast_guest_alloc") (param i32 i32) (result i32)

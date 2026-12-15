@@ -8,7 +8,7 @@
 )]
 use super::super::{pack, unpack};
 use crate::*;
-#[link(wasm_import_module = "swc_ast_v1")]
+#[link(wasm_import_module = "swc_ast")]
 unsafe extern "C" {
     fn ast_program_get_directives(ctx: u32, node: u32) -> u64;
     fn ast_program_set_directives(ctx: u32, node: u32, value: u64);
