@@ -212,14 +212,13 @@ fn check_ts_namespace_visibility_conflicts(
                     .declaration_ids(shared_sym)
                     .map(|id| (id, semantic.declaration(id)))
                     .find(|(_, d)| {
-                        d.scope == body_scope && !d.flags.contains(SymbolFlags::IS_DEFAULT)
+                        d.scope == body_scope
+                            && !d.flags.contains(SymbolFlags::IS_DEFAULT)
+                            && local_spaces.intersects(ts_declaration_spaces(d.flags))
                     });
                 let Some((shared_id, shared_decl)) = shared_in_scope else {
                     continue;
                 };
-                if !local_spaces.intersects(ts_declaration_spaces(shared_decl.flags)) {
-                    continue;
-                }
                 if local_symbol.declaration < shared_id {
                     conflicts.push((
                         shared_id,
@@ -233,8 +232,8 @@ fn check_ts_namespace_visibility_conflicts(
                         local_symbol.declaration,
                         name,
                         local_first.node,
-                        shared_first.node,
-                        shared_symbol.flags,
+                        shared_decl.node,
+                        shared_decl.flags,
                     ));
                 }
             }
@@ -406,6 +405,12 @@ fn formal_parameters_of_scope(
     match ast.kind_data(scope_node) {
         NodeKindData::Function(function) => Some(function.params(ast)),
         NodeKindData::ArrowFunctionExpression(arrow) => Some(arrow.params(ast)),
+        NodeKindData::TsFunction(function) => Some(function.params(ast)),
+        NodeKindData::TsFunctionType(function) => Some(function.params(ast)),
+        NodeKindData::TsConstructorType(ctor) => Some(ctor.params(ast)),
+        NodeKindData::TsMethodSignature(method) => Some(method.params(ast)),
+        NodeKindData::TsCallSignatureDeclaration(call) => Some(call.params(ast)),
+        NodeKindData::TsConstructSignatureDeclaration(ctor) => Some(ctor.params(ast)),
         _ => None,
     }
 }
