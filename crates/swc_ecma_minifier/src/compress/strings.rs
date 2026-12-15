@@ -1590,7 +1590,7 @@ mod tests {
     use crate::CompressOptions;
 
     fn minify_parsed(source: &str, compress: CompressOptions, preserve_parens: bool) -> String {
-        minify_compress_once(source, SourceType::Module, compress, preserve_parens)
+        minify_compress_once(source, SourceType::Script, compress, preserve_parens)
     }
 
     #[test]
@@ -2148,13 +2148,13 @@ mod tests {
         let input = "const S=globalThis.String;S.fromCharCode=g;function f(){return String.fromCharCode(65)}";
         assert_eq!(
             minify(input),
-            "function f(){return String.fromCharCode(65)}let S=globalThis.String;S.fromCharCode=g;"
+            "function f(){return String.fromCharCode(65)}const S=globalThis.String;S.fromCharCode=g;"
         );
 
         let input = "const S=window['String'];S.fromCharCode=g;function f(){return String.fromCharCode(65)}";
         assert_eq!(
             minify(input),
-            "function f(){return String.fromCharCode(65)}let S=window.String;S.fromCharCode=g;"
+            "function f(){return String.fromCharCode(65)}const S=window.String;S.fromCharCode=g;"
         );
 
         let input = "function patch(S){S.fromCharCode=()=>'patched'}patch(globalThis.String);console.log(String.fromCharCode(65))";

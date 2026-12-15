@@ -1,1 +1,1 @@
-const answer=42;export{answer as value};let local=1;export const exported=local;
+const answer=42;export{answer as value};let e=f();export const exported=e;g(e);

@@ -5,7 +5,8 @@ JavaScript AST minification for SWC Next's flat AST.
 The minifier provides compression (constant folding, dead-code and unused-binding
 removal, expression and statement simplification, and opt-in global constant
 replacement and pure-call removal) and name mangling (local bindings, class
-private names, and opt-in top-level and property mangling). See the
+private names, top-level bindings of modules, and opt-in top-level mangling for
+scripts and property mangling). See the
 [crate documentation](src/lib.rs) and [minifier options](src/options.rs) for
 the supported optimizations and configuration.
 

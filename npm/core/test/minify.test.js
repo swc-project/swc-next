@@ -101,7 +101,7 @@ test("minify forwards minifier options", () => {
 });
 
 test("minify forwards the output target", () => {
-  const source = "function f(x) { return x || (x = init()); }";
+  const source = "export function f(x) { return x || (x = init()); }";
   for (const minify of minifiers) {
     const modern = minify(source, { ...compact, target: "es2021" });
     assert.match(modern.code, /\|\|=/);

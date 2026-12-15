@@ -89,11 +89,11 @@ Boolean options default to `true` unless noted.
 | `properties` | `boolean` | Shorten property names, such as `a["b"]` to `a.b`. |
 | `pureFuncs` | `string[]` | Functions, such as `Math.floor`, whose calls have no side effects when their values are unused. Defaults to none. |
 | `reduceFuncs` | `boolean` | Move single-use local functions to their only reference. |
-| `reduceVars` | `boolean` | Inline safe local constants when the replacement is shorter. |
+| `reduceVars` | `boolean` | Inline safe local constants when the replacement is shorter. Reads of top-level and exported `const` bindings also take their values, and those declarations stay. |
 | `sequences` | `boolean` | Join expression statements with comma operators. |
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
-| `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Defaults to `false`. |
+| `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on for a module, which is how the source is parsed. Defaults to `false`. |
 | `unused` | `boolean` | Remove unused variables whose initializers have no side effects. |
 
 ```js
@@ -116,7 +116,7 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 | `keepFnNames` | `boolean` | `false` | Keep function names. |
 | `props` | `boolean \| ManglePropsConfig` | `false` | Mangle property names. `true` uses the default options. |
 | `reserved` | `string[]` | `[]` | Names that are never mangled and that mangled names never take. |
-| `topLevel` | `boolean` | `false` | Mangle top-level names too. Exported names are kept. |
+| `topLevel` | `boolean` | `false` | Mangle top-level names too. Exported names are kept. Always on for a module, which is how the source is parsed. |
 
 `ManglePropsConfig`:
 

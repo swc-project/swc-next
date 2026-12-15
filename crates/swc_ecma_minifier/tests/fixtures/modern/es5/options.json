@@ -1,1 +1,1 @@
-{ "minify": { "target": "es5", "mangle": false } }
+{ "source_type": "script", "minify": { "target": "es5", "mangle": false } }

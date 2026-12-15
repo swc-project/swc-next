@@ -123,7 +123,11 @@ export interface CompressConfig {
   pureFuncs?: Array<string>
   /** Move single-use local functions to their only reference. */
   reduceFuncs?: boolean
-  /** Inline safe local constants when the replacement is shorter. */
+  /**
+   * Inline safe local constants when the replacement is shorter. Reads of
+   * top-level and exported `const` bindings also take their values, and
+   * those declarations stay.
+   */
   reduceVars?: boolean
   /** Join expression statements with comma operators. */
   sequences?: boolean
@@ -133,7 +137,8 @@ export interface CompressConfig {
   typeofs?: boolean
   /**
    * Remove unused top-level declarations and inline top-level constants.
-   * Exported bindings are kept. Defaults to false.
+   * Exported bindings are kept. Always on for a module, which is how the
+   * source is parsed. Defaults to false.
    */
   topLevel?: boolean
   /**
@@ -223,8 +228,8 @@ export interface MangleConfig {
   /** Names that are never mangled and that mangled names never take. */
   reserved?: Array<string>
   /**
-   * Mangle top-level names too. Exported names are kept. Defaults to
-   * false.
+   * Mangle top-level names too. Exported names are kept. Always on for a
+   * module, which is how the source is parsed. Defaults to false.
    */
   topLevel?: boolean
 }

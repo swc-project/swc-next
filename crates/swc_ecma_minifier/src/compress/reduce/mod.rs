@@ -302,6 +302,10 @@ pub(super) struct Context<'s, 'a> {
     /// function, and with `top_level`, top-level symbols that are not
     /// exported.
     pub(super) in_function: &'s IdSet<SymbolId>,
+    /// `const` symbols that other code can see: top-level ones without
+    /// `top_level`, and exported ones. Reads take their value, and the
+    /// declarations stay.
+    pub(super) exposed_consts: &'s [SymbolId],
     /// Constants of global reads and property chains.
     pub(super) globals: &'s FxHashMap<NodeId, Constant>,
     /// Fast filter for keys of `globals`, tested before hashing during constant evaluation.
@@ -425,6 +429,7 @@ impl Reduction {
                 reduction.collect_property_writes(ast, context, declarations);
             }
             if options.reduce_vars {
+                reduction.collect_exposed_const_candidates(ast, context, declarations);
                 reduction.finish_inline_candidates(ast, context, declarations);
             }
         } else if options.reduce_vars {
@@ -1172,6 +1177,32 @@ mod tests {
         let input = "function outer(x = 1) { function unused() {} return x; }";
         let default_param_unused = compress_script(input, &defaults);
         assert_eq!(default_param_unused, "function outer(x=1){return x}");
+    }
+
+    #[test]
+    fn exposed_constant_inlining() {
+        let defaults = CompressOptions::default();
+
+        let output = compress_script("const a=1;console.log(a);", &defaults);
+        assert_eq!(output, "const a=1;console.log(1);");
+
+        let output = compress_module("export const a=1;console.log(a);", &defaults);
+        assert_eq!(output, "export const a=1;console.log(1);");
+
+        let output = compress_module("const a=1;export{a};console.log(a);", &defaults);
+        assert_eq!(output, "const a=1;export{a};console.log(1);");
+
+        let output = compress_script("const a=12345;console.log(a);", &defaults);
+        assert_eq!(output, "const a=12345;console.log(a);");
+
+        let output = compress_script("console.log(a);const a=1;", &defaults);
+        assert_eq!(output, "console.log(a);const a=1;");
+
+        let output = compress_script("let a=1;console.log(a);", &defaults);
+        assert_eq!(output, "let a=1;console.log(a);");
+
+        let output = compress_script("const a=1;eval(\"a\");console.log(a);", &defaults);
+        assert_eq!(output, "const a=1;eval(\"a\"),console.log(a);");
     }
 
     #[test]

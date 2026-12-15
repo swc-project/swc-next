@@ -60,8 +60,8 @@ test("focused *-wasm packages work in the browser", async () => {
     transformSync("const value: number = 1;", { filename: "index.ts" }).code,
   ).toBe("const value = 1;\n");
   expect(
-    minifySync("const value = 1 + 2;", { generator: { minify: true } }).code,
-  ).toBe("let value=3;");
+    minifySync("export const value = 1 + 2;", { generator: { minify: true } }).code,
+  ).toBe("export const value=3;");
 
   const { buffer } = encodeDoc(["const ", "a = 1;"]);
   expect(printDocBufferSync(buffer)).toBe("const a = 1;");

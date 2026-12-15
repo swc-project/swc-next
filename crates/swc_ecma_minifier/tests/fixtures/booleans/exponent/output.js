@@ -1,1 +1,1 @@
-let squared=(!0)**2;
+const squared=(!0)**2;
