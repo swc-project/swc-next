@@ -11,8 +11,28 @@ use crate::{
     abi::{ABI_VERSION, DESCRIPTOR_WORDS, Sections},
     allocator::AstArena,
     transfer_input::Input,
-    wire::{OptionalWire, Wire, WireInit, pack, wasm_enum},
 };
+
+#[inline]
+fn pack(low: u32, high: u32) -> u64 {
+    u64::from(low) | (u64::from(high) << 32)
+}
+
+#[inline]
+fn unpack(raw: u64) -> (u32, u32) {
+    (raw as u32, (raw >> 32) as u32)
+}
+
+#[inline]
+fn encode_span(span: Span) -> u64 {
+    pack(span.start, span.end)
+}
+
+#[inline]
+fn decode_span(raw: u64) -> Span {
+    let (start, end) = unpack(raw);
+    Span::new(start, end)
+}
 
 // The AST is dropped before its arena and source buffer. Guest-created ASTs
 // borrow the input arena, and the final result takes its ownership.
@@ -174,33 +194,6 @@ extern "C" fn swc_ast_abi() -> u64 {
     ABI_VERSION
 }
 
-macro_rules! wasm_node {
-    ($node:ident, $builder:ident => $new:ident;
-     $($arg:ident: $ty:ty, $getter:ident => $get:ident, $setter:ident => $set:ident;)*) => {
-        #[unsafe(no_mangle)]
-        unsafe extern "C" fn $new(ctx: &mut OwnedAst, span: u64) -> u32 {
-            unsafe { ctx.ast_mut() }
-                .$builder(
-                    Span::decode(span),
-                    $(<$ty>::decode(<$ty as WireInit>::INIT)),*
-                )
-                .encode()
-        }
-
-        $(
-            #[unsafe(no_mangle)]
-            unsafe extern "C" fn $get(ctx: &OwnedAst, node: u32) -> <$ty as Wire>::Raw {
-                $node::decode(node).$getter(unsafe { ctx.ast() }).encode()
-            }
-
-            #[unsafe(no_mangle)]
-            unsafe extern "C" fn $set(ctx: &mut OwnedAst, node: u32, value: <$ty as Wire>::Raw) {
-                $node::decode(node).$setter(unsafe { ctx.ast_mut() }, <$ty>::decode(value));
-            }
-        )*
-    };
-}
-
 include!("generated/wasm_accessors.rs");
 
 #[unsafe(no_mangle)]
@@ -229,12 +222,12 @@ unsafe extern "C" fn ast_kind_slots(ctx: &OwnedAst) -> u64 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_span(ctx: &OwnedAst, node: u32) -> u64 {
-    unsafe { repr::span(ctx.ast(), NodeId::from_raw(node)) }.encode()
+    encode_span(unsafe { repr::span(ctx.ast(), NodeId::from_raw(node)) })
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_set_span(ctx: &mut OwnedAst, node: u32, span: u64) {
-    unsafe { repr::set_span(ctx.ast_mut(), NodeId::from_raw(node), Span::decode(span)) };
+    unsafe { repr::set_span(ctx.ast_mut(), NodeId::from_raw(node), decode_span(span)) };
 }
 
 #[unsafe(no_mangle)]
@@ -355,29 +348,21 @@ unsafe extern "C" fn ast_source(ctx: &OwnedAst) -> u64 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_get_string(ctx: &OwnedAst, id: u64) -> u64 {
-    region(
-        unsafe { ctx.ast() }
-            .get_wtf8(AstWtf8::decode(id))
-            .as_bytes(),
-    )
+    region(unsafe { ctx.ast().get_wtf8(repr::wtf8_from_raw(id)) }.as_bytes())
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_add_utf8(ctx: &mut OwnedAst, ptr: *const u8, len: usize) -> u64 {
     // SAFETY: The plugin borrows its string to this call in shared memory.
     let bytes = unsafe { slice::from_raw_parts(ptr, len) };
-    unsafe { ctx.ast_mut() }
-        .add_utf8(std::str::from_utf8(bytes).unwrap())
-        .encode()
+    repr::utf8_to_raw(unsafe { ctx.ast_mut() }.add_utf8(std::str::from_utf8(bytes).unwrap()))
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_add_wtf8(ctx: &mut OwnedAst, ptr: *const u8, len: usize) -> u64 {
     // SAFETY: The plugin borrows its string to this call in shared memory.
     let bytes = unsafe { slice::from_raw_parts(ptr, len) };
-    unsafe { ctx.ast_mut() }
-        .add_wtf8(Wtf8::from_bytes(bytes).unwrap())
-        .encode()
+    repr::wtf8_to_raw(unsafe { ctx.ast_mut() }.add_wtf8(Wtf8::from_bytes(bytes).unwrap()))
 }
 
 #[unsafe(no_mangle)]

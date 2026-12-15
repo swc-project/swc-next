@@ -1,7 +1,5 @@
 #[cfg(target_arch = "wasm32")]
 mod backend;
-#[cfg(target_arch = "wasm32")]
-mod wire;
 
 #[cfg(target_arch = "wasm32")]
 pub use backend::{Ast, run as run_wasm_plugin};
