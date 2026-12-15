@@ -5,6 +5,9 @@
 //! unshadowed at every read site (respecting mangled names and moved functions),
 //! and profitable in size.
 //!
+//! Reads of a `this` alias (`var self = this`) in the function that declares
+//! it become `this` (`resolve_this_aliases`).
+//!
 //! ```js
 //! // Before
 //! function m(ctx) {
@@ -372,6 +375,142 @@ impl Reduction {
                     });
                 }
                 break;
+            }
+        }
+    }
+
+    /// Replaces the reads of never-reassigned local aliases of `this`
+    /// (`var self = this`) with `this` when that is not longer, and removes
+    /// their declarators.
+    ///
+    /// Only reads in the function that declares the alias qualify, outside
+    /// nested functions, arrows, and classes: a value that holds a read can
+    /// move into another function, where `this` would mean another value.
+    pub(super) fn resolve_this_aliases(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        shorthand_values: &mut Option<IdSet<NodeId>>,
+    ) {
+        if declarations.declarator_list.is_empty() {
+            return;
+        }
+        let semantic = context.semantic;
+        let has_comments = !ast.comments().is_empty();
+        let has_dynamic = !context.dynamic.is_empty();
+        let mut uses: Vec<ReferenceId> = Vec::new();
+        for &(symbol, binding, declarator) in &declarations.declarator_list {
+            let Some(init) = declarator.init else {
+                continue;
+            };
+            if !matches!(
+                ast.expr_data(skip_parentheses(ast, init)),
+                ExprData::ThisExpression(_)
+            ) || declarator.in_loop_head
+                || !context.in_function.contains(symbol)
+                || self.removed_symbols.contains(symbol)
+                || self.inlined_symbols.contains(symbol)
+                || self.moved.blocks_collapse(binding)
+            {
+                continue;
+            }
+            let sym = semantic.symbol(symbol);
+            if !sym.flags.intersects(
+                SymbolFlags::FUNCTION_SCOPED_VAR
+                    | SymbolFlags::BLOCK_SCOPED_VAR
+                    | SymbolFlags::CONST_VAR,
+            ) || sym
+                .flags
+                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                || matches!(
+                    ast.get_wtf8(sym.name).as_bytes(),
+                    b"arguments" | b"__proto__"
+                )
+            {
+                continue;
+            }
+            let mut decls = semantic.declarations(symbol);
+            let (Some(decl), None) = (decls.next(), decls.next()) else {
+                continue;
+            };
+            if decl.node != binding || (has_dynamic && context.dynamic.contains(semantic, symbol)) {
+                continue;
+            }
+            let dominates = match declarator.kind {
+                VariableKind::Var => declarations.top_level.contains(declarator.holder.node_id()),
+                VariableKind::Let | VariableKind::Const => {
+                    ast.node_kind(semantic.scope(decl.scope).node) != NodeKind::SwitchStatement
+                        && !declarations.blocks_function(ast, sym.name)
+                }
+                _ => false,
+            };
+            if !dominates {
+                continue;
+            }
+            if has_comments {
+                let removed = ast.span(declarator.node.node_id());
+                let start = ast.span(declarator.holder.node_id()).start;
+                if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
+                    continue;
+                }
+            }
+            uses.clear();
+            uses.extend(self.live_uses(semantic, symbol));
+            if uses.is_empty() {
+                continue;
+            }
+            let Some(name) = printed_name(ast, semantic, context.renames, symbol) else {
+                continue;
+            };
+            let name_len = name.len();
+            // `{ self }` becomes `{ self: this }`.
+            let shorthand = if name.as_bytes() == ast.get_wtf8(sym.name).as_bytes() {
+                let values = shorthand_values.get_or_insert_with(|| collect_shorthand_values(ast));
+                uses.iter()
+                    .filter(|&&id| values.contains(semantic.reference(id).node))
+                    .count()
+            } else {
+                0
+            };
+            // The declarator `self=this,` is removed.
+            let cost = (uses.len() * 4).saturating_add(shorthand * (name_len + 1));
+            if cost > uses.len() * name_len + name_len + 6 {
+                continue;
+            }
+            let valid = uses.iter().all(|&id| {
+                let reference = semantic.reference(id);
+                reference.symbol == Some(symbol)
+                    && reference.flags.is_read_only()
+                    && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                    && !declarations.deleted.contains(reference.node)
+                    && !self.inlined_set.contains(reference.node)
+                    && !self.moved.has_moved_use(reference.node)
+                    && (!has_dynamic || !context.dynamic.shadows(reference.scope))
+                    && in_this_scope(semantic, reference.scope, decl.scope)
+            });
+            if !valid
+                || !reads_follow(
+                    ast,
+                    context,
+                    self.moved.targets_lookup(),
+                    &self.removed_references,
+                    &uses,
+                    symbol,
+                    decl.scope,
+                    declarator.extent,
+                )
+            {
+                continue;
+            }
+            self.removed_symbols.insert(symbol);
+            self.removed.insert(binding);
+            self.constant_bindings.insert(binding);
+            self.this_reads.reserve(uses.len());
+            for &id in &uses {
+                let node = semantic.reference(id).node;
+                self.inlined_set.insert(node);
+                self.this_reads.push(node);
             }
         }
     }
@@ -852,6 +991,22 @@ fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
     finder.found
 }
 
+/// Whether `scope` reaches `declared` through blocks only, so that `this`
+/// means the same value in both.
+fn in_this_scope(semantic: &Semantic<'_>, mut scope: ScopeId, declared: ScopeId) -> bool {
+    while scope != declared {
+        let info = semantic.scope(scope);
+        if info.kind != ScopeKind::Block {
+            return false;
+        }
+        let Some(parent) = info.parent else {
+            return false;
+        };
+        scope = parent;
+    }
+    true
+}
+
 fn collect_shorthand_values(ast: &Ast<'_>) -> IdSet<NodeId> {
     let mut values = IdSet::with_capacity(ast.node_count());
     for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
@@ -1174,6 +1329,52 @@ mod tests {
         );
         assert!(
             out.contains("b=veryLongTargetName") && out.contains("[veryLongTargetName,b,b,b,b,b]")
+        );
+    }
+
+    #[test]
+    fn this_aliases() {
+        let out = compress("function f(){var self=this;self.a();self.b(self.c)}");
+        assert_eq!(out, "function f(){this.a(),this.b(this.c)}");
+
+        let out = compress_mangled("function f(){var self=this;self.a();self.b()}");
+        assert_eq!(out, "function f(){this.a(),this.b()}");
+
+        let out =
+            compress_mangled("function f(){var self=this;self.a();self.b();self.c();self.d()}");
+        assert_eq!(out, "function f(){var a=this;a.a(),a.b(),a.c(),a.d()}");
+
+        let out = compress("function f(x){var self=this;if(x){self.a=1}return self}");
+        assert_eq!(out, "function f(x){return x&&(this.a=1),this}");
+
+        let out = compress("function f(){var self=this;return{self}}");
+        assert_eq!(out, "function f(){return{self:this}}");
+
+        let out = compress("function f(){return function(){var self=this;return self}()}");
+        assert_eq!(out, "function f(){return function(){return this}()}");
+
+        let out = compress("function f(){var self=this;g(function(){self.a()});return self}");
+        assert_eq!(
+            out,
+            "function f(){var self=this;return g(function(){self.a()}),self}"
+        );
+
+        let out = compress("function f(){var self=this;g(()=>self.a());return self}");
+        assert_eq!(
+            out,
+            "function f(){var self=this;return g(()=>self.a()),self}"
+        );
+
+        let out = compress("function f(){self.a();var self=this;return self}");
+        assert_eq!(out, "function f(){self.a();var self=this;return self}");
+
+        let out = compress("function f(){var self=this;with(o)self.a()}");
+        assert_eq!(out, "function f(){var self=this;with(o)self.a()}");
+
+        let out = compress("function f(){var self=this;return[delete self,self.a]}");
+        assert_eq!(
+            out,
+            "function f(){var self=this;return[delete self,self.a]}"
         );
     }
 }
