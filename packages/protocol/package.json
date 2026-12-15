@@ -12,46 +12,57 @@
   "exports": {
     "./ast/encode": {
       "types": "./ast/encode.d.ts",
-      "import": "./ast/encode.js"
+      "import": "./ast/encode.js",
+      "default": "./ast/encode.js"
     },
     "./ast/decode": {
       "types": "./ast/decode.d.ts",
-      "import": "./ast/decode.js"
+      "import": "./ast/decode.js",
+      "default": "./ast/decode.js"
     },
     "./parser": {
       "types": "./parser.d.ts",
-      "import": "./parser.js"
+      "import": "./parser.js",
+      "default": "./parser.js"
     },
     "./generator": {
       "types": "./generator.d.ts",
-      "import": "./generator.js"
+      "import": "./generator.js",
+      "default": "./generator.js"
     },
     "./minify": {
       "types": "./minify.d.ts",
-      "import": "./minify.js"
+      "import": "./minify.js",
+      "default": "./minify.js"
     },
     "./transform": {
       "types": "./transform.d.ts",
-      "import": "./transform.js"
+      "import": "./transform.js",
+      "default": "./transform.js"
     },
     "./source": {
       "types": "./source.d.ts",
-      "import": "./source.js"
+      "import": "./source.js",
+      "default": "./source.js"
     },
     "./output": {
       "types": "./output.d.ts",
-      "import": "./output.js"
+      "import": "./output.js",
+      "default": "./output.js"
     },
     "./formatter": {
       "types": "./formatter.d.ts",
-      "import": "./formatter.js"
+      "import": "./formatter.js",
+      "default": "./formatter.js"
     },
     "./document": {
       "types": "./document.d.ts",
-      "import": "./document.js"
+      "import": "./document.js",
+      "default": "./document.js"
     },
     "./js-plugins": {
-      "import": "./js-plugins/index.js"
+      "import": "./js-plugins/index.js",
+      "default": "./js-plugins/index.js"
     }
   },
   "files": [
