@@ -39,6 +39,16 @@ cfg_select! {
             Ast, Traverse, TraverseMut, TraverseMutWith, TraverseWith, Visit, VisitMut,
             VisitMutWith, VisitWith,
         };
+
+        /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
+        ///
+        /// Expands to the Wasm plugin entry points on `wasm32` targets and to
+        /// nothing on other targets.
+        #[cfg(feature = "wasm_plugin")]
+        #[macro_export]
+        macro_rules! wasm_plugin {
+            ($transform:path) => {};
+        }
     }
 }
 

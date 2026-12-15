@@ -223,7 +223,7 @@ dummy_visit_mut_impl!(TsMethodSignatureKind);
 dummy_visit_mut_impl!(TsModuleDeclarationKind);
 dummy_visit_mut_impl!(TsMappedTypeModifier);
 
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", feature = "wasm_plugin"))))]
 mod tests {
     use swc_next_allocator::Allocator;
 

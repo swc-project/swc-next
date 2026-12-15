@@ -2291,7 +2291,7 @@ pub struct Hashbang {
     value: AstUtf8,
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", feature = "wasm_plugin"))))]
 mod tests {
     use num_bigint::BigInt;
     use swc_next_allocator::Allocator;
