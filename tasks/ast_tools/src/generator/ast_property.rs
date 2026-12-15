@@ -9,7 +9,7 @@ use super::ast_node::concrete_node_kinds;
 use super::ast_payload::{direct_payload_field, direct_to_raw, payload_member, raw_to_direct};
 use crate::{
     AST_CRATE_PATH,
-    output::{RawOutput, RustOutput, output_path},
+    output::{RawOutput, RustOutput, module_output_path},
     schema::{AstEnum, AstStruct, AstStructField, AstType, Layout, Schema},
     util::{
         extra_data_unit_count, generate_extra_data_to_field, generate_field_to_extra_data,
@@ -36,21 +36,16 @@ pub fn ast_property(schema: &Schema) -> RawOutput {
             clippy::erasing_op,
             clippy::let_and_return
         )]
+        use crate::native::{ExtraData, ExtraDataUnit};
         use crate::*;
+        use swc_next_allocator::Idx;
 
-        #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
-        mod native {
-            use crate::*;
-            use swc_next_allocator::Idx;
-
-            #(#struct_impls)*
-        }
-
+        #(#struct_impls)*
         #(#enum_impls)*
     };
 
     RustOutput {
-        path: output_path(AST_CRATE_PATH, "ast_property"),
+        path: module_output_path(AST_CRATE_PATH, "native", "ast_property"),
         tokens: output,
     }
     .into()
@@ -446,7 +441,7 @@ fn generate_invalidations(field: &AstStructField) -> TokenStream {
     quote!(#(#invalidations)*)
 }
 
-pub(super) fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
+pub(crate) fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
     let name = format_ident!("{}", ast.name);
     let node_kind = node_kind_access(quote!(ast), quote!(self.0));
     let has_contextual_variants = ast.name == "ExportDefaultDeclarationKind";

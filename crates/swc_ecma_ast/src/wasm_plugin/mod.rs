@@ -1,10 +1,20 @@
 #[cfg(target_arch = "wasm32")]
 mod ast;
+#[cfg(target_arch = "wasm32")]
+mod generated {
+    mod ast_builder;
+    mod ast_property;
+    pub(super) mod ast_visitor;
+}
 
 #[cfg(target_arch = "wasm32")]
 pub use ast::{Ast, run as run_wasm_plugin};
 #[cfg(target_arch = "wasm32")]
-pub(crate) use ast::{encode_span, pack, unpack};
+use ast::{encode_span, pack, unpack};
+#[cfg(target_arch = "wasm32")]
+pub use generated::ast_visitor::{
+    Traverse, TraverseMut, TraverseMutWith, TraverseWith, Visit, VisitMut, VisitMutWith, VisitWith,
+};
 
 /// Exports a Wasm AST transform taking `&Allocator` and `&mut AstCtx<'_>`.
 ///

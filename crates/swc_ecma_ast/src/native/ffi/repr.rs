@@ -9,8 +9,8 @@ use std::{mem::size_of, ptr::NonNull, slice};
 use swc_next_allocator::vec::{ArenaIndexVec, ArenaVec};
 
 use crate::{
-    Ast, AstUtf8, AstWtf8, Comment, ExtraDataId, ExtraDataUnit, NodeId, NodeKind, Span, SubRange,
-    native::{NodeData, ast_payload::NodePayload},
+    Ast, AstUtf8, AstWtf8, Comment, ExtraDataId, NodeId, NodeKind, Span, SubRange,
+    native::{ExtraDataUnit, NodeData, ast_payload::NodePayload},
     node_id::SubRangeNode,
 };
 

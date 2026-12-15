@@ -22,7 +22,10 @@ mod wasm_plugin;
 
 cfg_select! {
     all(target_arch = "wasm32", feature = "wasm_plugin") => {
-        pub use wasm_plugin::Ast;
+        pub use wasm_plugin::{
+            Ast, Traverse, TraverseMut, TraverseMutWith, TraverseWith, Visit, VisitMut,
+            VisitMutWith, VisitWith,
+        };
 
         #[doc(hidden)]
         pub mod __private {
@@ -31,25 +34,21 @@ cfg_select! {
     }
     _ => {
         mod native;
-        pub use native::Ast;
         pub use native::ffi;
         #[cfg(feature = "internal_ffi2")]
         #[doc(hidden)]
         pub use native::ffi2;
+        pub use native::{
+            Ast, Traverse, TraverseMut, TraverseMutWith, TraverseWith, Visit, VisitMut,
+            VisitMutWith, VisitWith,
+        };
     }
 }
 
 mod generated {
-    mod ast_builder;
     mod ast_clone_in;
     pub mod ast_node;
-    mod ast_property;
-    pub(crate) mod ast_visitor;
-    #[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
-    mod wasm_accessors;
 }
-
-use node_id::{ExtraData, ExtraDataUnit};
 
 pub use ast::*;
 pub use ast_ctx::AstCtx;
@@ -57,7 +56,6 @@ pub use comment::*;
 pub use derive::*;
 pub use diagnostic::*;
 pub use generated::ast_node::*;
-pub use generated::ast_visitor::*;
 pub use node_id::{AstNode, ExtraDataId, NodeId, SubRange};
 pub use semantic::{ReferenceId, ScopeId, SymbolId};
 pub use strings::{AstUtf8, AstWtf8};

@@ -7,7 +7,8 @@ use swc_next_allocator::{
 
 use super::Tables;
 use crate::{
-    Ast, Comment, ExtraDataUnit, NodeId, NodeKind, Span, native::ast_payload::NodePayload,
+    Ast, Comment, NodeId, NodeKind, Span,
+    native::{ExtraDataUnit, ast_payload::NodePayload},
 };
 
 struct UninitTable {

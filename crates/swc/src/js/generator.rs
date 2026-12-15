@@ -61,7 +61,7 @@ pub struct GenerateOutput {
 /// # Safety
 ///
 /// `buffer` must be produced by `@swc-next/protocol/ast/encode` matching the version of this
-/// crate and follow the [AST transfer protocol](https://github.com/swc-project/swc-next/blob/main/crates/swc_ecma_ast/src/ffi/ast.rs).
+/// crate and follow the [AST transfer protocol](https://github.com/swc-project/swc-next/blob/main/crates/swc_ecma_ast/src/native/ffi/ast.rs).
 /// It must satisfy the alignment requirements of [`ast::deserialize_from`] and remain
 /// immutable throughout this call.
 pub unsafe fn generate_from_buffer(

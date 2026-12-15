@@ -9,8 +9,8 @@ use super::{
     DeserializeError as Error, NONE, PAYLOAD_SIZE, POSITION_RUN_SIZE, SPAN_SIZE,
     schema::{self, Field, FieldValidator},
 };
-use crate::native::ast_payload::NodePayload;
-use crate::{Ast, ExtraDataUnit, Lang, NodeId, NodeKind, SourceType, Span};
+use crate::native::{ExtraDataUnit, ast_payload::NodePayload};
+use crate::{Ast, Lang, NodeId, NodeKind, SourceType, Span};
 use std::slice;
 #[cfg(target_endian = "little")]
 use std::{mem::align_of, ptr::NonNull};

@@ -12,6 +12,10 @@ pub fn output_path(krate: &str, path: &str) -> String {
     format!("crates/{krate}/src/generated/{path}.rs")
 }
 
+pub fn module_output_path(krate: &str, module: &str, path: &str) -> String {
+    format!("crates/{krate}/src/{module}/generated/{path}.rs")
+}
+
 pub struct RawOutput {
     pub path: String,
     pub content: Vec<u8>,

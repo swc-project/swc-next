@@ -15,17 +15,17 @@ use swc_next_allocator::{
 use crate::{brand::Brand, node_id::SubRangeNode, *};
 
 #[inline]
-pub(crate) fn pack(low: u32, high: u32) -> u64 {
+pub(super) fn pack(low: u32, high: u32) -> u64 {
     u64::from(low) | (u64::from(high) << 32)
 }
 
 #[inline]
-pub(crate) fn unpack(raw: u64) -> (u32, u32) {
+pub(super) fn unpack(raw: u64) -> (u32, u32) {
     (raw as u32, (raw >> 32) as u32)
 }
 
 #[inline]
-pub(crate) fn encode_span(span: Span) -> u64 {
+pub(super) fn encode_span(span: Span) -> u64 {
     pack(span.start, span.end)
 }
 
@@ -85,7 +85,7 @@ unsafe extern "C" {
 /// scope a fresh brand. Raw access via [`AstCtx::ast_mut`] requires keeping
 /// handles from different ASTs separate, including root handles.
 pub struct Ast<'a, B = Brand<'static>> {
-    pub(crate) handle: u32,
+    pub(super) handle: u32,
     kinds: KindSlots,
     owned: bool,
     allocator: &'a Allocator,
@@ -387,50 +387,42 @@ impl<'a, B> Ast<'a, B> {
         unsafe { ast_write_list_slot(self.handle, slot.index() as u32, node) };
     }
 
-    pub(crate) unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
+    pub(super) unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
         ExtraDataId::from_raw(unsafe { ast_extra_data_start(self.handle, node.index() as u32) })
     }
 
-    pub(crate) unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
-        ExtraDataUnit::from_raw_node_id(unsafe { self.read_list_slot(offset) })
-    }
-
-    pub(crate) unsafe fn read_extra_data(&self, offset: ExtraDataId) -> ExtraData {
+    pub(super) unsafe fn read_extra_pair(&self, offset: ExtraDataId) -> (u32, u32) {
         let start = offset.index() as u32;
-        ExtraData {
-            units: [
-                ExtraDataUnit {
-                    word: unsafe { ast_read_list_slot(self.handle, start) },
-                },
-                ExtraDataUnit {
-                    word: unsafe { ast_read_list_slot(self.handle, start + 1) },
-                },
-            ],
+        unsafe {
+            (
+                ast_read_list_slot(self.handle, start),
+                ast_read_list_slot(self.handle, start + 1),
+            )
         }
     }
 
-    pub(crate) unsafe fn write_extra_unit_cold(
+    pub(super) unsafe fn write_extra_unit_cold(
         &mut self,
         start: usize,
         field_offset: usize,
-        value: ExtraDataUnit,
+        value: u32,
     ) {
         unsafe {
-            ast_write_list_slot(self.handle, (start + field_offset) as u32, value.raw());
+            ast_write_list_slot(self.handle, (start + field_offset) as u32, value);
         }
     }
 
-    pub(crate) unsafe fn write_extra_data_cold(
+    pub(super) unsafe fn write_extra_pair_cold(
         &mut self,
         start: usize,
         field_offset: usize,
-        value: ExtraData,
+        low: u32,
+        high: u32,
     ) {
         let offset = start + field_offset;
-        let units = unsafe { value.units };
         unsafe {
-            ast_write_list_slot(self.handle, offset as u32, units[0].raw());
-            ast_write_list_slot(self.handle, (offset + 1) as u32, units[1].raw());
+            ast_write_list_slot(self.handle, offset as u32, low);
+            ast_write_list_slot(self.handle, (offset + 1) as u32, high);
         }
     }
 }

@@ -5,7 +5,7 @@ use quote::{format_ident, quote};
 use crate::{
     AST_CRATE_PATH,
     generator::ast_payload::{direct_payload_field, direct_to_raw, payload_member},
-    output::{RawOutput, RustOutput, output_path},
+    output::{RawOutput, RustOutput, module_output_path},
     schema::{AstEnum, AstStruct, AstType, Layout, LayoutMode, Schema},
     util::{
         extra_data_unit_count, generate_field_to_extra_data, generate_field_to_u32,
@@ -27,32 +27,25 @@ pub fn ast_builder(schema: &Schema) -> RawOutput {
             clippy::identity_op,
             clippy::too_many_arguments
         )]
+        use crate::native::ast_payload::*;
+        use crate::native::{ExtraData, ExtraDataUnit};
         use crate::*;
+        use swc_next_allocator::Idx;
 
-        #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
-        mod native {
-            use crate::native::ast_payload::*;
-            use crate::*;
-            use swc_next_allocator::Idx;
-
-            impl<'a, B> Ast<'a, B> {
-                #(#struct_builders)*
-            }
-        }
-
-        impl<B> Ast<'_, B> {
+        impl<'a, B> Ast<'a, B> {
+            #(#struct_builders)*
             #(#enum_builders)*
         }
     };
 
     RustOutput {
-        path: output_path(AST_CRATE_PATH, "ast_builder"),
+        path: module_output_path(AST_CRATE_PATH, "native", "ast_builder"),
         tokens: output,
     }
     .into()
 }
 
-fn enum_builders(schema: &Schema) -> impl Iterator<Item = TokenStream> + '_ {
+pub(crate) fn enum_builders(schema: &Schema) -> impl Iterator<Item = TokenStream> + '_ {
     schema.types.iter().filter_map(|ty| {
         let AstType::Enum(ast) = ty else {
             return None;

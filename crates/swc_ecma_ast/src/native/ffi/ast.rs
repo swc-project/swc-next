@@ -48,10 +48,13 @@ use {
     swc_next_allocator::vec::{ArenaIndexVec, ArenaVec},
 };
 
-use crate::native::ast_payload::{NodePayload, swap_payload_endian};
+use crate::native::{
+    ExtraDataUnit,
+    ast_payload::{NodePayload, swap_payload_endian},
+};
 use crate::{
-    Ast, AstCtx, Comment, CommentKind, CommentPosition, Diagnostic, ExtraDataUnit, Lang, NodeId,
-    NodeKind, SourceType, Span,
+    Ast, AstCtx, Comment, CommentKind, CommentPosition, Diagnostic, Lang, NodeId, NodeKind,
+    SourceType, Span,
 };
 
 const HEADER_SIZE: usize = 40;
