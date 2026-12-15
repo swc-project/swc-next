@@ -175,6 +175,24 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: concat!(
+            "Recompute the available width after a hard break ",
+            "([Prettier #20724](https://github.com/prettier/prettier/pull/20724))",
+        ),
+        fixtures: &[markdown_fixture(
+            "markdown/break/wrap.md",
+            concat!(
+                "a  \n",
+                "very-very-very-very-very-very-very-very-very-very-long-word\n",
+                "very-very-very-very-very-very-very-very-very-very-long-word\n",
+                "very-very-very-very-very-very-very-very-very-very-long-word\n",
+                "\n\\\n",
+                "word very-very-very-very-very-very-very-very-very-very-long-word\n",
+                "very-very-very-very-very-very-very-very-very-very-long-word\n",
+            ),
+        )],
+    },
+    Divergence {
         reason: "Preserve whitespace in unformatted Markdown code blocks",
         fixtures: &[
             markdown_fixture(
