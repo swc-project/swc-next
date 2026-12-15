@@ -12,9 +12,7 @@ pub mod brand;
 mod comment;
 mod derive;
 mod diagnostic;
-mod node_id;
-mod semantic;
-mod strings;
+mod handle;
 mod syntax;
 mod visit;
 #[cfg(feature = "wasm_plugin")]
@@ -56,9 +54,9 @@ pub use comment::*;
 pub use derive::*;
 pub use diagnostic::*;
 pub use generated::ast_node::*;
-pub use node_id::{AstNode, ExtraDataId, NodeId, SubRange};
-pub use semantic::{ReferenceId, ScopeId, SymbolId};
-pub use strings::{AstUtf8, AstWtf8};
+pub use handle::{
+    AstNode, AstUtf8, AstWtf8, ExtraDataId, NodeId, ReferenceId, ScopeId, SubRange, SymbolId,
+};
 pub use syntax::*;
 pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
 

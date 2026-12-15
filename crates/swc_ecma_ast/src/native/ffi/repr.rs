@@ -10,8 +10,8 @@ use swc_next_allocator::vec::{ArenaIndexVec, ArenaVec};
 
 use crate::{
     Ast, AstUtf8, AstWtf8, Comment, ExtraDataId, NodeId, NodeKind, Span, SubRange,
+    handle::SubRangeNode,
     native::{ExtraDataUnit, NodeData, ast_payload::NodePayload},
-    node_id::SubRangeNode,
 };
 
 /// Returns the raw bounds of a list with unbranded handles.

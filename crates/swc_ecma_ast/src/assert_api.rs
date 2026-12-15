@@ -12,7 +12,7 @@ use crate::{
     NodeKind, Program, SourceType, Span, Stmt, SubRange, Traverse, TraverseAction, TraverseCtx,
     TraverseMut, TraverseMutCtx, TraverseMutWith, TraverseWith, Visit, VisitMut, VisitMutWith,
     VisitWith,
-    node_id::{NodeExtraDataId, SubRangeNode},
+    handle::{NodeExtraDataId, SubRangeNode},
 };
 
 const _: () = {

@@ -1,9 +1,13 @@
 mod extra_data;
 mod node;
+mod semantic;
+mod string;
 mod sub_range;
 
 pub use extra_data::ExtraDataId;
 pub use node::*;
+pub use semantic::{ReferenceId, ScopeId, SymbolId};
+pub use string::{AstUtf8, AstWtf8};
 pub use sub_range::*;
 
 #[macro_export]

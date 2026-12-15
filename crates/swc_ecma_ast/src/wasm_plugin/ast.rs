@@ -12,7 +12,7 @@ use swc_next_allocator::{
     Allocator, IndexSlice, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8,
 };
 
-use crate::{brand::Brand, node_id::SubRangeNode, *};
+use crate::{brand::Brand, handle::SubRangeNode, *};
 
 #[inline]
 pub(super) fn pack(low: u32, high: u32) -> u64 {

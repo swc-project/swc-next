@@ -27,7 +27,7 @@ pub fn ast_clone_in(schema: &Schema) -> RawOutput {
 
     let output = quote! {
         #![allow(unused, clippy::manual_map)]
-        use crate::{Ast, CloneIn, GetSpan, NodeKind, ast::*, node_id::*};
+        use crate::{Ast, CloneIn, GetSpan, NodeKind, ast::*, handle::*};
 
         #impls
     };

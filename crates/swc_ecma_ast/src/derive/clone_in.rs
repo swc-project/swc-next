@@ -3,7 +3,7 @@ use crate::{
     FormalParameterKind, FunctionType, ImportOrExportKind, ImportPhase, LogicalOperator,
     MethodDefinitionKind, PropertyKind, SourceType, Span, SubRange, TsMappedTypeModifier,
     TsMethodSignatureKind, TsModuleDeclarationKind, TsTypeOperatorKind, UnaryOperator,
-    UpdateOperator, VariableKind, brand::Brand, node_id::SubRangeNode,
+    UpdateOperator, VariableKind, brand::Brand, handle::SubRangeNode,
 };
 
 pub trait CloneIn<'a, B = Brand<'static>>: Sized {

@@ -29,7 +29,7 @@ use self::{
 };
 use crate::{
     AstNode, AstUtf8, AstWtf8, Comment, CommentPosition, Expr, ExtraDataId, Lang, NodeId, NodeKind,
-    Program, SourceType, Span, Stmt, SubRange, brand, node_id::SubRangeNode,
+    Program, SourceType, Span, Stmt, SubRange, brand, handle::SubRangeNode,
 };
 
 const _: () = {

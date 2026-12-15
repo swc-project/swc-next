@@ -212,7 +212,7 @@ impl Precedence {
 
 impl<B> From<FormalParameterPattern<B>> for BindingPattern<B> {
     fn from(pattern: FormalParameterPattern<B>) -> Self {
-        use crate::node_id::AstNode;
+        use crate::handle::AstNode;
         // SAFETY: all formal parameter binding variants are also BindingPattern variants.
         unsafe { Self::from_node_id_unchecked(pattern.node_id()) }
     }

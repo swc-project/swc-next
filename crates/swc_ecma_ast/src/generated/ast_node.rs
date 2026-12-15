@@ -1,6 +1,6 @@
 #![allow(unused)]
-use crate::node_id::sealed::AstNode as SealedAstNode;
-use crate::{Ast, GetSpan, SetSpan, ast::*, brand::Brand, node_id::*};
+use crate::handle::sealed::AstNode as SealedAstNode;
+use crate::{Ast, GetSpan, SetSpan, ast::*, brand::Brand, handle::*};
 /// The concrete type stored at a node ID.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

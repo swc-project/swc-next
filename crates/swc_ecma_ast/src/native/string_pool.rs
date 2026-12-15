@@ -7,7 +7,7 @@ use swc_next_allocator::{
     wtf8::Wtf8,
 };
 
-use crate::strings::{AstUtf8, AstWtf8};
+use crate::{AstUtf8, AstWtf8};
 
 pub(crate) struct StringPool<'a> {
     pub(crate) source: &'a str,

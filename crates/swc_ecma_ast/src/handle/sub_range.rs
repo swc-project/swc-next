@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use crate::{Ast, ExtraDataId, NodeId, brand::Brand, node_id::AstNode};
+use crate::{Ast, ExtraDataId, NodeId, brand::Brand, handle::AstNode};
 
 use super::sealed::{AstNode as SealedAstNode, SubRangeNode as SealedSubRangeNode};
 
