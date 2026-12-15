@@ -114,6 +114,7 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
                     ExecOutcome::Exception {
                         error_type,
                         message,
+                        ..
                     } => Err(format!(
                         "expected {expected_err}, got {} ({})",
                         error_type.as_deref().unwrap_or("unknown"),
