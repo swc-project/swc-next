@@ -733,40 +733,12 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         }
     }
 
-    /// Expression entry when `reference_flags` may be non-default (`!has_checks`).
-    #[inline]
-    fn visit_expr_with_flags(&mut self, node_id: NodeId) {
-        let tree = self.ast;
-        match tree.kind_data(node_id) {
-            NodeKindData::IdentifierReference(ident) => {
-                let flags = self.take_reference_flags();
-                self.record_identifier_reference(ident, flags);
-            }
-            NodeKindData::NumericLiteral(_)
-            | NodeKindData::StringLiteral(_)
-            | NodeKindData::BooleanLiteral(_)
-            | NodeKindData::NullLiteral(_)
-            | NodeKindData::ThisExpression(_) => {
-                self.take_reference_flags();
-            }
-            NodeKindData::MemberExpression(member) => {
-                let node_flags = self.take_reference_flags();
-                let object_flags = self.flags_with_space(node_flags.space);
-                self.visit_member_chain_fast(member, object_flags);
-            }
-            NodeKindData::ParenthesizedExpression(paren) => {
-                self.visit_expr_with_flags(paren.expression(tree).node_id());
-            }
-            other => {
-                self.take_reference_flags();
-                self.visit_expr_complex(other);
-            }
-        }
-    }
-
     /// Direct target walker for writes/updates/deletes (`!has_checks`).
-    #[inline(always)]
-    fn visit_reference_target_fast(&mut self, node_id: NodeId, flags: ReferenceFlags) {
+    #[inline]
+    fn visit_reference_target_fast<T>(&mut self, node: T, node_id: NodeId, flags: ReferenceFlags)
+    where
+        T: VisitWith<'a, Self>,
+    {
         let tree = self.ast;
         match tree.kind_data(node_id) {
             NodeKindData::IdentifierReference(ident) => {
@@ -777,15 +749,13 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 self.visit_member_chain_fast(member, object_flags);
             }
             _ => {
-                let prev = self.replace_reference_flags(flags);
-                self.visit_expr_with_flags(node_id);
-                self.replace_reference_flags(prev);
+                self.visit_with_reference_flags(node, flags);
             }
         }
     }
 
     /// Unwraps `a.b.c` member chains iteratively and skips non-computed keys (`!has_checks`).
-    #[inline(always)]
+    #[inline]
     fn visit_member_chain_fast(
         &mut self,
         mut member: MemberExpression,
@@ -927,32 +897,22 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     let read = assign.operator(tree) != AssignmentOperator::Assign;
                     let flags = self.assignment_reference_flags(read);
                     let left = assign.left(tree);
-                    match tree.kind_data(left.node_id()) {
-                        NodeKindData::IdentifierReference(ident) => {
-                            self.record_identifier_reference(ident, flags);
-                        }
-                        NodeKindData::MemberExpression(member) => {
-                            let object_flags = self.flags_with_space(flags.space);
-                            self.visit_member_chain_fast(member, object_flags);
-                        }
-                        _ => {
-                            self.visit_with_reference_flags(left, flags);
-                        }
-                    }
+                    self.visit_reference_target_fast(left, left.node_id(), flags);
                     data = tree.kind_data(assign.right(tree).node_id());
                 }
                 NodeKindData::UnaryExpression(unary) => {
                     let arg = unary.argument(tree);
                     if unary.operator(tree) == UnaryOperator::Delete {
                         let flags = self.default_reference_flags.no_access();
-                        self.visit_reference_target_fast(arg.node_id(), flags);
+                        self.visit_reference_target_fast(arg, arg.node_id(), flags);
                         return;
                     }
                     data = tree.kind_data(arg.node_id());
                 }
                 NodeKindData::UpdateExpression(update) => {
                     let flags = self.assignment_reference_flags(true);
-                    self.visit_reference_target_fast(update.argument(tree).node_id(), flags);
+                    let arg = update.argument(tree);
+                    self.visit_reference_target_fast(arg, arg.node_id(), flags);
                     return;
                 }
                 NodeKindData::ConditionalExpression(cond) => {
@@ -1294,12 +1254,13 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 NodeKindData::ForInStatement(for_in) => {
                     let saved_scope = self.push_block_scope(for_in.node_id());
                     self.enter_ts_container(for_in.node_id());
-                    let left_id = for_in.left(tree).node_id();
+                    let left = for_in.left(tree);
+                    let left_id = left.node_id();
                     if let NodeKindData::VariableDeclaration(decl) = tree.kind_data(left_id) {
                         self.visit_variable_declaration(decl);
                     } else {
                         let flags = self.assignment_reference_flags(false);
-                        self.visit_reference_target_fast(left_id, flags);
+                        self.visit_reference_target_fast(left, left_id, flags);
                     }
                     self.visit_expr_inline(for_in.right(tree).node_id());
                     self.visit_stmt_fast(for_in.body(tree));
@@ -1310,12 +1271,13 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 NodeKindData::ForOfStatement(for_of) => {
                     let saved_scope = self.push_block_scope(for_of.node_id());
                     self.enter_ts_container(for_of.node_id());
-                    let left_id = for_of.left(tree).node_id();
+                    let left = for_of.left(tree);
+                    let left_id = left.node_id();
                     if let NodeKindData::VariableDeclaration(decl) = tree.kind_data(left_id) {
                         self.visit_variable_declaration(decl);
                     } else {
                         let flags = self.assignment_reference_flags(false);
-                        self.visit_reference_target_fast(left_id, flags);
+                        self.visit_reference_target_fast(left, left_id, flags);
                     }
                     self.visit_expr_inline(for_of.right(tree).node_id());
                     self.visit_stmt_fast(for_of.body(tree));
@@ -1469,12 +1431,8 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
 
     #[inline(always)]
     fn visit_expr(&mut self, node: Expr) {
-        if !self.has_checks {
-            if !self.is_ts && self.reference_flags == ReferenceFlags::default() {
-                self.visit_expr_inline(node.node_id());
-            } else {
-                self.visit_expr_with_flags(node.node_id());
-            }
+        if !self.has_checks && self.reference_flags == self.default_reference_flags {
+            self.visit_expr_inline(node.node_id());
             return;
         }
         node.visit_children_with(self);
