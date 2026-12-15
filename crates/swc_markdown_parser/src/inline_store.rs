@@ -1,14 +1,14 @@
 //! Contiguous sibling groups and their variable-size payloads belong to one document.
 
-use std::ops::Range;
+use std::range::Range;
 
 use crate::{DefinitionEntry, Document, Inline, Link};
 
 /// Ordered siblings in the document that parsed them. Resolve with [`Document::inlines`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct InlineNodes {
-    start: usize,
-    end: usize,
+    start: u32,
+    end: u32,
 }
 
 /// Link or image payload in its originating document. Resolve with [`Document::link`].
@@ -43,8 +43,8 @@ impl InlineStore {
             self.nodes.extend_from_slice(nodes);
         }
         InlineNodes {
-            start,
-            end: self.nodes.len(),
+            start: start as u32,
+            end: self.nodes.len() as u32,
         }
     }
 
@@ -68,12 +68,12 @@ impl InlineStore {
 
     fn finish_value(&mut self, start: usize) -> InlineText {
         let id = InlineText(self.values.len());
-        self.values.push(start..self.text.len());
+        self.values.push((start..self.text.len()).into());
         id
     }
 
     pub(super) fn nodes(&self, range: InlineNodes) -> &[Inline] {
-        &self.nodes[range.start..range.end]
+        &self.nodes[range.start as usize..range.end as usize]
     }
 
     pub(super) fn link(&self, id: LinkId) -> &Link {
@@ -81,7 +81,7 @@ impl InlineStore {
     }
 
     pub(super) fn text(&self, id: InlineText) -> &str {
-        &self.text[self.values[id.0].clone()]
+        &self.text[self.values[id.0]]
     }
 
     pub(super) fn checkpoint(&self) -> Checkpoint {

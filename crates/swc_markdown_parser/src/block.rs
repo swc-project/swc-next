@@ -15,7 +15,7 @@ use crate::ItemBlocks;
 use crate::{
     Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, DefinitionIndex,
     Description, DescriptionEntry, Dialect, Fence, FrontMatter, Heading, Ignore, ParseOptions,
-    RecoveryReason, SourceLine, SourceLines, Span, Task, inline, link,
+    RecoveryReason, SourceLine, SourceLines, Span, Task, inline, link, source::span_bytes,
 };
 use std::sync::Arc;
 
@@ -233,11 +233,7 @@ impl<'a> Parser<'a> {
             }
             *children = paragraph_inline(self.source, &lines, self.inline_options());
         }
-        Block {
-            span: extent(&lines),
-            lines,
-            kind,
-        }
+        Block { lines, kind }
     }
 
     fn definition(&mut self, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
@@ -263,8 +259,7 @@ impl<'a> Parser<'a> {
             .iter()
             .enumerate()
             .find_map(|(i, &line)| {
-                fence_close(source, line, mark.byte, mark.run.len())
-                    .map(|span| (body_start + i, span))
+                fence_close(source, line, mark).map(|span| (body_start + i, span))
             });
         let body_end = close.map_or(lines.len(), |(i, _)| i);
         let body = if mark.indent == 0 {
@@ -278,18 +273,17 @@ impl<'a> Parser<'a> {
         let closing = close.map(|(_, span)| span);
         let n = body_end - start + usize::from(closing.is_some());
         let first = lines[start];
-        let info = trim(source, Span::new(mark.run.end, first.content.end));
+        let info = trim(source, mark.run.end..first.content.end);
         let (lang, meta) = if info.is_empty() {
             (None, None)
         } else {
-            let end = info
-                .text(source)
-                .bytes()
+            let end = span_bytes(source, info)
+                .iter()
                 .position(|b| matches!(b, b' ' | b'\t'))
-                .map_or(info.end, |n| info.start + n);
-            let meta = trim(source, Span::new(end, info.end));
+                .map_or(info.end, |n| info.start + n as u32);
+            let meta = trim(source, end..info.end);
             (
-                Some(Span::new(info.start, end)),
+                Some(Span::from(info.start..end)),
                 (!meta.is_empty()).then_some(meta),
             )
         };
@@ -301,7 +295,7 @@ impl<'a> Parser<'a> {
                 info: (!info.is_empty()).then_some(info),
                 lang,
                 meta,
-                code: Code::from_lines(source, body, first.ending.end),
+                code: Code::from_lines(source, body, first.ending().end),
             })),
         )
     }
@@ -348,7 +342,7 @@ impl<'a> Parser<'a> {
                         n + 1,
                         BlockKind::Heading(Heading {
                             level,
-                            opening: None,
+                            opening: (0..0).into(),
                             closing: Some(closing),
                             children,
                         }),
@@ -370,12 +364,13 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn extent(lines: &[SourceLine]) -> Span {
-    Span::new(lines[0].start(), lines[lines.len() - 1].content.end)
+pub(crate) fn extent(lines: &[SourceLine]) -> Span {
+    Span::from(lines[0].start()..lines[lines.len() - 1].content.end)
 }
 
-fn trim(source: &str, span: Span) -> Span {
-    let bytes = span.bytes(source);
+pub(crate) fn trim(source: &str, span: impl Into<Span>) -> Span {
+    let span = span.into();
+    let bytes = span_bytes(source, span);
     let start = bytes
         .iter()
         .take_while(|b| matches!(b, b' ' | b'\t'))
@@ -385,16 +380,20 @@ fn trim(source: &str, span: Span) -> Span {
         .rev()
         .take_while(|b| matches!(b, b' ' | b'\t'))
         .count();
-    Span::new(span.start + start, span.end - trailing)
+    Span::from(span.start + start as u32..span.end - trailing as u32)
 }
 #[inline]
 fn visible(source: &str, line: SourceLine) -> Option<SourceLine> {
-    if line.virtual_spaces == 0 && !matches!(line.content.bytes(source).first(), Some(b' ' | b'\t'))
+    visible_with_width(source, line).map(|(line, _)| line)
+}
+#[inline]
+fn visible_with_width(source: &str, line: SourceLine) -> Option<(SourceLine, usize)> {
+    if line.virtual_spaces == 0 && !matches!(line.content_bytes(source).first(), Some(b' ' | b'\t'))
     {
-        return Some(line);
+        return Some((line, 0));
     }
-    let stripped = line.strip(source, 4);
-    (stripped.column - line.column < 4).then_some(stripped)
+    let (stripped, width) = line.strip_with_width(source, 4);
+    (width < 4).then_some((stripped, width))
 }
 fn paragraph_inline(
     source: &str,
@@ -412,10 +411,9 @@ fn paragraph_inline(
         if index + 1 == lines.len() {
             normalized.content.end = normalized.content.start
                 + normalized
-                    .content
-                    .text(source)
+                    .content_text(source)
                     .trim_end_matches([' ', '\t'])
-                    .len();
+                    .len() as u32;
         }
         if indent != 0 || normalized.content.end != line.content.end {
             body.to_mut()[index] = normalized;
@@ -428,7 +426,7 @@ fn setext(source: &str, line: SourceLine) -> Option<(u8, Span)> {
         return None;
     }
     let span = trim(source, visible(source, line)?.content);
-    let text = span.text(source).as_bytes();
+    let text = span_bytes(source, span);
     let &byte = text.first()?;
     let level = match byte {
         b'=' => 1,
@@ -442,9 +440,9 @@ fn thematic(source: &str, line: SourceLine) -> bool {
         return false;
     };
     let mut bytes = line
-        .content
-        .text(source)
-        .bytes()
+        .content_bytes(source)
+        .iter()
+        .copied()
         .filter(|b| !matches!(b, b' ' | b'\t'));
     let Some(mark @ (b'-' | b'*' | b'_')) = bytes.next() else {
         return false;
@@ -460,7 +458,7 @@ fn thematic(source: &str, line: SourceLine) -> bool {
 }
 fn atx(source: &str, line: SourceLine, options: inline::Options<'_>) -> Option<Heading> {
     let mut line = visible(source, line)?;
-    let bytes = line.content.text(source).as_bytes();
+    let bytes = line.content_bytes(source);
     if bytes.first() != Some(&b'#') {
         return None;
     }
@@ -468,20 +466,20 @@ fn atx(source: &str, line: SourceLine, options: inline::Options<'_>) -> Option<H
     if n > 6 || bytes.get(n).is_some_and(|b| !matches!(b, b' ' | b'\t')) {
         return None;
     }
-    let opening = Span::new(line.content.start, line.content.start + n);
+    let opening = line.content_prefix(n);
     line = line.marker(n);
     let after = line.content;
     line.content = trim(source, after);
-    let value = line.content.text(source);
+    let value = line.content_text(source);
     let rest = value.trim_end_matches('#');
     let closing = (rest.len() != value.len() && (rest.is_empty() || rest.ends_with([' ', '\t'])))
-        .then(|| Span::new(line.content.start + rest.len(), line.content.end));
+        .then(|| Span::from(line.content.start + rest.len() as u32..line.content.end));
     if let Some(close) = closing {
-        line.content = trim(source, Span::new(line.content.start, close.start));
+        line.content = trim(source, line.content.start..close.start);
     }
     Some(Heading {
         level: n as u8,
-        opening: Some(opening),
+        opening,
         closing,
         children: inline::parse(source, &[line], options),
     })
@@ -496,7 +494,7 @@ struct FenceMark {
 fn fence_open(source: &str, line: SourceLine) -> Option<FenceMark> {
     let indent = line.indent(source);
     let line = visible(source, line)?;
-    let text = line.content.text(source).as_bytes();
+    let text = line.content_bytes(source);
     let &byte @ (b'\x60' | b'~') = text.first()? else {
         return None;
     };
@@ -505,20 +503,21 @@ fn fence_open(source: &str, line: SourceLine) -> Option<FenceMark> {
         return None;
     }
     Some(FenceMark {
-        run: Span::new(line.content.start, line.content.start + n),
+        run: line.content_prefix(n),
         byte,
         indent,
     })
 }
-fn fence_close(source: &str, line: SourceLine, byte: u8, width: usize) -> Option<Span> {
+fn fence_close(source: &str, line: SourceLine, mark: FenceMark) -> Option<Span> {
     let line = visible(source, line)?;
-    let text = line.content.text(source).as_bytes();
-    if text.first() != Some(&byte) {
+    let text = line.content_bytes(source);
+    if text.first() != Some(&mark.byte) {
         return None;
     }
     let n = inline::run(text, 0, text.len());
+    let width = (mark.run.end - mark.run.start) as usize;
     (n >= width && text[n..].iter().all(|b| matches!(b, b' ' | b'\t')))
-        .then_some(Span::new(line.content.start, line.content.start + n))
+        .then_some(line.content_prefix(n))
 }
 
 #[inline]
@@ -527,13 +526,13 @@ pub(crate) fn quote_marker(source: &str, line: SourceLine) -> Option<SourceLine>
         return None;
     }
     let start = visible(source, line)?;
-    (start.content.bytes(source).first() == Some(&b'>')).then_some(start)
+    (start.content_bytes(source).first() == Some(&b'>')).then_some(start)
 }
 
 #[inline]
 pub(crate) fn quote(source: &str, line: SourceLine) -> Option<SourceLine> {
     let after = quote_marker(source, line)?.marker(1);
-    match after.content.bytes(source).first() {
+    match after.content_bytes(source).first() {
         Some(b' ') => Some(after.marker(1)),
         Some(b'\t') => Some(after.strip(source, 1)),
         _ => Some(after),
@@ -546,12 +545,11 @@ pub(crate) struct Marker {
     pub(crate) body: SourceLine,
     width: usize,
     delimiter: u8,
-    number: Option<u64>,
+    number: Option<u32>,
 }
 pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
-    let start = visible(source, line)?;
-    let i = start.column - line.column;
-    let bytes = start.content.bytes(source);
+    let (start, i) = visible_with_width(source, line)?;
+    let bytes = start.content_bytes(source);
     let first = *bytes.first()?;
     let (n, number) = match first {
         b'-' | b'+' | b'*' => (1, None),
@@ -563,7 +561,7 @@ pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
                 .take(9)
                 .take_while(|byte| byte.is_ascii_digit())
             {
-                number = number * 10 + u64::from(byte - b'0');
+                number = number * 10 + u32::from(byte - b'0');
                 digits += 1;
             }
             if !matches!(bytes.get(digits), Some(b'.' | b')')) {
@@ -576,10 +574,9 @@ pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
     if bytes.get(n).is_some_and(|b| !matches!(b, b' ' | b'\t')) {
         return None;
     }
-    let token = Span::new(start.content.start, start.content.start + n);
+    let token = start.content_prefix(n);
     let after = start.marker(n);
-    let stripped = after.strip(source, 5);
-    let indent = stripped.column - after.column;
+    let (stripped, indent) = after.strip_with_width(source, 5);
     let (body, pad) = if (1..=4).contains(&indent) && !stripped.content.is_empty() {
         (stripped, indent)
     } else {
@@ -642,8 +639,7 @@ impl SourceLine {
 
     /// Whether the first non-space text is a description marker in Extended.
     pub fn has_description_marker(self, source: &str) -> bool {
-        self.content
-            .text(source)
+        self.content_text(source)
             .trim_start_matches([' ', '\t'])
             .strip_prefix(':')
             .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
@@ -686,7 +682,7 @@ fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
     let Some(v) = visible(source, line) else {
         return false;
     };
-    let s = v.content.text(source);
+    let s = v.content_text(source);
     let Some(&b) = s.as_bytes().first() else {
         return false;
     };
@@ -736,17 +732,17 @@ pub fn front_matter_opener(line: &str, dialect: Dialect) -> Option<(&str, &str)>
 }
 
 fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(usize, BlockKind)> {
-    let (mark, language) = front_matter_opener(lines[0].content.text(source), dialect)?;
+    let (mark, language) = front_matter_opener(lines[0].content_text(source), dialect)?;
     let i = lines[1..]
         .iter()
-        .position(|line| is_front_matter_closing_line(line.content.text(source), mark, language))?
+        .position(|line| is_front_matter_closing_line(line.content_text(source), mark, language))?
         + 1;
-    let body = Span::new(lines[0].ending.end, lines[i].raw.start);
+    let body = Span::from(lines[0].ending().end..lines[i].raw.start);
     Some((
         i + 1,
         BlockKind::FrontMatter(FrontMatter {
-            opening: Span::new(lines[0].content.start, lines[0].content.start + 3),
-            closing: Span::new(lines[i].content.start, lines[i].content.start + 3),
+            opening: lines[0].content_prefix(3),
+            closing: lines[i].content_prefix(3),
             body,
         }),
     ))
@@ -772,13 +768,13 @@ fn definition_continuation(source: &str, line: SourceLine, following: Option<Sou
 
 /// Whether an unindented line can interrupt an open paragraph.
 pub fn interrupts_paragraph(text: &str) -> bool {
-    let line = SourceLine::new(Span::new(0, text.len()), Span::new(text.len(), text.len()));
+    let line = SourceLine::single(text);
     interrupts(text, line, Dialect::Markdown)
 }
 
 /// Whether the contents of a single line can continue a link definition without opening a block.
 pub fn can_continue_link_definition(text: &str) -> bool {
-    let line = SourceLine::new(Span::new(0, text.len()), Span::new(text.len(), text.len()));
+    let line = SourceLine::single(text);
     definition_continuation(text, line, None)
 }
 
@@ -786,8 +782,7 @@ const DEFINITION_LOOKAHEAD: usize = 32;
 
 fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Definition)> {
     let first_text = lines[0]
-        .content
-        .text(source)
+        .content_text(source)
         .trim_start_matches([' ', '\t']);
     if !first_text.starts_with('[') || is_table_header(source, lines[0], lines.get(1).copied()) {
         return None;
@@ -900,7 +895,7 @@ fn definition_title<'a>(
 
 fn html_block(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
     let first = visible(source, lines[0])?;
-    let s = first.content.text(source).trim_end_matches([' ', '\t']);
+    let s = first.content_text(source).trim_end_matches([' ', '\t']);
     if let Some(content) = s.strip_prefix("<!--").and_then(|s| s.strip_suffix("-->")) {
         let kind = match content.trim() {
             "prettier-ignore" => Some(Ignore::Next),
@@ -950,17 +945,15 @@ impl Parser<'_> {
         depth: usize,
     ) -> Option<(usize, BlockKind)> {
         let first = visible(self.source, input.lines[0])?;
-        let label = footnote_label(first.content.text(self.source))?;
+        let label = footnote_label(first.content_text(self.source))?;
         if self.options.dialect == Dialect::Extended && self.indexed_definitions.is_none() {
             self.definition_index
                 .footnotes
                 .insert(link::identifier(label));
         }
         let after = first.marker_with_columns(label.len() + 4, label.chars().count() + 4);
-        let label = Span::new(
-            first.content.start + 2,
-            first.content.start + 2 + label.len(),
-        );
+        let start = first.content.start + 2;
+        let label = Span::from(start..start + label.len() as u32);
         Some(self.footnote(input, after, label, depth))
     }
 
@@ -1004,7 +997,6 @@ impl Parser<'_> {
                 .map(|line| {
                     let line = std::slice::from_ref(line);
                     Block {
-                        span: extent(line),
                         lines: line.into(),
                         kind: BlockKind::Paragraph(paragraph_inline(
                             source,
@@ -1017,7 +1009,7 @@ impl Parser<'_> {
             count = definition;
             let mut descriptions = Vec::new();
             while let Some(start) = lines.get(count).and_then(|&line| marker(line)) {
-                let colon = Span::new(start.content.start, start.content.start + 1);
+                let colon = start.content_prefix(1);
                 let first = start.marker(1);
                 let pad = first.indent(source).clamp(1, 4);
                 let mut body = vec![first.strip(source, pad)];

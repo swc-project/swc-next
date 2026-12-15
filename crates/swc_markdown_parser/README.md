@@ -7,7 +7,7 @@ use swc_next_markdown_parser::{BlockKind, parse};
 
 let document = parse("> hello\r\n> world");
 let BlockKind::BlockQuote(blocks) = &document.blocks[0].kind else { unreachable!() };
-assert_eq!(blocks[0].logical_text(document.source(), blocks[0].span), "hello\nworld");
+assert_eq!(blocks[0].logical_text(document.source(), blocks[0].span()), "hello\nworld");
 ```
 
 The tree includes headings, lists and tasks, block quotes, links and reference definitions, tables, front matter, ignore markers, and code. It also recognizes footnote definitions, display math, wiki links, and Liquid tags and expressions. Code fences expose their original markers, info string, logical body, and a mapping back to UTF-8 byte offsets. Definitions remain in document order, and lookup selects the first matching definition. Standalone unresolved references retain their source nodes.

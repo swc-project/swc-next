@@ -1,7 +1,7 @@
 //! A source-order, read-only view for tools that consume punctuation, fields or syntax ranges.
 use crate::{
     Block, BlockExtension, BlockKind, Document, Inline, InlineExtension, InlineKind, LinkTarget,
-    RecoveryReason, ReferenceKind, SourceLine, Span, TableCell,
+    RecoveryReason, ReferenceKind, SourceLine, Span, TableCell, source::span_bytes,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,7 +111,7 @@ fn fragments_in(surface_lines: &[SourceLine], span: Span) -> impl Iterator<Item 
             .iter()
             .filter_map(move |l| l.clipped(span))
             .flat_map(|l| {
-                [l.raw_content(), l.ending]
+                [l.raw_content(), l.ending()]
                     .into_iter()
                     .filter(|s| !s.is_empty())
             }),
@@ -119,11 +119,11 @@ fn fragments_in(surface_lines: &[SourceLine], span: Span) -> impl Iterator<Item 
 }
 
 fn between(source: &str, span: Span, prefix: u8, suffix: u8) -> (Span, bool) {
-    let b = span.text(source).as_bytes();
+    let b = span_bytes(source, span);
     let paired = b.len() >= 2 && b[0] == prefix && b[b.len() - 1] == suffix;
     (
         if paired {
-            Span::new(span.start + 1, span.end - 1)
+            Span::from(span.start + 1..span.end - 1)
         } else {
             span
         },
@@ -133,13 +133,13 @@ fn between(source: &str, span: Span, prefix: u8, suffix: u8) -> (Span, bool) {
 
 fn covering_lines(lines: &[SourceLine], span: Span) -> &[SourceLine] {
     if let [line] = lines {
-        return if line.ending.end > span.start && line.raw.start < span.end {
+        return if line.ending().end > span.start && line.raw.start < span.end {
             lines
         } else {
             &[]
         };
     }
-    let first = lines.partition_point(|line| line.ending.end <= span.start);
+    let first = lines.partition_point(|line| line.ending().end <= span.start);
     let count = lines[first..].partition_point(|line| line.raw.start < span.end);
     &lines[first..first + count]
 }

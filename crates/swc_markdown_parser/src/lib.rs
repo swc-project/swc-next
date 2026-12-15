@@ -22,12 +22,17 @@ pub use syntax::{SyntaxCursor, SyntaxKind, SyntaxPart, SyntaxRole, SyntaxView};
 
 use std::{
     collections::{HashMap, HashSet},
+    range::Range,
     sync::Arc,
 };
 
-pub use source::{SourceLine, SourceLines, Span};
+pub use source::{SourceLine, SourceLines, Span, span_text};
 
 /// Parse a complete document. Malformed and unsupported constructs retain their source text.
+///
+/// # Panics
+///
+/// Panics if the input exceeds [`u32::MAX`] bytes.
 pub fn parse(source: &str) -> Document<'_> {
     parse_with_options(source, ParseOptions::default())
 }
@@ -73,9 +78,16 @@ struct DefinitionIndex {
     footnotes: HashSet<String>,
 }
 
+/// Parse a complete document with the given dialect and recovery limits.
+///
+/// # Panics
+///
+/// Panics if the input exceeds [`u32::MAX`] bytes. [`ParseOptions::max_input_bytes`]
+/// controls recovery within that addressable range.
 pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'_> {
+    source::full_span(source);
     options.max_nesting = options.max_nesting.min(MAX_DEPTH);
-    let lines = SourceLines::from(source::lines(source));
+    let lines = source::lines(source);
     let mut inline_store = inline_store::InlineStore::default();
     let (mut blocks, definitions, definition_index, needs_lookup) = {
         let mut parser = block::Parser::new(source, options, &mut inline_store);
@@ -84,7 +96,6 @@ pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'
             .is_some_and(|limit| source.len() > limit)
         {
             vec![Block {
-                span: Span::new(0, source.len()),
                 lines: lines.clone(),
                 kind: BlockKind::Recovery(RecoveryReason::InputSize),
             }]
@@ -137,8 +148,9 @@ impl<'a> Document<'a> {
     pub fn dialect(&self) -> Dialect {
         self.dialect
     }
-    pub fn text(&self, span: Span) -> &'a str {
-        &self.source[span.start..span.end]
+    /// Read the original UTF-8 bytes covered by a span or a range literal.
+    pub fn text(&self, span: impl Into<Span>) -> &'a str {
+        span_text(self.source, span)
     }
     /// Resolve a reference using its label or its normalized identifier. The first definition wins.
     pub fn definition(&self, label: &str) -> Option<&DefinitionEntry> {
@@ -150,29 +162,45 @@ impl<'a> Document<'a> {
 
 #[derive(Debug)]
 pub struct Block {
-    pub span: Span,
     /// Source lines in order, with enclosing list and quote prefixes removed.
     pub lines: SourceLines,
     pub kind: BlockKind,
 }
 
 impl Block {
+    /// Text following the opening math delimiter, excluding horizontal whitespace.
+    pub fn math_meta(&self, source: &str) -> Option<Span> {
+        let BlockKind::Extension(BlockExtension::Math { opening_end, .. }) = self.kind else {
+            return None;
+        };
+        let meta = block::trim(source, opening_end..self.lines[0].content.end);
+        (!meta.is_empty()).then_some(meta)
+    }
+    /// Physical byte extent of the block, including its internal line endings.
+    #[inline]
+    pub fn span(&self) -> Span {
+        if let BlockKind::Recovery(RecoveryReason::InputSize) = self.kind {
+            return Span::from(0..self.lines.last().map_or(0, |l| l.ending().end));
+        }
+        block::extent(&self.lines)
+    }
     /// Clip the leaf's logical source lines to a physical byte range.
-    pub fn fragments(&self, span: Span) -> impl Iterator<Item = SourceLine> + '_ {
+    pub fn fragments(&self, span: impl Into<Span>) -> impl Iterator<Item = SourceLine> + '_ {
+        let span = span.into();
         let start = self
             .lines
-            .partition_point(|line| line.ending.end <= span.start);
+            .partition_point(|line| line.ending().end <= span.start);
         self.lines[start..]
             .iter()
             .take_while(move |line| line.raw.start < span.end)
             .filter_map(move |line| line.clipped(span))
     }
     /// Read logical contents across physical lines, with line endings normalized to LF.
-    pub fn logical_text(&self, source: &str, span: Span) -> String {
+    pub fn logical_text(&self, source: &str, span: impl Into<Span>) -> String {
         let mut text = String::new();
         for line in self.fragments(span) {
             line.append(source, &mut text);
-            if !line.ending.is_empty() {
+            if !line.ending().is_empty() {
                 text.push('\n');
             }
         }
@@ -213,13 +241,14 @@ pub enum BlockExtension {
     DescriptionList {
         entries: Vec<DescriptionEntry>,
     },
+    /// Display math. Use [`Block::math_meta`] for metadata and [`SyntaxRole::Marker`]
+    /// in [`SyntaxCursor::read`] for the original delimiter spans.
     Math {
-        opening: Span,
+        /// Byte offset immediately after the opening run of dollar signs.
+        opening_end: u32,
         closing: Option<Span>,
-        /// Text after the opening run, excluding surrounding horizontal whitespace.
-        meta: Option<Span>,
         /// Content lines with container prefixes and opening indentation removed.
-        body: Vec<SourceLine>,
+        body: Box<[SourceLine]>,
     },
     /// A standalone template tag or output expression.
     Liquid {
@@ -242,18 +271,33 @@ pub struct Description {
 #[derive(Debug)]
 pub struct Heading {
     pub level: u8,
-    /// ATX opening run; absent for a setext heading.
-    pub opening: Option<Span>,
+    // An ATX run is nonempty. Its source width is independent of edits to level.
+    opening: Span,
     /// Optional ATX closing run, or the setext underline.
     pub closing: Option<Span>,
     pub children: InlineNodes,
 }
 
+impl Heading {
+    /// Return the ATX marker, if present.
+    pub fn opening(&self) -> Option<Span> {
+        (!self.opening.is_empty()).then_some(self.opening)
+    }
+}
+
 #[derive(Debug)]
 pub struct List {
     pub ordered: bool,
-    pub start: Option<u64>,
+    // List markers have at most nine digits. Zero is a valid first number.
+    start: u32,
     pub items: Vec<ListItem>,
+}
+
+impl List {
+    /// The first number in an ordered list, or `None` for a bullet list.
+    pub fn start(&self) -> Option<u32> {
+        self.ordered.then_some(self.start)
+    }
 }
 
 #[derive(Debug)]
@@ -289,18 +333,18 @@ pub struct Code {
     pub value: String,
     pub lines: SourceLines,
     line_starts: smallvec::SmallVec<[usize; 4]>,
-    empty_origin: usize,
+    empty_origin: u32,
 }
 
 impl Code {
-    fn from_lines(source: &str, lines: SourceLines, empty_origin: usize) -> Self {
+    fn from_lines(source: &str, lines: SourceLines, empty_origin: u32) -> Self {
         if let Some(span) = source::contiguous_content(source, &lines) {
             let line_starts = lines
                 .iter()
-                .map(|line| line.content.start - span.start)
+                .map(|line| (line.content.start - span.start) as usize)
                 .collect();
             return Self {
-                value: span.text(source).to_owned(),
+                value: span_text(source, span).to_owned(),
                 lines,
                 line_starts,
                 empty_origin,
@@ -331,12 +375,12 @@ impl Code {
             if line.virtual_spaces != 0 || line.content.start != end {
                 return None;
             }
-            end = line.ending.end;
+            end = line.ending().end;
         }
-        (start < end).then_some(Span::new(start, end))
+        (start < end).then_some(Span { start, end })
     }
     /// Translate a cooked UTF-8 byte offset to the original file. Residual spaces map to their tab.
-    pub fn source_offset(&self, offset: usize) -> Option<usize> {
+    pub fn source_offset(&self, offset: usize) -> Option<u32> {
         if !self.value.is_char_boundary(offset) || offset > self.value.len() {
             return None;
         }
@@ -350,13 +394,15 @@ impl Code {
         Some(if within < spaces {
             line.content.start - 1
         } else {
-            line.content.start + within - spaces
+            line.content.start + (within - spaces) as u32
         })
     }
 
-    /// Map a cooked range into physical fragments without selecting container prefixes.
+    /// Map a byte range in [`Self::value`] to spans in the original source.
+    /// Offsets in the normalized buffer can grow when tabs expand to spaces.
     /// A logical LF selects the complete original line ending. Any residual spaces select their tab.
-    pub fn source_fragments(&self, range: Span) -> Option<Vec<Span>> {
+    pub fn source_fragments(&self, range: impl Into<Range<usize>>) -> Option<Vec<Span>> {
+        let range = range.into();
         if range.start > range.end
             || !self.value.is_char_boundary(range.end)
             || range.end > self.value.len()
@@ -365,7 +411,7 @@ impl Code {
         }
         let start = self.source_offset(range.start)?;
         if range.is_empty() {
-            return Some(vec![Span::new(start, start)]);
+            return Some(vec![Span::from(start..start)]);
         }
         let first = self.line_starts.partition_point(|&n| n <= range.start) - 1;
         let mut spans = Vec::new();
@@ -376,19 +422,19 @@ impl Code {
             }
             let line = self.lines[i];
             let virtual_end = base + usize::from(line.virtual_spaces);
-            let content_end = virtual_end + line.content.len();
+            let content_end = virtual_end + line.content_len();
             let from = if line.virtual_spaces != 0 && range.start < virtual_end {
                 line.content.start - 1
             } else {
-                line.content.start + range.start.saturating_sub(virtual_end)
+                line.content.start + range.start.saturating_sub(virtual_end) as u32
             };
             let to = if range.end > content_end {
-                line.ending.end
+                line.ending().end
             } else {
-                line.content.start + range.end.saturating_sub(virtual_end)
+                line.content.start + range.end.saturating_sub(virtual_end) as u32
             };
             if from < to {
-                spans.push(Span::new(from, to));
+                spans.push(Span::from(from..to));
             }
         }
         Some(spans)
@@ -410,15 +456,54 @@ pub struct DefinitionEntry {
     pub definition: Arc<Definition>,
 }
 
+/// A table's [rows](Self::rows) include the header. The delimiter is the second
+/// source line of the enclosing block and has [`SyntaxRole::Separator`].
 #[derive(Debug)]
 pub struct Table {
-    pub header: Vec<TableCell>,
-    pub delimiter: Span,
-    pub alignments: smallvec::SmallVec<[Alignment; 4]>,
-    pub rows: Vec<Vec<TableCell>>,
+    cells: Box<[TableCell]>,
+    row_ends: Box<[u32]>,
 }
+
+impl Table {
+    /// Header cells in source order. Every parsed table has a header.
+    pub fn header(&self) -> &[TableCell] {
+        &self.cells[..self.row_ends[0] as usize]
+    }
+
+    /// Data rows in source order, excluding the header and delimiter.
+    pub fn body(&self) -> impl ExactSizeIterator<Item = &[TableCell]> {
+        self.rows().skip(1)
+    }
+
+    /// Column alignments in header order.
+    pub fn alignments(&self) -> impl ExactSizeIterator<Item = Alignment> + '_ {
+        self.header().iter().map(|cell| cell.alignment)
+    }
+
+    /// An additional cell beyond the declared columns has no alignment.
+    pub fn alignment(&self, column: usize) -> Alignment {
+        self.header()
+            .get(column)
+            .map_or(Alignment::None, |cell| cell.alignment)
+    }
+
+    /// Rows in source order, starting with the header and excluding the delimiter.
+    /// Each row contains exactly the cells present in the source.
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = &[TableCell]> {
+        let mut start = 0;
+        self.row_ends.iter().map(move |&end| {
+            let end = end as usize;
+            let row = &self.cells[start..end];
+            start = end;
+            row
+        })
+    }
+}
+
 #[derive(Debug)]
 pub struct TableCell {
+    // Only populated on header cells.
+    alignment: Alignment,
     pub span: Span,
     pub children: InlineNodes,
 }
@@ -455,7 +540,7 @@ pub enum InlineKind {
     Escape,
     CodeSpan {
         /// Byte length of each bounding backtick run.
-        width: usize,
+        width: u32,
         value: InlineText,
     },
     Emphasis(InlineNodes),
@@ -559,6 +644,13 @@ mod tests {
         }
     }
 
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn node_layout() {
+        assert_eq!(size_of::<Block>(), 64);
+        assert_eq!(size_of::<Inline>(), 24);
+    }
+
     #[test]
     fn source_lines() {
         let mut document = parse("one\ntwo\n\nthree");
@@ -568,15 +660,18 @@ mod tests {
 
         let doc = parse("\u{feff}λ\r\n> one\r> two\n");
         assert_eq!(doc.text(doc.lines[0].raw), "\u{feff}λ");
-        assert_eq!(doc.text(doc.blocks[0].span), "λ");
-        assert_eq!(doc.text(doc.lines[0].ending), "\r\n");
-        assert_eq!(doc.text(doc.lines[1].ending), "\r");
+        assert_eq!(doc.text(doc.blocks[0].span()), "λ");
+        assert_eq!(doc.text(3..5), "λ");
+        assert_eq!(doc.text(doc.lines[0].ending()), "\r\n");
+        assert_eq!(doc.text(doc.lines[1].ending()), "\r");
+        let fragment = doc.blocks[0].fragments(6..7).next().unwrap();
+        assert_eq!(doc.text(fragment.ending()), "\n");
 
         let BlockKind::BlockQuote(children) = &doc.blocks[1].kind else {
             panic!()
         };
         assert_eq!(
-            children[0].logical_text(doc.source, children[0].span),
+            children[0].logical_text(doc.source, children[0].span()),
             "one\ntwo"
         );
 
@@ -594,13 +689,17 @@ mod tests {
             .collect();
         let expected: Vec<_> = source
             .match_indices("*α*")
-            .map(|(start, text)| Span::new(start, start + text.len()))
+            .map(|(start, text)| Span::from(start as u32..(start + text.len()) as u32))
             .collect();
         assert_eq!(emphasis, expected);
     }
 
     #[test]
     fn containers_and_fences() {
+        fn offset(source: &str, needle: char) -> Option<u32> {
+            source.find(needle).map(|n| n as u32)
+        }
+
         let doc = parse("> - [x] task\r\n>   ~~~ts linenums\r\n>   const π = 1;\r\n>   ~~~~\n");
         let BlockKind::BlockQuote(quote) = &doc.blocks[0].kind else {
             panic!()
@@ -616,7 +715,7 @@ mod tests {
         assert_eq!(doc.text(fenced.meta.unwrap()), "linenums");
         assert_eq!(doc.text(fenced.closing.unwrap()), "~~~~");
         assert_eq!(fenced.code.value, "const π = 1;");
-        assert_eq!(fenced.code.source_offset(6), doc.source.find('π'));
+        assert_eq!(fenced.code.source_offset(6), offset(doc.source, 'π'));
         assert_eq!(fenced.code.source_offset(7), None);
 
         let doc = parse("> \t~~~\r\n>\t\tλ\r\n");
@@ -630,8 +729,8 @@ mod tests {
         let doc = parse("  ~~~\r\n\tλ\n  ~~~");
         let fenced = fence(&doc.blocks[0]);
         assert_eq!(fenced.code.value, "  λ");
-        assert_eq!(fenced.code.source_offset(0), doc.source.find('\t'));
-        assert_eq!(fenced.code.source_offset(2), doc.source.find('λ'));
+        assert_eq!(fenced.code.source_offset(0), offset(doc.source, '\t'));
+        assert_eq!(fenced.code.source_offset(2), offset(doc.source, 'λ'));
 
         let doc = parse("- ~~~\r\n  body\r\n\r\n\r\n- next");
         let BlockKind::List(list) = &doc.blocks[0].kind else {
@@ -654,6 +753,21 @@ mod tests {
     }
 
     #[test]
+    fn list_markers() {
+        fn start(source: &str) -> Option<u32> {
+            let doc = parse(source);
+            let BlockKind::List(list) = &doc.blocks[0].kind else {
+                panic!()
+            };
+            list.start()
+        }
+
+        assert_eq!(start("- item"), None);
+        assert_eq!(start("0. item"), Some(0));
+        assert_eq!(start("999999999) item"), Some(999_999_999));
+    }
+
+    #[test]
     fn task_lists() {
         fn items<'a>(doc: &'a Document<'_>) -> &'a [ListItem] {
             let BlockKind::List(list) = &doc.blocks[0].kind else {
@@ -673,7 +787,7 @@ mod tests {
         assert!(task.checked);
         assert_eq!(doc.text(task.marker), "[x]");
         assert!(matches!(checked.blocks[0].kind, BlockKind::Blank));
-        assert_eq!(doc.text(checked.blocks[1].span), "Configure.");
+        assert_eq!(doc.text(checked.blocks[1].span()), "Configure.");
 
         let doc = parse("- Read the guide.\n\n  [x] Configure.");
         assert!(items(&doc)[0].task.is_none());
@@ -690,7 +804,7 @@ mod tests {
             let node = syntax.descendants().find(|node| node.kind == kind).unwrap();
             node.container_lines()
                 .unwrap()
-                .map(|line| (line.content.text(source), line.lazy, line.virtual_spaces))
+                .map(|line| (line.content_text(source), line.lazy, line.virtual_spaces))
                 .collect()
         }
 
@@ -716,7 +830,7 @@ mod tests {
         let mut parts = Vec::new();
         quote.read(&mut parts);
         let markers: Vec<_> = parts.iter().map(|part| part.span).collect();
-        assert_eq!(markers, [Span::new(0, 1), Span::new(7, 8)]);
+        assert_eq!(markers, [Span::from(0..1), Span::from(7..8)]);
 
         let lines = body("- [x]\n  task\n  ~~~\n\tbody\n  ~~~", SyntaxKind::ListItem);
         assert_eq!(
@@ -747,7 +861,7 @@ mod tests {
                 .iter()
                 .find(|node| matches!(node.kind, InlineKind::Emphasis(_) | InlineKind::Strong(_)))
                 .unwrap();
-            node.span.text(source)
+            span_text(source, node.span)
         }
 
         assert_eq!(emphasis("*x [a *b] c*"), "*b] c*");
@@ -846,8 +960,8 @@ mod tests {
                             .map(|entry| entry.definition.destination),
                     };
                     Some((
-                        node.span.text(source),
-                        destination.map(|span| span.text(source)),
+                        span_text(source, node.span),
+                        destination.map(|span| span_text(source, span)),
                     ))
                 })
                 .collect()
@@ -963,7 +1077,7 @@ mod tests {
         let BlockKind::Table(table) = &doc.blocks[0].kind else {
             panic!()
         };
-        let [cell] = table.rows[0].as_slice() else {
+        let Some([cell]) = table.body().next() else {
             panic!()
         };
         let node = doc.inlines(cell.children)[0];
@@ -982,7 +1096,7 @@ mod tests {
 
     #[test]
     fn code_spans() {
-        fn after_escape<'a>(doc: &'a Document<'_>, nodes: &[Inline]) -> (usize, &'a str) {
+        fn after_escape<'a>(doc: &'a Document<'_>, nodes: &[Inline]) -> (u32, &'a str) {
             let [escape, span, ..] = nodes else { panic!() };
             assert!(matches!(escape.kind, InlineKind::Escape));
             let InlineKind::CodeSpan { width, value } = span.kind else {
@@ -1148,7 +1262,7 @@ mod tests {
             syntax
                 .descendants()
                 .filter(|node| matches!(node.kind, SyntaxKind::Link { .. }))
-                .map(|node| node.span.text(source))
+                .map(|node| span_text(source, node.span))
                 .collect()
         }
 
@@ -1192,7 +1306,7 @@ mod tests {
             doc.syntax()
                 .descendants()
                 .filter(|node| node.kind == SyntaxKind::Autolink)
-                .map(|node| node.span.text(source))
+                .map(|node| span_text(source, node.span))
                 .collect()
         }
 
@@ -1491,9 +1605,13 @@ mod tests {
 
     #[test]
     fn delimited_blocks() {
+        let doc = parse("  $$  math  \nx\n  $$");
+        let meta = doc.blocks[0].math_meta(doc.source).unwrap();
+        assert_eq!(doc.text(meta), "math");
+
         let doc = parse("Install\n{{ site.version\n}} today.");
         assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
-        assert_eq!(doc.text(doc.blocks[0].span), doc.source());
+        assert_eq!(doc.text(doc.blocks[0].span()), doc.source());
 
         let doc = parse("> Install\n> {% if enabled\n> continued");
         let children = doc.syntax().children()[0].children();
@@ -1508,11 +1626,11 @@ mod tests {
 
         let doc = parse_extended("Cost\n$$ per service\nvaries.");
         assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
-        assert_eq!(doc.text(doc.blocks[0].span), doc.source());
+        assert_eq!(doc.text(doc.blocks[0].span()), doc.source());
 
         let doc = parse_extended("First\n$$\nx\n\n$$");
         assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
-        assert_eq!(doc.text(doc.blocks[0].span), "First\n$$\nx");
+        assert_eq!(doc.text(doc.blocks[0].span()), "First\n$$\nx");
 
         let doc = parse_extended("First\n$$\nx\n$$");
         assert!(matches!(
@@ -1551,7 +1669,7 @@ mod tests {
                 panic!();
             };
             assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
-            assert_eq!(doc.text(outside.span), "Outside.");
+            assert_eq!(doc.text(outside.span()), "Outside.");
             let children = match &container.kind {
                 BlockKind::BlockQuote(children) => children.as_slice(),
                 BlockKind::List(list) => list.items[0].blocks.as_slice(),
@@ -1608,7 +1726,7 @@ mod tests {
         };
         assert!(matches!(children[0].kind, BlockKind::Paragraph(_)));
         assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
-        assert_eq!(doc.text(outside.span), "Outside.");
+        assert_eq!(doc.text(outside.span()), "Outside.");
 
         let doc = parse_extended("> Intro.\n> $$\nInside.");
         let block = quoted_paragraph(&doc);
@@ -1671,7 +1789,7 @@ mod tests {
             };
             assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
             assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
-            assert_eq!(doc.text(outside.span), "| escape }}");
+            assert_eq!(doc.text(outside.span()), "| escape }}");
 
             let doc = parse_with_options("> {{ page.title\n| escape\n> }}", options);
             let [quote, outside, later_quote] = doc.blocks.as_slice() else {
@@ -1679,7 +1797,7 @@ mod tests {
             };
             assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
             assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
-            assert_eq!(doc.text(outside.span), "| escape");
+            assert_eq!(doc.text(outside.span()), "| escape");
             assert!(matches!(later_quote.kind, BlockKind::BlockQuote(_)));
 
             let doc = parse_with_options("> {{ first\nOutside.\n> {{ second\n> }}", options);
@@ -1688,7 +1806,7 @@ mod tests {
             };
             assert!(matches!(first.kind, BlockKind::BlockQuote(_)));
             assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
-            assert_eq!(doc.text(outside.span), "Outside.");
+            assert_eq!(doc.text(outside.span()), "Outside.");
             let BlockKind::BlockQuote(children) = &second.kind else {
                 panic!()
             };
@@ -1787,7 +1905,10 @@ mod tests {
             let LinkTarget::Inline { destination, .. } = link.target else {
                 panic!()
             };
-            (link.label.text(source), destination.text(source))
+            (
+                span_text(source, link.label),
+                span_text(source, destination),
+            )
         }
 
         let fields = link_fields("See [^operator [a-z]](/regex) for details.");
@@ -1907,7 +2028,7 @@ mod tests {
                 kinds(doc.syntax()),
                 [SyntaxKind::Html, SyntaxKind::Blank, SyntaxKind::Paragraph]
             );
-            assert_eq!(doc.text(doc.blocks[0].span), "<pre><script></script>");
+            assert_eq!(doc.text(doc.blocks[0].span()), "<pre><script></script>");
 
             let doc = parse_with_options("> <pre>\n> </SCRIPT>\n> text\ncontinued", options);
             assert_eq!(kinds(doc.syntax()), [SyntaxKind::Quote]);
@@ -1921,7 +2042,7 @@ mod tests {
     #[test]
     fn continuation_boundaries() {
         let doc = parse("[^a]: text\n\n    more\n\n[^b]: next");
-        assert_eq!(doc.text(doc.blocks[0].span), "[^a]: text\n\n    more");
+        assert_eq!(doc.text(doc.blocks[0].span()), "[^a]: text\n\n    more");
 
         let doc = parse("> - first\nlazy continuation");
         let BlockKind::BlockQuote(children) = &doc.blocks[0].kind else {
@@ -1932,16 +2053,16 @@ mod tests {
         };
         let body = &list.items[0].blocks[0];
         assert_eq!(
-            body.logical_text(doc.source(), body.span),
+            body.logical_text(doc.source(), body.span()),
             "first\nlazy continuation"
         );
 
         let doc = parse("> <div>\n> >\n> body\noutside");
         assert!(matches!(doc.blocks[1].kind, BlockKind::Paragraph(_)));
-        assert_eq!(doc.text(doc.blocks[1].span), "outside");
+        assert_eq!(doc.text(doc.blocks[1].span()), "outside");
 
         let doc = parse("- <!-- open\n  comment\noutside");
-        assert_eq!(doc.text(doc.blocks[1].span), "outside");
+        assert_eq!(doc.text(doc.blocks[1].span()), "outside");
 
         let doc = parse("> - a\n2. b");
         assert!(matches!(doc.blocks[1].kind, BlockKind::List(_)));
@@ -1980,7 +2101,7 @@ mod tests {
             panic!()
         };
         assert_eq!(
-            children[1].logical_text(doc.source(), children[1].span),
+            children[1].logical_text(doc.source(), children[1].span()),
             "paragraph\ncontinued"
         );
 
@@ -1988,6 +2109,38 @@ mod tests {
         let nodes = paragraph(&doc, &doc.blocks[0]);
         assert_eq!(doc.text(nodes[1].span), "https://example.com/a_(b)");
         assert_eq!(doc.text(nodes[3].span), "a@b.example");
+    }
+
+    #[test]
+    fn table_rows() {
+        let doc = parse("a | b\n:--- | ---:\nc\nd | | e\n");
+        let BlockKind::Table(table) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(table.header().len(), 2);
+        assert_eq!(doc.text(table.header()[0].span), "a");
+        assert_eq!(table.body().len(), 2);
+        assert_eq!(doc.text(table.body().next().unwrap()[0].span), "c");
+        assert_eq!(table.alignment(0), Alignment::Left);
+        assert_eq!(table.alignment(1), Alignment::Right);
+        assert_eq!(table.alignment(2), Alignment::None);
+        let mut rows = table.rows().map(|row| {
+            row.iter()
+                .map(|cell| doc.text(cell.span))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.next().unwrap(), ["a", "b"]);
+        assert_eq!(rows.next().unwrap(), ["c"]);
+        assert_eq!(rows.next().unwrap(), ["d", "", "e"]);
+
+        let doc = parse("a|b\n---|---");
+        let BlockKind::Table(table) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(table.header().len(), 2);
+        assert_eq!(table.body().len(), 0);
+        assert_eq!(table.rows().len(), 1);
     }
 
     #[test]
@@ -2001,8 +2154,8 @@ mod tests {
         let BlockKind::Table(table) = &doc.blocks[0].kind else {
             panic!()
         };
-        assert_eq!(table.alignments.as_slice(), &[Alignment::Center]);
-        assert_eq!(table.rows.len(), 1);
+        assert_eq!(table.alignments().collect::<Vec<_>>(), [Alignment::Center]);
+        assert_eq!(table.rows().len(), 2);
 
         let doc = parse("Key\n---\n");
         assert!(matches!(doc.blocks[0].kind, BlockKind::Heading(_)));
@@ -2015,7 +2168,7 @@ mod tests {
         );
 
         let doc = parse("- |a|\n  |-|\n  |b|\n|c|");
-        assert_eq!(doc.text(doc.blocks[1].span), "|c|");
+        assert_eq!(doc.text(doc.blocks[1].span()), "|c|");
         let tree = doc.syntax();
         let table = tree
             .descendants()
@@ -2096,7 +2249,7 @@ mod tests {
             .iter()
             .find(|p| p.role == SyntaxRole::Title)
             .unwrap();
-        assert_eq!(empty.span, Span::new(10, 10));
+        assert_eq!(empty.span, Span::from(10..10));
         assert_eq!(
             links[0].fragments_in(empty.span).collect::<Vec<_>>(),
             [empty.span]
@@ -2120,14 +2273,20 @@ mod tests {
             panic!()
         };
         let code = &fence(&children[0]).code;
-        let parts = code
-            .source_fragments(Span::new(0, code.value.len()))
-            .unwrap();
+        let parts = code.source_fragments(0..code.value.len()).unwrap();
         assert_eq!(
             parts.into_iter().map(|s| doc.text(s)).collect::<Vec<_>>(),
             ["一\r\n", "two"]
         );
         assert!(code.contiguous_range().is_none());
+        assert_eq!(code.source_fragments(1..3), None);
+        assert_eq!(code.source_fragments(0..2), None);
+        assert_eq!(code.source_fragments(0..code.value.len() + 1), None);
+        let start = code.lines[0].content.start;
+        assert_eq!(
+            code.source_fragments(0..0),
+            Some(vec![Span::from(start..start)])
+        );
 
         let doc = parse("> *one*\r\n> two");
         let emphasis = doc
@@ -2135,7 +2294,7 @@ mod tests {
             .descendants()
             .find(|n| n.kind == SyntaxKind::Emphasis)
             .unwrap();
-        let entire = Span::new(0, doc.source().len());
+        let entire = doc.syntax().span;
         let fragments: Vec<_> = emphasis.fragments_in(entire).map(|s| doc.text(s)).collect();
         assert_eq!(fragments, ["*one*", "\r\n"]);
     }
@@ -2154,7 +2313,7 @@ mod tests {
                         node.read(&mut Vec::new()).parts,
                         [SyntaxPart {
                             role: SyntaxRole::Marker,
-                            span: Span::new(node.span.start, node.span.start + 1),
+                            span: Span::from(node.span.start..node.span.start + 1),
                         }]
                     );
                     node.span
@@ -2165,20 +2324,20 @@ mod tests {
         let ranges = escapes(r#"[x\!](<π\*> "t\?")"#);
         assert_eq!(
             ranges,
-            [Span::new(2, 4), Span::new(9, 11), Span::new(15, 17)]
+            [Span::from(2..4), Span::from(9..11), Span::from(15..17)]
         );
 
         let ranges = escapes(r"![x](/a\\\*\q)");
-        assert_eq!(ranges, [Span::new(7, 9), Span::new(9, 11)]);
+        assert_eq!(ranges, [Span::from(7..9), Span::from(9..11)]);
 
         let ranges = escapes("> [i\\*]: /π\\!\r\n>   \"a\r\n>    b\\?\"");
         assert_eq!(
             ranges,
-            [Span::new(4, 6), Span::new(12, 14), Span::new(30, 32)]
+            [Span::from(4..6), Span::from(12..14), Span::from(30..32)]
         );
 
         let ranges = escapes(r"[x][id\!]");
-        assert_eq!(ranges, [Span::new(6, 8)]);
+        assert_eq!(ranges, [Span::from(6..8)]);
 
         assert!(escapes(r"<https://example.com/a\*>").is_empty());
     }
@@ -2191,7 +2350,7 @@ mod tests {
             syntax
                 .descendants()
                 .filter(|node| node.kind == SyntaxKind::Entity)
-                .map(|node| node.span.text(source))
+                .map(|node| span_text(source, node.span))
                 .collect()
         }
 
@@ -2397,6 +2556,13 @@ mod tests {
 
     #[test]
     fn recovery() {
+        let short_input = ParseOptions {
+            max_input_bytes: Some(1),
+            ..Default::default()
+        };
+        let doc = parse_with_options("\u{feff}text\r\n", short_input);
+        assert_eq!(doc.text(doc.blocks[0].span()), doc.source());
+
         let limited = ParseOptions {
             max_inline_steps: Some(22),
             ..Default::default()

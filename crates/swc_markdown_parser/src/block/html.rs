@@ -11,8 +11,8 @@ pub(super) enum HtmlEnd {
 impl HtmlEnd {
     pub(super) fn closes_on(self, source: &str, line: SourceLine) -> bool {
         match self {
-            Self::Marker(end) => line.content.text(source).contains(end),
-            Self::RawTag => has_raw_end_tag(line.content.text(source)),
+            Self::Marker(end) => line.content_text(source).contains(end),
+            Self::RawTag => has_raw_end_tag(line.content_text(source)),
             Self::Blank | Self::CompleteTag => line.blank(source),
         }
     }
@@ -33,7 +33,7 @@ fn has_raw_end_tag(text: &str) -> bool {
 }
 
 pub(super) fn complete_html_tag(source: &str, line: SourceLine) -> bool {
-    visible(source, line).is_some_and(|line| is_standalone_html_tag(line.content.text(source)))
+    visible(source, line).is_some_and(|line| is_standalone_html_tag(line.content_text(source)))
 }
 
 /// Whether a line at the start of a block would open a type 7 HTML block.

@@ -4,6 +4,7 @@ use std::{
     borrow::Cow,
     cell::{Cell, OnceCell},
     collections::HashMap,
+    range::Range,
 };
 
 use smallvec::SmallVec;
@@ -14,7 +15,7 @@ use crate::inline_store::{Checkpoint, InlineStore};
 use crate::link;
 use crate::{
     DefinitionIndex, Dialect, Inline, InlineExtension, InlineKind, InlineNodes, Link, LinkTarget,
-    ParseOptions, RecoveryReason, ReferenceKind, SourceLine, Span,
+    ParseOptions, RecoveryReason, ReferenceKind, SourceLine, Span, span_text,
 };
 
 // A page contains at most this many line starts, even in a paragraph of empty lines.
@@ -70,13 +71,13 @@ impl EarlierLines {
 /// One normalized paragraph and the original byte ranges contributing to it.
 pub(crate) struct Input<'a> {
     pub(crate) text: Cow<'a, str>,
-    base: usize,
+    base: u32,
     lines: Vec<(usize, SourceLine)>,
     last_line: Cell<usize>,
     earlier: OnceCell<Box<EarlierLines>>,
 }
 impl<'a> Input<'a> {
-    fn direct(text: &'a str, base: usize) -> Self {
+    fn direct(text: &'a str, base: u32) -> Self {
         Self {
             text: Cow::Borrowed(text),
             base,
@@ -92,7 +93,7 @@ impl<'a> Input<'a> {
         scratch: &mut Projection,
     ) -> Self {
         if let Some(span) = crate::source::contiguous_content(source, lines) {
-            return Self::direct(span.text(source), span.start);
+            return Self::direct(span_text(source, span), span.start);
         }
         // A discontinuous paragraph will need both buffers, even if its
         // first few lines could be borrowed. Start in owned storage.
@@ -138,10 +139,10 @@ impl<'a> Input<'a> {
             && matches!(self.text, Cow::Borrowed(_))
             && self.lines.last().is_none_or(|(_, previous)| {
                 previous.content.end + 1 == line.content.start
-                    && source.as_bytes().get(previous.content.end) == Some(&b'\n')
+                    && source.as_bytes().get(previous.content.end as usize) == Some(&b'\n')
             })
         {
-            self.text = Cow::Borrowed(&source[line.content.start - offset..line.content.end]);
+            self.text = Cow::Borrowed(span_text(source, self.base..line.content.end));
         } else {
             let text = self.text.to_mut();
             if !self.lines.is_empty() {
@@ -186,21 +187,21 @@ impl<'a> Input<'a> {
         let within = offset - start;
         let spaces = usize::from(line.virtual_spaces);
         if within < spaces {
-            Span::new(line.content.start - 1, line.content.start)
-        } else if within - spaces < line.content.len() {
-            let physical = line.content.start + within - spaces;
-            Span::new(physical, physical + 1)
+            Span::from(line.content.start - 1..line.content.start)
+        } else if within - spaces < line.content_len() {
+            let physical = line.content.start + (within - spaces) as u32;
+            Span::from(physical..physical + 1)
         } else if offset < self.text.len() {
-            line.ending
+            line.ending()
         } else {
-            Span::new(line.content.end, line.content.end)
+            Span::from(line.content.end..line.content.end)
         }
     }
 
     #[inline]
     pub(crate) fn span(&self, start: usize, end: usize) -> Span {
         if matches!(self.text, Cow::Borrowed(_)) {
-            Span::new(self.base + start, self.base + end)
+            Span::from(self.base + start as u32..self.base + end as u32)
         } else {
             self.projected_span(start, end)
         }
@@ -213,19 +214,17 @@ impl<'a> Input<'a> {
         let content = base + usize::from(line.virtual_spaces);
         // Within a physical run both endpoints have the same displacement.
         // An empty span at its end can instead start on the original line ending.
-        if start < end && start >= content && end <= content + line.content.len() {
-            let begin = line.content.start + (start - content);
-            return Span::new(begin, begin + (end - start));
+        if start < end && start >= content && end <= content + line.content_len() {
+            let begin = line.content.start + (start - content) as u32;
+            return Span::from(begin..begin + (end - start) as u32);
         }
         let begin = self.byte_on_line(start, index).start;
-        Span::new(
-            begin,
-            if start == end {
-                begin
-            } else {
-                self.byte_on_line(end - 1, self.line_index(end - 1)).end
-            },
-        )
+        let end = if start == end {
+            begin
+        } else {
+            self.byte_on_line(end - 1, self.line_index(end - 1)).end
+        };
+        (begin..end).into()
     }
 }
 
@@ -295,13 +294,13 @@ pub(crate) fn parse_with_original_lines(
         && options
             .parse
             .max_inline_steps
-            .is_none_or(|limit| limit >= line.content.len())
+            .is_none_or(|limit| limit >= line.content_len())
     {
-        let text = line.content.text(source);
-        if text.is_empty() {
+        let bytes = line.content_bytes(source);
+        if bytes.is_empty() {
             return InlineNodes::default();
         }
-        if INLINE_MARKERS_OR_AUTOLINK.find(text.as_bytes()).is_none() {
+        if INLINE_MARKERS_OR_AUTOLINK.find(bytes).is_none() {
             return options.store.append(&[Inline {
                 span: line.content,
                 kind: InlineKind::Text,
@@ -314,7 +313,7 @@ pub(crate) fn parse_with_original_lines(
         && lines.iter().all(|line| {
             line.virtual_spaces == 0
                 && INLINE_MARKERS_OR_AUTOLINK
-                    .find(line.content.bytes(source))
+                    .find(line.content_bytes(source))
                     .is_none()
         })
     {
@@ -324,25 +323,25 @@ pub(crate) fn parse_with_original_lines(
         nodes.clear();
         nodes.reserve(lines.len() * 2 - 1);
         for (index, line) in lines.iter().enumerate() {
-            let text = line.content.text(source);
+            let text = line.content_text(source);
             let last = index + 1 == lines.len();
             let hard = !last && text.ends_with("  ");
             let end = if hard {
-                line.content.start + text.trim_end_matches(' ').len()
+                line.content.start + text.trim_end_matches(' ').len() as u32
             } else {
                 line.content.end
             };
             if end > line.content.start {
                 nodes.push(Inline {
-                    span: Span::new(line.content.start, end),
+                    span: Span::from(line.content.start..end),
                     kind: InlineKind::Text,
                 });
             }
             if !last {
                 let (span, kind) = if hard {
-                    (Span::new(end, line.ending.end), InlineKind::HardBreak)
+                    (Span::from(end..line.ending().end), InlineKind::HardBreak)
                 } else {
-                    (line.ending, InlineKind::SoftBreak)
+                    (line.ending(), InlineKind::SoftBreak)
                 };
                 nodes.push(Inline { span, kind });
             }
@@ -490,8 +489,8 @@ struct LinkCandidate<'a> {
 
 enum CandidateTarget<'a> {
     Inline {
-        destination: Span,
-        title: Option<Span>,
+        destination: Range<usize>,
+        title: Option<Range<usize>>,
     },
     Reference {
         raw: &'a str,
@@ -517,7 +516,7 @@ struct SingleMathLookahead {
     /// No single-dollar closer starts at or after this boundary.
     limit: usize,
     /// From the first checked body offset to the next matching closer.
-    matched: std::ops::Range<usize>,
+    matched: Range<usize>,
     /// First possible label marker after the cached closer.
     next_label_marker: Option<usize>,
 }
@@ -707,7 +706,8 @@ impl<'a> Parser<'a> {
                         } else {
                             self.store.push_text(value)
                         };
-                        Some((p, close + size, InlineKind::CodeSpan { width: size, value }))
+                        let width = size as u32;
+                        Some((p, close + size, InlineKind::CodeSpan { width, value }))
                     } else {
                         p += size;
                         continue;
@@ -765,7 +765,7 @@ impl<'a> Parser<'a> {
                     || {
                         nodes.last().and_then(|node| {
                             (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
-                                .then(|| node.span.text(self.source))
+                                .then(|| span_text(self.source, node.span))
                         })
                     },
                     &mut self.work,
@@ -820,7 +820,10 @@ impl<'a> Parser<'a> {
             result.push(' ');
             let virtual_spaces = original.virtual_spaces - trimmed.virtual_spaces;
             result.extend(std::iter::repeat_n(' ', usize::from(virtual_spaces)));
-            result.push_str(&self.source[original.content.start..trimmed.content.start]);
+            result.push_str(span_text(
+                self.source,
+                original.content.start..trimmed.content.start,
+            ));
             result.push_str(fragment);
         }
         Cow::Owned(result)
@@ -864,7 +867,7 @@ impl<'a> Parser<'a> {
             && !matches!(self.inactive_links.get(&start), Some(InactiveLink::All))
             && !self
                 .references
-                .may_resolve_footnote(label.text(self.source))
+                .may_resolve_footnote(span_text(self.source, label))
             && let Some(link) = self.explicit_link_at(next - 1, end)
         {
             return self.finish_link(
@@ -957,7 +960,7 @@ impl<'a> Parser<'a> {
         let mut single = (width == 1).then(|| {
             range.single_math.get_or_insert(SingleMathLookahead {
                 limit: end,
-                matched: 0..0,
+                matched: Range::default(),
                 next_label_marker: None,
             })
         });
@@ -989,7 +992,7 @@ impl<'a> Parser<'a> {
                                 && !bytes.get(after).is_some_and(u8::is_ascii_digit))
                     {
                         if let Some(scan) = &mut single {
-                            scan.matched = body..i;
+                            scan.matched = (body..i).into();
                             scan.next_label_marker = None;
                         }
                         return Some(after);
@@ -1577,8 +1580,8 @@ impl<'a> Parser<'a> {
         let delimiters = |start, end| {
             let span = self.input.span(start, end);
             [
-                Span::new(span.start, span.start + 1),
-                Span::new(span.end - 1, span.end),
+                Span::from(span.start..span.start + 1),
+                Span::from(span.end - 1..span.end),
             ]
         };
         let link = self.store.push_link(Link {
@@ -1609,11 +1612,7 @@ impl<'a> Parser<'a> {
             .is_some_and(|link| link.target.may_resolve(self.references))
     }
 
-    fn inline_link_fields(
-        &mut self,
-        begin: usize,
-        end: usize,
-    ) -> Option<(usize, Span, Option<Span>)> {
+    fn inline_link_fields(&mut self, begin: usize, end: usize) -> Option<link::InlineTarget> {
         let limit = end.min(begin.saturating_add(self.work));
         match link::inline_target(&self.input.text.as_bytes()[..limit], begin) {
             Ok(fields) => {
