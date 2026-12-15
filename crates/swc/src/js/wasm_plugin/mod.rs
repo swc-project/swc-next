@@ -16,17 +16,25 @@ use std::{ops::Range, path::Path, sync::Arc};
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_ast_provider::abi::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, Sections};
 use wasmtime::{
-    Engine, Global, GlobalType, Linker, Memory, Module, Mutability, Ref, Result, Store, TypedFunc,
-    Val, ValType, ensure, error::Context,
+    Config, Engine, Global, GlobalType, Inlining, Linker, Memory, Module, Mutability, Ref, Result,
+    Store, TypedFunc, Val, ValType, ensure, error::Context,
 };
 
 mod cache;
 mod compose;
 
+const MAX_FULL_INLINING_BYTES: usize = 1 << 20;
+
 /// Compiles plugins with the bundled AST provider and caches the compiled modules.
 pub struct WasmPluginRuntime {
-    engine: Engine,
+    small: CachedEngine,
+    large: CachedEngine,
     provider: compose::Prepared,
+    host_stack: HostStack,
+}
+
+struct CachedEngine {
+    engine: Engine,
     cache: cache::Cache,
 }
 
@@ -80,15 +88,28 @@ impl WasmPluginRuntime {
     /// Writes compiled modules directly to `cache_dir`. With `None`, uses
     /// the `wasm-plugins` subdirectory of the platform's SWC Next cache directory.
     pub fn new(cache_dir: Option<&Path>) -> anyhow::Result<Self> {
+        Self::with_stack(cache_dir, None)
+    }
+
+    /// Prepare a runtime for recursive plugins with a larger Wasmtime call stack
+    /// (in bytes). Reserve enough native stack around every guest entry; raising
+    /// the VM limit alone can exhaust the caller's thread stack. This is separate
+    /// from Rust guest frames stored in Wasm linear memory.
+    pub fn with_stack_size(cache_dir: Option<&Path>, bytes: usize) -> anyhow::Result<Self> {
+        Self::with_stack(cache_dir, Some(bytes))
+    }
+
+    fn with_stack(cache_dir: Option<&Path>, bytes: Option<usize>) -> anyhow::Result<Self> {
         let provider =
             compose::prepare(provider::get()).context("preparing the bundled AST provider")?;
-        Self::build(provider, provider::HASH, cache_dir)
+        Self::build(provider, provider::HASH, cache_dir, bytes)
     }
 
     fn build(
         provider: compose::Prepared,
         provider_hash: [u8; 32],
         cache_dir: Option<&Path>,
+        bytes: Option<usize>,
     ) -> anyhow::Result<Self> {
         let directory = match cache_dir {
             Some(dir) => dir.to_path_buf(),
@@ -97,15 +118,36 @@ impl WasmPluginRuntime {
                 .cache_dir()
                 .join("wasm-plugins"),
         };
-        let mut config = wasmtime::Config::new();
-        config.compiler_inlining(wasmtime::Inlining::Yes);
-        let engine = Engine::new(&config)?;
-        let cache = cache::Cache::new(directory, &engine, &provider_hash);
+        let mut config = Config::new();
+        let host_stack = if let Some(bytes) = bytes {
+            let reserve = bytes
+                .checked_add(1 << 20)
+                .context("plugin stack size overflow")?;
+            config.max_wasm_stack(bytes).async_stack_size(reserve);
+            HostStack(Some(reserve))
+        } else {
+            HostStack(None)
+        };
+        let mut engine = |inlining| -> anyhow::Result<CachedEngine> {
+            let engine = Engine::new(config.compiler_inlining(inlining))?;
+            // The cache key includes this engine's inlining policy.
+            let cache = cache::Cache::new(directory.clone(), &engine, &provider_hash);
+            Ok(CachedEngine { engine, cache })
+        };
         Ok(Self {
-            engine,
+            small: engine(Inlining::Yes)?,
+            large: engine(Inlining::Intrinsics)?,
             provider,
-            cache,
+            host_stack,
         })
+    }
+
+    fn compiler(&self, guest_bytes: usize) -> &CachedEngine {
+        if guest_bytes <= MAX_FULL_INLINING_BYTES {
+            &self.small
+        } else {
+            &self.large
+        }
     }
 
     /// Compile a single PIC plugin. Equivalent to `compile_plugins(&[wasm])`.
@@ -122,7 +164,9 @@ impl WasmPluginRuntime {
     /// the provider heap, memory, stack and table; later artifacts import these
     /// from it. Cache entries depend on the guest, its role, provider, ABI and
     /// engine, not on the other plugins in the list. Reordering only secondary
-    /// plugins reuses their modules.
+    /// plugins reuses their modules under the same engine policy.
+    /// Up to 1 MiB of combined guest bytes use full Wasmtime inlining; larger
+    /// chains use intrinsic-only inlining. Link-time accessor inlining is independent.
     ///
     /// # Safety
     ///
@@ -133,7 +177,10 @@ impl WasmPluginRuntime {
     /// compiled-module cache: its files contain executable code produced by this runtime.
     pub unsafe fn compile_plugins(&self, plugins: &[&[u8]]) -> anyhow::Result<WasmPluginModule> {
         anyhow::ensure!(!plugins.is_empty(), "expected at least one Wasm plugin");
-        let (engine, cache) = (&self.engine, &self.cache);
+        let size = plugins
+            .iter()
+            .fold(0usize, |n, g| n.saturating_add(g.len()));
+        let CachedEngine { engine, cache } = self.compiler(size);
         let mut modules = Vec::with_capacity(plugins.len());
         for (i, &bytes) in plugins.iter().enumerate() {
             let role = compose::Role::at(i);
@@ -155,6 +202,7 @@ impl WasmPluginRuntime {
         }
         Ok(WasmPluginModule {
             modules: modules.into(),
+            host_stack: self.host_stack,
         })
     }
 
@@ -181,6 +229,19 @@ impl WasmPluginRuntime {
 #[derive(Clone)]
 pub struct WasmPluginModule {
     modules: Arc<[(Module, compose::Allocation)]>,
+    host_stack: HostStack,
+}
+
+#[derive(Clone, Copy)]
+struct HostStack(Option<usize>);
+
+impl HostStack {
+    fn run<R>(self, f: impl FnOnce() -> R) -> R {
+        match self.0 {
+            Some(bytes) => stacker::maybe_grow(bytes, bytes, f),
+            None => f(),
+        }
+    }
 }
 
 impl WasmPluginModule {
@@ -188,7 +249,7 @@ impl WasmPluginModule {
     pub fn instantiate(&self) -> anyhow::Result<WasmPlugin> {
         Ok(WasmPlugin {
             module: self.clone(),
-            instance: Some(PluginInstance::new(self)?),
+            instance: Some(self.host_stack.run(|| PluginInstance::new(self))?),
         })
     }
 }
@@ -206,6 +267,10 @@ impl WasmPlugin {
     /// On guest traps or invalid descriptors, the original AST is preserved.
     /// The next invocation starts with a fresh Wasmtime store after a failure.
     pub fn transform(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
+        self.module.host_stack.run(|| self.transform_on_stack(ast))
+    }
+
+    fn transform_on_stack(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
         let instance = match &mut self.instance {
             Some(instance) => instance,
             None => self.instance.insert(PluginInstance::new(&self.module)?),

@@ -1,0 +1,32 @@
+{
+  "name": "@swc-next/react-compiler",
+  "version": "0.11.0",
+  "description": "React Compiler Wasm plugin for the SWC Next AST runtime",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swc-project/swc-next.git",
+    "directory": "packages/react-compiler"
+  },
+  "type": "module",
+  "main": "./dist/react-compiler.wasm",
+  "exports": {
+    ".": "./dist/react-compiler.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/react-compiler.wasm",
+    "dist/LICENSE",
+    "dist/THIRD_PARTY_NOTICES",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.js",
+    "build:wasm": "node scripts/build.js",
+    "prepack": "node -e \"require.resolve('@swc-next/react-compiler')\""
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "license": "Apache-2.0"
+}

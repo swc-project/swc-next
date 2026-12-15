@@ -124,6 +124,20 @@ jobs:
           -Clink-arg=--shared -Clink-arg=-Bsymbolic
           -Clink-arg=--export-if-defined=__wasm_call_ctors
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Test the packaged React Compiler guest
+        env:
+          SWC_VISITOR_WASM: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
+        run: |
+          npm --prefix packages/react-compiler run build:wasm
+          consumer="$(mktemp -d)"
+          tarball="$(npm pack ./packages/react-compiler --pack-destination "$consumer" --silent)"
+          npm install --prefix "$consumer" --offline --ignore-scripts --no-audit --no-fund "$consumer/$tarball"
+          REACT_COMPILER_WASM="$(cd "$consumer" && node -p "require.resolve('@swc-next/react-compiler')")" \
+            cargo test --release --locked -p swc_next_react_compiler_plugin --features wasm_plugin_tests --test wasm -- --ignored
+
   wasm-build:
     name: Build WebAssembly bindings
     runs-on: ubuntu-latest
@@ -142,6 +156,8 @@ jobs:
           cache: pnpm
       - name: Install Node.js dependencies
         run: pnpm install --frozen-lockfile
+      - name: Install the React Compiler guest toolchain
+        run: rustup toolchain install nightly --profile minimal --component rust-src
       - name: Build WebAssembly bindings
         run: pnpm build:wasm --profile wasm-release
       - name: Build JavaScript APIs

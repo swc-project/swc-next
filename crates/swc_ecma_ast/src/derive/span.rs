@@ -18,6 +18,14 @@ pub trait SetSpan<B = Brand<'static>>: Copy {
     fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span);
 }
 
+impl<B> SetSpan<B> for crate::NodeKindData<B> {
+    #[inline]
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
+        // SAFETY: Every variant holds a live handle from this AST.
+        unsafe { ast.set_span_unchecked(self.node_id(), span) };
+    }
+}
+
 impl<B, S> GetSpan<B> for Option<S>
 where
     S: GetSpan<B>,
