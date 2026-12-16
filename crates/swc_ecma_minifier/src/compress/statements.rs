@@ -502,7 +502,9 @@ impl StatementList {
                                 self.pop_last(ast);
                                 self.joined = None;
                                 self.swapped_exit_ifs += 1;
-                                self.emit_unchanged(ast, swapped);
+                                // The swapped `if` can merge with an `if`
+                                // before it that returns the same value.
+                                self.push(ast, options, branches, swapped);
                                 for id in body.iter() {
                                     let statement = ast.get_node_in_sub_range(id);
                                     self.push(ast, options, branches, statement);
