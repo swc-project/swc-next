@@ -235,9 +235,9 @@ pub(super) struct Reduction {
     /// Whether a declaration in `UnusedState::Lazy` lost a use outside its
     /// extent since `queue_unused_groups` last ran.
     groups_lost_use: bool,
-    /// Whether `queue_unused_groups` found declarations without containers
+    /// The declarations without containers that `queue_unused_groups` found
     /// when it last ran.
-    groups_blocked: bool,
+    groups_blocked: Vec<SymbolId>,
     /// Symbols whose live outside uses reached zero outside `remove_unused`.
     ready: Vec<SymbolId>,
     /// Bindings that may be inlined, in tree order.

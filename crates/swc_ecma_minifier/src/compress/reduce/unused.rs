@@ -206,7 +206,8 @@ impl Reduction {
             worklist.append(&mut self.ready);
             (worklist, Vec::new())
         } else {
-            if self.ready.is_empty() && !self.groups_stale(pending_key) {
+            if self.ready.is_empty() && !self.groups_stale(ast, context, declarations, pending_key)
+            {
                 return;
             }
             let worklist = std::mem::take(&mut self.ready);
@@ -319,12 +320,12 @@ impl Reduction {
         pending_key: (usize, u32, usize),
         worklist: &mut Vec<SymbolId>,
     ) -> bool {
-        if !self.groups_stale(pending_key) {
+        if !self.groups_stale(ast, context, declarations, pending_key) {
             return false;
         }
         self.groups_checked = Some(pending_key);
         self.groups_lost_use = false;
-        self.groups_blocked = false;
+        self.groups_blocked.clear();
         let semantic = context.semantic;
         let order = context.order;
         let lazy = |symbol: SymbolId| {
@@ -460,9 +461,17 @@ impl Reduction {
                 }
             }
             if changed {
-                self.groups_blocked = true;
                 continue;
             }
+            // A declaration without a container can have one after a later
+            // reduction.
+            self.groups_blocked.extend(
+                members
+                    .iter()
+                    .zip(&blocked)
+                    .filter(|&(_, &blocked)| blocked)
+                    .map(|(&(symbol, _), _)| symbol),
+            );
             let mut queued = false;
             for (member, &(symbol, _)) in members.iter().enumerate() {
                 if active[member] && !stays[member] && !blocked[member] {
@@ -477,11 +486,28 @@ impl Reduction {
 
     /// Whether `queue_unused_groups` can find a group that it did not find
     /// when it last ran: a declaration that it tracks lost a use, or a
-    /// declaration without a container can have one now.
-    fn groups_stale(&self, pending_key: (usize, u32, usize)) -> bool {
+    /// declaration without a container has one now.
+    fn groups_stale(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        pending_key: (usize, u32, usize),
+    ) -> bool {
         match self.groups_checked {
             None => true,
-            Some(checked) => self.groups_lost_use || self.groups_blocked && checked != pending_key,
+            Some(_) if self.groups_lost_use => true,
+            Some(checked) if checked != pending_key => {
+                let unblocked = self
+                    .groups_blocked
+                    .iter()
+                    .any(|&symbol| self.container(ast, context, declarations, symbol).is_some());
+                if !unblocked {
+                    self.groups_checked = Some(pending_key);
+                }
+                unblocked
+            }
+            Some(_) => false,
         }
     }
 

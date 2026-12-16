@@ -23,4 +23,5 @@ export function used(e) { function a() { return b() + b() } function b() { retur
 export function classes(e) { class A { m() { return new B } } class B { m() { return new A } } return e }
 export function blocked(e) { class A { static { e() } m() { return b() + b() } } function b() { return new A } function c() { return b() + b() } return e }
 export function bridged(e) { function a() { return t.b() + t.b() } function b() { return a() + a() } const t = { b }; return e }
+export function inlined(e) { const k = 1; function a() { return t.b() + t.b() } function b() { return a() + a() } const t = { b, k }; return e }
 export function nested(e) { const plugin = { register, setup() { function a() { return t.b() + t.b() } const t = { b: a }; return 1 } }; function register(x) { e(x) } return plugin }
