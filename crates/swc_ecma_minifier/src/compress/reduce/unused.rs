@@ -1,7 +1,8 @@
 //! Unused declaration, write-only assignment, and dropped-effect analysis (`unused`).
 //!
-//! Eliminates unreferenced declarations and write-only assignments while
-//! preserving observable initializer and right-hand-side effects.
+//! Eliminates unreferenced declarations, functions that only reference each
+//! other, and write-only assignments while preserving observable initializer
+//! and right-hand-side effects.
 //!
 //! ```js
 //! // Before
@@ -117,8 +118,9 @@ pub(super) enum RemovableKind {
 
 impl Reduction {
     /// Removes declarations without uses, and declarations whose uses are
-    /// all in removed code or in the declaration itself, iterated to a fixed
-    /// point. Each reference in removed code is visited once.
+    /// all in removed code, in the declaration itself, or in other
+    /// declarations removed with it, iterated to a fixed point. Each
+    /// reference in removed code is visited once.
     pub(super) fn remove_unused(
         &mut self,
         ast: &Ast<'_>,
@@ -204,13 +206,35 @@ impl Reduction {
             worklist.append(&mut self.ready);
             (worklist, Vec::new())
         } else {
-            if self.ready.is_empty() {
+            if self.ready.is_empty() && !self.groups_stale(pending_key) {
                 return;
             }
             let worklist = std::mem::take(&mut self.ready);
             let next_pending = std::mem::take(&mut self.pending);
             (worklist, next_pending)
         };
+        loop {
+            self.remove_queued(ast, context, declarations, &mut worklist, &mut next_pending);
+            if !self.queue_unused_groups(ast, context, declarations, pending_key, &mut worklist) {
+                break;
+            }
+        }
+        self.pending = next_pending;
+        self.pending_checked = Some(pending_key);
+    }
+
+    /// Removes the declarations in `worklist`, and the declarations whose
+    /// last uses they remove. Declarations whose containers are not ready
+    /// go to `next_pending`.
+    fn remove_queued(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        worklist: &mut Vec<SymbolId>,
+        next_pending: &mut Vec<SymbolId>,
+    ) {
+        let semantic = context.semantic;
         while let Some(symbol) = worklist.pop() {
             let container = match self.unused_states[symbol.index()] {
                 UnusedState::None
@@ -264,14 +288,140 @@ impl Reduction {
                 continue;
             }
             if let Some(container) = container {
-                self.remove_references(ast, context, container, &mut worklist);
+                self.remove_references(ast, context, container, worklist);
             }
             if self.write_only.contains(symbol) {
-                self.drop_writes(ast, context, symbol, &mut worklist);
+                self.drop_writes(ast, context, symbol, worklist);
             }
         }
-        self.pending = next_pending;
-        self.pending_checked = Some(pending_key);
+    }
+
+    /// Marks as pending the declarations that are used only in each other,
+    /// as functions that only call each other, and queues them in
+    /// `worklist`. Returns whether it queued any.
+    ///
+    /// A use outside the extent of a declaration is covered by the innermost
+    /// extent of another declaration that holds it. A declaration stays when
+    /// one of its uses is not covered, or is covered by a declaration that
+    /// stays. A declaration is declared inside the declarations whose extents
+    /// hold it, so its uses are inside them too, and the innermost extent is
+    /// enough.
+    fn queue_unused_groups(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        pending_key: (usize, u32, usize),
+        worklist: &mut Vec<SymbolId>,
+    ) -> bool {
+        if !self.groups_stale(pending_key) {
+            return false;
+        }
+        self.groups_checked = Some(pending_key);
+        self.groups_lost_use = false;
+        self.groups_blocked = false;
+        let semantic = context.semantic;
+        let order = context.order;
+        let members: Vec<(SymbolId, Extent)> = self
+            .group_members
+            .iter()
+            .copied()
+            .filter(|&(symbol, _)| {
+                matches!(self.unused_states[symbol.index()], UnusedState::Lazy { .. })
+            })
+            .collect();
+        if members.len() < 2 {
+            return false;
+        }
+        // The traversal keeps a declaration without a container, so its
+        // extent covers no use.
+        let mut blocked = vec![false; members.len()];
+        loop {
+            let covers = Covers::new(&members, &blocked);
+            // `(cover, member)` for each use of `member` that `cover` covers.
+            let mut edges: Vec<(u32, u32)> = Vec::new();
+            let mut stays = vec![false; members.len()];
+            let mut queue = Vec::new();
+            for (member, &(symbol, extent)) in members.iter().enumerate() {
+                let write_only = self.write_only.contains(symbol);
+                let first_edge = edges.len();
+                for &id in semantic.uses(symbol) {
+                    if self.is_removed(id) {
+                        continue;
+                    }
+                    let node = semantic.reference(id).node;
+                    let position = order.extent(node);
+                    if extent.end != 0 && extent.contains(position)
+                        || write_only && self.writes.contains_key(&node)
+                    {
+                        continue;
+                    }
+                    let Some(cover) = covers.innermost(position) else {
+                        stays[member] = true;
+                        queue.push(member as u32);
+                        edges.truncate(first_edge);
+                        break;
+                    };
+                    edges.push((cover, member as u32));
+                }
+            }
+            // The members whose uses each member covers, grouped by cover.
+            let mut offsets = vec![0u32; members.len() + 1];
+            for &(cover, _) in &edges {
+                offsets[cover as usize + 1] += 1;
+            }
+            for index in 1..offsets.len() {
+                offsets[index] += offsets[index - 1];
+            }
+            let mut covered = vec![0u32; edges.len()];
+            let mut next = offsets.clone();
+            for &(cover, member) in &edges {
+                covered[next[cover as usize] as usize] = member;
+                next[cover as usize] += 1;
+            }
+            while let Some(cover) = queue.pop() {
+                let range = offsets[cover as usize]..offsets[cover as usize + 1];
+                for &member in &covered[range.start as usize..range.end as usize] {
+                    if !stays[member as usize] {
+                        stays[member as usize] = true;
+                        queue.push(member);
+                    }
+                }
+            }
+            let mut changed = false;
+            for (member, &(symbol, _)) in members.iter().enumerate() {
+                if !stays[member]
+                    && !blocked[member]
+                    && self.container(ast, context, declarations, symbol).is_none()
+                {
+                    blocked[member] = true;
+                    changed = true;
+                }
+            }
+            if changed {
+                self.groups_blocked = true;
+                continue;
+            }
+            let mut queued = false;
+            for (member, &(symbol, _)) in members.iter().enumerate() {
+                if !stays[member] && !blocked[member] {
+                    self.unused_states[symbol.index()] = UnusedState::Pending;
+                    worklist.push(symbol);
+                    queued = true;
+                }
+            }
+            return queued;
+        }
+    }
+
+    /// Whether `queue_unused_groups` can find a group that it did not find
+    /// when it last ran: a declaration that it tracks lost a use, or a
+    /// declaration without a container can have one now.
+    fn groups_stale(&self, pending_key: (usize, u32, usize)) -> bool {
+        match self.groups_checked {
+            None => true,
+            Some(checked) => self.groups_lost_use || self.groups_blocked && checked != pending_key,
+        }
     }
 
     /// Collects the removable bindings that `write_only` holds: `var`
@@ -621,6 +771,7 @@ impl Reduction {
                 {
                     return;
                 }
+                self.groups_lost_use = true;
                 // The count is taken when a use is first removed, after this one.
                 let remaining = if outside == 0 {
                     let live = self.live_uses[target.index()];
@@ -747,6 +898,70 @@ impl Reduction {
         };
         Some((container, constant))
     }
+}
+
+/// The extents of the declarations that `Reduction::queue_unused_groups`
+/// tracks, in tree order, to find the innermost one that holds a use.
+struct Covers {
+    /// The start of each extent, for the binary search.
+    starts: Vec<u32>,
+    /// The end of each extent, the index of its declaration, and the index
+    /// of the innermost extent that holds it.
+    entries: Vec<(u32, u32, Option<u32>)>,
+}
+
+impl Covers {
+    /// The extents of `members`, which are sorted by start, except the
+    /// blocked ones and the ones that hold no references.
+    fn new(members: &[(SymbolId, Extent)], blocked: &[bool]) -> Self {
+        let mut starts = Vec::with_capacity(members.len());
+        let mut entries: Vec<(u32, u32, Option<u32>)> = Vec::with_capacity(members.len());
+        let mut open: Vec<u32> = Vec::new();
+        for (member, &(_, extent)) in members.iter().enumerate() {
+            if blocked[member] || extent.end == 0 {
+                continue;
+            }
+            while open
+                .last()
+                .is_some_and(|&cover| entries[cover as usize].0 <= extent.start)
+            {
+                open.pop();
+            }
+            starts.push(extent.start);
+            entries.push((extent.end, member as u32, open.last().copied()));
+            open.push(entries.len() as u32 - 1);
+        }
+        Self { starts, entries }
+    }
+
+    /// The index of the declaration with the innermost extent that holds
+    /// `extent`.
+    fn innermost(&self, extent: Extent) -> Option<u32> {
+        let mut cover = self
+            .starts
+            .partition_point(|&start| start <= extent.start)
+            .checked_sub(1)
+            .map(|index| index as u32);
+        while let Some(index) = cover {
+            let (end, member, parent) = self.entries[index as usize];
+            if extent.end <= end {
+                return Some(member);
+            }
+            cover = parent;
+        }
+        None
+    }
+}
+
+/// Whether `init` is a function or a class, which `Reduction::queue_unused_groups`
+/// can remove with the declarations that use it.
+pub(super) fn is_function_or_class(ast: &Ast<'_>, init: Option<Expr>) -> bool {
+    init.is_some_and(|init| {
+        matches!(
+            ast.expr_data(skip_parentheses(ast, init)),
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) | ExprData::Class(_)
+        )
+    })
 }
 
 /// Whether the class created at `node` is outside strict code.

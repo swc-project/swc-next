@@ -55,7 +55,10 @@ use self::{
     inline::{DormantWrittenInline, InlineCandidate},
     records::RecordCandidate,
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
-    unused::{NO_REFS_EXTENT, RemovableKind, UnusedState, dropped_parts, removable_kind},
+    unused::{
+        NO_REFS_EXTENT, RemovableKind, UnusedState, dropped_parts, is_function_or_class,
+        removable_kind,
+    },
     wrappers::WrapperCandidate,
 };
 use super::{
@@ -221,6 +224,18 @@ pub(super) struct Reduction {
     /// when `pending` was last checked, to skip redundant re-scans when
     /// nothing that affects `container()` / `effects_container()` changed.
     pending_checked: Option<(usize, u32, usize)>,
+    /// The trackable function and class declarations, and the trackable
+    /// declarators of functions and classes, in tree order. These are the
+    /// declarations that `queue_unused_groups` removes together.
+    group_members: Vec<(SymbolId, Extent)>,
+    /// The `pending_checked` key when `queue_unused_groups` last ran.
+    groups_checked: Option<(usize, u32, usize)>,
+    /// Whether a declaration in `UnusedState::Lazy` lost a use outside its
+    /// extent since `queue_unused_groups` last ran.
+    groups_lost_use: bool,
+    /// Whether `queue_unused_groups` found declarations without containers
+    /// when it last ran.
+    groups_blocked: bool,
     /// Symbols whose live outside uses reached zero outside `remove_unused`.
     ready: Vec<SymbolId>,
     /// Bindings that may be inlined, in tree order.
@@ -443,6 +458,7 @@ impl Reduction {
                 match kind {
                     RemovableKind::Trackable { extent } => {
                         reduction.trackable.push((symbol, extent));
+                        reduction.group_members.push((symbol, extent));
                     }
                     RemovableKind::TrackableVar {
                         declaration,
@@ -454,6 +470,9 @@ impl Reduction {
                             declarator.extent
                         };
                         reduction.trackable.push((symbol, extent));
+                        if is_function_or_class(ast, declarator.init) {
+                            reduction.group_members.push((symbol, extent));
+                        }
                         if check_write_only && declarator.kind == VariableKind::Var {
                             var_statements.insert(symbol);
                         }
@@ -471,6 +490,9 @@ impl Reduction {
                     RemovableKind::LoopHead => {}
                 }
             }
+            reduction
+                .group_members
+                .sort_unstable_by_key(|&(_, extent)| extent.start);
             if check_write_only {
                 reduction.collect_write_only(context, &var_statements, &declarations.writes);
             }
