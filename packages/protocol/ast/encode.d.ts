@@ -16,10 +16,17 @@ export type EncodedAstParts = [
 ];
 
 export interface EncodeOptions {
+  /** Original source text for zero-copy ASCII string range reuse. */
+  source?: string;
   /** Byte length of an external source retained on the Rust side. */
   sourceByteLength?: number;
   /** Opaque round-trip metadata populated by a prior `decode` call. */
   metadata?: AstRoundtripMetadata;
+}
+
+export interface EncodeBufferOptions extends EncodeOptions {
+  /** Incoming AST buffer whose language header bits should be preserved. */
+  incomingBuffer?: Uint8Array;
 }
 
 /** Encode an ESTree Program into sections consumed by SWC Next crates.
@@ -36,6 +43,11 @@ export declare function encode(
   program: Program,
   options?: EncodeOptions,
 ): EncodedAstParts;
+/** Encode into a single contiguous transfer buffer backed by reusable storage. */
+export declare function encodeBuffer(
+  program: Program,
+  options?: EncodeBufferOptions,
+): Uint8Array;
 /** JavaScript-only variant of encode; internal API/format, not covered by semver. */
 export declare function encodeJs(
   program: Program,
