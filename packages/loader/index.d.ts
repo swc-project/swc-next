@@ -19,13 +19,25 @@ export interface RawSourceMap {
   ignoreList?: number[];
 }
 
+/** Source map that a previous loader passes. */
+export interface RawInputSourceMap {
+  version: number;
+  sources: Array<string | null>;
+  names?: string[];
+  mappings: string;
+  file?: string | null;
+  sourceRoot?: string | null;
+  sourcesContent?: Array<string | null> | null;
+  ignoreList?: number[] | null;
+}
+
 /** Index source map, whose sections contain source maps. */
 export interface RawIndexSourceMap {
   version: number;
-  file?: string;
+  file?: string | null;
   sections: Array<{
     offset: { line: number; column: number };
-    map: RawSourceMap | RawIndexSourceMap;
+    map: RawInputSourceMap | RawIndexSourceMap;
   }>;
 }
 
@@ -50,7 +62,7 @@ export interface LoaderContext<Options = SwcNextLoaderOptions> {
 export interface LoaderResult {
   code: string;
   map?: RawSourceMap;
-  inputSourceMap?: string | RawSourceMap | RawIndexSourceMap | null;
+  inputSourceMap?: string | RawInputSourceMap | RawIndexSourceMap | null;
 }
 
 export interface LoaderCustomizer<Options = SwcNextLoaderOptions> {
@@ -67,7 +79,7 @@ export interface LoaderCustomizer<Options = SwcNextLoaderOptions> {
 export type SwcNextLoader<Options = SwcNextLoaderOptions> = (
   this: LoaderContext<Options>,
   source: string | Buffer,
-  inputSourceMap?: string | RawSourceMap | RawIndexSourceMap | null,
+  inputSourceMap?: string | RawInputSourceMap | RawIndexSourceMap | null,
 ) => void;
 
 export declare function createLoader<Options = SwcNextLoaderOptions>(
