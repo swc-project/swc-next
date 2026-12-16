@@ -5523,6 +5523,22 @@ mod tests {
             "function f(){let n=()=>h();return/*@__NOINLINE__*/(i(),n)()}"
         );
 
+        let output = minify_with_comments(
+            "function f(o){const g=x=>x+o.k;const h=x=>x+2;const a=o.k?g:h;return/*@__NOINLINE__*/a(1)}",
+        );
+        assert_eq!(
+            output,
+            "function f(n){let t=t=>t+n.k,c=n=>n+2;return/*@__NOINLINE__*/(n.k?t:c)(1)}"
+        );
+
+        let output = minify_with_comments(
+            "function f(o){const g=x=>x+o.k;const a=o.g||g;return/*@__NOINLINE__*/a(1)}",
+        );
+        assert_eq!(
+            output,
+            "function f(n){let t=t=>t+n.k;return/*@__NOINLINE__*/(n.g||t)(1)}"
+        );
+
         let output = minify_with_comments("function f(){const g=()=>h();const a=g;return a()}");
         assert_eq!(output, "function f(){return h()}");
 

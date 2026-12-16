@@ -186,25 +186,44 @@ impl Scan<'_, '_> {
 
     /// Records the values of the aliases that the callees of
     /// `record_noinline` read in `const g = f` or `let g; g = f`, so that no
-    /// function moves into such a call through an alias. It runs after the
-    /// walk, which has then passed all declarators and writes, also those
-    /// after a call in a hoisted function.
+    /// function moves into such a call through an alias. The value of a
+    /// sequence is its last item, as in `const g = (a(), f)`, and each arm
+    /// of a conditional or logical value can be the callee, as `f` and `h`
+    /// in `const g = a ? f : h`. It runs after the walk, which has then
+    /// passed all declarators and writes, also those after a call in a
+    /// hoisted function.
     #[cold]
     #[inline(never)]
     fn resolve_noinline(&mut self) {
-        for mut callee in std::mem::take(&mut self.noinline_callees) {
-            while let Some(value) = self.alias_value(callee)
-                && self.declarations.noinline.insert(value)
-            {
-                callee = value;
+        let ast = self.ast;
+        let mut pending = std::mem::take(&mut self.noinline_callees);
+        let mut values = Vec::new();
+        while let Some(callee) = pending.pop() {
+            values.extend(self.alias_value(callee));
+            while let Some(value) = values.pop() {
+                match ast.expr_data(sequence_tail(ast, value)) {
+                    ExprData::IdentifierReference(reference) => {
+                        if self.declarations.noinline.insert(reference.node_id()) {
+                            pending.push(reference.node_id());
+                        }
+                    }
+                    ExprData::ConditionalExpression(conditional) => {
+                        values.push(conditional.consequent(ast));
+                        values.push(conditional.alternate(ast));
+                    }
+                    ExprData::LogicalExpression(logical) => {
+                        values.push(logical.left(ast));
+                        values.push(logical.right(ast));
+                    }
+                    _ => {}
+                }
             }
         }
     }
 
-    /// The reference that `reference` reads through an alias: the
-    /// initializer of `const g = f` or the value of the only write `g = f`.
-    /// The value of a sequence is its last item, as in `const g = (a(), f)`.
-    fn alias_value(&self, reference: NodeId) -> Option<NodeId> {
+    /// The value that `reference` reads through an alias: the initializer
+    /// of `const g = f` or the value of the only write `g = f`.
+    fn alias_value(&self, reference: NodeId) -> Option<Expr> {
         let ast = self.ast;
         let semantic = self.semantic;
         let symbol = semantic
@@ -214,8 +233,8 @@ impl Scan<'_, '_> {
             .declaration(semantic.symbol(symbol).declaration)
             .node;
         let declarator = self.declarations.declarator(symbol, binding)?;
-        let value = match declarator.init {
-            Some(init) => init,
+        match declarator.init {
+            Some(init) => Some(init),
             None => {
                 let mut writes = semantic
                     .uses(symbol)
@@ -233,11 +252,9 @@ impl Scan<'_, '_> {
                     .writes
                     .iter()
                     .find(|(node, _)| *node == write.node)?;
-                write.assignment.right(ast)
+                Some(write.assignment.right(ast))
             }
-        };
-        let value = sequence_tail(ast, value);
-        (ast.node_kind(value.node_id()) == NodeKind::IdentifierReference).then(|| value.node_id())
+        }
     }
 
     #[inline]
