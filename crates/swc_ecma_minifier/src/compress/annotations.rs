@@ -2,8 +2,9 @@
 //! `/* #__NO_SIDE_EFFECTS__ */`) shared across compression passes.
 //!
 //! Recognizes no-inline annotations, attaches `/* #__PURE__ */` annotations to
-//! their calls so they stay attached when calls move, and removes stale
-//! annotations whose annotated calls were eliminated.
+//! their calls and `new` expressions so they stay attached when the
+//! expressions move, and removes stale annotations whose annotated
+//! expressions were eliminated.
 //!
 //! ```js
 //! // Before
@@ -21,7 +22,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, CommentKind, ExprData, NodeId, NodeKindData, Span, Visit,
+    Ast, CallExpression, CommentKind, ExprData, NewExpression, NodeId, NodeKindData, Span, Visit,
 };
 
 /// The annotations that mark a call as pure, as the code generator
@@ -40,16 +41,16 @@ pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
     annotated_expression(ast, span, &[b"@__NOINLINE__", b"#__NOINLINE__"])
 }
 
-/// Moves the `/* #__PURE__ */` annotations of calls to the call nodes, and
-/// removes the annotations that no longer come right before a call or a
-/// `new` expression, because compression removed the expression that they
-/// annotated. The code generator prints a comment before the first node
-/// that starts after it, so a comment would mark other code as pure when
-/// compression moved its call, as in `!a ? /* #__PURE__ */ f() : g()` to
-/// `a ? g() : f()`, or removed the parentheses around it, as in
-/// `(/* #__PURE__ */ f()).g()`. The code generator prints the annotation of
-/// a call node before the call, in parentheses when needed. A `new`
-/// expression has no such mark, so its annotation is removed too.
+/// Moves the `/* #__PURE__ */` annotations of calls and `new` expressions
+/// to their nodes, and removes the annotations that no longer come right
+/// before a call or a `new` expression, because compression removed the
+/// expression that they annotated. The code generator prints a comment
+/// before the first node that starts after it, so a comment would mark
+/// other code as pure when compression moved its expression, as in
+/// `!a ? /* #__PURE__ */ f() : g()` to `a ? g() : f()`, or removed the
+/// parentheses around it, as in `(/* #__PURE__ */ f()).g()`. The code
+/// generator prints the annotation of a marked node before the expression,
+/// in parentheses when needed.
 pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     let source = ast.source().as_bytes();
     let is_pure = |comment: &swc_next_ecma_ast::Comment| {
@@ -101,11 +102,11 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
                 .position(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
                 .unwrap_or(rest.len()) as u32;
         kept[index] = false;
-        if let Some(call) = [applies_to, parenthesized]
+        if let Some(expr) = [applies_to, parenthesized]
             .into_iter()
             .find_map(|start| calls.get(&start))
         {
-            marked.push(*call);
+            marked.push(*expr);
         }
     }
     let mut retained = ArenaVec::new_in(ast.allocator());
@@ -115,15 +116,26 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         }
     }
     ast.set_attached_comments(retained);
-    for call in marked {
-        call.set_pure(ast, true);
+    for expr in marked {
+        match expr {
+            Annotated::Call(call) => call.set_pure(ast, true),
+            Annotated::New(new) => new.set_pure(ast, true),
+        }
     }
 }
 
-/// Collects the outermost call that starts at each position in a tree.
+/// An expression that a pure annotation can mark.
+#[derive(Clone, Copy)]
+enum Annotated {
+    Call(CallExpression),
+    New(NewExpression),
+}
+
+/// Collects the outermost call or `new` expression that starts at each
+/// position in a tree.
 struct Calls<'a, 'b> {
     ast: &'b Ast<'a>,
-    calls: FxHashMap<u32, CallExpression>,
+    calls: FxHashMap<u32, Annotated>,
     /// Calls in the middle of an optional chain, as `a?.b()` in
     /// `a?.b().c`, found before they are entered. The parentheses that the
     /// code generator prints around a marked call would end the chain.
@@ -157,7 +169,12 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
             NodeKindData::CallExpression(call) if !self.chained.contains(&call.node_id()) => {
                 self.calls
                     .entry(ast.span(call.node_id()).start)
-                    .or_insert(call);
+                    .or_insert(Annotated::Call(call));
+            }
+            NodeKindData::NewExpression(new) => {
+                self.calls
+                    .entry(ast.span(new.node_id()).start)
+                    .or_insert(Annotated::New(new));
             }
             _ => {}
         }

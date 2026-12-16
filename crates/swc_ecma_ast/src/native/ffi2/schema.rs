@@ -3335,6 +3335,7 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
+            input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::AwaitExpression => {
             input.node(

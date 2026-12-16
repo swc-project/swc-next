@@ -774,7 +774,7 @@ fn check_iterator_object(
     let arguments = ctx.ast.add_sub_range([Argument::Expr(message)]);
     let error = ctx
         .ast
-        .expr_new_expression(DUMMY_SP, error, None, arguments);
+        .expr_new_expression(DUMMY_SP, error, None, arguments, false);
     let throw = ctx.ast.stmt_throw_statement(DUMMY_SP, error);
     ctx.ast.stmt_if_statement(DUMMY_SP, invalid, throw, None)
 }

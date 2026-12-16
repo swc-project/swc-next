@@ -1840,6 +1840,7 @@ impl DecoratorPass<'_, '_, '_> {
                 Expr::Class(wrapper_class),
                 None,
                 SubRange::empty(),
+                false,
             );
             return self.ast.stmt_expression_statement(DUMMY_SP, new_expr);
         }

@@ -221,10 +221,13 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                 .ctx
                 .resolver
                 .marked_reference(self.ast, collection, true);
-            Expr::NewExpression(
-                self.ast
-                    .new_expression(DUMMY_SP, callee, None, SubRange::empty()),
-            )
+            Expr::NewExpression(self.ast.new_expression(
+                DUMMY_SP,
+                callee,
+                None,
+                SubRange::empty(),
+                false,
+            ))
         };
         b::declarator(self.ast, binding, Some(init))
     }

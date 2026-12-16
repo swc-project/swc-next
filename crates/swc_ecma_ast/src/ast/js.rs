@@ -2009,6 +2009,11 @@ pub struct NewExpression {
     type_arguments: Option<TsTypeParameterInstantiation>,
     /// any expression or `spread_element`.
     arguments: SubRange<Argument>,
+    /// Marks a generated `new` expression as free of observable effects when
+    /// its result is unused. This transform metadata is emitted as a
+    /// `@__PURE__` annotation and is not part of ESTree.
+    #[estree(skip = "transform metadata")]
+    pure: bool,
 }
 
 /// An `await` expression.

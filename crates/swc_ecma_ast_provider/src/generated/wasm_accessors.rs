@@ -3791,6 +3791,7 @@ unsafe extern "C" fn ast_new_new_expression(ctx: &mut OwnedAst, span: u64) -> u3
         unsafe { Expr::from_node_id_unchecked(NodeId::from_raw_unchecked(u32::MAX)) },
         None,
         SubRange::empty(),
+        false,
     )
     .node_id()
     .raw()
@@ -3853,6 +3854,18 @@ unsafe extern "C" fn ast_new_expression_set_arguments(ctx: &mut OwnedAst, node: 
                 )
             }
         });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_get_pure(ctx: &OwnedAst, node: u32) -> u32 {
+    u32::from(
+        unsafe { NewExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+            .pure(unsafe { ctx.ast() }),
+    )
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_new_expression_set_pure(ctx: &mut OwnedAst, node: u32, value: u32) {
+    unsafe { NewExpression::from_node_id_unchecked(NodeId::from_raw_unchecked(node)) }
+        .set_pure(unsafe { ctx.ast_mut() }, (value) != 0);
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_new_await_expression(ctx: &mut OwnedAst, span: u64) -> u32 {

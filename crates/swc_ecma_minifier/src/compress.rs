@@ -5216,10 +5216,18 @@ mod tests {
     }
 
     fn minify_parsed_with_comments(source: &str, options: Options) -> String {
+        minify_with_comments_and_options(source, options, MinifierOptions::default())
+    }
+
+    fn minify_with_comments_and_options(
+        source: &str,
+        options: Options,
+        minifier: MinifierOptions,
+    ) -> String {
         let allocator = Allocator::new();
         let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
         let mut ast = result.ast;
-        Minifier::minify(&mut ast, MinifierOptions::default());
+        Minifier::minify(&mut ast, minifier);
         let options = GeneratorOptions {
             minify: true,
             comments: true,
@@ -5350,7 +5358,7 @@ mod tests {
 
         let output =
             minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
-        assert!(!output.contains("PURE"));
+        assert!(output.contains(":/* #__PURE__ */ new "));
 
         let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
         assert!(output.contains("{/* #__PURE__ */ h()?"));
@@ -5383,6 +5391,38 @@ mod tests {
         let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
         let output = minify_parsed_with_comments(&output, options);
         assert!(output.contains(".h(1)"));
+
+        let module = Options::default();
+        let source = "export var A = /*#__PURE__*/ new Foo();";
+        let output = minify_parsed_with_comments(source, module);
+        assert_eq!(output, "export var A=/* #__PURE__ */ new Foo;");
+
+        let source = "export var K = [/*#__PURE__*/ k1(), /*#__PURE__*/ new K2()];";
+        let output = minify_parsed_with_comments(source, module);
+        assert_eq!(
+            output,
+            "export var K=[/* #__PURE__ */ k1(),/* #__PURE__ */ new K2];"
+        );
+
+        let compress_only = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        let output = minify_with_comments_and_options(source, module, compress_only);
+        assert_eq!(
+            output,
+            "export var K=[/* #__PURE__ */ k1(),/* #__PURE__ */ new K2];"
+        );
+
+        let mangle_only = MinifierOptions {
+            compress: None,
+            ..MinifierOptions::default()
+        };
+        let output = minify_with_comments_and_options(source, module, mangle_only);
+        assert_eq!(
+            output,
+            "export var K=[/* #__PURE__ */ k1(),/* #__PURE__ */ new K2];"
+        );
     }
 
     #[test]

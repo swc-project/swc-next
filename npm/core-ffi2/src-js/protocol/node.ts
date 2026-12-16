@@ -1929,6 +1929,8 @@ export class NodeView<T extends Node = Node> {
     switch (kind) {
       case 69:
         return (((ast._flagsAt(this.#id) >> 1) & 1) !== 0) as NodeField<"pure">;
+      case 72:
+        return ((ast._flagsAt(this.#id) & 1) !== 0) as NodeField<"pure">;
       default: return ast.value(this.#id, Field.pure, kind) as NodeField<"pure">;
     }
   }

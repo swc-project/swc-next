@@ -4,8 +4,8 @@ use swc_next_allocator::{
 };
 use swc_next_ecma_ast::{
     Ast, AstUtf8, BinaryOperator, CallExpression, DUMMY_SP, ExprData, IdentifierReference, Lang,
-    ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Stmt, StmtData,
-    StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
+    NewExpression, ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Stmt,
+    StmtData, StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
 };
 use swc_next_ecma_codegen::{NumberFormat, Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
@@ -36,6 +36,15 @@ fn pure_calls(source: &str, options: &GeneratorOptions) -> String {
                 call.set_pure(self.0, true);
             }
             call.visit_mut_children_with(self)
+        }
+
+        fn visit_mut_new_expression(&mut self, new: NewExpression) -> Option<NewExpression> {
+            if let ExprData::IdentifierReference(callee) = self.0.expr_data(new.callee(self.0))
+                && self.0.get_utf8(callee.name(self.0)) == "pure"
+            {
+                new.set_pure(self.0, true);
+            }
+            new.visit_mut_children_with(self)
         }
     }
 
@@ -95,6 +104,15 @@ fn test_pure_calls() {
 
     let output = pure_calls("const f = () => ({})();", &pretty);
     assert_eq!(output, "const f = () => /* #__PURE__ */ ({})();\n");
+
+    let output = pure_calls("const value = new pure();", &minify);
+    assert_eq!(output, "const value=/* #__PURE__ */ new pure;");
+
+    let output = pure_calls("new pure().m();", &minify);
+    assert_eq!(output, "(/* #__PURE__ */ new pure()).m();");
+
+    let output = pure_calls("f(new pure(1));", &pretty);
+    assert_eq!(output, "f(/* #__PURE__ */ new pure(1));\n");
 
     let no_comments = GeneratorOptions {
         comments: false,
