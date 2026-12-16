@@ -1,0 +1,1 @@
+let t=["h"];export const aliased=JSON.stringify({h:1,i:2},t);let e=["_old"];e[0]="_name";export const updated=JSON.stringify({_name:3,_old:4},e);let n=[];n.push("_email");export const pushed=JSON.stringify({_email:5,j:6},n);

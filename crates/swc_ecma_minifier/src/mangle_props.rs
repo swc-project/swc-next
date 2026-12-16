@@ -385,6 +385,16 @@ impl PropertyRenames {
         // The reads of constant arrays that calls such as
         // `JSON.stringify(a, keys)` read the names of.
         let mut name_reads = IdSet::default();
+        // The values that code stores in constant arrays, as `"b"` in
+        // `keys[0] = "b"` and `keys.push("b")`, with the reads of the arrays.
+        let mut stored = Vec::new();
+        let mut store = |array: Expr, value: Expr| {
+            if let ExprData::IdentifierReference(array) = ast.expr_data(array)
+                && constants.reads.contains_key(&array.node_id())
+            {
+                stored.push((array.node_id(), value));
+            }
+        };
         // Whether the root of each property chain is external: 0 unknown, 1
         // no, 2 yes.
         let mut roots = vec![0u8; ast.node_count()];
@@ -452,6 +462,20 @@ impl PropertyRenames {
                         && kept_object(import)
                     {
                         occurrences.keep_parameter(ast, options, parameter);
+                    }
+                    if let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast))
+                        && matches!(
+                            static_name(ast, member.property(ast)),
+                            Some("push" | "unshift" | "splice" | "fill")
+                        )
+                    {
+                        for id in call.arguments(ast).iter() {
+                            if let ArgumentData::Expr(value) =
+                                ast.argument_data(ast.get_node_in_sub_range(id))
+                            {
+                                store(member.object(ast), value);
+                            }
+                        }
                     }
                     if let Some(prop_call) =
                         property_name_arguments(ast, call, undeclared, functions)
@@ -554,6 +578,7 @@ impl PropertyRenames {
                                 ast.simple_assignment_target_data(target)
                             {
                                 defines_method |= is_method_key(ast, member.property(ast));
+                                store(member.object(ast), assignment.right(ast));
                             }
                         }
                     }
@@ -589,7 +614,7 @@ impl PropertyRenames {
             let kept = options.keep_quoted || external || defines_method;
             occurrences.strings(ast, name, kept, index);
         }
-        constants.add_names(ast, &name_reads, &mut occurrences);
+        constants.add_names(ast, &name_reads, &stored, &mut occurrences);
         occurrences
     }
 
@@ -1261,7 +1286,9 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 /// in `JSON.stringify(a, [...(c ? ["b"] : [])])`. The second argument of `f` holds the
 /// reads of such constants that lead to the name, outermost first, as the
 /// reads of `keys` and `base` for `"b"` in `const base = ["b"]` and
-/// `const keys = [...base]`.
+/// `const keys = [...base]`. An empty array is given itself, so the reads
+/// that lead to it are seen too, as for `const keys = []` that
+/// `keys.push("b")` fills.
 fn for_each_name(
     ast: &Ast<'_>,
     argument: Expr,
@@ -1281,6 +1308,9 @@ fn for_each_name(
     ) {
         match ast.expr_data(argument) {
             ExprData::ArrayExpression(array) => {
+                if array.elements(ast).is_empty() {
+                    f(argument, reads);
+                }
                 for id in array.elements(ast).iter() {
                     let Some(element) = ast.get_node_in_sub_range(id) else {
                         continue;
@@ -1392,11 +1422,14 @@ impl ConstantArrays {
     /// from the call, so it is renamed before. Other code, as
     /// `keys.includes("b")`, reads the elements as strings, so their names
     /// are kept then, and so are the names of the arrays that such an array
-    /// spreads. An array that no call reads names from holds only strings.
+    /// spreads and the names that such code stores in them, as `"b"` in
+    /// `keys.push("b")`, which `stored` holds with the reads of the arrays.
+    /// An array that no call reads names from holds only strings.
     fn add_names<'a>(
         &self,
         ast: &Ast<'a>,
         name_reads: &IdSet<NodeId>,
+        stored: &[(NodeId, Expr)],
         occurrences: &mut Occurrences<'a>,
     ) {
         let read_names = |reads: &[NodeId]| {
@@ -1446,6 +1479,11 @@ impl ConstantArrays {
                 }
             });
         }
+        for &(read, value) in stored {
+            if kept[indices[&self.reads[&read].node_id()]] {
+                occurrences.strings(ast, value, true, 0);
+            }
+        }
         let empty = FxHashMap::default();
         for (index, (array, reads, external)) in self.arrays.iter().enumerate() {
             let renamed = !external && read_names(reads) == reads.len();
@@ -1464,20 +1502,41 @@ impl ConstantArrays {
 }
 
 /// The variables that only an array literal is assigned to, as `keys` in
-/// `const keys = ["a"]`.
+/// `const keys = ["a"]`, also through another such variable, as `alias` in
+/// `const alias = keys`, whose reads read the same array.
 fn constant_arrays(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
 ) -> ConstantArrays {
+    // The reads of a variable, and whether external or dynamic code can also
+    // observe it.
+    let reads_of = |symbol: SymbolId| {
+        let flags = semantic.symbol(symbol).flags;
+        let external = flags.contains(SymbolFlags::EXPORTED)
+            || semantic.scope(semantic.scope_of_symbol(symbol)).kind == ScopeKind::Global
+            || dynamic.contains(semantic, symbol);
+        let reads: Vec<_> = semantic
+            .uses(symbol)
+            .iter()
+            .map(|&id| semantic.reference(id).node)
+            .collect();
+        (reads, external)
+    };
     let mut constants = ConstantArrays::default();
+    // Variables that only the value of another variable is assigned to, as
+    // `alias` in `const alias = keys`, with the read of that variable.
+    let mut copies = Vec::new();
     for index in 0..ast.node_count() {
         let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
         else {
             continue;
         };
         if let Some(init) = declarator.init(ast)
-            && matches!(ast.expr_data(init), ExprData::ArrayExpression(_))
+            && matches!(
+                ast.expr_data(init),
+                ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_)
+            )
             && let BindingPatternData::BindingIdentifier(binding) =
                 ast.binding_pattern_data(declarator.id(ast))
             && let Some(symbol) = semantic.symbol_of(binding.node_id())
@@ -1489,16 +1548,44 @@ fn constant_arrays(
                 .all(|&id| !semantic.reference(id).flags.is_write())
                 && !uses.is_empty()
             {
-                let flags = semantic.symbol(symbol).flags;
-                let external = flags.contains(SymbolFlags::EXPORTED)
-                    || semantic.scope(semantic.scope_of_symbol(symbol)).kind == ScopeKind::Global
-                    || dynamic.contains(semantic, symbol);
-                let reads: Vec<_> = uses.iter().map(|&id| semantic.reference(id).node).collect();
+                if let ExprData::IdentifierReference(source) = ast.expr_data(init) {
+                    copies.push((source.node_id(), symbol));
+                    continue;
+                }
+                let (reads, external) = reads_of(symbol);
                 for &read in &reads {
                     constants.reads.insert(read, init);
                 }
                 constants.arrays.push((init, reads, external));
             }
+        }
+    }
+    // A copy of a copy reads the array too, so the copies are checked again
+    // until no new one is found. The read that a copy copies does not read
+    // the elements, so it is replaced with the reads of the copy.
+    loop {
+        let count = copies.len();
+        copies.retain(|&(source, symbol)| {
+            let Some(array) = constants.reads.remove(&source) else {
+                return true;
+            };
+            let (mut reads, external) = reads_of(symbol);
+            for &read in &reads {
+                constants.reads.insert(read, array);
+            }
+            if let Some((_, array_reads, array_external)) = constants
+                .arrays
+                .iter_mut()
+                .find(|(constant, _, _)| *constant == array)
+            {
+                array_reads.retain(|&read| read != source);
+                array_reads.append(&mut reads);
+                *array_external |= external;
+            }
+            false
+        });
+        if copies.len() == count {
+            break;
         }
     }
     constants
