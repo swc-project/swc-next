@@ -216,20 +216,32 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
     })
 }
 
-/// The extension fields that [`normalize_extensions`] rewrites.
-const EXTENSION_FIELDS: [&str; 4] = [
+/// The extension fields that [`normalize_extensions`] removes.
+const REMOVED_FIELDS: [&str; 5] = [
+    "debugId",
+    "debug_id",
     "x_facebook_offsets",
     "x_facebook_sources",
     "x_metro_module_paths",
+];
+
+/// The extension fields that [`normalize_extensions`] rewrites.
+const EXTENSION_FIELDS: [&str; 6] = [
+    REMOVED_FIELDS[0],
+    REMOVED_FIELDS[1],
+    REMOVED_FIELDS[2],
+    REMOVED_FIELDS[3],
+    REMOVED_FIELDS[4],
     "x_google_ignoreList",
 ];
 
 /// Rewrite the extension fields of `map` and of the maps of its sections:
 ///
-/// - Remove the Metro fields `x_facebook_offsets`, `x_facebook_sources`, and
-///   `x_metro_module_paths`. Composition does not use them, and `sourcemap`
-///   rejects valid forms of them such as `null` entries. ECMA-426 lets
-///   consumers ignore extension fields.
+/// - Remove the debug ID fields `debugId` and `debug_id`, and the Metro fields
+///   `x_facebook_offsets`, `x_facebook_sources`, and `x_metro_module_paths`.
+///   Composition does not use them, and `sourcemap` rejects forms of them that
+///   other consumers accept, such as a debug ID that is not a UUID or `null`
+///   entries. ECMA-426 lets consumers ignore extension fields.
 /// - Use the deprecated `x_google_ignoreList` as `ignoreList` when the map has
 ///   no `ignoreList` or a `null` one, as ECMA-426 and browsers do. MagicString
 ///   still emits only `x_google_ignoreList`, and `sourcemap` does not decode
@@ -238,8 +250,8 @@ fn normalize_extensions(map: &mut serde_json::Value) {
     let Some(map) = map.as_object_mut() else {
         return;
     };
-    for field in &EXTENSION_FIELDS[..3] {
-        map.remove(*field);
+    for field in REMOVED_FIELDS {
+        map.remove(field);
     }
     if let Some(ignore_list) = map.remove("x_google_ignoreList")
         && map.get("ignoreList").is_none_or(serde_json::Value::is_null)
@@ -979,6 +991,10 @@ mod tests {
 
         let metro = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}}],"x_facebook_offsets":[0,null,1],"x_metro_module_paths":["a.ts",null,"b.ts"]}"#;
         assert_eq!(minify("foo();", metro).map.unwrap().sources, ["a.ts"]);
+
+        // A debug ID that is not a UUID does not block composition.
+        let debug_id = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA","debugId":"git-abc1234"}"#;
+        assert_eq!(minify("foo();", debug_id).map.unwrap().sources, ["a.ts"]);
 
         // The input map names the renamed `a` as `answer`.
         let named = r#"{"version":3,"sources":["a.ts"],"names":["answer"],"mappings":"AAAAA"}"#;
