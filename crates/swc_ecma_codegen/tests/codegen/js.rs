@@ -254,8 +254,8 @@ fn test_generate_expression() {
     let output = generate_right_side("x = /*#__PURE__*/ (0, f)(a);", &minified);
     assert_eq!(output.code, "/* #__PURE__ */ (0,f)(a)");
 
-    let output = generate_right_side("x = /*!a*/ // b\nf();", &minified);
-    assert_eq!(output.code, "/*!a*/ // b\nf()");
+    let output = generate_right_side("x = /*!a*/ //! b\nf();", &minified);
+    assert_eq!(output.code, "/*!a*/f()");
     assert_eq!(output.legal_comments, 1);
 
     let output = generate_right_side("x = a /*!b*/ .c;", &minified);

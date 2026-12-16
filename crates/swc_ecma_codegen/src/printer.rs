@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{borrow::Cow, path::PathBuf};
 
 use arrayvec::ArrayVec;
 use memchr::{memchr, memchr3};
@@ -280,17 +280,17 @@ pub fn generate_expression<'a, 'id>(
     let span = expr.span(ast);
     let comments = expression_comments(ast.comments(), span);
     let output_len = span.end.saturating_sub(span.start) as usize;
-    let mut printer = Printer::init(ast, comments, output_len, options);
+    let mut printer = Printer::init(ast, &comments, output_len, options);
     printer.print_expr(expr, Precedence::Lowest);
     // Print the comments that no node printer consumed, as an expression
     // statement does.
     printer.print_comments_before(span.end, false, true);
-    printer.finish(comments)
+    printer.finish(&comments)
 }
 
 /// Returns the comments inside `span` and the leading comments before it that
 /// are attached to a token inside it.
-fn expression_comments(comments: &[Comment], span: Span) -> &[Comment] {
+fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
     let end = comments.partition_point(|comment| comment.span.end <= span.end);
     let inner_start = comments[..end].partition_point(|comment| comment.span.end <= span.start);
     // A leading comment can precede a trailing comment of the previous token
@@ -311,7 +311,20 @@ fn expression_comments(comments: &[Comment], span: Span) -> &[Comment] {
             _ => break,
         }
     }
-    &comments[start..end]
+    let leading = &comments[start..inner_start];
+    if leading
+        .iter()
+        .all(|comment| comment.position == CommentPosition::Leading)
+    {
+        return Cow::Borrowed(&comments[start..end]);
+    }
+    // Leave out the trailing comments of the previous token.
+    leading
+        .iter()
+        .filter(|comment| comment.position == CommentPosition::Leading)
+        .chain(&comments[inner_start..end])
+        .copied()
+        .collect()
 }
 
 impl<'ast, 'a> Printer<'ast, 'a> {
