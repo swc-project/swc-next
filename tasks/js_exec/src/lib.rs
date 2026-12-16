@@ -1,21 +1,26 @@
 //! Node.js (V8) execution engine for differential testing of JavaScript output.
 //!
 //! [`eval_js`] runs a script or module in a fresh `vm.Context` hosted by a
-//! thread-local persistent Node.js worker with time and memory limits. The
+//! bounded pool of persistent Node.js workers with time and memory limits. The
 //! context defines a `console` whose methods record each call as one
 //! deterministic line, so callers can compare the output of two programs.
 
 use std::{
-    cell::RefCell,
     io::{BufRead, BufReader, Write},
     path::Path,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver, RecvTimeoutError},
+    sync::{
+        Condvar, Mutex, OnceLock,
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
     thread,
     time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
+
+/// Maximum number of concurrent Node.js workers in the shared pool.
+const MAX_WORKERS: usize = 8;
 
 /// Recycle each worker process periodically to bound V8 heap/context memory
 /// across long conformance and fuzzing runs.
@@ -463,7 +468,7 @@ impl NodeWorker {
             .arg("--experimental-vm-modules")
             .arg("--expose-gc")
             .arg("--no-warnings")
-            .arg("--max-old-space-size=256")
+            .arg("--max-old-space-size=512")
             .arg("-e")
             .arg(WORKER_JS)
             .env("SWC_NEXT_BOOTSTRAP", BOOTSTRAP_JS)
@@ -540,8 +545,71 @@ impl Drop for NodeWorker {
     }
 }
 
-thread_local! {
-    static WORKER: RefCell<Option<NodeWorker>> = const { RefCell::new(None) };
+struct WorkerPoolState {
+    idle: Vec<NodeWorker>,
+    in_use: usize,
+}
+
+struct WorkerPool {
+    state: Mutex<WorkerPoolState>,
+    available: Condvar,
+    limit: usize,
+}
+
+impl WorkerPool {
+    fn new() -> Self {
+        let cores = thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(2);
+        let limit = cores.clamp(1, MAX_WORKERS);
+        Self {
+            state: Mutex::new(WorkerPoolState {
+                idle: Vec::with_capacity(limit),
+                in_use: 0,
+            }),
+            available: Condvar::new(),
+            limit,
+        }
+    }
+
+    fn acquire(&self) -> Result<NodeWorker, std::io::Error> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(worker) = state.idle.pop() {
+                state.in_use += 1;
+                return Ok(worker);
+            }
+            if state.in_use < self.limit {
+                state.in_use += 1;
+                drop(state);
+                match NodeWorker::spawn() {
+                    Ok(worker) => return Ok(worker),
+                    Err(err) => {
+                        self.release(None);
+                        return Err(err);
+                    }
+                }
+            }
+            state = self
+                .available
+                .wait(state)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    fn release(&self, worker: Option<NodeWorker>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.in_use -= 1;
+        if let Some(worker) = worker {
+            state.idle.push(worker);
+        }
+        self.available.notify_one();
+    }
+}
+
+fn worker_pool() -> &'static WorkerPool {
+    static POOL: OnceLock<WorkerPool> = OnceLock::new();
+    POOL.get_or_init(WorkerPool::new)
 }
 
 /// Runs `source` after the console bootstrap and the optional `prelude`.
@@ -564,37 +632,28 @@ pub fn eval_js(
         timeout_ms: timeout.as_millis().clamp(1, u64::MAX as u128) as u64,
     };
 
-    WORKER.with(|cell| {
-        let mut borrow = cell.borrow_mut();
-        if borrow.is_none() {
-            match NodeWorker::spawn() {
-                Ok(worker) => *borrow = Some(worker),
-                Err(err) => {
-                    return ExecOutcome::PreludeError(format!(
-                        "failed to spawn Node.js worker: {err}"
-                    ));
-                }
-            }
+    let pool = worker_pool();
+    let mut worker = match pool.acquire() {
+        Ok(worker) => worker,
+        Err(err) => {
+            return ExecOutcome::PreludeError(format!("failed to spawn Node.js worker: {err}"));
         }
+    };
 
-        let worker = borrow.as_mut().unwrap();
-        let result = worker.eval(&request, timeout);
-        let should_recycle = match &result {
-            Err(()) => true,
-            Ok(ExecOutcome::Timeout | ExecOutcome::PreludeError(_)) => true,
-            Ok(_) => worker.evals >= MAX_EVALS_PER_WORKER,
-        };
-        if should_recycle {
-            *borrow = None;
-        }
+    let result = worker.eval(&request, timeout);
+    let should_recycle = match &result {
+        Err(()) => true,
+        Ok(ExecOutcome::Timeout | ExecOutcome::PreludeError(_)) => true,
+        Ok(_) => worker.evals >= MAX_EVALS_PER_WORKER,
+    };
+    pool.release((!should_recycle).then_some(worker));
 
-        match result {
-            Ok(outcome) => outcome,
-            Err(()) => ExecOutcome::Exception {
-                error_type: None,
-                message: "out of memory: Node.js worker exited unexpectedly".into(),
-                stdout: String::new(),
-            },
-        }
-    })
+    match result {
+        Ok(outcome) => outcome,
+        Err(()) => ExecOutcome::Exception {
+            error_type: None,
+            message: "out of memory: Node.js worker exited unexpectedly".into(),
+            stdout: String::new(),
+        },
+    }
 }
