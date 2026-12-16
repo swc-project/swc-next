@@ -75,6 +75,18 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
     // keeps sources of different sections apart.
     let mut sections = Vec::new();
     collect_sections(&decoded, (0, 0), &mut sections);
+    // `sourcemap` decodes a negative position as a large `u32`.
+    let is_negative = |position: u32| i32::try_from(position).is_err();
+    let has_negative_position = sections.iter().any(|(_, map)| {
+        map.tokens().any(|token| {
+            is_negative(token.get_dst_col())
+                || token.has_source()
+                    && (is_negative(token.get_src_line()) || is_negative(token.get_src_col()))
+        })
+    });
+    if has_negative_position {
+        return Err("negative position in `mappings`".into());
+    }
 
     let mut sources = Vec::new();
     let mut sources_content = Vec::new();
@@ -113,10 +125,6 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
             mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
-        // `sourcemap` decodes a negative original position as a large `u32`.
-        if i32::try_from(token.get_src_line()).is_err() || i32::try_from(original_column).is_err() {
-            return Err("negative original position in `mappings`".into());
-        }
         let input_source = token.get_src_id();
         let source = *source_ids[section][input_source as usize].get_or_insert_with(|| {
             sources.push(token.get_source().unwrap_or_default().to_owned());
@@ -627,6 +635,8 @@ mod tests {
             r#"{"version":3,"names":[],"mappings":""}"#,
             r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{}}]}"#,
             r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAD"}"#,
+            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"DAAA"}"#,
+            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA;AAAD"}"#,
         ] {
             let invalid = minify(&compiled.code, invalid_map);
             assert_eq!(invalid.diagnostics.len(), 1);
