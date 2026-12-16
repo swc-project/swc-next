@@ -41,49 +41,53 @@ const ENUM_12 = ["init", "get", "set"]; // PropertyKind
 const ENUM_13 = ["source", "defer"]; // ImportPhase
 const HOT_KIND_MAP = new Uint8Array([0,0,2,3,4,0,5,6,0,7,8,1,0,1,1,1,0,0,0,0,9,10,11,12,13,14,15,16,17,18,0,0,0,0,0,0,0,0,0,0,19,20,0,0,0,0,0,0,0,21,22,0,23,24,25,0,0,0,0,0,0,26,27,28,29,30,31,0,32,33,34,0,35,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,36,37,38,0,0,0,39,0,0,40,0,41,0,42,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]);
 
-function decodePool(poolBytes) {
-  const length = poolBytes.length;
+function decodePool(buf, start, end) {
+  const length = end - start;
+  if (length === 1) {
+    const byte = buf[start];
+    if (byte < 0x80) return ASCII_CHARS[byte];
+  }
   if (length <= 64) {
     const chars = shortStringChars[length];
     let i = 0;
     for (; i < length; i++) {
-      const byte = poolBytes[i];
+      const byte = buf[start + i];
       if (byte >= 0x80) break;
       chars[i] = byte;
     }
     if (i === length) return fromCharCode.apply(null, chars);
   }
   let hasSurrogate = false;
-  for (const byte of poolBytes) {
-    if (byte === 0xed) {
+  for (let i = start; i < end; i++) {
+    if (buf[i] === 0xed) {
       hasSurrogate = true;
       break;
     }
   }
-  if (!hasSurrogate) return utf8Slice.call(poolBytes, 0, length);
+  if (!hasSurrogate) return utf8Slice.call(buf, start, end);
 
   let result = "";
-  for (let i = 0; i < poolBytes.length;) {
-    const first = poolBytes[i];
+  for (let i = start; i < end;) {
+    const first = buf[i];
     if (first < 0x80) {
       result += String.fromCharCode(first);
       i++;
     } else if (first < 0xe0) {
-      result += String.fromCharCode(((first & 0x1f) << 6) | (poolBytes[i + 1] & 0x3f));
+      result += String.fromCharCode(((first & 0x1f) << 6) | (buf[i + 1] & 0x3f));
       i += 2;
     } else if (first < 0xf0) {
       result += String.fromCharCode(
         ((first & 0x0f) << 12) |
-        ((poolBytes[i + 1] & 0x3f) << 6) |
-        (poolBytes[i + 2] & 0x3f),
+        ((buf[i + 1] & 0x3f) << 6) |
+        (buf[i + 2] & 0x3f),
       );
       i += 3;
     } else {
       result += String.fromCodePoint(
         ((first & 0x07) << 18) |
-        ((poolBytes[i + 1] & 0x3f) << 12) |
-        ((poolBytes[i + 2] & 0x3f) << 6) |
-        (poolBytes[i + 3] & 0x3f),
+        ((buf[i + 1] & 0x3f) << 12) |
+        ((buf[i + 2] & 0x3f) << 6) |
+        (buf[i + 3] & 0x3f),
       );
       i += 4;
     }
@@ -121,6 +125,7 @@ let bytes = EMPTY_U8;
 let _i32 = EMPTY_I32;
 let source = "";
 let sourceBytes;
+let sourceIsAscii = false;
 let parameterSpans;
 let pureCalls;
 let sourceLength = 0;
@@ -134,11 +139,8 @@ let sourceType = "module";
 const str = (start, end) => start === end
   ? ""
   : start < sourceLength
-    ? decodePool(sourceBytes.subarray(start, end))
-    : decodePool(bytes.subarray(
-        strings + start - sourceLength,
-        strings + end - sourceLength,
-      ));
+    ? (sourceIsAscii ? sliceSource(start, end) : decodePool(sourceBytes, start, end))
+    : decodePool(bytes, strings + start - sourceLength, strings + end - sourceLength);
 const sliceSource = (start, end) => {
   if (end - start === 1) {
     const code = source.charCodeAt(start);
@@ -1251,6 +1253,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
     _i32 = i32;
     source = src;
     sourceBytes = srcBytes;
+    sourceIsAscii = srcBytes !== undefined && srcBytes.byteLength === src.length;
     parameterSpans = paramSpans;
     pureCalls = pureCallSet;
     sourceLength = srcLen;
@@ -1279,6 +1282,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
       _i32 = EMPTY_I32;
       source = "";
       sourceBytes = undefined;
+      sourceIsAscii = false;
       parameterSpans = undefined;
       pureCalls = undefined;
     }

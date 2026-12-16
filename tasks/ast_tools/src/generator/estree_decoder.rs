@@ -1358,49 +1358,53 @@ for (let length = 0; length <= 64; length++) {
 __ENUMS__"#;
 
 const DECODE_HELPERS: &str = r#"
-function decodePool(poolBytes) {
-  const length = poolBytes.length;
+function decodePool(buf, start, end) {
+  const length = end - start;
+  if (length === 1) {
+    const byte = buf[start];
+    if (byte < 0x80) return ASCII_CHARS[byte];
+  }
   if (length <= 64) {
     const chars = shortStringChars[length];
     let i = 0;
     for (; i < length; i++) {
-      const byte = poolBytes[i];
+      const byte = buf[start + i];
       if (byte >= 0x80) break;
       chars[i] = byte;
     }
     if (i === length) return fromCharCode.apply(null, chars);
   }
   let hasSurrogate = false;
-  for (const byte of poolBytes) {
-    if (byte === 0xed) {
+  for (let i = start; i < end; i++) {
+    if (buf[i] === 0xed) {
       hasSurrogate = true;
       break;
     }
   }
-  if (!hasSurrogate) return utf8Slice.call(poolBytes, 0, length);
+  if (!hasSurrogate) return utf8Slice.call(buf, start, end);
 
   let result = "";
-  for (let i = 0; i < poolBytes.length;) {
-    const first = poolBytes[i];
+  for (let i = start; i < end;) {
+    const first = buf[i];
     if (first < 0x80) {
       result += String.fromCharCode(first);
       i++;
     } else if (first < 0xe0) {
-      result += String.fromCharCode(((first & 0x1f) << 6) | (poolBytes[i + 1] & 0x3f));
+      result += String.fromCharCode(((first & 0x1f) << 6) | (buf[i + 1] & 0x3f));
       i += 2;
     } else if (first < 0xf0) {
       result += String.fromCharCode(
         ((first & 0x0f) << 12) |
-        ((poolBytes[i + 1] & 0x3f) << 6) |
-        (poolBytes[i + 2] & 0x3f),
+        ((buf[i + 1] & 0x3f) << 6) |
+        (buf[i + 2] & 0x3f),
       );
       i += 3;
     } else {
       result += String.fromCodePoint(
         ((first & 0x07) << 18) |
-        ((poolBytes[i + 1] & 0x3f) << 12) |
-        ((poolBytes[i + 2] & 0x3f) << 6) |
-        (poolBytes[i + 3] & 0x3f),
+        ((buf[i + 1] & 0x3f) << 12) |
+        ((buf[i + 2] & 0x3f) << 6) |
+        (buf[i + 3] & 0x3f),
       );
       i += 4;
     }
@@ -1440,6 +1444,7 @@ let bytes = EMPTY_U8;
 let _i32 = EMPTY_I32;
 let source = "";
 let sourceBytes;
+let sourceIsAscii = false;
 let parameterSpans;
 let pureCalls;
 let sourceLength = 0;
@@ -1453,11 +1458,8 @@ let sourceType = "module";
 const str = (start, end) => start === end
   ? ""
   : start < sourceLength
-    ? decodePool(sourceBytes.subarray(start, end))
-    : decodePool(bytes.subarray(
-        strings + start - sourceLength,
-        strings + end - sourceLength,
-      ));
+    ? (sourceIsAscii ? sliceSource(start, end) : decodePool(sourceBytes, start, end))
+    : decodePool(bytes, strings + start - sourceLength, strings + end - sourceLength);
 const sliceSource = (start, end) => {
   if (end - start === 1) {
     const code = source.charCodeAt(start);
@@ -1674,6 +1676,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
     _i32 = i32;
     source = src;
     sourceBytes = srcBytes;
+    sourceIsAscii = srcBytes !== undefined && srcBytes.byteLength === src.length;
     parameterSpans = paramSpans;
     pureCalls = pureCallSet;
     sourceLength = srcLen;
@@ -1702,6 +1705,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       _i32 = EMPTY_I32;
       source = "";
       sourceBytes = undefined;
+      sourceIsAscii = false;
       parameterSpans = undefined;
       pureCalls = undefined;
     }
