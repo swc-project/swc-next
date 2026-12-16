@@ -19,6 +19,16 @@ export interface RawSourceMap {
   ignoreList?: number[];
 }
 
+/** Index source map, whose sections contain source maps. */
+export interface RawIndexSourceMap {
+  version: number;
+  file?: string;
+  sections: Array<{
+    offset: { line: number; column: number };
+    map: RawSourceMap | RawIndexSourceMap;
+  }>;
+}
+
 export class SwcNextLoaderError extends Error {
   readonly diagnostics: Diagnostic[];
   constructor(message: string, diagnostics?: Diagnostic[]);
@@ -40,7 +50,7 @@ export interface LoaderContext<Options = SwcNextLoaderOptions> {
 export interface LoaderResult {
   code: string;
   map?: RawSourceMap;
-  inputSourceMap?: string | RawSourceMap | null;
+  inputSourceMap?: string | RawSourceMap | RawIndexSourceMap | null;
 }
 
 export interface LoaderCustomizer<Options = SwcNextLoaderOptions> {
@@ -57,7 +67,7 @@ export interface LoaderCustomizer<Options = SwcNextLoaderOptions> {
 export type SwcNextLoader<Options = SwcNextLoaderOptions> = (
   this: LoaderContext<Options>,
   source: string | Buffer,
-  inputSourceMap?: string | RawSourceMap | null,
+  inputSourceMap?: string | RawSourceMap | RawIndexSourceMap | null,
 ) => void;
 
 export declare function createLoader<Options = SwcNextLoaderOptions>(
