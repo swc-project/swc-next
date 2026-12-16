@@ -7,3 +7,4 @@ function f(x) { if (x === 1) { for (;;) h(); return 1; } if (x === 2) return 2; 
 function m(x) { if (x === 0) return 2; if (x === 1) { for (;;) h(); return 1; } return 2; }
 function n(x, y) { if (!x) { if (y) return; throw 1; } return h(); }
 function p(list) { for (var i = 0; i < list.length; i++) { var it = list[i]; if (!it.ok) { if (it.skip) continue; h(it); return it; } return null; } }
+function q(a, b) { if (a() || !b) { var self = this; self.x(); self.y(); return 1; } return 2; }

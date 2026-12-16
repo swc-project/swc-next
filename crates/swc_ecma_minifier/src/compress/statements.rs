@@ -1358,6 +1358,7 @@ fn exit_if_parts(ast: &Ast<'_>, previous: Stmt, exit: Stmt) -> Option<(Expr, Sub
             NodeKindData::ReturnStatement(_) | NodeKindData::ThrowStatement(_)
         )
         || declares_lexical(ast, block)
+        || declares_var(ast, body)
     {
         return None;
     }
@@ -1367,6 +1368,19 @@ fn exit_if_parts(ast: &Ast<'_>, previous: Stmt, exit: Stmt) -> Option<(Expr, Sub
         return None;
     }
     Some((test, body))
+}
+
+/// Whether `statements` include a `var` declaration. The reduce passes run
+/// before statements are rebuilt and leave a `var` in a nested block alone, so
+/// moving it out of the block would leave work for a second pass.
+fn declares_var(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
+    statements.iter().any(|id| {
+        matches!(
+            ast.kind_data(ast.get_node_in_sub_range(id).node_id()),
+            NodeKindData::VariableDeclaration(declaration)
+                if declaration.kind(ast) == VariableKind::Var
+        )
+    })
 }
 
 /// Whether a block's statements declare block-scoped names.
