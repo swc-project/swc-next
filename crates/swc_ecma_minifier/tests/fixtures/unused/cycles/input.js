@@ -31,3 +31,4 @@ export function arrow(e) { function f1(d) { return t0.m2(d) + t0.m2(d) } const f
 export function debug(e) { const DEBUG = false; if (DEBUG) e(run); function run() { return table.run() + table.retry() } const table = { run, retry: run }; return 0 }
 export function early(e) { [f]; const f = () => g(); function g() { return f() + f() } return e }
 export function cases(e) { switch (e.x) { case 1: const f = () => g(); function g() { return f() + f() } break; case 2: const t = { f } } return 1 }
+export function inner(e) { function a() { function i() { return b() } return i() + i() } function b() { return a() + a() } return e }
