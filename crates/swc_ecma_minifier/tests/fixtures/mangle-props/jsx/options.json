@@ -1,0 +1,8 @@
+{
+  "lang": "jsx",
+  "minify": {
+    "mangle": {
+      "props": true
+    }
+  }
+}

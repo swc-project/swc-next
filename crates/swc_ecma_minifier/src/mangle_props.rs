@@ -1,8 +1,8 @@
 //! Opt-in property name mangling (`MangleOptions::props`).
 //!
 //! Renames statically referenced property keys while keeping builtins,
-//! `with`-object lookups, reserved names, and (unless `undeclared` is set)
-//! properties of undeclared globals and imports. Computed keys like `a[k]` are
+//! `with`-object lookups, reserved names, JSX attribute and member names, and
+//! (unless `undeclared` is set) properties of undeclared globals and imports. Computed keys like `a[k]` are
 //! not renamed.
 //!
 //! ```js
@@ -23,10 +23,10 @@ use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
     AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
     CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeftData, FormalParameter,
-    FormalParameterItemData, FormalParameterPatternData, Function, MemberExpression, NodeId,
-    NodeKindData, ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
-    SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, Super, SymbolId,
-    ThisExpression, Visit, VisitWith,
+    FormalParameterItemData, FormalParameterPatternData, Function, JsxAttributeNameData,
+    MemberExpression, NodeId, NodeKindData, ObjectPattern, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType,
+    Super, SymbolId, ThisExpression, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -601,6 +601,26 @@ impl PropertyRenames {
                 }
                 NodeKindData::RegExpLiteral(regex) => {
                     occurrences.keep_group_names(ast.get_utf8(regex.pattern(ast)));
+                }
+                // A JSX attribute names a prop of a component, which may be
+                // external, or an attribute of a host element, and the
+                // attribute is not renamed, so its name is kept, as
+                // `longProp` in `<Inner longProp={1} />`, which `Inner` reads
+                // as `props.longProp`.
+                NodeKindData::JsxAttribute(attribute) => {
+                    if let JsxAttributeNameData::JsxIdentifier(name) =
+                        ast.jsx_attribute_name_data(attribute.name(ast))
+                    {
+                        occurrences
+                            .kept
+                            .insert(Cow::Borrowed(ast.get_utf8(name.name(ast))));
+                    }
+                }
+                // A JSX tag reads a property, as `Widget` in `<o.Widget />`,
+                // which is not renamed.
+                NodeKindData::JsxMemberExpression(member) => {
+                    let name = ast.get_utf8(member.property(ast).name(ast));
+                    occurrences.kept.insert(Cow::Borrowed(name));
                 }
                 _ => {}
             }
