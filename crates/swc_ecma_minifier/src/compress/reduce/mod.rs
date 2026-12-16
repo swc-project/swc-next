@@ -47,7 +47,7 @@ pub(super) use self::{
     eval::keeps_left,
     inline::reads_follow,
     unused::keeps_heritage,
-    wrappers::WrapperBody,
+    wrappers::{WrapperArgument, WrapperBody},
 };
 use self::{
     declarations::{DECL_EMPTY, Write},

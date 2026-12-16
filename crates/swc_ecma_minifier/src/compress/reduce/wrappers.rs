@@ -54,6 +54,27 @@ pub(in crate::compress) enum WrapperBody {
     Constant(Constant),
 }
 
+/// How the replacement for a wrapper call uses an argument.
+pub(in crate::compress) enum WrapperArgument {
+    Returned,
+    Effects,
+    Dropped,
+}
+
+impl WrapperBody {
+    /// Reduction must account for the same reads that inlining removes.
+    pub(in crate::compress) fn argument(self, position: usize) -> WrapperArgument {
+        match self {
+            Self::Param { index, .. } if position == index => WrapperArgument::Returned,
+            Self::Param {
+                index,
+                keep_trailing: false,
+            } if position > index => WrapperArgument::Dropped,
+            _ => WrapperArgument::Effects,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct WrapperCandidate {
     pub(super) symbol: SymbolId,
@@ -455,69 +476,26 @@ impl Reduction {
                         found: Vec::new(),
                     };
                     let mut reads = Vec::new();
-                    match call_body {
-                        WrapperBody::Param {
-                            index,
-                            keep_trailing,
-                        } => {
-                            if context.options.side_effects {
-                                let pure = |node| self.pure_local_read(ast, context, node);
-                                for i in 0..index.min(arguments.len()) {
-                                    if let ArgumentData::Expr(arg) =
-                                        ast.argument_data(arguments.get_node(ast, i).unwrap())
-                                    {
-                                        dropped_parts(
-                                            ast,
-                                            arg,
-                                            context.options,
-                                            &mut finder,
-                                            &pure,
-                                            &mut reads,
-                                        );
-                                    }
-                                }
-                            }
-                            if index + 1 < arguments.len() {
-                                for i in (index + 1)..arguments.len() {
-                                    if let ArgumentData::Expr(arg) =
-                                        ast.argument_data(arguments.get_node(ast, i).unwrap())
-                                    {
-                                        if keep_trailing {
-                                            if context.options.side_effects {
-                                                let pure =
-                                                    |node| self.pure_local_read(ast, context, node);
-                                                dropped_parts(
-                                                    ast,
-                                                    arg,
-                                                    context.options,
-                                                    &mut finder,
-                                                    &pure,
-                                                    &mut reads,
-                                                );
-                                            }
-                                        } else {
-                                            arg.visit_with(&mut finder);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        WrapperBody::Constant(_) => {
-                            if context.options.side_effects {
-                                let pure = |node| self.pure_local_read(ast, context, node);
-                                for id in arguments.iter() {
-                                    if let ArgumentData::Expr(arg) =
-                                        ast.argument_data(ast.get_node_in_sub_range(id))
-                                    {
-                                        dropped_parts(
-                                            ast,
-                                            arg,
-                                            context.options,
-                                            &mut finder,
-                                            &pure,
-                                            &mut reads,
-                                        );
-                                    }
+                    let pure = |node| self.pure_local_read(ast, context, node);
+                    for (position, id) in arguments.iter().enumerate() {
+                        let ArgumentData::Expr(arg) =
+                            ast.argument_data(ast.get_node_in_sub_range(id))
+                        else {
+                            continue;
+                        };
+                        match call_body.argument(position) {
+                            WrapperArgument::Returned => {}
+                            WrapperArgument::Dropped => arg.visit_with(&mut finder),
+                            WrapperArgument::Effects => {
+                                if context.options.side_effects {
+                                    dropped_parts(
+                                        ast,
+                                        arg,
+                                        context.options,
+                                        &mut finder,
+                                        &pure,
+                                        &mut reads,
+                                    );
                                 }
                             }
                         }
