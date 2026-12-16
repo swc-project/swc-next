@@ -28,3 +28,17 @@ var mode = "initial";
 var scope = this;
 update();
 console.log(mode);
+var count = 1;
+let holder;
+holder = globalThis;
+holder.count = 2;
+console.log(count);
+var level = 1;
+const base = globalThis;
+const copy = base;
+copy.level++;
+console.log(level);
+var host = typeof window !== "undefined" ? window : this;
+function emit() { console.log("default"); }
+host.emit = () => console.log("override");
+emit();
