@@ -153,6 +153,20 @@ fn unwrap_parens(ast: &Ast<'_>, mut expr: Expr) -> Expr {
     expr
 }
 
+/// The value of `expr` without parentheses and the items of sequences
+/// before the last, as `f` in `(0, f)`.
+#[inline]
+fn sequence_tail(ast: &Ast<'_>, expr: Expr) -> Expr {
+    let mut expr = unwrap_parens(ast, expr);
+    while let ExprData::SequenceExpression(seq) = ast.expr_data(expr) {
+        let Some(last) = seq.expressions(ast).iter().next_back() else {
+            break;
+        };
+        expr = unwrap_parens(ast, ast.get_node_in_sub_range(last));
+    }
+    expr
+}
+
 impl Scan<'_, '_> {
     #[inline]
     fn flag(&self, bit: u32) -> bool {
@@ -189,6 +203,7 @@ impl Scan<'_, '_> {
 
     /// The reference that `reference` reads through an alias: the
     /// initializer of `const g = f` or the value of the only write `g = f`.
+    /// The value of a sequence is its last item, as in `const g = (a(), f)`.
     fn alias_value(&self, reference: NodeId) -> Option<NodeId> {
         let ast = self.ast;
         let semantic = self.semantic;
@@ -221,7 +236,7 @@ impl Scan<'_, '_> {
                 write.assignment.right(ast)
             }
         };
-        let value = unwrap_parens(ast, value);
+        let value = sequence_tail(ast, value);
         (ast.node_kind(value.node_id()) == NodeKind::IdentifierReference).then(|| value.node_id())
     }
 
@@ -705,13 +720,7 @@ impl Scan<'_, '_> {
                 }
             }
             NodeKind::SequenceExpression if self.flag(SCAN_CALLEES | SCAN_NOINLINE) => {
-                let mut tail = callee;
-                while let ExprData::SequenceExpression(seq) = ast.expr_data(tail) {
-                    let Some(last) = seq.expressions(ast).iter().next_back() else {
-                        break;
-                    };
-                    tail = unwrap_parens(ast, ast.get_node_in_sub_range(last));
-                }
+                let tail = sequence_tail(ast, callee);
                 let tail_id = tail.node_id();
                 if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
                     // An annotation of `(0, f)()` applies to `f`.

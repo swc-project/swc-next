@@ -5515,6 +5515,14 @@ mod tests {
             "function f(){let n=()=>h();return/*@__NOINLINE__*/(0,n)()}"
         );
 
+        let output = minify_with_comments(
+            "function f(){const g=()=>h();const a=(i(),g);return/*@__NOINLINE__*/a()}",
+        );
+        assert_eq!(
+            output,
+            "function f(){let n=()=>h();return/*@__NOINLINE__*/(i(),n)()}"
+        );
+
         let output = minify_with_comments("function f(){const g=()=>h();const a=g;return a()}");
         assert_eq!(output, "function f(){return h()}");
 
