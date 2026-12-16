@@ -25,20 +25,33 @@ pub(crate) fn compose_input_source_map(output: &mut JsOutput, input_source_map: 
             severity: Severity::Warning,
             message: Cow::Borrowed("Invalid input source map"),
             span: DUMMY_SP,
-            help: Some(Cow::Owned(error.to_string())),
+            help: Some(Cow::Owned(error)),
             labels: Vec::new(),
         }),
     }
 }
 
+/// Fields that a Source Map v3 object must have. `sourcemap` accepts objects
+/// without them and decodes them as empty maps.
+#[derive(serde::Deserialize)]
+struct RequiredFields {
+    version: u32,
+    mappings: Option<serde::de::IgnoredAny>,
+    sections: Option<serde::de::IgnoredAny>,
+}
+
 /// Return the composed map and the contents of its sources.
-fn compose(map: &SourceMap, input: &str) -> sourcemap::Result<(SourceMap, Vec<Option<String>>)> {
-    let decoded = sourcemap::decode_slice(input.as_bytes())?;
+fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String>>), String> {
+    let fields: RequiredFields = serde_json::from_str(input).map_err(|error| error.to_string())?;
+    if fields.version != 3 || (fields.mappings.is_none() && fields.sections.is_none()) {
+        return Err("expected a Source Map v3 object with `mappings` or `sections`".into());
+    }
+    let decoded = sourcemap::decode_slice(input.as_bytes()).map_err(|error| error.to_string())?;
     let flattened;
     let input: &sourcemap::SourceMap = match &decoded {
         DecodedMap::Regular(input) => input,
         DecodedMap::Index(index) => {
-            flattened = index.flatten()?;
+            flattened = index.flatten().map_err(|error| error.to_string())?;
             &flattened
         }
         DecodedMap::Hermes(input) => input,
@@ -410,10 +423,12 @@ mod tests {
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
 
-        let invalid = minify(&compiled.code, "{");
-        assert_eq!(invalid.diagnostics.len(), 1);
-        assert_eq!(invalid.diagnostics[0].severity, Severity::Warning);
-        assert_eq!(invalid.map.unwrap().sources, ["input.js"]);
-        assert_eq!(invalid.sources_content, None);
+        for invalid_map in ["{", "{}", r#"{"version":3,"sources":["a.ts"]}"#] {
+            let invalid = minify(&compiled.code, invalid_map);
+            assert_eq!(invalid.diagnostics.len(), 1);
+            assert_eq!(invalid.diagnostics[0].severity, Severity::Warning);
+            assert_eq!(invalid.map.unwrap().sources, ["input.js"]);
+            assert_eq!(invalid.sources_content, None);
+        }
     }
 }
