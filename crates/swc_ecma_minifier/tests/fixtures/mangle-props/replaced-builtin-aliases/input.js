@@ -18,3 +18,10 @@ define(Object, "hasOwn", {
   },
 });
 export const owned = Object.hasOwn({ _owned: true }, "_owned");
+const hasOwnBefore = Object.hasOwn;
+export const counted = [];
+Reflect.set(Object, "hasOwn", (object, key) => {
+  counted.push(key);
+  return hasOwnBefore(object, key);
+});
+export const ready = Object.hasOwn({ _ready: true }, "_ready");

@@ -1244,7 +1244,8 @@ fn arm_kinds(
 /// `Object.hasOwn` in `Object.defineProperty(Object, "hasOwn", descriptor)`,
 /// also through a variable that is initialized with `Object.defineProperty`
 /// or destructures it, as `define` in `const { defineProperty: define } = Object`,
-/// and in `Object.defineProperties(Object, { hasOwn: descriptor })`. A variable that
+/// and in `Object.defineProperties(Object, { hasOwn: descriptor })`, or set
+/// it by name, as in `Reflect.set(Object, "hasOwn", wrapper)`. A variable that
 /// is assigned such a function, as `has` in `has = Object.hasOwn`, is an
 /// uncertain alias too.
 fn function_aliases<'a>(
@@ -1328,9 +1329,10 @@ fn function_aliases<'a>(
     // the properties that the keys of an object name, as
     // `Object.defineProperties(Object, { hasOwn: { value: wrapper } })`.
     let mut assigns = Vec::new();
-    // The calls that may define a property of a global object by name, as
-    // `Object.defineProperty(Object, "hasOwn", { value: wrapper })`, also
-    // through a variable that holds the function, as `define` in
+    // The calls that may define or set a property of a global object by
+    // name, as `Object.defineProperty(Object, "hasOwn", { value: wrapper })`
+    // and `Reflect.set(Object, "hasOwn", wrapper)`, also through a variable
+    // that holds the function, as `define` in
     // `define(Object, "hasOwn", descriptor)`.
     let mut defines = Vec::new();
     // The variables that an object literal initializes, which such a call
@@ -1384,7 +1386,7 @@ fn function_aliases<'a>(
                 ExprData::MemberExpression(callee) => {
                     match static_name(ast, callee.property(ast)) {
                         Some("assign" | "defineProperties") => assigns.push((callee, call)),
-                        Some("defineProperty") => defines.push(call),
+                        Some("defineProperty" | "set") => defines.push(call),
                         _ => {}
                     }
                 }
@@ -1549,11 +1551,9 @@ fn function_aliases<'a>(
             }
             _ => continue,
         };
-        if helper == Some("defineProperty")
+        if let Some(helper @ ("defineProperty" | "set")) = helper
             && let Some((holders, _)) = global_names(ast, holder, undeclared, &aliases)
-            && holders
-                .iter()
-                .any(|holder| names_property(holder, "defineProperty"))
+            && holders.iter().any(|holder| names_property(holder, helper))
         {
             for &object in targets {
                 if names_property(object, function) {
