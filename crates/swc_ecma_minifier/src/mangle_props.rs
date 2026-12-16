@@ -321,6 +321,7 @@ impl PropertyRenames {
         let constants = constant_arrays(ast, semantic, dynamic);
         let mut occurrences = renames.scan(
             ast,
+            semantic,
             options,
             keep_names,
             &undeclared,
@@ -374,6 +375,7 @@ impl PropertyRenames {
     fn scan<'a>(
         &mut self,
         ast: &Ast<'a>,
+        semantic: &Semantic<'_>,
         options: &PropertyMangleOptions,
         (keep_fn_names, keep_class_names): (bool, bool),
         undeclared: &IdSet<NodeId>,
@@ -548,7 +550,8 @@ impl PropertyRenames {
                             if let Some(&read) = reads.last() {
                                 name_reads.insert(read);
                             }
-                            hidden |= replacer && hides_names(ast, name, reads, undeclared);
+                            hidden |= replacer
+                                && constants.hides_names(ast, semantic, name, reads, undeclared);
                         });
                     }
                 }
@@ -678,6 +681,7 @@ impl PropertyRenames {
         }
         constants.add_names(
             ast,
+            semantic,
             &name_reads,
             &stored,
             hidden,
@@ -2057,6 +2061,10 @@ struct ConstantArrays {
     /// Each array, the reads of its variable, and whether external or dynamic
     /// code can also observe the binding.
     arrays: Vec<(Expr, Vec<NodeId>, bool)>,
+    /// The variables that are declared once with a function or a class, as
+    /// `replacer` in `const replacer = (key, value) => value`. They hold no
+    /// names when no code assigns them.
+    functions: FxHashSet<SymbolId>,
 }
 
 impl ConstantArrays {
@@ -2074,9 +2082,11 @@ impl ConstantArrays {
     /// `keys.push(key)`. Any array can then reach the replacer, as `keys`
     /// does through `const [a, b] = keys` for `JSON.stringify(c, [a, b])`,
     /// so the names of every array are kept.
+    #[expect(clippy::too_many_arguments)]
     fn add_names<'a>(
         &self,
         ast: &Ast<'a>,
+        semantic: &Semantic<'_>,
         name_reads: &IdSet<NodeId>,
         stored: &[(NodeId, Expr, bool)],
         mut hidden: bool,
@@ -2101,10 +2111,10 @@ impl ConstantArrays {
             }
             if spread {
                 for_each_name(ast, value, &self.reads, &mut |name, reads, _| {
-                    hidden |= hides_names(ast, name, reads, undeclared);
+                    hidden |= self.hides_names(ast, semantic, name, reads, undeclared);
                 });
             } else {
-                hidden |= hides_names(ast, value, &[], undeclared);
+                hidden |= self.hides_names(ast, semantic, value, &[], undeclared);
             }
         }
         let mut kept: Vec<_> = self
@@ -2188,37 +2198,66 @@ impl ConstantArrays {
             }
         }
     }
-}
 
-/// Whether `value`, which `for_each_name` gives for a replacer or that code
-/// stores in one, can hold names that are not seen, as a variable that holds
-/// no constant array, as `columns` in `JSON.stringify(a, columns)` and `b` in
-/// `JSON.stringify(a, [b])`, a property, as in `[a.key]`, and the value of a
-/// call that is given no array, as `load()`. `reads` holds the reads of
-/// constant arrays that lead to `value`, which ends with `value` when it is
-/// one.
-fn hides_names(ast: &Ast<'_>, value: Expr, reads: &[NodeId], undeclared: &IdSet<NodeId>) -> bool {
-    match ast.expr_data(value) {
-        ExprData::IdentifierReference(reference) => {
-            reads.last() != Some(&reference.node_id())
-                && !(undeclared.contains(reference.node_id())
-                    && ast.get_utf8(reference.name(ast)) == "undefined")
+    /// Whether `value`, which `for_each_name` gives for a replacer or that
+    /// code stores in one, can hold names that are not seen, as a variable
+    /// that holds no constant array, as `columns` in
+    /// `JSON.stringify(a, columns)` and `b` in `JSON.stringify(a, [b])`, a
+    /// property, as in `[a.key]`, and the value of a call that is given no
+    /// array, as `load()`. A variable that holds only a function or a class,
+    /// as `replacer` in `function replacer(key, value) {}`, holds no names.
+    /// `reads` holds the reads of constant arrays that lead to `value`, which
+    /// ends with `value` when it is one.
+    fn hides_names(
+        &self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        value: Expr,
+        reads: &[NodeId],
+        undeclared: &IdSet<NodeId>,
+    ) -> bool {
+        match ast.expr_data(value) {
+            ExprData::IdentifierReference(reference) => {
+                reads.last() != Some(&reference.node_id())
+                    && !(undeclared.contains(reference.node_id())
+                        && ast.get_utf8(reference.name(ast)) == "undefined")
+                    && !self.holds_function(semantic, reference.node_id())
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::TemplateLiteral(_)
+            | ExprData::UnaryExpression(_)
+            | ExprData::BinaryExpression(_)
+            | ExprData::ArrayExpression(_)
+            | ExprData::ObjectExpression(_)
+            | ExprData::ArrowFunctionExpression(_)
+            | ExprData::Function(_)
+            | ExprData::Class(_) => false,
+            _ => true,
         }
-        ExprData::StringLiteral(_)
-        | ExprData::NumericLiteral(_)
-        | ExprData::BigIntLiteral(_)
-        | ExprData::BooleanLiteral(_)
-        | ExprData::NullLiteral(_)
-        | ExprData::RegExpLiteral(_)
-        | ExprData::TemplateLiteral(_)
-        | ExprData::UnaryExpression(_)
-        | ExprData::BinaryExpression(_)
-        | ExprData::ArrayExpression(_)
-        | ExprData::ObjectExpression(_)
-        | ExprData::ArrowFunctionExpression(_)
-        | ExprData::Function(_)
-        | ExprData::Class(_) => false,
-        _ => true,
+    }
+
+    /// Whether `reference` reads a function or a class that is declared once
+    /// and never assigned, as `replacer` in `function replacer() {}` and in
+    /// `const replacer = () => {}`.
+    fn holds_function(&self, semantic: &Semantic<'_>, reference: NodeId) -> bool {
+        let Some(symbol) = semantic
+            .reference_of(reference)
+            .and_then(|id| semantic.reference(id).symbol)
+        else {
+            return false;
+        };
+        let flags = SymbolFlags::FUNCTION | SymbolFlags::CLASS | SymbolFlags::EXPRESSION_NAME;
+        (semantic.symbol(symbol).flags.intersects(flags) || self.functions.contains(&symbol))
+            && semantic.declarations(symbol).len() == 1
+            && !semantic
+                .uses(symbol)
+                .iter()
+                .any(|&id| semantic.reference(id).flags.is_write())
     }
 }
 
@@ -2309,6 +2348,16 @@ fn constant_arrays(
                             && !semantic.uses(symbol).is_empty() =>
                     {
                         add(&mut constants, symbol, init);
+                    }
+                    Some(init)
+                        if matches!(
+                            ast.expr_data(skip_parentheses(ast, init)),
+                            ExprData::ArrowFunctionExpression(_)
+                                | ExprData::Function(_)
+                                | ExprData::Class(_)
+                        ) =>
+                    {
+                        constants.functions.insert(symbol);
                     }
                     Some(_) => {}
                     None => {
@@ -3682,6 +3731,27 @@ mod tests {
             false,
         );
         assert!(!function.contains("myProp:1"));
+
+        let declared_function = mangle_props(
+            "function replacer(key, value) { return value; } const keys = ['myProp']; console.log(keys.length, JSON.stringify({ myProp: 1 }, replacer));",
+            SourceType::Module,
+            false,
+        );
+        assert!(!declared_function.contains("myProp:1"));
+
+        let function_variable = mangle_props(
+            "const replacer = (key, value) => value; const keys = ['myProp']; console.log(keys.length, JSON.stringify({ myProp: 1 }, replacer, 2));",
+            SourceType::Module,
+            false,
+        );
+        assert!(!function_variable.contains("myProp:1"));
+
+        let reassigned_function = mangle_props(
+            "let replacer = (key, value) => value; replacer = ['myProp']; console.log(JSON.stringify({ myProp: 1 }, replacer));",
+            SourceType::Module,
+            false,
+        );
+        assert!(reassigned_function.contains("myProp:1"));
     }
 
     #[test]
