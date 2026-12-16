@@ -21,3 +21,10 @@ export const bounds = { _low: 0, _high: 1 };
 const hasBound = Object.hasOwn ? Reflect.has : Reflect.has.bind(null, bounds);
 const checkBound = hasBound;
 export const bounded = Object.hasOwn ? checkBound(bounds, "_high") : checkBound("_low");
+export const entries = { _entry: 1, _item: 2 };
+function hasEntry() {
+  const check = Object.hasOwn ? Reflect.has : hasEntryBound;
+  return Object.hasOwn ? check(entries, "_item") : check("_entry");
+}
+const hasEntryBound = Reflect.has.bind(null, entries);
+export const entry = hasEntry();

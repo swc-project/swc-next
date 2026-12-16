@@ -1172,6 +1172,8 @@ fn function_aliases<'a>(
         Pattern(ObjectPattern),
     }
     let mut aliases = FunctionAliases::default();
+    // Adds `alias` to the reads of `variable`, and tells whether a read gains
+    // a kind or becomes uncertain.
     let add =
         |aliases: &mut FunctionAliases, variable: NodeId, alias: Alias, mut uncertain: bool| {
             let Some(symbol) = semantic.symbol_of(variable).or_else(|| {
@@ -1179,7 +1181,7 @@ fn function_aliases<'a>(
                     .reference_of(variable)
                     .and_then(|id| semantic.reference(id).symbol)
             }) else {
-                return;
+                return false;
             };
             let flags = semantic.symbol(symbol).flags;
             let uses = semantic.uses(symbol);
@@ -1190,18 +1192,20 @@ fn function_aliases<'a>(
                 || uses
                     .iter()
                     .any(|&id| semantic.reference(id).flags.is_write());
+            let mut changed = false;
             for &id in uses {
                 let node = semantic.reference(id).node;
-                match alias {
+                changed |= match alias {
                     Alias::Function => aliases.functions.insert(node),
                     Alias::Method => aliases.methods.insert(node),
                     Alias::Bound(object) => aliases.bound.insert(node, object).is_none(),
                     Alias::Object(name) => aliases.objects.insert(node, name).is_none(),
                 };
                 if uncertain {
-                    aliases.uncertain.insert(node);
+                    changed |= aliases.uncertain.insert(node);
                 }
             }
+            changed
         };
     // Whether a variable that `value` is assigned to may be an alias.
     let may_alias = |value: Expr| {
@@ -1281,13 +1285,17 @@ fn function_aliases<'a>(
             _ => {}
         }
     }
-    // A copy of a copy is an alias too, so the candidates are checked again
-    // until no new alias is found. With `objects`, only the variables that
-    // hold a global object are found.
+    // A copy of a copy is an alias too, and an alias that is declared later
+    // can give a variable another kind, as `fallback` does for `call` in
+    // `const call = c ? Reflect.has : fallback` before
+    // `const fallback = Reflect.has.bind(null, a)`. So the variables are
+    // checked again until no read gains a kind. Kinds are only added, so this
+    // ends. With `objects`, only the variables that hold a global object are
+    // found.
     let resolve = |aliases: &mut FunctionAliases<'a>,
                    candidates: &mut Vec<(Target, Expr)>,
                    objects: bool| loop {
-        let count = candidates.len();
+        let mut changed = false;
         candidates.retain(|&(target, init)| match target {
             Target::Pattern(_) if objects => true,
             Target::Pattern(pattern) => {
@@ -1308,9 +1316,9 @@ fn function_aliases<'a>(
                         && names_property(object, name)
                     {
                         let uncertain = uncertain || aliases.replaced(object, name);
-                        add(aliases, binding.node_id(), Alias::Function, uncertain);
+                        changed |= add(aliases, binding.node_id(), Alias::Function, uncertain);
                     } else if prototype && is_property_name_method(name) {
-                        add(aliases, binding.node_id(), Alias::Method, false);
+                        changed |= add(aliases, binding.node_id(), Alias::Method, false);
                     }
                 }
                 false
@@ -1341,12 +1349,12 @@ fn function_aliases<'a>(
                     kinds.retain(|&(alias, _)| matches!(alias, Alias::Object(_)));
                 }
                 for &(alias, uncertain) in &kinds {
-                    add(aliases, variable, alias, uncertain || fallback);
+                    changed |= add(aliases, variable, alias, uncertain || fallback);
                 }
-                kinds.is_empty()
+                true
             }
         });
-        if candidates.len() == count {
+        if !changed {
             break;
         }
     };
