@@ -27,8 +27,8 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, AstUtf8, ClassElementData, Expr, ExprData, IdentifierReference, NodeId, NodeKind,
-    NodeKindData, ScopeId, Stmt, SymbolId, VariableKind, Visit, VisitWith,
+    Ast, AstUtf8, ClassElementData, Expr, ExprData, IdentifierReference, MethodDefinitionKind,
+    NodeId, NodeKind, NodeKindData, ScopeId, Stmt, SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -435,7 +435,10 @@ impl Reduction {
             let (Some(decl), None) = (decls.next(), decls.next()) else {
                 continue;
             };
-            if decl.node != binding || (has_dynamic && context.dynamic.contains(semantic, symbol)) {
+            if decl.node != binding
+                || (has_dynamic && context.dynamic.contains(semantic, symbol))
+                || in_derived_constructor(ast, semantic, decl.scope)
+            {
                 continue;
             }
             let dominates = match declarator.kind {
@@ -1016,6 +1019,38 @@ fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
 
 /// Whether `scope` reaches `declared` through blocks only, so that `this`
 /// means the same value in both.
+/// Whether `scope` is in a derived class constructor, where reading `this`
+/// before `super()` throws.
+fn in_derived_constructor(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: ScopeId) -> bool {
+    loop {
+        let info = semantic.scope(scope);
+        match info.kind {
+            ScopeKind::Function => break,
+            ScopeKind::Block | ScopeKind::FunctionBody => {
+                let Some(parent) = info.parent else {
+                    return false;
+                };
+                scope = parent;
+            }
+            _ => return false,
+        }
+    }
+    let function = semantic.scope(scope).node;
+    let Some(parent) = semantic.scope(scope).parent else {
+        return false;
+    };
+    let NodeKindData::Class(class) = ast.kind_data(semantic.scope(parent).node) else {
+        return false;
+    };
+    class.super_class(ast).is_some()
+        && class.body(ast).body(ast).iter().any(|id| {
+            matches!(ast.class_element_data(ast.get_node_in_sub_range(id)),
+                ClassElementData::MethodDefinition(method)
+                    if method.kind(ast) == MethodDefinitionKind::Constructor
+                        && method.value(ast).node_id() == function)
+        })
+}
+
 fn in_this_scope(semantic: &Semantic<'_>, mut scope: ScopeId, declared: ScopeId) -> bool {
     while scope != declared {
         let info = semantic.scope(scope);
@@ -1414,6 +1449,12 @@ mod tests {
         assert_eq!(
             out,
             "function f(){var self=this;return function(){return self.a}}"
+        );
+
+        let out = compress("class B extends A{constructor(){var self=this;super();self.x=1}}");
+        assert_eq!(
+            out,
+            "class B extends A{constructor(){var self=this;super(),self.x=1}}"
         );
     }
 }
