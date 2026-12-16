@@ -340,12 +340,18 @@ fn resolve_source_root(map: &mut sourcemap::SourceMap) {
 /// does, without going above the authority of a URL or the root of an
 /// absolute path.
 fn remove_dot_segments(url: &str) -> String {
-    let path_start = match url.find("://") {
-        Some(index) if is_absolute_url(url) => url[index + 3..]
-            .find('/')
-            .map_or(url.len(), |slash| index + 3 + slash),
-        _ => 0,
+    // Keep the query and fragment as they are.
+    let (url, suffix) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
+    // The authority follows `scheme://` or a leading `//`.
+    let authority_start = match url.find("://") {
+        Some(index) if is_absolute_url(url) => Some(index + 3),
+        _ => url.starts_with("//").then_some(2),
     };
+    let path_start = authority_start.map_or(0, |start| {
+        url[start..]
+            .find('/')
+            .map_or(url.len(), |slash| start + slash)
+    });
     let (prefix, path) = url.split_at(path_start);
     let is_absolute = path.starts_with('/');
     let mut segments: Vec<&str> = Vec::new();
@@ -362,7 +368,7 @@ fn remove_dot_segments(url: &str) -> String {
             _ => segments.push(segment),
         }
     }
-    format!("{prefix}{}", segments.join("/"))
+    format!("{prefix}{}{suffix}", segments.join("/"))
 }
 
 /// Whether `source` starts with a URL scheme and `:`, as in `https://`,
@@ -759,6 +765,16 @@ mod tests {
         );
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["lib/a.ts"]);
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"//cdn.example/assets/","sources":["../../a.ts?from=x/../y"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(
+            rooted.map.unwrap().sources,
+            ["//cdn.example/a.ts?from=x/../y"]
+        );
 
         let rooted_map = input_map.replace(
             r#""sources":["a.ts"]"#,
