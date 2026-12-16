@@ -85,12 +85,26 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
     assert_eq!(checked_scopes, unchecked_scopes);
 
     let checked_symbols: Vec<_> = checked
-        .iter_symbols()
-        .map(|e| (e.id, e.symbol.name, e.symbol.flags, e.symbol.declaration))
+        .symbol_ids()
+        .map(|id| {
+            (
+                id,
+                checked.symbol_name(id),
+                checked.symbol_flags(id),
+                checked.symbol_declaration(id),
+            )
+        })
         .collect();
     let unchecked_symbols: Vec<_> = unchecked
-        .iter_symbols()
-        .map(|e| (e.id, e.symbol.name, e.symbol.flags, e.symbol.declaration))
+        .symbol_ids()
+        .map(|id| {
+            (
+                id,
+                unchecked.symbol_name(id),
+                unchecked.symbol_flags(id),
+                unchecked.symbol_declaration(id),
+            )
+        })
         .collect();
     assert_eq!(checked_symbols, unchecked_symbols);
 
@@ -168,9 +182,9 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
         assert_eq!(checked_hoisting, unchecked_hoisting);
     }
 
-    for entry in checked.iter_symbols() {
-        let mut checked_linked: Vec<_> = checked.linked_symbols(entry.id).collect();
-        let mut unchecked_linked: Vec<_> = unchecked.linked_symbols(entry.id).collect();
+    for id in checked.symbol_ids() {
+        let mut checked_linked: Vec<_> = checked.linked_symbols(id).collect();
+        let mut unchecked_linked: Vec<_> = unchecked.linked_symbols(id).collect();
         checked_linked.sort_unstable();
         unchecked_linked.sort_unstable();
         assert_eq!(checked_linked, unchecked_linked);
@@ -223,16 +237,10 @@ fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
             .or_insert_with(Vec::new)
             .push(entry.id);
     }
-    for entry in semantic.iter_symbols() {
-        let symbol = semantic.symbol(entry.id);
-        let listed = entry.symbol;
-        assert_eq!(
-            (symbol.name, symbol.declaration, symbol.flags),
-            (listed.name, listed.declaration, listed.flags)
-        );
-        let expected = &by_symbol[&entry.id];
-        assert_eq!(entry.symbol.declaration, expected[0]);
-        let ids = semantic.declaration_ids(entry.id);
+    for id in semantic.symbol_ids() {
+        let expected = &by_symbol[&id];
+        assert_eq!(semantic.symbol_declaration(id), expected[0]);
+        let ids = semantic.declaration_ids(id);
         assert_eq!(ids.len(), expected.len());
         assert!(ids.clone().eq(expected.iter().copied()));
         assert!(ids.rev().eq(expected.iter().rev().copied()));

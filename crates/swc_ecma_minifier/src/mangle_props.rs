@@ -304,8 +304,7 @@ impl PropertyRenames {
                 }
                 Some(symbol)
                     if semantic
-                        .symbol(symbol)
-                        .flags
+                        .symbol_flags(symbol)
                         .intersects(SymbolFlags::IMPORT) =>
                 {
                     external.insert(entry.reference.node);
@@ -1016,7 +1015,7 @@ fn function_aliases(
             let Some(symbol) = semantic.symbol_of(binding) else {
                 return;
             };
-            let flags = semantic.symbol(symbol).flags;
+            let flags = semantic.symbol_flags(symbol);
             uncertain |= dynamic.contains(semantic, symbol)
                 || (semantic.scope(semantic.scope_of_symbol(symbol)).kind == ScopeKind::Global
                     && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR));
@@ -1443,7 +1442,7 @@ fn constant_arrays(
                 .all(|&id| !semantic.reference(id).flags.is_write())
                 && !uses.is_empty()
             {
-                let flags = semantic.symbol(symbol).flags;
+                let flags = semantic.symbol_flags(symbol);
                 let external = flags.contains(SymbolFlags::EXPORTED)
                     || semantic.scope(semantic.scope_of_symbol(symbol)).kind == ScopeKind::Global
                     || dynamic.contains(semantic, symbol);

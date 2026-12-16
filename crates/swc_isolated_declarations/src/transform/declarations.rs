@@ -389,8 +389,9 @@ impl<'ast> Transformer<'_, 'ast> {
         let names = self.reserved_names.get_or_insert_with(|| {
             let symbols = self
                 .semantic
-                .iter_symbols()
-                .map(|entry| ast.get_wtf8(entry.symbol.name).as_bytes());
+                .symbol_names()
+                .iter()
+                .map(|&name| ast.get_wtf8(name).as_bytes());
             let references = self
                 .semantic
                 .reference_names()

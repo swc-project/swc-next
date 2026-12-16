@@ -3,9 +3,9 @@
 use swc_next_allocator::hash_map::HashMap as ArenaHashMap;
 use swc_next_ecma_ast::{ScopeId, SymbolId};
 
-use super::{Range, ReferenceSpace, SymbolFlags, TsContainer, TsSpaceMask};
+use super::{Range, ReferenceSpace, SymbolFlags, SymbolTable, TsContainer, TsSpaceMask};
 use crate::{
-    ScopeMap, ScopeMaps, Scopes, Symbols,
+    ScopeMap, ScopeMaps, Scopes,
     scope::{ScopeFlags, ScopeKind},
     scope_table::NameQuery,
 };
@@ -27,7 +27,7 @@ impl NameLookupQuery<'_> {
 #[derive(Clone, Copy)]
 pub(crate) struct LexicalLookup<'lookup, 'arena> {
     pub(crate) scopes: &'lookup Scopes,
-    pub(crate) symbols: &'lookup Symbols,
+    pub(crate) symbols: &'lookup SymbolTable<'arena>,
     pub(crate) internal_names: &'lookup crate::InternalNames<'arena>,
     pub(crate) scope_maps: &'lookup ScopeMaps<'arena>,
 }
@@ -203,7 +203,7 @@ fn lookup_scope_binding<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
     // type parameter or a declaration hidden from a signature is rejected.
     let &internal_name = lexical
         .internal_names
-        .get(&(current, symbols[symbol].name))?;
+        .get(&(current, *symbols.name(symbol)))?;
     if internal_name == symbol {
         return None;
     }
@@ -220,14 +220,14 @@ fn lookup_scope_binding<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
 
 #[inline(always)]
 fn is_scope_binding_visible<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
-    symbols: &Symbols,
+    symbols: &SymbolTable<'_>,
     import_alias_spaces: Option<&ArenaHashMap<'_, SymbolId, TsSpaceMask>>,
     symbol: SymbolId,
     child: ScopeKind,
     space: ReferenceSpace,
     arguments_barrier: bool,
 ) -> bool {
-    let flags = symbols[symbol].flags;
+    let flags = *symbols.flags(symbol);
     if arguments_barrier
         && flags.intersects(SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::ANNEX_B_IF_FUNCTION)
     {
@@ -305,7 +305,7 @@ fn binding_visible_from(child: ScopeKind, flags: SymbolFlags, space: ReferenceSp
 #[inline(always)]
 fn lookup_ts_container_member(
     ts: &TsNameLookup<'_, '_>,
-    symbols: &Symbols,
+    symbols: &SymbolTable<'_>,
     scope: ScopeId,
     name_query: &NameQuery<'_>,
     space: ReferenceSpace,
@@ -347,12 +347,12 @@ fn lookup_import_alias_spaces(
 
 #[inline(always)]
 fn symbol_visible_in_namespace(
-    symbols: &Symbols,
+    symbols: &SymbolTable<'_>,
     import_alias_spaces: &ArenaHashMap<'_, SymbolId, TsSpaceMask>,
     symbol: SymbolId,
     space: ReferenceSpace,
 ) -> bool {
-    let flags = symbols[symbol].flags;
+    let flags = *symbols.flags(symbol);
     if !import_alias_spaces.is_empty()
         && flags.contains(SymbolFlags::IMPORT_EQUALS)
         && let Some(spaces) = lookup_import_alias_spaces(import_alias_spaces, symbol)
@@ -382,10 +382,10 @@ fn symbol_visible_in_flags(
 
 #[inline(always)]
 pub(crate) fn symbol_visible_in(
-    symbols: &Symbols,
+    symbols: &SymbolTable<'_>,
     import_alias_spaces: &ArenaHashMap<'_, SymbolId, TsSpaceMask>,
     symbol: SymbolId,
     space: ReferenceSpace,
 ) -> bool {
-    symbol_visible_in_flags(import_alias_spaces, symbol, symbols[symbol].flags, space)
+    symbol_visible_in_flags(import_alias_spaces, symbol, *symbols.flags(symbol), space)
 }

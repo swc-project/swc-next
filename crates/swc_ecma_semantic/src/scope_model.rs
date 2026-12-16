@@ -9,13 +9,13 @@ use swc_next_allocator::{
     IndexSlice,
     vec::{ArenaIndexVec, ArenaVec},
 };
-use swc_next_ecma_ast::{AstUtf8, NodeId, ReferenceId, ScopeId, SymbolId};
+use swc_next_ecma_ast::{AstUtf8, AstWtf8, NodeId, ReferenceId, ScopeId, SymbolId};
 
 use crate::{
     BindingIterator, Declaration, DeclarationId, DeclarationIdIterator, DeclarationIterator,
     NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ScopeIterator, ScopeMap,
-    Semantic, Symbol, SymbolFlags, SymbolIterator,
-    binder::{ReferenceTable, SymbolLinks},
+    Semantic, SymbolFlags,
+    binder::{ReferenceTable, SymbolLinks, SymbolTable},
     scope::{Scope, ScopeFlags, ScopeKind, ScopeTree},
 };
 
@@ -27,7 +27,7 @@ use crate::{
 #[derive(Debug)]
 pub struct ScopeModel<'a> {
     scopes: ScopeTree<'a>,
-    symbols: ArenaIndexVec<'a, SymbolId, Symbol>,
+    symbols: SymbolTable<'a>,
     symbol_links: SymbolLinks<'a>,
     references: ReferenceTable<'a>,
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
@@ -77,10 +77,57 @@ impl<'a> ScopeModel<'a> {
         self.scopes.get(id)
     }
 
-    /// The symbol with the given id.
+    /// Total number of symbols in this model.
     #[inline]
-    pub fn symbol(&self, id: SymbolId) -> Symbol {
-        self.symbols[id]
+    pub fn symbol_count(&self) -> usize {
+        self.symbols.len()
+    }
+
+    /// Iterates every [`SymbolId`] in declaration order.
+    #[inline]
+    pub fn symbol_ids(
+        &self,
+    ) -> impl ExactSizeIterator<Item = SymbolId> + DoubleEndedIterator + use<> {
+        (0..self.symbols.len()).map(|index| {
+            // SAFETY: `SymbolTable` enforces `len <= SymbolId::MAX`.
+            unsafe { SymbolId::from_usize_unchecked(index) }
+        })
+    }
+
+    /// The aggregate declaration flags of `id`, without loading its name or declaration id.
+    #[inline]
+    pub fn symbol_flags(&self, id: SymbolId) -> SymbolFlags {
+        *self.symbols.flags(id)
+    }
+
+    /// The aggregate declaration flags of all symbols, indexed by [`SymbolId`].
+    #[inline]
+    pub fn symbol_flags_slice(&self) -> &IndexSlice<SymbolId, [SymbolFlags]> {
+        IndexSlice::new(self.symbols.as_slices().0)
+    }
+
+    /// The first declaration id contributing to `id`.
+    #[inline]
+    pub fn symbol_declaration(&self, id: SymbolId) -> DeclarationId {
+        *self.symbols.declaration(id)
+    }
+
+    /// The first declaration ids of all symbols, indexed by [`SymbolId`].
+    #[inline]
+    pub fn symbol_declarations(&self) -> &IndexSlice<SymbolId, [DeclarationId]> {
+        IndexSlice::new(self.symbols.as_slices().1)
+    }
+
+    /// The identifier spelling of `id`.
+    #[inline]
+    pub fn symbol_name(&self, id: SymbolId) -> AstWtf8 {
+        *self.symbols.name(id)
+    }
+
+    /// The identifier spellings of all symbols, indexed by [`SymbolId`].
+    #[inline]
+    pub fn symbol_names(&self) -> &IndexSlice<SymbolId, [AstWtf8]> {
+        IndexSlice::new(self.symbols.as_slices().2)
     }
 
     /// Retained name-coupling constraints; see [`Semantic::linked_symbols`].
@@ -134,7 +181,7 @@ impl<'a> ScopeModel<'a> {
     /// may have additional declarations in other scopes.
     #[inline]
     pub fn scope_of_symbol(&self, id: SymbolId) -> ScopeId {
-        self.declaration(self.symbol(id).declaration).scope
+        self.declaration(*self.symbols.declaration(id)).scope
     }
 
     #[inline]
@@ -171,7 +218,7 @@ impl<'a> ScopeModel<'a> {
             &[]
         };
         DeclarationIdIterator {
-            first: Some(self.symbol(id).declaration),
+            first: Some(*self.symbols.declaration(id)),
             additional: additional.iter().copied(),
         }
     }
@@ -211,14 +258,6 @@ impl<'a> ScopeModel<'a> {
     pub fn iter_scopes(&self) -> ScopeIterator<'_> {
         ScopeIterator {
             list: &self.scopes.list,
-            index: 0,
-        }
-    }
-
-    /// Iterates every `(id, symbol)` pair in declaration order.
-    pub fn iter_symbols(&self) -> SymbolIterator<'_> {
-        SymbolIterator {
-            symbols: &self.symbols,
             index: 0,
         }
     }
@@ -287,12 +326,11 @@ impl<'a> ScopeModel<'a> {
         let previous = self.binding(scope, text.as_bytes());
         let existing = previous.filter(|&symbol| {
             !self
-                .symbol(symbol)
-                .flags
+                .symbol_flags(symbol)
                 .intersects(SymbolFlags::INTERNAL_NAME)
         });
         let symbol = if let Some(symbol) = existing {
-            self.symbols[symbol].flags |= flags;
+            *self.symbols.flags_mut(symbol) |= flags;
             self.redeclarations
                 .entry(symbol)
                 .or_insert_with(|| ArenaVec::new_in(self.declarations.bump()))
@@ -301,12 +339,9 @@ impl<'a> ScopeModel<'a> {
             symbol
         } else {
             let symbol = self.symbols.next_idx();
-            let allocator = self.symbols.bump();
-            self.symbols.push(Symbol {
-                name: previous.map_or(name.into(), |symbol| self.symbol(symbol).name),
-                flags,
-                declaration,
-            });
+            let allocator = self.declarations.bump();
+            let symbol_name = previous.map_or(name.into(), |symbol| self.symbol_name(symbol));
+            self.symbols.push(flags, declaration, symbol_name);
             self.uses.push(ArenaVec::new_in(allocator));
             self.scope_maps[scope].insert(text.as_bytes(), symbol);
             symbol

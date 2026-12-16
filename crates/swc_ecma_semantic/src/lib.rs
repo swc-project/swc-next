@@ -24,7 +24,7 @@ use swc_next_ecma_ast::{
 
 use crate::{
     binder::{
-        Range, ReferenceTable, SymbolLinks, TsContainer, TsSpaceMask,
+        Range, ReferenceTable, SymbolLinks, SymbolTable, TsContainer, TsSpaceMask,
         lookup::{
             LexicalLookup, NameLookupQuery, TsNameLookup, lookup_name_in_scopes, symbol_visible_in,
         },
@@ -41,7 +41,7 @@ mod scope_model;
 mod scope_table;
 mod syntax_checks;
 
-pub use binder::{Declaration, Reference, ReferenceFlags, ReferenceSpace, Symbol, SymbolFlags};
+pub use binder::{Declaration, Reference, ReferenceFlags, ReferenceSpace, SymbolFlags};
 pub use scope_model::ScopeModel;
 pub use swc_next_ecma_ast::ReferenceId;
 pub use syntax_checks::SyntaxChecks;
@@ -51,7 +51,6 @@ swc_next_allocator::define_nonmax_u32_index_type! {
     pub struct DeclarationId;
 }
 
-type Symbols = IndexSlice<SymbolId, [Symbol]>;
 type Declarations = IndexSlice<DeclarationId, [Declaration]>;
 type Scopes = IndexSlice<ScopeId, [scope::Scope]>;
 
@@ -87,7 +86,7 @@ pub struct Semantic<'a> {
     scopes: ScopeTree<'a>,
     jsx_usages: ArenaVec<'a, JsxUsage>,
     /// Every symbol, in declaration order, indexed by [`SymbolId`].
-    symbols: ArenaIndexVec<'a, SymbolId, Symbol>,
+    symbols: SymbolTable<'a>,
     symbol_links: SymbolLinks<'a>,
     /// Every reference, in source order, indexed by [`ReferenceId`].
     references: ReferenceTable<'a>,
@@ -207,10 +206,57 @@ impl<'a> Semantic<'a> {
             .map(|usages| (usages[0].scope, usages))
     }
 
-    /// The symbol with the given id.
+    /// Total number of symbols in this model.
     #[inline]
-    pub fn symbol(&self, id: SymbolId) -> Symbol {
-        self.symbols[id]
+    pub fn symbol_count(&self) -> usize {
+        self.symbols.len()
+    }
+
+    /// Iterates every [`SymbolId`] in declaration order.
+    #[inline]
+    pub fn symbol_ids(
+        &self,
+    ) -> impl ExactSizeIterator<Item = SymbolId> + DoubleEndedIterator + use<> {
+        (0..self.symbols.len()).map(|index| {
+            // SAFETY: `SymbolTable` enforces `len <= SymbolId::MAX`.
+            unsafe { SymbolId::from_usize_unchecked(index) }
+        })
+    }
+
+    /// The aggregate declaration flags of `id`.
+    #[inline]
+    pub fn symbol_flags(&self, id: SymbolId) -> SymbolFlags {
+        *self.symbols.flags(id)
+    }
+
+    /// The aggregate declaration flags of all symbols, indexed by [`SymbolId`].
+    #[inline]
+    pub fn symbol_flags_slice(&self) -> &IndexSlice<SymbolId, [SymbolFlags]> {
+        IndexSlice::new(self.symbols.as_slices().0)
+    }
+
+    /// The first declaration id contributing to `id`.
+    #[inline]
+    pub fn symbol_declaration(&self, id: SymbolId) -> DeclarationId {
+        *self.symbols.declaration(id)
+    }
+
+    /// The first declaration ids of all symbols, indexed by [`SymbolId`].
+    #[inline]
+    pub fn symbol_declarations(&self) -> &IndexSlice<SymbolId, [DeclarationId]> {
+        IndexSlice::new(self.symbols.as_slices().1)
+    }
+
+    /// The identifier spelling of `id`.
+    #[inline]
+    pub fn symbol_name(&self, id: SymbolId) -> AstWtf8 {
+        *self.symbols.name(id)
+    }
+
+    /// The identifier spellings of all symbols, indexed by [`SymbolId`].
+    #[inline]
+    pub fn symbol_names(&self) -> &IndexSlice<SymbolId, [AstWtf8]> {
+        IndexSlice::new(self.symbols.as_slices().2)
     }
 
     /// Symbols linked by JavaScript binding rules.
@@ -282,7 +328,7 @@ impl<'a> Semantic<'a> {
     /// use the relevant [`Declaration::scope`] for TypeScript analysis.
     #[inline]
     pub fn scope_of_symbol(&self, id: SymbolId) -> ScopeId {
-        let declaration = self.symbol(id).declaration;
+        let declaration = *self.symbols.declaration(id);
         self.declaration(declaration).scope
     }
 
@@ -336,7 +382,7 @@ impl<'a> Semantic<'a> {
             &[]
         };
         DeclarationIdIterator {
-            first: Some(self.symbols[id].declaration),
+            first: Some(*self.symbols.declaration(id)),
             additional: additional.iter().copied(),
         }
     }
@@ -537,15 +583,6 @@ impl<'a> Semantic<'a> {
         }
     }
 
-    /// Iterates every `(id, symbol)` pair in declaration order.
-    #[inline]
-    pub fn iter_symbols(&self) -> SymbolIterator<'_> {
-        SymbolIterator {
-            symbols: &self.symbols,
-            index: 0,
-        }
-    }
-
     /// Iterates every `(id, reference)` pair in source order.
     #[inline]
     pub fn iter_references(&self) -> ReferenceIterator<'_> {
@@ -570,12 +607,6 @@ impl<'a> Semantic<'a> {
 pub struct ScopeEntry {
     pub id: ScopeId,
     pub scope: scope::Scope,
-}
-
-/// A `(id, symbol)` pair yielded by [`Semantic::iter_symbols`].
-pub struct SymbolEntry {
-    pub id: SymbolId,
-    pub symbol: Symbol,
 }
 
 /// A `(id, reference)` pair yielded by [`Semantic::iter_references`].
@@ -672,41 +703,6 @@ impl Iterator for BindingIterator<'_> {
         self.inner.next()
     }
 }
-
-pub struct SymbolIterator<'a> {
-    symbols: &'a Symbols,
-    index: u32,
-}
-
-impl Iterator for SymbolIterator<'_> {
-    type Item = SymbolEntry;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        let index = self.index as usize;
-        let symbol = *self.symbols.raw.get(index)?;
-        self.index += 1;
-        Some(SymbolEntry {
-            id: SymbolId::from_usize(index),
-            symbol,
-        })
-    }
-
-    #[inline]
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        let len = self.len();
-        (len, Some(len))
-    }
-}
-
-impl ExactSizeIterator for SymbolIterator<'_> {
-    #[inline]
-    fn len(&self) -> usize {
-        self.symbols.raw.len().saturating_sub(self.index as usize)
-    }
-}
-
-impl std::iter::FusedIterator for SymbolIterator<'_> {}
 
 pub struct ReferenceIterator<'a> {
     references: &'a [Reference],

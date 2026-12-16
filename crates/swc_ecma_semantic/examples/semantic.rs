@@ -65,9 +65,9 @@ impl<'a> ScopesTextWriter<'a> {
             self.write_line("Bindings: {");
             self.indent += 2;
             for symbol_id in bindings {
-                let symbol = self.semantic.symbol(symbol_id);
-                let name = self.ast.get_wtf8(symbol.name).to_string_lossy();
-                let flags = format_symbol_flags(symbol.flags);
+                let symbol_name = self.semantic.symbol_name(symbol_id);
+                let name = self.ast.get_wtf8(symbol_name).to_string_lossy();
+                let flags = format_symbol_flags(self.semantic.symbol_flags(symbol_id));
                 self.write_line(format_args!("{name} ({symbol_id:?} {flags})"));
             }
             self.indent -= 2;

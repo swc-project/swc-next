@@ -14,7 +14,7 @@ use support::{
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{Ast, Lang, SourceType, SymbolId};
 use swc_next_ecma_semantic::{
-    ReferenceEntry, ScopeEntry, Semantic, SymbolEntry, SymbolFlags, scope::ScopeFlags,
+    ReferenceEntry, ScopeEntry, Semantic, SymbolFlags, scope::ScopeFlags,
 };
 
 #[derive(Serialize)]
@@ -112,7 +112,7 @@ impl Snapshot<'_, '_> {
             .cloned()
             .unwrap_or_default();
         let member_name = |id| {
-            String::from_utf8_lossy(self.ast.get_wtf8(semantic.symbol(id).name).as_bytes())
+            String::from_utf8_lossy(self.ast.get_wtf8(semantic.symbol_name(id)).as_bytes())
                 .into_owned()
         };
         for id in semantic.ts_namespace_members(owner) {
@@ -126,7 +126,7 @@ impl Snapshot<'_, '_> {
             assert_eq!(semantic.ts_enum_member(owner, name.as_bytes()), Some(id));
             names.insert(name);
         }
-        let is_container = semantic.symbol(owner).flags.intersects(
+        let is_container = semantic.symbol_flags(owner).intersects(
             SymbolFlags::NAMESPACE_MODULE
                 | SymbolFlags::VALUE_MODULE
                 | SymbolFlags::REGULAR_ENUM
@@ -177,16 +177,17 @@ impl Snapshot<'_, '_> {
         }
     }
 
-    fn symbol(&self, SymbolEntry { id, symbol }: SymbolEntry) -> Symbol {
+    fn symbol(&self, id: SymbolId) -> Symbol {
         let semantic = self.semantic;
-        let name = self.ast.get_wtf8(symbol.name).as_bytes();
+        let name = self.ast.get_wtf8(semantic.symbol_name(id)).as_bytes();
+        let sym_flags = semantic.symbol_flags(id);
         assert_eq!(
             semantic.scope_of_symbol(id),
-            semantic.declaration(symbol.declaration).scope
+            semantic.declaration(semantic.symbol_declaration(id)).scope
         );
         let roles = Vec::new();
         let initializers = self.nodes.initializers.get(&id);
-        let import = (initializers.is_some() || symbol.flags.contains(SymbolFlags::IMPORT_EQUALS))
+        let import = (initializers.is_some() || sym_flags.contains(SymbolFlags::IMPORT_EQUALS))
             .then(|| Import {
                 initializers: initializers
                     .into_iter()
@@ -203,7 +204,7 @@ impl Snapshot<'_, '_> {
         Symbol {
             id: id.index(),
             name: String::from_utf8_lossy(name).into_owned(),
-            flags: flags(symbol.flags),
+            flags: flags(sym_flags),
             declarations: semantic
                 .declarations(id)
                 .map(|d| {
@@ -211,7 +212,7 @@ impl Snapshot<'_, '_> {
                     Declaration {
                         span: span(self.ast, d.node),
                         scope: d.scope.index(),
-                        flags: (d.flags != symbol.flags).then(|| flags(d.flags)),
+                        flags: (d.flags != sym_flags).then(|| flags(d.flags)),
                         node_symbol: (node_symbol != Some(id)).then(|| node_symbol.map(Idx::index)),
                         owner: (d.symbol != id).then(|| d.symbol.index()),
                     }
@@ -340,7 +341,7 @@ fn semantic() {
                 semantic: &semantic,
                 nodes: TestNodes::new(ast, &semantic),
             };
-            let symbols = table(semantic.iter_symbols().map(|s| snapshot.symbol(s)));
+            let symbols = table(semantic.symbol_ids().map(|id| snapshot.symbol(id)));
             let references = table(semantic.iter_references().map(|r| snapshot.reference(r)));
             let scopes = table(semantic.iter_scopes().map(|s| snapshot.scope(s)));
             format!(

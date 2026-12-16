@@ -36,7 +36,7 @@ impl<'a> SymbolTracker<'a> {
         for declaration in &self.declarations {
             let scope = scopes.get(declaration.scope);
             if annex_b_var_blocker(tree, scope, declaration.flags) {
-                let name = self.symbols[declaration.symbol].name;
+                let name = *self.symbols.name(declaration.symbol);
                 let name = tree.get_wtf8(name).as_bytes();
                 let local = facts.entry(declaration.scope).or_default();
                 local.blockers.push(name);
@@ -87,8 +87,8 @@ impl<'a> SymbolTracker<'a> {
                     let name = self.annex_b_functions[index].name;
                     let text = tree.get_utf8(name.name(tree)).as_bytes();
                     let branch_local = self.symbol_of_node(name.node_id()).is_some_and(|symbol| {
-                        self.symbols[symbol]
-                            .flags
+                        self.symbols
+                            .flags(symbol)
                             .contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
                     });
                     // Ordinary functions in this block may share companions.
@@ -140,8 +140,9 @@ impl<'a> SymbolTracker<'a> {
             && let Some(parameter) = scope
                 .parent
                 .and_then(|parent| self.own_binding(parent, text))
-            && self.symbols[parameter]
-                .flags
+            && self
+                .symbols
+                .flags(parameter)
                 .contains(SymbolFlags::PARAMETER)
         {
             return;
@@ -185,8 +186,9 @@ impl<'a> SymbolTracker<'a> {
         let members = self.ts_namespace_members.get(&container.owner)?;
         let symbol = members.get(name)?;
         if !self.symbol_declared_in_scope(symbol, target)
-            || !self.symbols[symbol]
-                .flags
+            || !self
+                .symbols
+                .flags(symbol)
                 .intersects(SymbolFlags::VALUE_SPACE)
         {
             return None;
@@ -196,8 +198,9 @@ impl<'a> SymbolTracker<'a> {
 
     fn non_internal_own_binding(&self, scope: ScopeId, name: &[u8]) -> Option<SymbolId> {
         let symbol = self.own_binding(scope, name)?;
-        if self.symbols[symbol]
-            .flags
+        if self
+            .symbols
+            .flags(symbol)
             .intersects(SymbolFlags::INTERNAL_NAME)
         {
             return None;
@@ -235,11 +238,11 @@ impl<'a> SymbolTracker<'a> {
             declarations.clear();
         }
         for (index, declaration) in self.declarations.iter_enumerated().rev() {
-            self.symbols[declaration.symbol].declaration = index;
+            *self.symbols.declaration_mut(declaration.symbol) = index;
         }
         for (index, declaration) in self.declarations.iter_enumerated() {
             let id = index;
-            if self.symbols[declaration.symbol].declaration != id {
+            if *self.symbols.declaration(declaration.symbol) != id {
                 self.redeclarations
                     .entry(declaration.symbol)
                     .or_insert_with(|| ArenaVec::new_in(self.allocator))

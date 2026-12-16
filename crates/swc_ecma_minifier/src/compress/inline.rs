@@ -22,7 +22,7 @@ use swc_next_ecma_ast::{
     VisitWith,
 };
 use swc_next_ecma_semantic::{
-    Declaration, ReferenceId, Semantic, Symbol, SymbolFlags,
+    Declaration, ReferenceId, Semantic, SymbolFlags,
     scope::{ScopeFlags, ScopeKind},
 };
 
@@ -459,7 +459,7 @@ impl MovedFunctionsInner {
         let Some(decl) = declarations.decode_function_like_decl(raw) else {
             return;
         };
-        let Some((symbol_data, declaration, resolved)) =
+        let Some((flags, declaration, resolved)) =
             match_function_like_decl(ast, context, declarations, symbol, decl)
         else {
             return;
@@ -468,7 +468,6 @@ impl MovedFunctionsInner {
         let (use_id, recursive) = if uses.len() == 1 {
             (uses[0], false)
         } else {
-            let flags = symbol_data.flags;
             let function = if flags.contains(SymbolFlags::FUNCTION)
                 && !flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
             {
@@ -519,7 +518,7 @@ impl MovedFunctionsInner {
             &mut moved.between_scopes,
             &initial_live,
             symbol,
-            symbol_data,
+            flags,
             declaration,
             resolved,
             use_id,
@@ -619,8 +618,9 @@ impl MovedFunctionsInner {
                     return true;
                 }
             };
-            let symbol_data = context.semantic.symbol(symbol);
-            let declaration = context.semantic.declaration(symbol_data.declaration);
+            let semantic = context.semantic;
+            let flags = semantic.symbol_flags(symbol);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             let found = candidate_with_decl(
                 ast,
                 context,
@@ -631,7 +631,7 @@ impl MovedFunctionsInner {
                 &mut self.between_scopes,
                 &live,
                 symbol,
-                symbol_data,
+                flags,
                 declaration,
                 KnownDecl::Lookup,
                 use_id,
@@ -782,8 +782,7 @@ impl MovedFunctionsInner {
             let keeps_name = |symbol: SymbolId| {
                 (context.options.keep_fn_names || recursive_symbols.contains(symbol))
                     && semantic
-                        .symbol(symbol)
-                        .flags
+                        .symbol_flags(symbol)
                         .contains(SymbolFlags::FUNCTION)
             };
             let has_between = if can_resume {
@@ -1539,12 +1538,11 @@ fn live_uses_with_count(
         };
         return LiveUses::One(id);
     }
-    let symbol_data = semantic.symbol(symbol);
-    let flags = symbol_data.flags;
+    let flags = semantic.symbol_flags(symbol);
     if !flags.contains(SymbolFlags::FUNCTION) || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
         return LiveUses::Many;
     }
-    let declaration = semantic.declaration(symbol_data.declaration);
+    let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
     let Some(function) = declarations.function(symbol, declaration.node) else {
         return LiveUses::Many;
     };
@@ -1635,19 +1633,19 @@ fn match_function_like_decl(
     declarations: &Declarations,
     symbol: SymbolId,
     decl: FunctionLikeDecl,
-) -> Option<(Symbol, Declaration, KnownDecl)> {
+) -> Option<(SymbolFlags, Declaration, KnownDecl)> {
     let semantic = context.semantic;
     match decl {
         FunctionLikeDecl::Function(recorded, function) => {
-            let symbol_data = semantic.symbol(symbol);
-            if !symbol_data.flags.contains(SymbolFlags::FUNCTION)
-                || is_special_binding_name(ast, symbol_data)
+            let flags = semantic.symbol_flags(symbol);
+            if !flags.contains(SymbolFlags::FUNCTION)
+                || is_special_binding_name(ast, semantic, symbol)
             {
                 return None;
             }
-            let declaration = semantic.declaration(symbol_data.declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             (declaration.node == recorded && semantic.declarations(symbol).len() == 1).then_some((
-                symbol_data,
+                flags,
                 declaration,
                 KnownDecl::Function(function),
             ))
@@ -1677,10 +1675,10 @@ fn match_function_like_decl(
             if semantic.declarations(symbol).len() != 1 {
                 return None;
             }
-            let symbol_data = semantic.symbol(symbol);
-            may_name_function(ast, context, declarations, symbol, symbol_data).then(|| {
-                let declaration = semantic.declaration(symbol_data.declaration);
-                (symbol_data, declaration, KnownDecl::Lookup)
+            let flags = semantic.symbol_flags(symbol);
+            may_name_function(ast, context, declarations, symbol, flags).then(|| {
+                let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
+                (flags, declaration, KnownDecl::Lookup)
             })
         }
     }
@@ -1693,37 +1691,33 @@ fn match_var_declarator(
     symbol: SymbolId,
     recorded: NodeId,
     declarator: Declarator,
-) -> Option<(Symbol, Declaration, KnownDecl)> {
+) -> Option<(SymbolFlags, Declaration, KnownDecl)> {
     let semantic = context.semantic;
-    let symbol_data = semantic.symbol(symbol);
-    let flags = symbol_data.flags;
+    let flags = semantic.symbol_flags(symbol);
     if flags.contains(SymbolFlags::FUNCTION)
         || !flags.intersects(
             SymbolFlags::FUNCTION_SCOPED_VAR
                 | SymbolFlags::BLOCK_SCOPED_VAR
                 | SymbolFlags::CONST_VAR,
         )
-        || is_special_binding_name(ast, symbol_data)
+        || is_special_binding_name(ast, semantic, symbol)
     {
         return None;
     }
-    let declaration = semantic.declaration(symbol_data.declaration);
+    let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
     (declaration.node == recorded && semantic.declarations(symbol).len() == 1).then_some((
-        symbol_data,
+        flags,
         declaration,
         KnownDecl::Declarator(declarator),
     ))
 }
 
 #[inline]
-fn is_special_binding_name(ast: &Ast<'_>, symbol_data: Symbol) -> bool {
+fn is_special_binding_name(ast: &Ast<'_>, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
     // `arguments` can also name the arguments object, and a value in place
     // of `__proto__` in `{ __proto__ }` sets the prototype.
-    symbol_data.name.len() == 9
-        && matches!(
-            ast.get_wtf8(symbol_data.name).as_bytes(),
-            b"arguments" | b"__proto__"
-        )
+    let name = semantic.symbol_name(symbol);
+    name.len() == 9 && matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__")
 }
 
 /// Whether `symbol` is a local binding that is declared once and may name
@@ -1733,10 +1727,9 @@ fn may_name_function(
     context: &Context<'_, '_>,
     declarations: &Declarations,
     symbol: SymbolId,
-    symbol_data: Symbol,
+    flags: SymbolFlags,
 ) -> bool {
     let semantic = context.semantic;
-    let flags = symbol_data.flags;
     if !flags.intersects(
         SymbolFlags::FUNCTION
             | SymbolFlags::FUNCTION_SCOPED_VAR
@@ -1744,11 +1737,11 @@ fn may_name_function(
             | SymbolFlags::CONST_VAR,
     ) || !context.in_function.contains(symbol)
         || semantic.uses(symbol).is_empty()
-        || is_special_binding_name(ast, symbol_data)
+        || is_special_binding_name(ast, semantic, symbol)
     {
         return false;
     }
-    let declaration = semantic.declaration(symbol_data.declaration);
+    let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
     let matches_init = if flags.contains(SymbolFlags::FUNCTION) {
         declarations.function(symbol, declaration.node).is_some()
     } else {
@@ -1806,7 +1799,7 @@ fn candidate_with_decl(
     between_scopes: &mut Vec<ScopeId>,
     live: &impl Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
-    symbol_data: Symbol,
+    flags: SymbolFlags,
     declaration: Declaration,
     known_decl: KnownDecl,
     use_id: ReferenceId,
@@ -1831,7 +1824,7 @@ fn candidate_with_decl(
         declarations,
         live,
         symbol,
-        symbol_data,
+        flags,
         declaration,
         known_decl,
         recursive,
@@ -2077,14 +2070,14 @@ fn binding_prints_as_await(
     match await_slot {
         None => {
             sym_slot.is_none() && {
-                let name = semantic.symbol(symbol).name;
+                let name = semantic.symbol_name(symbol);
                 name.len() == 5 && ast.get_wtf8(name).as_bytes() == b"await"
             }
         }
         Some(slot) => match sym_slot {
             Some(sym_slot) => sym_slot == slot,
             None => {
-                let name = semantic.symbol(symbol).name;
+                let name = semantic.symbol_name(symbol);
                 name.len() == 5 && ast.get_wtf8(name).as_bytes() == b"await"
             }
         },
@@ -2288,14 +2281,13 @@ fn function_of_resolved(
     declarations: &Declarations,
     live: &impl Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
-    symbol_data: Symbol,
+    flags: SymbolFlags,
     declaration: Declaration,
     known_decl: KnownDecl,
     recursive: bool,
     depth: u32,
 ) -> Result<ResolvedFunction, Found> {
     let semantic = context.semantic;
-    let flags = symbol_data.flags;
     let scope = declaration.scope;
     if flags.contains(SymbolFlags::FUNCTION) {
         if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
@@ -2352,7 +2344,7 @@ fn function_of_resolved(
         // A `case` can jump past the declaration.
         VariableKind::Let | VariableKind::Const => {
             ast.node_kind(semantic.scope(scope).node) != NodeKind::SwitchStatement
-                && !declarations.blocks_function(ast, symbol_data.name)
+                && !declarations.blocks_function(ast, semantic.symbol_name(symbol))
         }
         _ => false,
     };
@@ -2384,15 +2376,15 @@ fn function_of_resolved(
                 }
                 _ => return Err(Found::Never),
             };
-            let source_data = semantic.symbol(source);
-            let source_decl = semantic.declaration(source_data.declaration);
+            let source_flags = semantic.symbol_flags(source);
+            let source_decl = semantic.declaration(semantic.symbol_declaration(source));
             let resolved = function_of_resolved(
                 ast,
                 context,
                 declarations,
                 live,
                 source,
-                source_data,
+                source_flags,
                 source_decl,
                 KnownDecl::Lookup,
                 source_recursive,
@@ -2776,7 +2768,7 @@ impl<'a> ScopeCache<'a> {
         unslotted_single: &mut Option<(&'a [u8], ScopeBindings)>,
         unslotted_map: &mut Option<FxHashMap<&'a [u8], ScopeBindings>>,
     ) {
-        let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
+        let original = ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes();
         let len_bit = 1u64 << original.len().min(63);
         if !renames.names.is_empty() {
             let lookup = self
