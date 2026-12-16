@@ -181,10 +181,8 @@ fn fixtures() {
 
 /// Minifies a wrapper program and prints only the wrapped expression, as a
 /// bundler does for each module factory.
-#[test]
-fn wrapped_expression() {
+fn minify_wrapped_expression(source: &str) -> String {
     let allocator = Allocator::new();
-    let source = "x = (function (e) { e.v(1) })";
     let parse_options = ParseOptions {
         source_type: SourceType::Script,
         preserve_parens: false,
@@ -199,7 +197,7 @@ fn wrapped_expression() {
         minify: true,
         ..GeneratorOptions::default()
     };
-    let code = ast.with(|ast| {
+    ast.with(|ast| {
         let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
         let expression = statement
             .as_expression_statement(ast)
@@ -207,6 +205,14 @@ fn wrapped_expression() {
             .expression(ast);
         let right = expression.as_assignment_expression(ast).unwrap().right(ast);
         generate_expression(ast, right, options).code
-    });
+    })
+}
+
+#[test]
+fn wrapped_expression() {
+    let code = minify_wrapped_expression("x = (function (e) { e.v(1) })");
     assert_eq!(code, "function(n){n.v(1)}");
+
+    let code = minify_wrapped_expression("x = /*! a */ /*#__PURE__*/ f()");
+    assert_eq!(code, "/*! a */ /* #__PURE__ */ f()");
 }

@@ -262,6 +262,10 @@ fn test_generate_expression() {
     assert_eq!(output.code, "/*!a*/f()");
     assert_eq!(output.legal_comments, 1);
 
+    let output = generate_right_side("x = /*!a*/\u{a0}f();", &minified);
+    assert_eq!(output.code, "/*!a*/f()");
+    assert_eq!(output.legal_comments, 1);
+
     let output = generate_right_side("x = a /*!b*/ .c;", &minified);
     assert_eq!(output.code, "a.c/*!b*/");
 
