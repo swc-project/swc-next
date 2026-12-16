@@ -13,7 +13,8 @@ use swc_next_ecma_ast::{
     LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData,
     ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData, SequenceExpression,
     SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, StaticBlock, Stmt, SubRange,
-    TsMethodDefinition, UnaryOperator, VariableDeclaration, VariableKind, Visit, VisitWith,
+    SymbolId, TsMethodDefinition, UnaryOperator, VariableDeclaration, VariableKind, Visit,
+    VisitWith,
 };
 use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
@@ -147,6 +148,14 @@ struct Scan<'a, 'b> {
     unused_assignments: Vec<NodeId>,
     /// Callees that `record_noinline` recorded, for `resolve_noinline`.
     noinline_callees: Vec<NodeId>,
+    /// Bindings whose initializer is the global object of a script, as in
+    /// `const root = globalThis`, for `resolve_global_aliases`. A later
+    /// write can give such a binding another value, which only keeps more
+    /// globals.
+    global_aliases: Vec<SymbolId>,
+    /// Writes to a property of a binding, as in `root.a = b`, with the
+    /// symbol of the binding, for `resolve_global_aliases`.
+    binding_object_writes: Vec<(SymbolId, MemberExpression)>,
     declarations: Declarations,
 }
 
@@ -704,11 +713,29 @@ impl Scan<'_, '_> {
 
     /// Records a write to `member` such as `globalThis.a = b`, `window.a++`,
     /// `[self.a] = b`, or `this.a = b` at the top level, which writes the
-    /// global `var` or function `a` of a script.
+    /// global `var` or function `a` of a script. A write through a binding,
+    /// as in `root.a = b`, waits for `resolve_global_aliases`, because the
+    /// declaration of the binding can come later.
     #[inline]
     fn record_global_object_write(&mut self, member: MemberExpression) {
         let ast = self.ast;
-        let global = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
+        let object = unwrap_parens(ast, member.object(ast));
+        if let ExprData::IdentifierReference(reference) = ast.expr_data(object)
+            && let Some(id) = self.semantic.reference_of(reference.node_id())
+            && let Some(symbol) = self.semantic.reference(id).symbol
+        {
+            self.binding_object_writes.push((symbol, member));
+        } else if self.is_global_object(object) {
+            self.declarations.global_object_writes.push(member);
+        }
+    }
+
+    /// Whether `expr` is the global object of a script: `this` at the top
+    /// level, or `globalThis`, `window`, or `self` without a binding of that
+    /// name.
+    fn is_global_object(&self, expr: Expr) -> bool {
+        let ast = self.ast;
+        match ast.expr_data(expr) {
             ExprData::ThisExpression(_) => self.program_this,
             // A binding of that name is not the global object.
             ExprData::IdentifierReference(object) => {
@@ -721,9 +748,19 @@ impl Scan<'_, '_> {
                     .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
             }
             _ => false,
-        };
-        if global {
-            self.declarations.global_object_writes.push(member);
+        }
+    }
+
+    /// Records the writes of `binding_object_writes` whose binding holds the
+    /// global object, as `root` in `const root = globalThis; root.a = b`.
+    /// It runs after the walk, which has then passed all declarators.
+    #[cold]
+    #[inline(never)]
+    fn resolve_global_aliases(&mut self) {
+        for &(symbol, member) in &self.binding_object_writes {
+            if self.global_aliases.contains(&symbol) {
+                self.declarations.global_object_writes.push(member);
+            }
         }
     }
 
@@ -1874,6 +1911,13 @@ impl Scan<'_, '_> {
             };
             if let Some(binding_id) = simple_binding {
                 let symbol = self.semantic.symbol_of(binding_id);
+                if self.flag(SCAN_GLOBAL_OBJECT_WRITES)
+                    && let Some(symbol) = symbol
+                    && let Some(init) = init
+                    && self.is_global_object(unwrap_parens(ast, init))
+                {
+                    self.global_aliases.push(symbol);
+                }
                 if check_typeof_var
                     && maybe_primitive
                     && let Some(symbol) = symbol
@@ -2789,11 +2833,16 @@ impl Declarations {
             enclosing_fn: None,
             unused_assignments: Vec::new(),
             noinline_callees: Vec::new(),
+            global_aliases: Vec::new(),
+            binding_object_writes: Vec::new(),
             declarations,
         };
         scan.walk_program(ast.root_program());
         if !scan.noinline_callees.is_empty() {
             scan.resolve_noinline();
+        }
+        if !scan.global_aliases.is_empty() {
+            scan.resolve_global_aliases();
         }
         debug_assert!(scan.unused_assignments.is_empty());
         debug_assert!(!scan.async_generator);

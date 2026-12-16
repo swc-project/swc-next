@@ -19,3 +19,12 @@ notify();
 var total = 1;
 this.total = 2;
 console.log(total);
+const root = globalThis;
+function report() { console.log("default"); }
+root.report = () => console.log("override");
+report();
+function update() { scope.mode = "updated"; }
+var mode = "initial";
+var scope = this;
+update();
+console.log(mode);
