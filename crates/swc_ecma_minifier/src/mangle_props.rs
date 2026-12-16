@@ -1820,7 +1820,7 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// and in `holder = { ns: await import("a") }`. So is a property of the
 /// instances of a class, as `this.ns` in a method that runs
 /// `this.ns = await import("a")` and in a class with the field
-/// `ns = require("a")`.
+/// `ns = require("a")`, and a private field, as `this.#ns`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
     let mut add = |symbols: Vec<SymbolId>, init: Expr| {
@@ -1921,9 +1921,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                     if let ClassElementData::PropertyDefinition(property) =
                         ast.class_element_data(ast.get_node_in_sub_range(id))
                         && let Some(value) = property.value(ast)
-                        && let Some(name) = static_name(ast, property.key(ast))
+                        && let Some(property) = class_field(ast, class.node_id(), property.key(ast))
                     {
-                        stored.push((value, (Holder::Class(class.node_id()), name)));
+                        stored.push((value, property));
                     }
                 }
             }
@@ -2014,6 +2014,9 @@ enum Holder {
     Variable(SymbolId),
     /// The class node, which `this` reads in the class body.
     Class(NodeId),
+    /// The class node for the private names of the class and its instances,
+    /// as `#ns` in `this.#ns`, which are apart from the public names.
+    Private(NodeId),
 }
 
 /// Adds the fields of `init` when it is an object literal, as `ns` in
@@ -2038,8 +2041,8 @@ fn add_object_fields<'a>(
 }
 
 /// The holder and the property name of `member`, as `holder` and `ns` in
-/// `holder.ns`, and the class and `ns` in `this.ns` in a class body.
-/// `this_classes` maps each `this` in a class body to the class.
+/// `holder.ns`, and the class and `ns` in `this.ns` and `this.#ns` in a class
+/// body. `this_classes` maps each `this` in a class body to the class.
 fn held_property<'a>(
     ast: &Ast<'a>,
     semantic: &Semantic<'_>,
@@ -2052,10 +2055,27 @@ fn held_property<'a>(
                 .reference(semantic.reference_of(reference.node_id())?)
                 .symbol?,
         ),
-        ExprData::ThisExpression(this) => Holder::Class(*this_classes.get(&this.node_id())?),
+        ExprData::ThisExpression(this) => {
+            return class_field(
+                ast,
+                *this_classes.get(&this.node_id())?,
+                member.property(ast),
+            );
+        }
         _ => return None,
     };
     Some((holder, static_name(ast, member.property(ast))?))
+}
+
+/// The holder and the name of the field `key` of `class` and its instances,
+/// with a private name, as `#ns`, apart from a public name, as `ns`.
+fn class_field<'a>(ast: &Ast<'a>, class: NodeId, key: PropertyKey) -> Option<(Holder, &'a str)> {
+    if let PropertyKeyData::Expr(expr) = ast.property_key_data(key)
+        && let ExprData::PrivateIdentifier(identifier) = ast.expr_data(expr)
+    {
+        return Some((Holder::Private(class), ast.get_utf8(identifier.name(ast))));
+    }
+    Some((Holder::Class(class), static_name(ast, key)?))
 }
 
 /// The receivers that [`class_receivers`] finds.

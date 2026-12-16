@@ -20,3 +20,16 @@ export class Field {
     return this.ns.fieldName;
   }
 }
+export class PrivateField {
+  #ns = import.meta.privateModule;
+  read() {
+    return this.#ns.privateFieldName;
+  }
+}
+export class PrivateLoader {
+  #ns;
+  async load() {
+    this.#ns = await import("./dep.js");
+    return this.#ns.privateLoadedName;
+  }
+}
