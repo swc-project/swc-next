@@ -1,6 +1,6 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, JSON, JSONC, and Markdown formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, Markdown, and YAML formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
@@ -80,6 +80,24 @@ expands nonempty selections to the whole file. For native or Wasm,
 import `formatRange` from `@swc-next/formatter-prettier-plugin/json/native`
 and pass its result to `printRange` from `@swc-next/formatter`. Provide
 `filepath` for inference or set `lang` explicitly.
+
+### YAML
+
+Use `swc-yaml` for a complete YAML stream or infer the parser from a `.yaml`
+or `.yml` filename. The formatter uses spaces for indentation even when
+`useTabs` is enabled. It preserves tabs in scalar content.
+
+```js
+import * as prettier from "prettier";
+import * as yaml from "@swc-next/formatter-prettier-plugin/yaml";
+
+const text = await prettier.format("items:  [tea,coffee]", {
+  plugins: [yaml],
+  parser: "swc-yaml",
+});
+```
+
+Load both the Markdown and YAML plugins to use SWC for YAML fences and front matter.
 
 ### Markdown
 

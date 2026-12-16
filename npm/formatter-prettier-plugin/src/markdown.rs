@@ -95,10 +95,7 @@ pub fn format_markdown_range_doc_buffer_sync(
     let session = FormatSession::new(layout);
     let requested = utf8_range(&source, start..end)?;
     let ast = swc_next_markdown_parser::parse(&source);
-    let builtin = BuiltinFormatters {
-        markdown: options,
-        ..Default::default()
-    };
+    let builtin = BuiltinFormatters::for_markdown(options);
     let selected = if include_embeds && defer_embeds {
         deferred_range_document(&ast, requested, session.context(), options)
     } else {

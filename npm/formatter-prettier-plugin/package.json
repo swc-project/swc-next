@@ -21,6 +21,10 @@
       "types": "./dist/json/native.d.ts",
       "import": "./dist/json/native.js"
     },
+    "./yaml": {
+      "types": "./dist/yaml/index.d.ts",
+      "import": "./dist/yaml/index.js"
+    },
     "./markdown": {
       "types": "./dist/markdown/index.d.ts",
       "module-sync": "./dist/markdown/index.js",
@@ -42,7 +46,8 @@
     "dist/json/native.d.ts",
     "dist/markdown/index.d.ts",
     "dist/markdown/native.d.ts",
-    "dist/markdown/index.js"
+    "dist/markdown/index.js",
+    "dist/yaml/index.d.ts"
   ],
   "license": "Apache-2.0",
   "peerDependencies": {
@@ -53,7 +58,7 @@
       "optional": true
     }
   },
-  "description": "Experimental and unstable JavaScript, TypeScript, JSON, JSONC, and Markdown formatting through SWC and Prettier",
+  "description": "Experimental and unstable JavaScript, TypeScript, JSON, JSONC, Markdown, and YAML formatting through SWC and Prettier",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/swc-project/swc-next.git",

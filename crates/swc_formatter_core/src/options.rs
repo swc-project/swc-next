@@ -86,3 +86,15 @@ impl LineEnding {
         }
     }
 }
+
+/// Layout of soft breaks within prose.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProseWrap {
+    /// Keep the existing line breaks within paragraphs.
+    #[default]
+    Preserve,
+    /// Wrap paragraphs to the document printer's line width.
+    Always,
+    /// Avoid wrapping prose while retaining meaningful source breaks.
+    Never,
+}

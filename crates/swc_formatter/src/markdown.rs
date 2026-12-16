@@ -27,23 +27,22 @@ pub struct FormatOptions {
     pub embedded: EmbeddedOptions,
 }
 
-impl FormatOptions {
-    fn builtin_formatters(self) -> BuiltinFormatters {
-        BuiltinFormatters {
-            markdown: self.syntax,
-            ..Default::default()
-        }
-    }
-}
-
 /// Parse and format a Markdown document.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, EmbeddedError> {
-    format_with_dispatcher(source, options, &options.builtin_formatters())
+    format_with_dispatcher(
+        source,
+        options,
+        &BuiltinFormatters::for_markdown(options.syntax),
+    )
 }
 
 /// Format a previously parsed document, preserving its file-leading BOM.
 pub fn format_ast(ast: &Document<'_>, options: FormatOptions) -> Result<String, EmbeddedError> {
-    format_ast_with_dispatcher(ast, options, &options.builtin_formatters())
+    format_ast_with_dispatcher(
+        ast,
+        options,
+        &BuiltinFormatters::for_markdown(options.syntax),
+    )
 }
 
 /// Format the top-level blocks intersecting one half-open UTF-8 byte range.
@@ -56,7 +55,12 @@ pub fn format_range(
     requested: impl Into<Range<u32>>,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
-    format_range_with_dispatcher(source, requested, options, &options.builtin_formatters())
+    format_range_with_dispatcher(
+        source,
+        requested,
+        options,
+        &BuiltinFormatters::for_markdown(options.syntax),
+    )
 }
 
 /// Format a range using the original source and definitions in a parsed document.
@@ -65,7 +69,12 @@ pub fn format_ast_range(
     requested: impl Into<Range<u32>>,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
-    format_ast_range_with_dispatcher(ast, requested, options, &options.builtin_formatters())
+    format_ast_range_with_dispatcher(
+        ast,
+        requested,
+        options,
+        &BuiltinFormatters::for_markdown(options.syntax),
+    )
 }
 
 /// Format a source selection with the supplied host for selected embedded blocks.

@@ -299,10 +299,14 @@ The fixtures in `tasks/benchmark/fixtures/yaml` include the following files.
   Copyright The Kubernetes Authors. Licensed under [Apache-2.0](LICENSE).
 - `vscode-pr.yml` comes from [Visual Studio Code](https://github.com/microsoft/vscode/blob/21c0903dad8b20a8617300fe95acf7177f085658/.github/workflows/pr.yml).
 
-## MIT-licensed benchmark fixtures
+## Prettier YAML formatter and MIT-licensed benchmark fixtures
 
-The following license covers the JSON and YAML fixtures from Biome and
-Visual Studio Code and the Markdown fixtures from Biome, Prettier, and nix.
+The YAML formatter in `crates/swc_formatter_yaml` adapts the printing rules from
+[Prettier](https://github.com/prettier/prettier/tree/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-yaml).
+
+The following license covers the Prettier YAML formatter, the JSON and YAML
+fixtures from Biome and Visual Studio Code, and the Markdown fixtures from
+Biome, Prettier, and nix.
 
 ```text
 MIT License

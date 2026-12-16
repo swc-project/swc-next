@@ -6,7 +6,7 @@
 //! These internal APIs and binary formats do not follow semantic versioning.
 //! Use matching SWC Next JavaScript wrappers and native/Wasm bindings.
 //!
-//! Provides JavaScript, TypeScript, JSON, JSONC and Markdown formatting and configuration.
+//! Provides JavaScript, TypeScript, JSON, JSONC, Markdown and YAML formatting and configuration.
 //! Range formatting uses half-open UTF-8 byte offsets for inputs up to [`u32::MAX`]
 //! bytes. Pass a range literal such as `0..5` or a [`std::range::Range<u32>`].
 //! Apply a returned edit with [`FormatEdit::apply_to`].
@@ -21,6 +21,7 @@ mod builtins;
 pub mod js;
 pub mod json;
 pub mod markdown;
+pub use swc_next_formatter_yaml as yaml;
 
 pub use builtins::BuiltinFormatters;
 

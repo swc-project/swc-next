@@ -18,21 +18,10 @@ mod tables;
 
 use bridge::DeferredBlock;
 pub use range::{FormatRangeError, ast_range_to_doc, plugin_range_document};
+pub use swc_next_formatter_core::ProseWrap;
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
 use swc_next_markdown_parser::{Block, BlockKind, Document, RecoveryReason, Span, parse};
-
-/// Layout of soft breaks within Markdown prose.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ProseWrap {
-    /// Keep the existing line breaks within paragraphs.
-    #[default]
-    Preserve,
-    /// Wrap paragraphs to the document printer's line width.
-    Always,
-    /// Avoid wrapping prose while retaining meaningful source breaks.
-    Never,
-}
 
 /// Markdown options independent of shared document layout.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -56,7 +45,7 @@ pub struct FenceSlot {
     pub meta: Option<String>,
     /// Source spelling to print when the decoded info would reparse with different fields.
     pub source_info: Option<String>,
-    /// Logical code with LF line endings and no structural terminal newline.
+    /// Complete guest document between the delimiter lines, with LF line endings.
     pub body: String,
 }
 

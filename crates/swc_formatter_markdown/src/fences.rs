@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
-use swc_next_markdown_parser::{Block, Code, Fence};
+use swc_next_markdown_parser::{Block, Code, Document, Fence};
 
 use crate::{
     BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix,
@@ -81,11 +81,9 @@ impl<'a> FenceLayout<'a> {
             self.info.write(writer, delimiter, |writer| {
                 writer.hard_line();
                 guest(writer);
-                if self.blank_lines == FenceBlankLines::Preserve {
-                    writer.literal_line_with_indent();
-                } else {
-                    writer.hard_line();
-                }
+                // The guest owns the last line's content. This separator
+                // places the closing delimiter on its own line.
+                writer.literal_line_with_indent();
             });
         });
     }
@@ -106,7 +104,12 @@ impl<'a> FenceLayout<'a> {
             }
             body = rest;
         }
-        writer.text_copied(body.strip_prefix(' ').unwrap_or(body));
+        let last = body.strip_prefix(' ').unwrap_or(body);
+        if last.is_empty() {
+            writer.trim();
+        } else {
+            writer.text_copied(last);
+        }
     }
 }
 
@@ -129,6 +132,33 @@ impl<'a> Formatter<'a, '_, '_> {
 enum CodeLayout {
     Fence,
     Indented,
+}
+
+// The Markdown AST joins lines without their final terminator. A guest
+// parses the complete document, including the last physical line ending.
+fn fence_document<'a>(document: &Document<'a>, code: &Code) -> Cow<'a, str> {
+    let Some((first, last)) = code.lines.first().zip(code.lines.last()) else {
+        return Cow::Owned(code.value.clone());
+    };
+    let ending = last.ending();
+    let terminated = !ending.is_empty();
+    // Borrow a contiguous LF body unless the AST was edited or container
+    // prefixes and line endings need normalization.
+    let raw = document.text(first.content.start..ending.end);
+    let value = if terminated {
+        raw.strip_suffix('\n')
+    } else {
+        Some(raw)
+    };
+    if value == Some(code.value.as_str()) {
+        return Cow::Borrowed(raw);
+    }
+    let mut body = String::with_capacity(code.value.len() + usize::from(terminated));
+    body.push_str(&code.value);
+    if terminated {
+        body.push('\n');
+    }
+    Cow::Owned(body)
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -169,11 +199,12 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let code = &fence.code;
 
-        if language.is_empty() {
+        if language.is_empty() || (self.slots.is_none() && !self.context.embedding_enabled()) {
             self.source_fence(writer, info, code);
             return Ok(());
         }
 
+        let body = fence_document(self.document, code);
         let layout = FenceLayout {
             info,
             body_width: usize::from(self.context.print_options().line_width)
@@ -194,7 +225,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     language: language.to_string(),
                     meta: meta.map(str::to_string),
                     source_info: source_info.map(str::to_owned),
-                    body: code.value.clone(),
+                    body: body.into_owned(),
                 }),
                 fence: Some(layout),
             });
@@ -207,9 +238,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut child_options = self.context.print_options();
         child_options.line_width = layout.body_width;
         let child = self.context.with_print_options(child_options);
-        match child.embed_text_with(language, InputKind::Document, |arena| {
-            arena.alloc_str(&code.value)
-        })? {
+        match child.embed_text(language, InputKind::Document, body)? {
             DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
                 // Measure and emit the same layout when the guest can produce
@@ -222,7 +251,13 @@ impl<'a> Formatter<'a, '_, '_> {
                     layout.write(
                         writer,
                         |writer| writer.text(info.short()),
-                        |writer| writer.write_doc(&guest),
+                        |writer| {
+                            if guest.is_empty() && layout.blank_lines == FenceBlankLines::Trim {
+                                writer.trim();
+                            } else {
+                                writer.write_doc(&guest);
+                            }
+                        },
                     );
                 }
             }

@@ -4357,6 +4357,7 @@ dependencies = [
  "swc_next_formatter_js",
  "swc_next_formatter_json",
  "swc_next_formatter_markdown",
+ "swc_next_formatter_yaml",
  "swc_next_markdown_parser",
  "tempfile",
 ]
@@ -4436,6 +4437,15 @@ dependencies = [
  "swc_next_formatter_host",
  "swc_next_formatter_markdown",
  "swc_next_markdown_parser",
+]
+
+[[package]]
+name = "swc_next_formatter_yaml"
+version = "0.11.0"
+dependencies = [
+ "swc_next_formatter_core",
+ "swc_next_formatter_host",
+ "swc_next_yaml_parser",
 ]
 
 [[package]]

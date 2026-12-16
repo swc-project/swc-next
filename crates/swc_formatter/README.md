@@ -1,6 +1,6 @@
 # swc_formatter
 
-Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC and Markdown formatting APIs.
+Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, Markdown and YAML formatting APIs.
 
 **Experimental and unstable.** APIs, binary formats, and formatting output may change. Use matching SWC Next wrappers and bindings.
 
@@ -45,9 +45,19 @@ use the JSON.stringify layout. Set `options.syntax.sort_package_json` to
 Sorting preserves script order and puts the `default` export condition last,
 which can change the resolved entry point.
 
+Use `yaml::format` for complete YAML streams. Indentation always uses spaces,
+including when the surrounding document uses tabs. The event parser tolerates
+incomplete syntax, so formatting is not a substitute for validation.
+
+```rust
+let output = swc_next_formatter::yaml::format("items:  [tea,coffee]", Default::default())?;
+assert_eq!(output, "items: [tea, coffee]\n");
+```
+
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
 document produced by `swc_next_markdown_parser::parse`. JavaScript, JSX,
-TypeScript, TSX, JSON, JSONC and Markdown code fences use the built-in formatters. Unknown
+TypeScript, TSX, JSON, JSONC, Markdown and YAML code fences use the built-in
+formatters. YAML front matter uses the same formatter as YAML fences. Unknown
 languages and incomplete code examples retain their contents.
 
 Use `markdown::format_with_dispatcher` or `markdown::format_ast_with_dispatcher`
@@ -73,7 +83,7 @@ or `--write` to update them in place.
 
 ```sh
 cargo run -p swc_next_formatter --example format -- index.ts README.md
-cargo run -p swc_next_formatter --example format -- package.json settings.jsonc
+cargo run -p swc_next_formatter --example format -- package.json settings.jsonc config.yaml
 cargo run -p swc_next_formatter --example format -- --check src/*.js
 cargo run -p swc_next_formatter --example format -- --write src/*.tsx README.md
 printf 'const answer:number=42\n' | cargo run -p swc_next_formatter --example format -- --stdin-filepath input.ts
