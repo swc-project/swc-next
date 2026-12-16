@@ -152,6 +152,10 @@ pub(in crate::compress) struct Declarations {
     /// branches of a function body or a program, and in the blocks and `if`
     /// branches in them.
     pub(super) joinable: IdSet<NodeId>,
+    /// The block that directly holds each `var` declaration outside
+    /// `top_level`, by declaration. A read that follows the declaration in
+    /// the block runs after it; see `Reduction::try_push_inline_candidate`.
+    pub(super) var_blocks: FxHashMap<NodeId, NodeId>,
     /// Globals from `collapse::stable_global_index` written through a member
     /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
     pub(in crate::compress) patched_globals: u32,
