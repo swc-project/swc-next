@@ -85,7 +85,7 @@ Boolean options default to `true` unless noted.
 | `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
 | `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
 | `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
-| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes, and `console` methods that the program does not change. Drop redundant `new`, allow `collapseVars` to move values past property reads such as `console.error`, and allow `unused` to remove writes to named properties of unused local functions. |
+| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes, and `console` methods that the program does not assign directly. Drop redundant `new`, allow `collapseVars` to move values past property reads such as `console.error`, and allow `unused` to remove writes to named properties of unused local functions. |
 | `properties` | `boolean` | Shorten property names, such as `a["b"]` to `a.b`. |
 | `pureFuncs` | `string[]` | Functions, such as `Math.floor`, whose calls have no side effects when their values are unused. Defaults to none. |
 | `reduceFuncs` | `boolean` | Move single-use local functions to their only reference. |
@@ -113,7 +113,7 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 Compression uses these assumptions of the SWC v1 minifier. Code that does not follow them can change behavior after minification.
 
 - A read of a global variable has no side effects. For example, `collapseVars` moves a value past a read of `console`. Do not define a variable on `globalThis` with a getter that has side effects.
-- Code does not change globals through the global object, as in `globalThis.x = value` or `Object.assign(globalThis, values)`. The minifier does not keep the evaluation order of such a change and a read of the same global, such as `x`.
+- Code does not change globals or their properties through the global object, as in `globalThis.x = value`, `globalThis.console.log = f`, or `Object.assign(globalThis, values)`. The minifier does not keep the evaluation order of such a change and a read of the same global or property, such as `x` or `console.log`.
 
 ### mangle
 
