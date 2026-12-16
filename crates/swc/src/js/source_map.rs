@@ -327,10 +327,42 @@ fn resolve_source_root(map: &mut sourcemap::SourceMap) {
                 None => continue,
             }
         } else {
-            format!("{root}/{}", source.strip_prefix('/').unwrap_or(source))
+            remove_dot_segments(&format!(
+                "{root}/{}",
+                source.strip_prefix('/').unwrap_or(source)
+            ))
         };
         map.set_source(index, &source);
     }
+}
+
+/// Remove the `.` and `..` segments from the path of `url`, as URL resolution
+/// does, without going above the authority of a URL or the root of an
+/// absolute path.
+fn remove_dot_segments(url: &str) -> String {
+    let path_start = match url.find("://") {
+        Some(index) if is_absolute_url(url) => url[index + 3..]
+            .find('/')
+            .map_or(url.len(), |slash| index + 3 + slash),
+        _ => 0,
+    };
+    let (prefix, path) = url.split_at(path_start);
+    let is_absolute = path.starts_with('/');
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "." => {}
+            ".." => match segments.last() {
+                Some(&last) if !last.is_empty() && last != ".." => {
+                    segments.pop();
+                }
+                _ if !is_absolute => segments.push(".."),
+                _ => {}
+            },
+            _ => segments.push(segment),
+        }
+    }
+    format!("{prefix}{}", segments.join("/"))
 }
 
 /// Whether `source` starts with a URL scheme and `:`, as in `https://`,
@@ -720,6 +752,13 @@ mod tests {
             input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["webpack:///a.ts"]);
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"src","sources":["../lib/./a.ts"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(rooted.map.unwrap().sources, ["lib/a.ts"]);
 
         let rooted_map = input_map.replace(
             r#""sources":["a.ts"]"#,
