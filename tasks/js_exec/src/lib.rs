@@ -140,6 +140,16 @@ const readline = require("readline");
 const { pathToFileURL } = require("url");
 const vm = require("vm");
 
+// Work around a V8 bug in Node.js 24 where `super(...spread)` in a derived
+// constructor skips evaluating/iterating the spread argument when the base
+// class has an implicit default constructor and the isolate-wide
+// `ArrayIteratorLookupChain` protector is still intact. In persistent workers,
+// any earlier `vm.Context` touching `Array.prototype[Symbol.iterator]` flips
+// this protector for all subsequent contexts, making test262 results depend on
+// execution order. Invalidating it once in the host realm keeps all contexts
+// spec-compliant and deterministic without altering any `vm.Context` intrinsics.
+Array.prototype[Symbol.iterator] = Array.prototype[Symbol.iterator];
+
 process.on("unhandledRejection", () => {});
 
 const bootstrapScript = new vm.Script(process.env.SWC_NEXT_BOOTSTRAP, {
