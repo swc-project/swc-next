@@ -428,7 +428,7 @@ impl std::ops::IndexMut<ReferenceId> for ReferenceTable<'_> {
 /// //      ^ a read of `b`
 /// //         ^ a write of `a`, flags.is_write()
 /// ```
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 #[repr(C, align(16))]
 pub struct Reference {
     /// The referencing node.
@@ -439,11 +439,50 @@ pub struct Reference {
     /// The scope the reference appears in.
     pub scope: ScopeId,
     pub flags: ReferenceFlags,
+    _reserved: u16,
+}
+
+impl std::fmt::Debug for Reference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reference")
+            .field("node", &self.node)
+            .field("symbol", &self.symbol)
+            .field("scope", &self.scope)
+            .field("flags", &self.flags)
+            .finish()
+    }
+}
+
+impl Reference {
+    /// Creates a new reference record with zeroed trailing wire bytes.
+    #[inline(always)]
+    pub const fn new(
+        node: NodeId,
+        symbol: Option<SymbolId>,
+        scope: ScopeId,
+        flags: ReferenceFlags,
+    ) -> Self {
+        Self {
+            node,
+            symbol,
+            scope,
+            flags,
+            _reserved: 0,
+        }
+    }
 }
 
 const _: () = {
     assert!(std::mem::size_of::<Reference>() == 16);
     assert!(std::mem::align_of::<Reference>() == 16);
+    assert!(std::mem::offset_of!(Reference, node) == 0);
+    assert!(std::mem::offset_of!(Reference, symbol) == 4);
+    assert!(std::mem::offset_of!(Reference, scope) == 8);
+    assert!(std::mem::offset_of!(Reference, flags) == 12);
+    assert!(std::mem::offset_of!(Reference, _reserved) == 14);
+    assert!(std::mem::size_of::<ReferenceFlags>() == 2);
+    assert!(std::mem::offset_of!(ReferenceFlags, properties) == 0);
+    assert!(std::mem::offset_of!(ReferenceFlags, space) == 1);
 };
 
 bitflags::bitflags! {
@@ -462,6 +501,11 @@ bitflags::bitflags! {
 /// being exposed as separate reference kinds. Alias positions retain a read
 /// only when their resolved symbol can contribute a runtime value; unresolved
 /// aliases conservatively retain it.
+///
+/// Stored as 2 little-endian bytes (`properties` at offset `0`, `space` at
+/// offset `1`). Combined with [`Reference`]'s zeroed trailing bytes, the
+/// 4-byte slot at offset `12` of [`Reference`] has no uninitialized padding.
+#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReferenceFlags {
     properties: ReferenceProperties,
@@ -470,6 +514,7 @@ pub struct ReferenceFlags {
 }
 
 impl Default for ReferenceFlags {
+    #[inline(always)]
     fn default() -> Self {
         Self {
             properties: ReferenceProperties::READ,
@@ -479,49 +524,64 @@ impl Default for ReferenceFlags {
 }
 
 impl ReferenceFlags {
+    /// Returns the little-endian `u32` wire representation (`properties | (space << 8)`).
+    #[inline(always)]
+    pub const fn raw(self) -> u32 {
+        (self.properties.bits() as u32) | ((self.space as u32) << 8)
+    }
+
     /// True when evaluation reads the binding's value.
+    #[inline(always)]
     pub fn is_read(self) -> bool {
         self.properties.contains(ReferenceProperties::READ)
     }
 
     /// True when evaluation assigns to the binding.
+    #[inline(always)]
     pub fn is_write(self) -> bool {
         self.properties.contains(ReferenceProperties::WRITE)
     }
 
     /// True when the same reference both reads and writes the binding,
     /// as in `value += 1` or `value++`.
+    #[inline(always)]
     pub fn is_read_write(self) -> bool {
         self.properties
             .contains(ReferenceProperties::READ | ReferenceProperties::WRITE)
     }
 
     /// True when evaluation only reads the binding.
+    #[inline(always)]
     pub fn is_read_only(self) -> bool {
         self.is_read() && !self.is_write()
     }
 
     /// True when evaluation only writes the binding.
+    #[inline(always)]
     pub fn is_write_only(self) -> bool {
         self.is_write() && !self.is_read()
     }
 
     /// Changes name lookup without changing runtime access properties.
+    #[inline(always)]
     pub(crate) fn with_space(mut self, space: ReferenceSpace) -> Self {
         self.space = space;
         self
     }
 
+    #[inline(always)]
     pub fn write_only(mut self) -> Self {
         self.properties = ReferenceProperties::WRITE;
         self
     }
 
+    #[inline(always)]
     pub(crate) fn read_write(mut self) -> Self {
         self.properties = ReferenceProperties::READ | ReferenceProperties::WRITE;
         self
     }
 
+    #[inline(always)]
     pub(crate) fn no_access(mut self) -> Self {
         self.properties
             .remove(ReferenceProperties::READ | ReferenceProperties::WRITE);
@@ -2496,12 +2556,7 @@ impl<'a> SymbolTracker<'a> {
                     .no_access()
                     .with_space(ReferenceSpace::Any);
                 self.references.push(
-                    Reference {
-                        scope: current_scope,
-                        node: right.node_id(),
-                        symbol: None,
-                        flags,
-                    },
+                    Reference::new(right.node_id(), None, current_scope, flags),
                     right.name(tree),
                 )
             }
@@ -2542,15 +2597,8 @@ impl<'a> SymbolTracker<'a> {
     ) {
         debug_assert!(!self.in_ambient_context());
         debug_assert!(node.index() < tree.node_count());
-        self.references.push(
-            Reference {
-                node,
-                symbol: None,
-                scope: current_scope,
-                flags,
-            },
-            name,
-        );
+        self.references
+            .push(Reference::new(node, None, current_scope, flags), name);
     }
 
     #[inline(always)]
@@ -2725,15 +2773,8 @@ impl<'a> SymbolTracker<'a> {
         } else {
             flags
         };
-        self.references.push(
-            Reference {
-                node,
-                symbol: None,
-                scope,
-                flags,
-            },
-            name,
-        )
+        self.references
+            .push(Reference::new(node, None, scope, flags), name)
     }
 
     #[inline]
