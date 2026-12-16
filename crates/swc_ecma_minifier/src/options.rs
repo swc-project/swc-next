@@ -89,7 +89,10 @@ pub struct PropertyMangleOptions {
     pub reserved: Vec<String>,
     /// Also mangle properties accessed on undeclared globals, `import.meta`,
     /// imports, `require()`/`import()` results, classes extending them, and
-    /// top-level `this`. Disabled by default.
+    /// top-level `this`. Disabled by default; such values are then followed
+    /// through variables, object properties, and class fields, but not into
+    /// function parameters, arrays, or return values, through computed keys,
+    /// or through calls such as `list.push(require("a"))`.
     pub undeclared: bool,
 }
 
