@@ -465,6 +465,12 @@ impl Candidates {
         let track_math = options.pristine_globals && (options.evaluate || options.target >= 2016);
         let track_globals =
             (options.collapse_vars || track_math) && options.pristine_globals && dynamic.is_empty();
+        // Removing empty collections needs the same tracking; see
+        // `builtins::collection_index`. A direct `eval` or a `with`
+        // statement can assign any global, and ES5 runtimes can lack these
+        // ES2015 constructors.
+        let track_collections =
+            options.pristine_globals && options.target >= 2015 && dynamic.is_empty();
         // The analyses that compare positions in the tree take them from the
         // walk that scans the declarations.
         let positions = options.conditionals
@@ -481,7 +487,7 @@ impl Candidates {
         let node_count = ast.node_count();
         candidates.flags = NodeFlags::with_initial_len(node_count);
         let (mut declarations, order) = if positions {
-            Declarations::scan(ast, &semantic, options, track_globals)
+            Declarations::scan(ast, &semantic, options, track_globals || track_collections)
         } else {
             Default::default()
         };
@@ -814,10 +820,7 @@ impl Candidates {
         let mut written_constructors = 0u32;
         let mut constructor_reads: Vec<(NodeId, u8)> = Vec::new();
         // Collection constructors that the program assigns or deletes, by
-        // `collapse::stable_global_index`. A direct `eval` or a `with`
-        // statement can assign any global; `track_globals` excludes both.
-        // The collection constructors are not in ES5 runtimes.
-        let track_collections = track_globals && options.target >= 2015;
+        // `collapse::stable_global_index`.
         let mut written_collections = 0u32;
         let mut collection_reads: Vec<(NodeId, u8)> = Vec::new();
         let mut math_written = false;
