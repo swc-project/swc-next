@@ -195,17 +195,23 @@ fn collect_sections<'a>(
 /// the offset of a range mapping before the caller can check the line, which
 /// underflows when the segment is on an earlier line at a larger column.
 fn lookup(map: &sourcemap::SourceMap, line: u32, column: u32) -> Option<(Token<'_>, u32)> {
-    // Segments are sorted by generated position.
-    let (mut low, mut high) = (0, map.get_token_count());
+    // Segments are sorted by generated position. Find the first segment at or
+    // after the position.
+    let (mut low, mut high) = (0, map.get_token_count() as usize);
     while low < high {
         let middle = low + (high - low) / 2;
-        if map.get_token(middle as usize)?.get_dst() <= (line, column) {
+        if map.get_token(middle)?.get_dst() < (line, column) {
             low = middle + 1;
         } else {
             high = middle;
         }
     }
-    let token = map.get_token(low.checked_sub(1)? as usize)?;
+    // Use the first of the segments at the position, as `lookup_token` and
+    // `@jridgewell/trace-mapping` do, or else the last segment before it.
+    let token = match map.get_token(low) {
+        Some(token) if token.get_dst() == (line, column) => token,
+        _ => map.get_token(low.checked_sub(1)?)?,
+    };
     if token.get_dst_line() != line || !token.has_source() {
         return None;
     }
@@ -630,6 +636,11 @@ mod tests {
         assert_eq!(original_position(&output, "foo"), Some((0, 0)));
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
+
+        // The first of two segments at the same position wins.
+        let duplicate = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA,AACA"}"#;
+        let output = minify("foo();", duplicate);
+        assert_eq!(original_position(&output, "foo"), Some((0, 0)));
 
         // The range mapping of the first line does not cover the second line.
         let range =
