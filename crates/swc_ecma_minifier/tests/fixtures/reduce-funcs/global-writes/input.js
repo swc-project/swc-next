@@ -54,3 +54,6 @@ console.log(state);
 var phase = 1;
 Object.defineProperties(globalThis, { phase: { value: 2 } });
 console.log(phase);
+function relay() { console.log("default"); }
+Object["assign"](globalThis, { relay() { console.log("override"); } });
+relay();

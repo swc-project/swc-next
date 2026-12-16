@@ -2143,17 +2143,17 @@ impl Scan<'_, '_> {
     /// `Reflect` defines on its first argument, which can be the global
     /// object of a script: `a` in `Object.assign(globalThis, { a })`,
     /// `Object.defineProperty(globalThis, "a", b)`, or
-    /// `Object.defineProperties(globalThis, { a: b })`.
+    /// `Object.defineProperties(globalThis, { a: b })`. The method name can
+    /// be a string, as in `Object["assign"]`.
     #[inline(never)]
     fn record_global_define(&mut self, member: MemberExpression, args: SubRange<Argument>) {
         let ast = self.ast;
-        let (PropertyKeyData::IdentifierName(method), ExprData::IdentifierReference(object)) = (
-            ast.property_key_data(member.property(ast)),
+        let (Some(method), ExprData::IdentifierReference(object)) = (
+            crate::compress::calls::property_name(ast, member),
             ast.expr_data(unwrap_parens(ast, member.object(ast))),
         ) else {
             return;
         };
-        let method = ast.get_utf8(method.name(ast));
         let define = method == "defineProperty";
         if !(define || method == "assign" || method == "defineProperties") {
             return;
