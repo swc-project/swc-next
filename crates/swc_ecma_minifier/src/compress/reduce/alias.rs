@@ -5,6 +5,9 @@
 //! unshadowed at every read site (respecting mangled names and moved functions),
 //! and profitable in size.
 //!
+//! Reads of a `this` alias (`var self = this`) in the function that declares
+//! it become `this` (`resolve_this_aliases`).
+//!
 //! ```js
 //! // Before
 //! function m(ctx) {
@@ -24,8 +27,9 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, AstUtf8, ClassElementData, Expr, ExprData, IdentifierReference, NodeId, NodeKind,
-    NodeKindData, ScopeId, Stmt, SymbolId, VariableKind, Visit, VisitWith,
+    ArgumentData, Ast, AstUtf8, CallExpression, ClassElementData, Expr, ExprData,
+    IdentifierReference, MethodDefinitionKind, NodeId, NodeKind, NodeKindData, ScopeId, Stmt,
+    SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -36,6 +40,7 @@ use super::{Context, Declarations, Declarator, Reduction, reads_follow};
 use crate::{
     compress::{
         annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+        iife,
         order::TreeOrder,
         parameters_end,
         value::skip_parentheses,
@@ -372,6 +377,204 @@ impl Reduction {
                     });
                 }
                 break;
+            }
+        }
+    }
+
+    /// The arguments of the calls that can become the body of their callee:
+    /// a function that moves to its call or a function expression called in
+    /// place. Parameter inlining moves an alias argument into that body, and
+    /// then the alias can collapse; a `this` argument does not move.
+    fn inlined_call_arguments(&self, ast: &Ast<'_>, declarations: &Declarations) -> IdSet<NodeId> {
+        let mut arguments = IdSet::default();
+        let mut add = |call: CallExpression, callee: Expr| {
+            if !iife::has_inlinable_body(ast, callee) {
+                return;
+            }
+            for id in call.arguments(ast).iter() {
+                if let ArgumentData::Expr(argument) =
+                    ast.argument_data(ast.get_node_in_sub_range(id))
+                {
+                    arguments.insert(skip_parentheses(ast, argument).node_id());
+                }
+            }
+        };
+        if let Some((_, uses)) = self.moved.moved_uses() {
+            for callee_call in &declarations.callee_calls {
+                if let Some(&function) = uses.get(&callee_call.callee) {
+                    add(callee_call.call, function);
+                }
+            }
+        }
+        for call in &declarations.iife_calls {
+            add(call.call, skip_parentheses(ast, call.call.callee(ast)));
+        }
+        arguments
+    }
+
+    /// Replaces the reads of never-reassigned local aliases of `this`
+    /// (`var self = this`) with `this` when that is not longer, and removes
+    /// their declarators.
+    ///
+    /// Only reads in the function that declares the alias qualify, outside
+    /// nested functions, arrows, and classes: a value that holds a read can
+    /// move into another function, where `this` would mean another value.
+    pub(super) fn resolve_this_aliases(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        shorthand_values: &mut Option<IdSet<NodeId>>,
+    ) {
+        if declarations.declarator_list.is_empty() {
+            return;
+        }
+        let semantic = context.semantic;
+        let has_comments = !ast.comments().is_empty();
+        let has_dynamic = !context.dynamic.is_empty();
+        let mut uses: Vec<ReferenceId> = Vec::new();
+        let mut aliased: Vec<ReferenceId> = Vec::new();
+        let mut inlined_arguments: Option<IdSet<NodeId>> = None;
+        let mut constructors: FxHashMap<NodeId, Option<NodeId>> = FxHashMap::default();
+        for &(symbol, binding, declarator) in &declarations.declarator_list {
+            let Some(init) = declarator.init else {
+                continue;
+            };
+            if !matches!(
+                ast.expr_data(skip_parentheses(ast, init)),
+                ExprData::ThisExpression(_)
+            ) || declarator.in_loop_head
+                || !context.in_function.contains(symbol)
+                || self.removed_symbols.contains(symbol)
+                || self.inlined_symbols.contains(symbol)
+                || self.moved.blocks_collapse(binding)
+            {
+                continue;
+            }
+            let sym = semantic.symbol(symbol);
+            if !sym.flags.intersects(
+                SymbolFlags::FUNCTION_SCOPED_VAR
+                    | SymbolFlags::BLOCK_SCOPED_VAR
+                    | SymbolFlags::CONST_VAR,
+            ) || sym
+                .flags
+                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                || matches!(
+                    ast.get_wtf8(sym.name).as_bytes(),
+                    b"arguments" | b"__proto__"
+                )
+            {
+                continue;
+            }
+            let mut decls = semantic.declarations(symbol);
+            let (Some(decl), None) = (decls.next(), decls.next()) else {
+                continue;
+            };
+            if decl.node != binding
+                || (has_dynamic && context.dynamic.contains(semantic, symbol))
+                || in_derived_constructor(ast, semantic, decl.scope, &mut constructors)
+            {
+                continue;
+            }
+            let dominates = match declarator.kind {
+                VariableKind::Var => declarations.top_level.contains(declarator.holder.node_id()),
+                VariableKind::Let | VariableKind::Const => {
+                    ast.node_kind(semantic.scope(decl.scope).node) != NodeKind::SwitchStatement
+                        && !declarations.blocks_function(ast, sym.name)
+                }
+                _ => false,
+            };
+            if !dominates {
+                continue;
+            }
+            if has_comments {
+                let removed = ast.span(declarator.node.node_id());
+                let start = ast.span(declarator.holder.node_id()).start;
+                if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
+                    continue;
+                }
+            }
+            // Reads of an eliminated alias of the alias (`var me = self`)
+            // now read `symbol`, and the initializer of that alias is gone.
+            uses.clear();
+            aliased.clear();
+            for (id, is_aliased) in self.post_alias_live_uses(semantic, symbol) {
+                if is_aliased {
+                    aliased.push(id);
+                } else {
+                    uses.push(id);
+                }
+            }
+            if uses.is_empty() && aliased.is_empty() {
+                continue;
+            }
+            let count = uses.len() + aliased.len();
+            let Some(name) = printed_name(ast, semantic, context.renames, symbol) else {
+                continue;
+            };
+            let name_len = name.len();
+            // `{ self }` becomes `{ self: this }`.
+            let shorthand = if name.as_bytes() == ast.get_wtf8(sym.name).as_bytes() {
+                let values = shorthand_values.get_or_insert_with(|| collect_shorthand_values(ast));
+                uses.iter()
+                    .chain(&aliased)
+                    .filter(|&&id| values.contains(semantic.reference(id).node))
+                    .count()
+            } else {
+                0
+            };
+            // The declarator `self=this,` is removed.
+            let cost = (count * 4).saturating_add(shorthand * (name_len + 1));
+            if cost > count * name_len + name_len + 6 {
+                continue;
+            }
+            let inlined_arguments = inlined_arguments
+                .get_or_insert_with(|| self.inlined_call_arguments(ast, declarations));
+            let valid = uses.iter().chain(&aliased).all(|&id| {
+                let reference = semantic.reference(id);
+                reference.flags.is_read_only()
+                    && !inlined_arguments.contains(reference.node)
+                    && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                    && !declarations.deleted.contains(reference.node)
+                    && !self.inlined_set.contains(reference.node)
+                    && !self.moved.has_moved_use(reference.node)
+                    && (!has_dynamic || !context.dynamic.shadows(reference.scope))
+                    && in_this_scope(semantic, reference.scope, decl.scope)
+            });
+            // `reads_follow` also checks that each read refers to the
+            // symbol it gets. An aliased read refers to its eliminated alias,
+            // and must also run after the declarator of `symbol`.
+            let follows = |uses: &[ReferenceId], symbol: SymbolId| {
+                reads_follow(
+                    ast,
+                    context,
+                    self.moved.targets_lookup(),
+                    &self.removed_references,
+                    uses,
+                    symbol,
+                    decl.scope,
+                    declarator.extent,
+                )
+            };
+            if !valid
+                || !follows(&uses, symbol)
+                || !aliased.iter().all(|&id| {
+                    semantic
+                        .reference(id)
+                        .symbol
+                        .is_some_and(|alias| follows(&[id], alias))
+                })
+            {
+                continue;
+            }
+            self.removed_symbols.insert(symbol);
+            self.removed.insert(binding);
+            self.constant_bindings.insert(binding);
+            self.this_reads.reserve(count);
+            for &id in uses.iter().chain(&aliased) {
+                let node = semantic.reference(id).node;
+                self.inlined_set.insert(node);
+                self.this_reads.push(node);
             }
         }
     }
@@ -852,6 +1055,77 @@ fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
     finder.found
 }
 
+/// Whether `scope` is in a derived class constructor, or in an arrow
+/// function nested in one, where reading `this` before `super()` throws.
+/// `constructors` caches the constructor function of each derived class, so
+/// that each class body is scanned once.
+fn in_derived_constructor(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    mut scope: ScopeId,
+    constructors: &mut FxHashMap<NodeId, Option<NodeId>>,
+) -> bool {
+    loop {
+        let info = semantic.scope(scope);
+        match info.kind {
+            // An arrow function takes `this` from the enclosing function.
+            ScopeKind::Function
+                if ast.node_kind(info.node) != NodeKind::ArrowFunctionExpression =>
+            {
+                break;
+            }
+            // The heritage and computed keys of a nested class also take
+            // `this` from the enclosing function.
+            ScopeKind::Function | ScopeKind::Block | ScopeKind::FunctionBody | ScopeKind::Class => {
+                let Some(parent) = info.parent else {
+                    return false;
+                };
+                scope = parent;
+            }
+            _ => return false,
+        }
+    }
+    let function = semantic.scope(scope).node;
+    let Some(parent) = semantic.scope(scope).parent else {
+        return false;
+    };
+    let NodeKindData::Class(class) = ast.kind_data(semantic.scope(parent).node) else {
+        return false;
+    };
+    if class.super_class(ast).is_none() {
+        return false;
+    }
+    let constructor = *constructors.entry(class.node_id()).or_insert_with(|| {
+        class.body(ast).body(ast).iter().find_map(|id| {
+            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                ClassElementData::MethodDefinition(method)
+                    if method.kind(ast) == MethodDefinitionKind::Constructor =>
+                {
+                    Some(method.value(ast).node_id())
+                }
+                _ => None,
+            }
+        })
+    });
+    constructor == Some(function)
+}
+
+/// Whether `scope` reaches `declared` through blocks only, so that `this`
+/// means the same value in both.
+fn in_this_scope(semantic: &Semantic<'_>, mut scope: ScopeId, declared: ScopeId) -> bool {
+    while scope != declared {
+        let info = semantic.scope(scope);
+        if info.kind != ScopeKind::Block {
+            return false;
+        }
+        let Some(parent) = info.parent else {
+            return false;
+        };
+        scope = parent;
+    }
+    true
+}
+
 fn collect_shorthand_values(ast: &Ast<'_>) -> IdSet<NodeId> {
     let mut values = IdSet::with_capacity(ast.node_count());
     for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
@@ -1175,5 +1449,91 @@ mod tests {
         assert!(
             out.contains("b=veryLongTargetName") && out.contains("[veryLongTargetName,b,b,b,b,b]")
         );
+    }
+
+    #[test]
+    fn this_aliases() {
+        let out = compress("function f(){var self=this;self.a();self.b(self.c)}");
+        assert_eq!(out, "function f(){this.a(),this.b(this.c)}");
+
+        let out = compress_mangled("function f(){var self=this;self.a();self.b()}");
+        assert_eq!(out, "function f(){this.a(),this.b()}");
+
+        let out =
+            compress_mangled("function f(){var self=this;self.a();self.b();self.c();self.d()}");
+        assert_eq!(out, "function f(){var a=this;a.a(),a.b(),a.c(),a.d()}");
+
+        let out = compress("function f(x){var self=this;if(x){self.a=1}return self}");
+        assert_eq!(out, "function f(x){return x&&(this.a=1),this}");
+
+        let out = compress("function f(){var self=this;return{self}}");
+        assert_eq!(out, "function f(){return{self:this}}");
+
+        let out = compress("function f(){return function(){var self=this;return self}()}");
+        assert_eq!(out, "function f(){return function(){return this}()}");
+
+        let out = compress("function f(){var self=this;g(function(){self.a()});return self}");
+        assert_eq!(
+            out,
+            "function f(){var self=this;return g(function(){self.a()}),self}"
+        );
+
+        let out = compress("function f(){var self=this;g(()=>self.a());return self}");
+        assert_eq!(
+            out,
+            "function f(){var self=this;return g(()=>self.a()),self}"
+        );
+
+        let out = compress("function f(){self.a();var self=this;return self}");
+        assert_eq!(out, "function f(){self.a();var self=this;return self}");
+
+        let out = compress("function f(){var self=this;with(o)self.a()}");
+        assert_eq!(out, "function f(){var self=this;with(o)self.a()}");
+
+        let out = compress("function f(){var self=this;return[delete self,self.a]}");
+        assert_eq!(
+            out,
+            "function f(){var self=this;return[delete self,self.a]}"
+        );
+
+        let out = compress("function f(){var self=this;var x=self;return x}");
+        assert_eq!(out, "function f(){return this}");
+
+        let out = compress("function f(){var self=this,me=self;me.a();me.b()}");
+        assert_eq!(out, "function f(){this.a(),this.b()}");
+
+        let out = compress("function f(){var self=this;var me=self;me.a();self.b()}");
+        assert_eq!(out, "function f(){this.a(),this.b()}");
+
+        let out =
+            compress("function f(){var self=this;var me=self;return function(){return me.a}}");
+        assert_eq!(
+            out,
+            "function f(){var self=this;return function(){return self.a}}"
+        );
+
+        let out = compress("class B extends A{constructor(){var self=this;super();self.x=1}}");
+        assert_eq!(
+            out,
+            "class B extends A{constructor(){var self=this;super(),self.x=1}}"
+        );
+
+        let out =
+            compress("class B extends A{constructor(){(()=>{var self=this;super();self.x=1})()}}");
+        assert_eq!(
+            out,
+            "class B extends A{constructor(){(()=>{var self=this;super(),self.x=1})()}}"
+        );
+
+        let out = compress(
+            "class B extends A{constructor(){class C{[(()=>{var self=this;super();return self.x})()](){}}}}",
+        );
+        assert_eq!(
+            out,
+            "class B extends A{constructor(){class C{[(()=>{var self=this;return super(),self.x})()](){}}}}"
+        );
+
+        let out = compress("function f(){var self=this;function g(s){return s.x}return g(self)}");
+        assert_eq!(out, "function f(){return this.x}");
     }
 }

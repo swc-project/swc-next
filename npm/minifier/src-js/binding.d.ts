@@ -79,8 +79,10 @@ export interface CompressConfig {
   inline?: boolean
   /**
    * Join adjacent declarations of the same kind, move `var` into a
-   * following `for` init, and hoist uninitialized `var` names to the first
-   * `var` in a function.
+   * following `for` init, hoist uninitialized `var` names to the first
+   * `var` in a function, and, with `sequences` and `pristineGlobals`,
+   * move following property assignments into an object literal
+   * initializer.
    */
   joinVars?: boolean
   /**
@@ -124,9 +126,9 @@ export interface CompressConfig {
   /** Move single-use local functions to their only reference. */
   reduceFuncs?: boolean
   /**
-   * Inline safe local constants when the replacement is shorter. Reads of
-   * top-level and exported `const` bindings also take their values, and
-   * those declarations stay.
+   * Inline safe local constants and `this` aliases (`var self = this`)
+   * when the replacement is shorter. Reads of top-level and exported
+   * `const` bindings also take their values, and those declarations stay.
    */
   reduceVars?: boolean
   /** Join expression statements with comma operators. */

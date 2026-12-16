@@ -21,7 +21,6 @@
 //! ```
 
 use rustc_hash::FxHashMap;
-use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     ArrowFunctionBodyData, Ast, AstCtx, BindingPatternData, ForStatementLeftData,
     FormalParameterItemData, FormalParameterPatternData, FormalParameters, NodeId, NodeKind,
@@ -368,6 +367,8 @@ pub(super) struct Candidates {
     pub(super) kept_heritage: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
+    /// Reads of eliminated `this` aliases that become `this`.
+    pub(super) this_reads: IdSet<NodeId>,
     /// Whether `EXPR_REPLACED` contains any `MemberExpression` nodes (from chain
     /// `defines`), so `MemberExpression` traversal can skip `flags` probes
     /// in the common case.
@@ -794,9 +795,13 @@ impl Candidates {
         if has_stable_symbols {
             candidates.stable_bindings = StableBindings::with_capacity(stable_ref_count);
         }
-        let track_local_refs =
-            (options.booleans || options.conditionals || options.comparisons || options.evaluate)
-                && has_in_function;
+        // `join_vars` moves property assignments only into local objects.
+        let track_local_refs = (options.booleans
+            || options.conditionals
+            || options.comparisons
+            || options.evaluate
+            || (options.join_vars && options.sequences && options.pristine_globals))
+            && has_in_function;
         let mut stable_sorted = true;
         let mut last_stable_node = NodeId::from_usize(0);
         let mut kept_const_symbols = IdSet::default();
@@ -1337,12 +1342,16 @@ impl Candidates {
         if candidates.moved.uses_len() != 0
             || !candidates.globals.is_empty()
             || !reduction.inlined.is_empty()
+            || !reduction.this_reads.is_empty()
         {
             candidates.ident_action = IdSet::with_capacity(node_count);
             for &id in candidates.globals.keys() {
                 candidates.ident_action.insert(id);
             }
             for &id in reduction.inlined.keys() {
+                candidates.ident_action.insert(id);
+            }
+            for &id in &reduction.this_reads {
                 candidates.ident_action.insert(id);
             }
             candidates.moved.for_each_use_node(|id| {
@@ -1380,6 +1389,13 @@ impl Candidates {
         for &id in reduction.inlined.keys() {
             candidates.flags.set_replaced(id);
         }
+        if !reduction.this_reads.is_empty() {
+            candidates.this_reads = IdSet::with_capacity(node_count);
+            for &id in &reduction.this_reads {
+                candidates.flags.set_replaced(id);
+                candidates.this_reads.insert(id);
+            }
+        }
         candidates.has_replaced_members |= reduction.has_inlined_members;
         candidates.inlined = reduction.inlined;
         if !reduction.constant_bindings.is_known_empty() {
@@ -1398,6 +1414,7 @@ impl Candidates {
         candidates.collapse.set_reads(
             reduction.collapse_reads,
             reduction.collapse_pairs,
+            reduction.collapse_groups,
             reduction.single_writes,
             &mut candidates.flags,
         );

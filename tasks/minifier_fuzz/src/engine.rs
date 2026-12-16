@@ -23,8 +23,10 @@ const WORKER_JS: &str = include_str!("worker.cjs");
 
 /// Extra time for the watchdog on top of the time limit of a program.
 const WATCHDOG_MARGIN: Duration = Duration::from_secs(10);
-/// Runs before a worker is replaced, to bound its memory.
-const RUNS_PER_WORKER: u32 = 20_000;
+/// Runs before a worker is replaced, to bound its memory. V8 collects the
+/// discarded contexts late, so a worker grows by about 0.13 MB per run until it
+/// is replaced; 1000 runs keep it near 200 MB.
+const RUNS_PER_WORKER: u32 = 1000;
 
 /// Result of one run.
 #[derive(Debug, PartialEq, Eq)]

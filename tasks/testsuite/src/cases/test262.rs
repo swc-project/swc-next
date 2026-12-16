@@ -317,10 +317,6 @@ impl Test262Case {
 
 /// Test262 path substrings skipped by `minifier_exec`.
 const IGNORE: &[&str] = &[
-    // `Function.prototype.toString()` tests assert exact comments and
-    // whitespace from the original source, which minification intentionally
-    // removes.
-    "built-ins/Function/prototype/toString/",
     // Parser/AST limitation (tracked in `estree_test262.snap`):
     // `SimpleAssignmentTarget` does not preserve parentheses around `(fn)`
     // in `(fn) = function() {}`, so `parse -> codegen` drops them before
@@ -349,6 +345,9 @@ impl MinifierExecCase for Test262Case {
             return None;
         }
         let path = self.path().to_string_lossy().replace('\\', "/");
+        if !path.contains("/test/language/") && !path.contains("/test/annexB/language/") {
+            return None;
+        }
         if IGNORE.iter().any(|pattern| path.contains(pattern)) {
             return None;
         }

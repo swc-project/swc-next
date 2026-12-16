@@ -199,8 +199,10 @@ pub struct JsCompressConfig {
     /// wrapper functions.
     pub inline: Option<bool>,
     /// Join adjacent declarations of the same kind, move `var` into a
-    /// following `for` init, and hoist uninitialized `var` names to the first
-    /// `var` in a function.
+    /// following `for` init, hoist uninitialized `var` names to the first
+    /// `var` in a function, and, with `sequences` and `pristineGlobals`,
+    /// move following property assignments into an object literal
+    /// initializer.
     pub join_vars: Option<bool>,
     /// Keep the unused names of class expressions, and keep anonymous classes
     /// in the bindings that name them. Mangling still shortens these names
@@ -230,9 +232,9 @@ pub struct JsCompressConfig {
     pub pure_funcs: Option<Vec<String>>,
     /// Move single-use local functions to their only reference.
     pub reduce_funcs: Option<bool>,
-    /// Inline safe local constants when the replacement is shorter. Reads of
-    /// top-level and exported `const` bindings also take their values, and
-    /// those declarations stay.
+    /// Inline safe local constants and `this` aliases (`var self = this`)
+    /// when the replacement is shorter. Reads of top-level and exported
+    /// `const` bindings also take their values, and those declarations stay.
     pub reduce_vars: Option<bool>,
     /// Join expression statements with comma operators.
     pub sequences: Option<bool>,

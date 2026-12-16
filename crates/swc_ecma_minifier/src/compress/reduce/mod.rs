@@ -153,6 +153,12 @@ pub(super) struct Reduction {
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// The reads of each binding initialized with an object literal whose
+    /// declarator `collapse_vars` can move into the last remaining read once
+    /// the traversal removed the others, by binding. The removed reads are
+    /// the objects of property assignments that the statement-list rewrite
+    /// moves into the literal; see `statements::join_object_assignments`.
+    pub(super) collapse_groups: FxHashMap<NodeId, Box<[NodeId]>>,
     /// Uninitialized local `var`/`let` bindings with one live read and only
     /// plain assignments, whose final assignment and declarator can drop
     /// together once conditional hoisting merges all writes into one.
@@ -176,6 +182,9 @@ pub(super) struct Reduction {
     pub(super) alias_target_reads: FxHashMap<SymbolId, Vec<ReferenceId>>,
     /// Initializer references removed with eliminated alias declarators.
     pub(super) alias_removed_refs: IdSet<ReferenceId>,
+    /// Reads of eliminated `this` aliases (`var self = this`) that become
+    /// `this`.
+    pub(super) this_reads: Vec<NodeId>,
     /// Reads of lexical function bindings that cannot run before initialization.
     initialized_function_reads: IdSet<NodeId>,
     /// Lazily computed initialization end position of local functions that
@@ -759,6 +768,7 @@ impl Reduction {
         }
         if options.reduce_vars {
             reduction.resolve_aliases(ast, context, declarations, &mut shorthand_values);
+            reduction.resolve_this_aliases(ast, context, declarations, &mut shorthand_values);
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {

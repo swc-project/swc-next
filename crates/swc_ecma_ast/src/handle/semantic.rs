@@ -1,7 +1,3 @@
-use std::num::NonZeroU32;
-
-use swc_next_allocator::Idx;
-
 use crate::SourceType;
 
 swc_next_allocator::define_nonmax_u32_index_type! {
@@ -13,28 +9,18 @@ swc_next_allocator::define_nonmax_u32_index_type! {
     pub struct ReferenceId;
 }
 
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ScopeId(pub(crate) NonZeroU32);
-
-impl Idx for ScopeId {
-    const MAX: usize = (u32::MAX - 1) as usize;
-
-    unsafe fn from_usize_unchecked(idx: usize) -> Self {
-        unsafe { Self(NonZeroU32::new_unchecked(idx as u32 + 1)) }
-    }
-
-    fn index(self) -> usize {
-        self.0.get() as usize - 1
-    }
+swc_next_allocator::define_nonmax_u32_index_type! {
+    /// Identifier for a lexical scope.
+    pub struct ScopeId;
 }
 
 impl ScopeId {
     /// The global scope at the root of every semantic scope tree.
-    pub const ROOT: Self = Self(NonZeroU32::MIN);
+    pub const ROOT: Self = Self::from_usize(0);
 
     /// The module wrapper scope, present for module source types.
     /// Shares its numeric ID with [`Self::COMMONJS`].
-    pub const MODULE: Self = Self(NonZeroU32::new(2).unwrap());
+    pub const MODULE: Self = Self::from_usize(1);
 
     /// The function wrapper scope, present for CommonJS source types.
     /// Shares its numeric ID with [`Self::MODULE`].
@@ -55,9 +41,5 @@ impl ScopeId {
                 panic!("program scope requires a resolved source type")
             }
         }
-    }
-
-    pub fn raw(self) -> u32 {
-        self.0.get()
     }
 }
