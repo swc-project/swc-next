@@ -42,6 +42,7 @@ use super::{
 use crate::{
     CompressOptions,
     compress::{
+        builtins::creates_empty_collection,
         effects::{
             class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
             may_have_side_effects_with_calls, pure_arguments,
@@ -720,22 +721,25 @@ impl Reduction {
                 }
                 // An initializer whose calls only return values has no side
                 // effects, but the traversal does not know these calls; see
-                // `is_pure_call`.
+                // `is_pure_call`. The traversal drops empty collections, as
+                // `Compressor::unused_declarator_is_removable` does.
                 let used_pure_call = Cell::new(false);
-                let has_effects = if context.options.side_effects {
-                    may_have_side_effects_with_calls(ast, init, &pure, &|expr| {
-                        let ExprData::CallExpression(call) = ast.expr_data(expr) else {
-                            return false;
-                        };
-                        let is_pure = self.is_pure_call(ast, context, declarations, call);
-                        if is_pure {
-                            used_pure_call.set(true);
+                let has_effects =
+                    may_have_side_effects_with_calls(ast, init, &pure, &|expr| match ast
+                        .expr_data(expr)
+                    {
+                        ExprData::CallExpression(call) if context.options.side_effects => {
+                            let is_pure = self.is_pure_call(ast, context, declarations, call);
+                            if is_pure {
+                                used_pure_call.set(true);
+                            }
+                            is_pure
                         }
-                        is_pure
-                    })
-                } else {
-                    may_have_side_effects_with(ast, init, &pure)
-                };
+                        ExprData::NewExpression(new) => {
+                            creates_empty_collection(ast, new, context.collections)
+                        }
+                        _ => false,
+                    });
                 if has_effects {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it

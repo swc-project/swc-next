@@ -1184,6 +1184,7 @@ impl Candidates {
             not_read_only: &not_read_only,
             scopes: &scope_info,
             flags: &candidates.flags,
+            collections: &candidates.collections,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
         if has_stable_symbols && !reduction.alias_reads.is_empty() {

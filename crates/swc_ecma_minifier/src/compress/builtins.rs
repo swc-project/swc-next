@@ -28,7 +28,7 @@
 use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
-    IdentifierReference, MemberExpression, NewExpression, Span, SubRange, UnaryOperator,
+    IdentifierReference, MemberExpression, NewExpression, NodeId, Span, SubRange, UnaryOperator,
 };
 
 use super::{
@@ -39,6 +39,7 @@ use super::{
     unbound_value,
     value::{self, Value, has_spread, skip_parentheses},
 };
+use crate::id_set::IdSet;
 
 /// The index of `Object` in [`constructor_index`].
 const OBJECT: usize = 0;
@@ -102,6 +103,19 @@ pub(super) fn collection_index(name: &[u8]) -> Option<usize> {
         b"Map" | b"Set" | b"WeakMap" | b"WeakSet" => collapse::stable_global_index(name),
         _ => None,
     }
+}
+
+/// Whether `new` creates an empty collection with a global constructor from
+/// [`collection_index`] whose read is in `collections`, which has no side
+/// effects; see `Candidates::collections`.
+#[inline]
+pub(super) fn creates_empty_collection(
+    ast: &Ast<'_>,
+    new: NewExpression,
+    collections: &IdSet<NodeId>,
+) -> bool {
+    new.arguments(ast).is_empty()
+        && collections.contains(skip_parentheses(ast, new.callee(ast)).node_id())
 }
 
 /// Returns the index of `name` if it is a tracked global constructor or
@@ -214,15 +228,10 @@ impl Compressor {
             && ast.get_utf8(name) == "Object"
     }
 
-    /// Whether `new` creates an empty collection with an unshadowed global
-    /// constructor from [`collection_index`], which has no side effects.
+    /// See [`creates_empty_collection`].
     #[inline]
     pub(super) fn creates_empty_collection(&self, ast: &Ast<'_>, new: NewExpression) -> bool {
-        new.arguments(ast).is_empty()
-            && self
-                .candidates
-                .collections
-                .contains(skip_parentheses(ast, new.callee(ast)).node_id())
+        creates_empty_collection(ast, new, &self.candidates.collections)
     }
 
     /// Simplifies a `new` expression on an unshadowed global constructor from
