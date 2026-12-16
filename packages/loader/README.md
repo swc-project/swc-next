@@ -50,6 +50,8 @@ export default createLoader({
 });
 ```
 
+The `options` hook receives these defaults on its input options object. A hook that returns a new object must copy them, for example with `...options`, to keep them.
+
 The `result` hook receives the map after composition with the previous loader's source map, so the hook must not compose `inputSourceMap` again. To get a map to the loader's direct input instead, return `inputSourceMap: null` from the `options` hook.
 
 ## Limitations
