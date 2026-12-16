@@ -92,7 +92,11 @@ fn starts_with(input: &mut Input<'_, '_>, text: &str) -> bool {
 /// grammar. The lexer/parser handles literal delimiters, line terminators, and
 /// flag validation. No pattern AST or diagnostics are produced.
 pub(super) fn validate_literal(pattern_text: &str, flag_text: &str) -> bool {
-    let mode = regular_expression_flags(flag_text);
+    let Some(mode) = regular_expression_flags(flag_text) else {
+        // Invalid flags are already reported by the parser; skip pattern
+        // validation because the intended Unicode/sets mode is undefined.
+        return true;
+    };
     let mut state = extra::SimpleState(Validation::default());
     if pattern(mode)
         .parse_with_state(pattern_text, &mut state)
@@ -122,26 +126,35 @@ pub(super) fn validate_literal(pattern_text: &str, flag_text: &str) -> bool {
 /// RegularExpressionFlags :: [empty] | RegularExpressionFlags IdentifierPart
 /// ```
 /// §22.2.3.2: only d g i m s u v y; no duplicates; u and v are exclusive.
-/// Flag validation is performed by the lexer/parser; semantic analysis only
-/// derives the pattern parsing mode (`u` / `v`) here.
-fn regular_expression_flags(flag_text: &str) -> Mode {
-    let mut unicode = false;
-    let mut sets = false;
+/// Returns `None` when flags are invalid so pattern validation does not guess
+/// a mode from malformed flag text (such as `u` inside `\u0067`).
+fn regular_expression_flags(flag_text: &str) -> Option<Mode> {
+    let mut seen = 0u8;
     for byte in flag_text.bytes() {
-        match byte {
-            b'u' => unicode = true,
-            b'v' => {
-                unicode = true;
-                sets = true;
-            }
-            _ => {}
+        let bit = match byte {
+            b'd' => 1,
+            b'g' => 2,
+            b'i' => 4,
+            b'm' => 8,
+            b's' => 16,
+            b'u' => 32,
+            b'v' => 64,
+            b'y' => 128,
+            _ => return None,
+        };
+        if seen & bit != 0 {
+            return None;
+        }
+        seen |= bit;
+        if seen & 96 == 96 {
+            return None;
         }
     }
-    Mode {
-        unicode,
-        sets,
-        named: unicode,
-    }
+    Some(Mode {
+        unicode: seen & 96 != 0,
+        sets: seen & 64 != 0,
+        named: seen & 96 != 0,
+    })
 }
 
 /// ```text

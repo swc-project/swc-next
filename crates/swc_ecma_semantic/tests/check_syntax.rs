@@ -686,6 +686,9 @@ fn regular_expression_diagnostics() {
     let actual = syntax_diagnostics(" /a/uv;", js_module, 1);
     assert!(actual.is_empty());
 
+    let actual = syntax_diagnostics(r" /\a/\u0067;", js_module, 1);
+    assert!(actual.is_empty());
+
     let actual = error_spans(" /🥹[z-a]/u;", js_module);
     assert_eq!(actual, [(1, 13)]);
 
