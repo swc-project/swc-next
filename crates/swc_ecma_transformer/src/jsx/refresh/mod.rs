@@ -22,8 +22,8 @@ impl MultiPassTransformer<'_, '_> {
         let semantic = &self.semantic;
         let interner = &mut self.interner;
         let mut uid = UidGenerator::new();
-        for entry in semantic.iter_symbols() {
-            uid.observe_wtf8(ast, interner, entry.symbol.name);
+        for &name in semantic.symbol_names() {
+            uid.observe_wtf8(ast, interner, name);
         }
         for &name in semantic.reference_names() {
             uid.observe_utf8(ast, interner, name);

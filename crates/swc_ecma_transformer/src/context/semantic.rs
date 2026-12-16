@@ -139,8 +139,8 @@ impl TransformCtx<'_, '_> {
         let semantic = &self.state.semantic;
         let names = self.state.used_names.get_or_insert_with(|| {
             let mut names = UidGenerator::new();
-            for entry in semantic.iter_symbols() {
-                names.observe_wtf8(ast, interner, entry.symbol.name);
+            for &name in semantic.symbol_names() {
+                names.observe_wtf8(ast, interner, name);
             }
             // Merged TypeScript declarations can have different source names
             // while sharing a canonical symbol, notably default exports.
@@ -296,7 +296,7 @@ impl<'a> TransformCtx<'_, 'a> {
         from: ScopeId,
         to: ScopeId,
     ) {
-        debug_assert!(self.semantic().scope(from).active && self.semantic().scope(to).active);
+        debug_assert!(self.semantic().is_scope_active(from) && self.semantic().is_scope_active(to));
         if from == to {
             return;
         }

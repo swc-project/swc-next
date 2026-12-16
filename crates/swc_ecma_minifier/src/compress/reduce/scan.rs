@@ -183,7 +183,7 @@ impl Scan<'_, '_> {
         };
         let end = if !complex {
             0
-        } else if self.semantic.scope(scope).function_body.is_some() {
+        } else if self.semantic.scope_function_body(scope).is_some() {
             params_end
         } else if expression_body {
             return;
@@ -225,7 +225,7 @@ impl Scan<'_, '_> {
             return false;
         };
         self.semantic.reference(id).symbol.is_some_and(|symbol| {
-            let flags = self.semantic.symbol(symbol).flags;
+            let flags = self.semantic.symbol_flags(symbol);
             if flags.intersects(
                 SymbolFlags::PARAMETER
                     | SymbolFlags::CATCH_VAR
@@ -1640,8 +1640,7 @@ impl Scan<'_, '_> {
                                     .and_then(|id| self.semantic.reference(id).symbol)
                                     .is_some_and(|sym| {
                                         self.semantic
-                                            .symbol(sym)
-                                            .flags
+                                            .symbol_flags(sym)
                                             .contains(SymbolFlags::PARAMETER)
                                     });
                             break;
@@ -2527,7 +2526,7 @@ impl Declarations {
         }
         let node_count = ast.node_count();
         let mut declarations = Self::default();
-        let symbol_count = semantic.iter_symbols().size_hint().1.unwrap_or(0);
+        let symbol_count = semantic.symbol_count();
         if symbol_count > 0 {
             declarations.symbol_decls = vec![DECL_EMPTY; symbol_count];
         }

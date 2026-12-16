@@ -412,7 +412,7 @@ impl Reduction {
             }
         }
         if options.unused {
-            let symbol_count = context.semantic.iter_symbols().len();
+            let symbol_count = context.semantic.symbol_count();
             if symbol_count >= 64 {
                 reduction.removable = IdSet::with_capacity(symbol_count);
             }
@@ -774,12 +774,12 @@ impl Reduction {
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {
-            let info = semantic.symbol(symbol);
-            let declaration = semantic.declaration(info.declaration);
+            let flags = semantic.symbol_flags(symbol);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             reduction.removed.insert(declaration.node);
-            if info.flags.contains(SymbolFlags::FUNCTION) {
+            if flags.contains(SymbolFlags::FUNCTION) {
                 reduction.functions.insert(declaration.node);
-            } else if info.flags.contains(SymbolFlags::CLASS)
+            } else if flags.contains(SymbolFlags::CLASS)
                 && declarations.has_class(symbol, declaration.node)
             {
                 reduction.classes.insert(declaration.node);
@@ -791,7 +791,7 @@ impl Reduction {
         }
         // The remaining candidates have initializers with side effects.
         for &symbol in &reduction.pending {
-            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             if declarations.statement(symbol, declaration.node).is_some()
                 && !reduction.is_used(semantic, symbol)
             {
@@ -927,8 +927,7 @@ impl Reduction {
                         && !context.options.keep_fn_names
                         && context
                             .semantic
-                            .symbol(symbol)
-                            .flags
+                            .symbol_flags(symbol)
                             .contains(SymbolFlags::FUNCTION_EXPRESSION)
                         && context.semantic.uses(symbol).is_empty()
             },

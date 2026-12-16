@@ -7,7 +7,7 @@ use swc_next_ecma_ast::{
     NodeKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
     VariableDeclaration, VariableDeclarator, VariableKind,
 };
-use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags};
+use swc_next_ecma_semantic::{Declaration, Semantic, SymbolFlags};
 
 use crate::{
     compress::{effects::pure_arguments, order::Extent, parameters, value::skip_parentheses},
@@ -335,11 +335,10 @@ impl Declarations {
         semantic: &Semantic<'_>,
         scopes: &crate::compress::ScopeInfo,
         symbol: SymbolId,
-        info: Symbol,
+        flags: SymbolFlags,
         first_decl: Option<Declaration>,
         has_multiple_decls: bool,
     ) {
-        let flags = info.flags;
         if !flags.contains(SymbolFlags::FUNCTION) {
             return;
         }
@@ -353,7 +352,8 @@ impl Declarations {
                         .any(|d| scopes.is_non_strict_block(d.scope)))
         };
         if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block() {
-            self.block_functions.insert(ast, info.name);
+            let name = semantic.symbol_name(symbol);
+            self.block_functions.insert(ast, name);
         }
     }
 

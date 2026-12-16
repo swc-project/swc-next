@@ -31,12 +31,12 @@ struct ScopesTextWriter<'a> {
 
 impl<'a> ScopesTextWriter<'a> {
     fn new(ast: &'a Ast<'a>, semantic: &'a Semantic<'a>) -> Self {
-        let scope_count = semantic.iter_scopes().count();
+        let scope_count = semantic.scope_count();
         let mut children = vec![Vec::new(); scope_count];
 
-        for entry in semantic.iter_scopes() {
-            if let Some(parent) = entry.scope.parent {
-                children[parent.index()].push(entry.id);
+        for (id, scope) in semantic.scopes().iter_enumerated() {
+            if let Some(parent) = scope.parent {
+                children[parent.index()].push(id);
             }
         }
 
@@ -65,9 +65,9 @@ impl<'a> ScopesTextWriter<'a> {
             self.write_line("Bindings: {");
             self.indent += 2;
             for symbol_id in bindings {
-                let symbol = self.semantic.symbol(symbol_id);
-                let name = self.ast.get_wtf8(symbol.name).to_string_lossy();
-                let flags = format_symbol_flags(symbol.flags);
+                let symbol_name = self.semantic.symbol_name(symbol_id);
+                let name = self.ast.get_wtf8(symbol_name).to_string_lossy();
+                let flags = format_symbol_flags(self.semantic.symbol_flags(symbol_id));
                 self.write_line(format_args!("{name} ({symbol_id:?} {flags})"));
             }
             self.indent -= 2;

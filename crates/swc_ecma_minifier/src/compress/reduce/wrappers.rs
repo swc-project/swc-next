@@ -97,8 +97,7 @@ impl Reduction {
             {
                 continue;
             }
-            let info = semantic.symbol(symbol);
-            let flags = info.flags;
+            let flags = semantic.symbol_flags(symbol);
             if !flags.contains(SymbolFlags::FUNCTION)
                 || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
                 || (has_dynamic && context.dynamic.contains(semantic, symbol))
@@ -106,7 +105,7 @@ impl Reduction {
             {
                 continue;
             }
-            let declaration = semantic.declaration(info.declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             if declaration.node != name
                 || !matches!(
                     semantic.scope(declaration.scope).kind,
@@ -554,8 +553,7 @@ impl Reduction {
                             context.semantic.reference(id).symbol.is_some_and(|symbol| {
                                 context
                                     .semantic
-                                    .symbol(symbol)
-                                    .flags
+                                    .symbol_flags(symbol)
                                     .contains(SymbolFlags::PARAMETER)
                             })
                         }))

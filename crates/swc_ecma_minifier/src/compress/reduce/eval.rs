@@ -282,8 +282,7 @@ impl Reduction {
             {
                 continue;
             }
-            let info = semantic.symbol(symbol);
-            let flags = info.flags;
+            let flags = semantic.symbol_flags(symbol);
             if !flags.contains(SymbolFlags::FUNCTION)
                 || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
                 || (has_dynamic && context.dynamic.contains(semantic, symbol))
@@ -291,7 +290,7 @@ impl Reduction {
             {
                 continue;
             }
-            let declaration = semantic.declaration(info.declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             if declaration.node != binding
                 || !matches!(
                     semantic.scope(declaration.scope).kind,
@@ -351,8 +350,7 @@ impl Reduction {
                 if raw & DECL_TAG_MASK != DECL_TAG_FUNCTION
                     && self.moved.may_move(symbol)
                     && !semantic
-                        .symbol(symbol)
-                        .flags
+                        .symbol_flags(symbol)
                         .contains(SymbolFlags::FUNCTION)
                 {
                     record_symbol_callees(symbol, &mut callees);
@@ -516,7 +514,7 @@ impl Reduction {
         }
         let declaration = context
             .semantic
-            .declaration(context.semantic.symbol(symbol).declaration);
+            .declaration(context.semantic.symbol_declaration(symbol));
         let result = declarations
             .function(symbol, declaration.node)
             .and_then(|function| {
@@ -648,8 +646,7 @@ impl Reduction {
                     inlinable
                 } else if self.moved.has_candidate_functions()
                     && !semantic
-                        .symbol(symbol)
-                        .flags
+                        .symbol_flags(symbol)
                         .contains(SymbolFlags::FUNCTION)
                     && self.moved.may_move(symbol)
                     && let Some(func) = self.moved.candidate_function(use_id)
@@ -731,8 +728,7 @@ impl Reduction {
                     self.may_be_inlinable_function(ast, context, declarations, symbol)
                         || (self.moved.has_may_move()
                             && !semantic
-                                .symbol(symbol)
-                                .flags
+                                .symbol_flags(symbol)
                                 .contains(SymbolFlags::FUNCTION)
                             && self.moved.may_move(symbol))
                 }
@@ -759,8 +755,7 @@ impl Reduction {
                     inlinable
                 } else if self.moved.has_may_move()
                     && !semantic
-                        .symbol(symbol)
-                        .flags
+                        .symbol_flags(symbol)
                         .contains(SymbolFlags::FUNCTION)
                     && self.moved.may_move(symbol)
                 {
@@ -977,8 +972,7 @@ impl Reduction {
                     .is_some_and(|dormant| dormant.symbols.contains(symbol)))
             || (allow_params
                 && semantic
-                    .symbol(symbol)
-                    .flags
+                    .symbol_flags(symbol)
                     .contains(SymbolFlags::PARAMETER))
     }
 
@@ -1578,7 +1572,7 @@ impl Reduction {
         symbol: SymbolId,
     ) -> Option<(Function, FormalParameters, Expr)> {
         let semantic = context.semantic;
-        let flags = semantic.symbol(symbol).flags;
+        let flags = semantic.symbol_flags(symbol);
         if !flags.contains(SymbolFlags::FUNCTION)
             || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
             || !context.in_function.contains(symbol)
@@ -1817,8 +1811,7 @@ impl Reduction {
                             || (self.moved.has_may_move()
                                 && self.moved.may_move(symbol)
                                 && !semantic
-                                    .symbol(symbol)
-                                    .flags
+                                    .symbol_flags(symbol)
                                     .contains(SymbolFlags::FUNCTION))
                         {
                             BodyConstness::Ready
