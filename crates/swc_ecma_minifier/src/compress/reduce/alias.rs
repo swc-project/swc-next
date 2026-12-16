@@ -27,8 +27,9 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, AstUtf8, ClassElementData, Expr, ExprData, IdentifierReference, MethodDefinitionKind,
-    NodeId, NodeKind, NodeKindData, ScopeId, Stmt, SymbolId, VariableKind, Visit, VisitWith,
+    ArgumentData, Ast, AstUtf8, CallExpression, ClassElementData, Expr, ExprData,
+    IdentifierReference, MethodDefinitionKind, NodeId, NodeKind, NodeKindData, ScopeId, Stmt,
+    SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -39,6 +40,7 @@ use super::{Context, Declarations, Declarator, Reduction, reads_follow};
 use crate::{
     compress::{
         annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+        iife,
         order::TreeOrder,
         parameters_end,
         value::skip_parentheses,
@@ -379,6 +381,37 @@ impl Reduction {
         }
     }
 
+    /// The arguments of the calls that can become the body of their callee:
+    /// a function that moves to its call or a function expression called in
+    /// place. Parameter inlining moves an alias argument into that body, and
+    /// then the alias can collapse; a `this` argument does not move.
+    fn inlined_call_arguments(&self, ast: &Ast<'_>, declarations: &Declarations) -> IdSet<NodeId> {
+        let mut arguments = IdSet::default();
+        let mut add = |call: CallExpression, callee: Expr| {
+            if !iife::has_inlinable_body(ast, callee) {
+                return;
+            }
+            for id in call.arguments(ast).iter() {
+                if let ArgumentData::Expr(argument) =
+                    ast.argument_data(ast.get_node_in_sub_range(id))
+                {
+                    arguments.insert(skip_parentheses(ast, argument).node_id());
+                }
+            }
+        };
+        if let Some((_, uses)) = self.moved.moved_uses() {
+            for callee_call in &declarations.callee_calls {
+                if let Some(&function) = uses.get(&callee_call.callee) {
+                    add(callee_call.call, function);
+                }
+            }
+        }
+        for call in &declarations.iife_calls {
+            add(call.call, skip_parentheses(ast, call.call.callee(ast)));
+        }
+        arguments
+    }
+
     /// Replaces the reads of never-reassigned local aliases of `this`
     /// (`var self = this`) with `this` when that is not longer, and removes
     /// their declarators.
@@ -401,6 +434,7 @@ impl Reduction {
         let has_dynamic = !context.dynamic.is_empty();
         let mut uses: Vec<ReferenceId> = Vec::new();
         let mut aliased: Vec<ReferenceId> = Vec::new();
+        let mut inlined_arguments: Option<IdSet<NodeId>> = None;
         for &(symbol, binding, declarator) in &declarations.declarator_list {
             let Some(init) = declarator.init else {
                 continue;
@@ -493,9 +527,12 @@ impl Reduction {
             if cost > count * name_len + name_len + 6 {
                 continue;
             }
+            let inlined_arguments = inlined_arguments
+                .get_or_insert_with(|| self.inlined_call_arguments(ast, declarations));
             let valid = uses.iter().chain(&aliased).all(|&id| {
                 let reference = semantic.reference(id);
                 reference.flags.is_read_only()
+                    && !inlined_arguments.contains(reference.node)
                     && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                     && !declarations.deleted.contains(reference.node)
                     && !self.inlined_set.contains(reference.node)
@@ -1478,5 +1515,8 @@ mod tests {
             out,
             "class B extends A{constructor(){class C{[(()=>{var self=this;return super(),self.x})()](){}}}}"
         );
+
+        let out = compress("function f(){var self=this;function g(s){return s.x}return g(self)}");
+        assert_eq!(out, "function f(){return this.x}");
     }
 }
