@@ -23,3 +23,6 @@ const loadKeys = () => [];
 const loadedKeys = [...loadKeys()];
 loadedKeys.push("_slug");
 export const loaded = JSON.stringify({ _slug: 13, _draft: 14 }, loadedKeys);
+let order;
+export const columns = () => (order = ["_first", "_last"]);
+export const row = { _first: 15, _last: 16 };

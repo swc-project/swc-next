@@ -1808,8 +1808,13 @@ fn constant_arrays(
     let mut uninitialized = FxHashSet::default();
     let mut loop_bindings = FxHashSet::default();
     let mut assigned = Vec::new();
+    // Assignments whose value is unused, as `alias = keys;`.
+    let mut unused = FxHashSet::default();
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
+            NodeKindData::ExpressionStatement(statement) => {
+                unused.insert(skip_parentheses(ast, statement.expression(ast)).node_id());
+            }
             NodeKindData::VariableDeclarator(declarator) => {
                 let BindingPatternData::BindingIdentifier(binding) =
                     ast.binding_pattern_data(declarator.id(ast))
@@ -1854,7 +1859,7 @@ fn constant_arrays(
                         .reference_of(reference.node_id())
                         .and_then(|id| semantic.reference(id).symbol)
                 {
-                    assigned.push((symbol, assignment.right(ast)));
+                    assigned.push((symbol, assignment.right(ast), assignment.node_id()));
                 }
             }
             _ => {}
@@ -1862,8 +1867,9 @@ fn constant_arrays(
     }
     // A variable that is declared without a value and assigned once holds
     // only the assigned value, as `alias` in `let alias; alias = keys`.
-    for (symbol, value) in assigned {
-        if uninitialized.contains(&symbol)
+    for (symbol, value, assignment) in assigned {
+        if unused.contains(&assignment)
+            && uninitialized.contains(&symbol)
             && !loop_bindings.contains(&symbol)
             && writes(symbol) == 1
         {
