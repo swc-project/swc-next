@@ -468,7 +468,9 @@ fn write_value(
         let wtf8 = if string == "AstWtf8" { ", true" } else { "" };
         let destination = buffer_destination(location);
         let call = match source_string_span(struct_name, field_name) {
-            Some((s, e)) => format!("encStrSpan({value}, {s}, {e}, {destination}{wtf8});"),
+            Some((s, e)) => format!(
+                "if (asciiSource === undefined || !encSourceStr({value}, {s}, {e}, {destination})) encStr({value}, {destination}{wtf8});"
+            ),
             None => format!("encStr({value}, {destination}{wtf8});"),
         };
         if optional {
@@ -1738,9 +1740,8 @@ const HELPERS: &str = r#"  function clearState() {
     view.setUint32(offset + 4, start + length, true);
   }
 
-  function encStrSpan(value, start, end, view, offset, wtf8) {
+  function encSourceStr(value, start, end, view, offset) {
     if (
-      asciiSource !== undefined &&
       typeof value === "string" &&
       end - start === value.length &&
       start >= 0 &&
@@ -1750,9 +1751,9 @@ const HELPERS: &str = r#"  function clearState() {
     ) {
       view.setUint32(offset, start, true);
       view.setUint32(offset + 4, end, true);
-      return;
+      return true;
     }
-    encStr(value, view, offset, wtf8);
+    return false;
   }
 
   function encStr(value, view, offset, wtf8) {

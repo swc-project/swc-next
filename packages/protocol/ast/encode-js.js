@@ -178,9 +178,8 @@ function writeRange(start, length, view, offset) {
   view.setUint32(offset + 4, start + length, true);
 }
 
-function encStrSpan(value, start, end, view, offset, wtf8) {
+function encSourceStr(value, start, end, view, offset) {
   if (
-    asciiSource !== undefined &&
     typeof value === "string" &&
     end - start === value.length &&
     start >= 0 &&
@@ -190,9 +189,9 @@ function encStrSpan(value, start, end, view, offset, wtf8) {
   ) {
     view.setUint32(offset, start, true);
     view.setUint32(offset + 4, end, true);
-    return;
+    return true;
   }
-  encStr(value, view, offset, wtf8);
+  return false;
 }
 
 function encStr(value, view, offset, wtf8) {
@@ -323,8 +322,8 @@ function encStringLiteral(n) {
   const extraId = allocExtra(4);
   const index = allocNode(3, n.start, n.end);
   setPayloadU32(index, 4, extraId);
-  encStrSpan(v_0, n.start + 1, n.end - 1, extra, (extraId + 0) * 4, true);
-  encStrSpan(v_1, n.start, n.end, extra, (extraId + 2) * 4);
+  if (asciiSource === undefined || !encSourceStr(v_0, n.start + 1, n.end - 1, extra, (extraId + 0) * 4)) encStr(v_0, extra, (extraId + 0) * 4, true);
+  if (asciiSource === undefined || !encSourceStr(v_1, n.start, n.end, extra, (extraId + 2) * 4)) encStr(v_1, extra, (extraId + 2) * 4);
   return index;
 }
 
@@ -340,7 +339,7 @@ function encNumericLiteral(n) {
     setExtraU32(extraId + 2, 0, NULL);
     setExtraU32(extraId + 2, 4, 0);
   } else {
-    encStrSpan(v_1, n.start, n.end, extra, (extraId + 2) * 4);
+    if (asciiSource === undefined || !encSourceStr(v_1, n.start, n.end, extra, (extraId + 2) * 4)) encStr(v_1, extra, (extraId + 2) * 4);
   }
   return index;
 }
@@ -423,35 +422,35 @@ function encTemplateElement(n, delimited) {
 function encIdentifierReference(n) {
   const v_0 = n.name;
   const index = allocNode(11, n.start, n.end);
-  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
+  if (asciiSource === undefined || !encSourceStr(v_0, n.start, n.end, payload, index * 8 + 0)) encStr(v_0, payload, index * 8 + 0);
   return index;
 }
 
 function encPrivateIdentifier(n) {
   const v_0 = n.name;
   const index = allocNode(12, n.start, n.end);
-  encStrSpan(v_0, n.start + 1, n.end, payload, index * 8 + 0);
+  if (asciiSource === undefined || !encSourceStr(v_0, n.start + 1, n.end, payload, index * 8 + 0)) encStr(v_0, payload, index * 8 + 0);
   return index;
 }
 
 function encBindingIdentifier(n) {
   const v_0 = n.name;
   const index = allocNode(13, n.start, n.end);
-  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
+  if (asciiSource === undefined || !encSourceStr(v_0, n.start, n.end, payload, index * 8 + 0)) encStr(v_0, payload, index * 8 + 0);
   return index;
 }
 
 function encIdentifierName(n) {
   const v_0 = n.name;
   const index = allocNode(14, n.start, n.end);
-  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
+  if (asciiSource === undefined || !encSourceStr(v_0, n.start, n.end, payload, index * 8 + 0)) encStr(v_0, payload, index * 8 + 0);
   return index;
 }
 
 function encLabelIdentifier(n) {
   const v_0 = n.name;
   const index = allocNode(15, n.start, n.end);
-  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
+  if (asciiSource === undefined || !encSourceStr(v_0, n.start, n.end, payload, index * 8 + 0)) encStr(v_0, payload, index * 8 + 0);
   return index;
 }
 
@@ -1413,7 +1412,7 @@ function encJsxClosingFragment(n) {
 function encJsxIdentifier(n) {
   const v_0 = n.name;
   const index = allocNode(167, n.start, n.end);
-  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
+  if (asciiSource === undefined || !encSourceStr(v_0, n.start, n.end, payload, index * 8 + 0)) encStr(v_0, payload, index * 8 + 0);
   return index;
 }
 
@@ -1466,7 +1465,7 @@ function encJsxEmptyExpression(n) {
 function encJsxText(n) {
   const v_0 = jsxTextValue(n);
   const index = allocNode(174, n.start, n.end);
-  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
+  if (asciiSource === undefined || !encSourceStr(v_0, n.start, n.end, payload, index * 8 + 0)) encStr(v_0, payload, index * 8 + 0);
   return index;
 }
 
