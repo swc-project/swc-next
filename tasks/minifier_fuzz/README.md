@@ -1,8 +1,9 @@
 # Minifier fuzzer
 
 Differential fuzzer for the [minifier](../../crates/swc_ecma_minifier). It runs
-a program before and after minification and compares the console output and the
-type of the thrown error. Run commands from the workspace root.
+a program before and after minification in Node.js and compares the console
+output and the type of the thrown error. Run commands from the workspace root.
+Node.js must be on `PATH`.
 
 ## How it works
 
@@ -13,14 +14,11 @@ type of the thrown error. Run commands from the workspace root.
   `.mjs` files of a directory.
 - **Configurations.** Each program is minified with the defaults, with top-level
   optimization, and with two random sets of compression and mangling options.
-- **Oracle.** The [QuickJS engine](../js_exec) runs each program. Error
-  messages are hidden because they contain names that mangling changes. A
-  finding is a panic, output that does not parse, different behavior, or
+- **Oracle.** Each worker thread keeps one Node.js process, which runs each
+  program in a new `vm` context with a time limit. Error messages are hidden
+  because they contain names that mangling changes. A finding is a panic,
+  output that does not parse or that V8 rejects, different behavior, or
   different behavior after a second compression of the output.
-- **Confirmation in Node.js.** A behavior difference counts only when Node.js
-  shows it too and runs the original program the same way as QuickJS. Without
-  this check, QuickJS defects cause most findings. A small sample of these is
-  kept in `engine-only/`.
 - **Reduction.** The fuzzer removes options that the failure does not need,
   then reduces the program while the same kind of failure remains.
 - **Buckets.** Cases are grouped by kind, source type, and needed options (or
@@ -46,12 +44,9 @@ with `input.js`, `options.json` in the minifier fixture format, `output.js`, and
 # Print the program for a seed.
 target/conformance/minifier_fuzz gen 42
 # Check a file with an options.json, or with standard configurations.
-# --node also reports whether Node.js reproduces a behavior difference.
-target/conformance/minifier_fuzz check input.js --options options.json --node
+target/conformance/minifier_fuzz check input.js --options options.json
 # Reduce a file that fails with an options.json.
-target/conformance/minifier_fuzz reduce input.js --options options.json --node
-# Run a stored case in Node.js again and write node.json.
-target/conformance/minifier_fuzz confirm target/minifier-fuzz/<bucket>/<shape>
+target/conformance/minifier_fuzz reduce input.js --options options.json
 # Check corpus files instead of generated programs.
 target/conformance/minifier_fuzz run --corpus crates/swc_ecma_minifier/tests/fixtures
 ```
@@ -62,11 +57,14 @@ target/conformance/minifier_fuzz run --corpus crates/swc_ecma_minifier/tests/fix
   design (`dropConsole`, `pureFuncs`, `defines`) or property mangling.
 - The source text of functions and classes, their `name` and `length`
   properties, and error messages are outside the comparison.
-- Programs that print source text, time out, or reach the stack or memory
-  limit of QuickJS are skipped.
+- Programs that print source text, import modules, time out, or overflow the
+  stack are skipped.
+- V8 defects can look like minifier defects. For example, V8 orders accessors
+  after data properties in an object literal that starts with a spread, so the
+  generator puts spreads last.
 
 ## Testing
 
 ```sh
-cargo test -p minifier_fuzz
+cargo test -p minifier_fuzz --profile conformance
 ```

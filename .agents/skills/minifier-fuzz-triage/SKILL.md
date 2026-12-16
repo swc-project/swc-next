@@ -8,7 +8,7 @@ description: Run the minifier differential fuzzer (`tasks/minifier_fuzz`) and tr
 The fuzzer decides mechanically that the minifier changed the behavior of a
 program. This skill decides whether that change is a bug that users can meet,
 and how important it is. Never accept a claim, yours or another agent's, that
-the tool did not verify: every valid verdict needs a `check --node` result.
+the tool did not verify: every valid verdict needs a `check` result.
 
 Read [the fuzzer README](../../../tasks/minifier_fuzz/README.md), the Issues
 section of the root `AGENTS.md`, and `crates/swc_ecma_minifier/AGENTS.md`.
@@ -40,9 +40,8 @@ skill and the case path, and collect their `triage.json` files.
 
 Read `input.js`, `options.json`, `output.js`, and `finding.json`.
 
-1. **Recheck.** Run `check <case>/input.js --node`. Stop with verdict `fixed`
-   when the result is `pass`, because the minifier changed since the run.
-   Stop with verdict `engine` when `reproduces_in_node` is false.
+1. **Recheck.** Run `check <case>/input.js`. Stop with verdict `fixed` when
+   the result is `pass`, because the minifier changed since the run.
 2. **Validity.** Find the smallest change between `input.js` and `output.js`
    that explains the difference in `finding.json`. Then reject the case
    (verdict `invalid`) when the difference comes from a documented assumption
@@ -55,6 +54,9 @@ Read `input.js`, `options.json`, `output.js`, and `finding.json`.
      other values that the oracle should hide.
    The option documentation is in `crates/swc_ecma_minifier/src/options.rs`.
    For an oracle problem, also describe the fuzzer change that prevents it.
+   Use verdict `engine` when the output is equivalent by the specification
+   and V8 runs it differently. Output that V8 rejects is still a defect,
+   because users run it in V8, even when the specification allows it.
 3. **Root cause.** `active_options` in `finding.json` lists the options that
    the failure needs. Read the compression modules that implement them
    (`crates/swc_ecma_minifier/src/compress/`, `mangle*.rs`) and name the
@@ -64,9 +66,8 @@ Read `input.js`, `options.json`, `output.js`, and `finding.json`.
    smallest program that a person, a bundler, or a transpiler would plausibly
    produce and that shows the same defect. Keep `options.json`, or reduce it
    only when the defect does not need an option. Run
-   `check <case>/realistic.js --options <case>/options.json --node`. Keep the
-   rewrite only when the result is `fail` with the same `kind` and
-   `reproduces_in_node` is true. Try a few rewrites before you give up; a
+   `check <case>/realistic.js --options <case>/options.json`. Keep the
+   rewrite only when the result is `fail` with the same `kind`. Try a few rewrites before you give up; a
    construct that only the generator writes, such as a getter that reads a
    global counter, is not by itself a reason to call the case contrived.
 5. **Duplicates.** Search open and closed issues for the construct and the

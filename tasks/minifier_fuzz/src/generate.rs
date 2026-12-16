@@ -125,7 +125,9 @@ const UNARY_OPS: &[&str] = &["!", "-", "+", "~", "typeof ", "void "];
 const ASSIGN_OPS: &[&str] = &[
     "=", "=", "=", "+=", "-=", "*=", "|=", ">>=", "&&=", "||=", "??=",
 ];
-const PROPS: &[&str] = &["a", "b", "c"];
+/// Property names. A detached method call reads them from the global object
+/// in sloppy mode, so they must not collide with mangled top-level names.
+const PROPS: &[&str] = &["foo", "bar", "baz"];
 const LITERALS: &[&str] = &[
     "0",
     "1",
@@ -875,7 +877,7 @@ impl Generator {
             if extends {
                 self.line("super(x);");
             }
-            self.line("this.a = x;");
+            self.line("this.foo = x;");
             if self.rng.chance(40) {
                 self.log_stmt();
             }
@@ -1259,7 +1261,9 @@ impl Generator {
         if self.rng.chance(10)
             && let Some((other, kind)) = self.pick_binding(|kind| matches!(kind, Kind::Object(_)))
         {
-            parts.insert(0, format!("...{other}"));
+            // V8 orders accessors after the data properties in an object
+            // literal that starts with a spread, so keep the spread last.
+            parts.push(format!("...{other}"));
             has_method |= kind == Kind::Object(true);
         }
         (format!("{{ {} }}", parts.join(", ")), has_method)
@@ -1330,7 +1334,7 @@ impl Generator {
                 let value = self.expr_at(d);
                 format!("new {cls}({arg}).m({value})")
             }
-            1 => format!("new {cls}({arg}).a"),
+            1 => format!("new {cls}({arg}).foo"),
             2 => format!("{cls}.s"),
             _ => format!("new {cls}({arg})"),
         }

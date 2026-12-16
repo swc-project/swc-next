@@ -12,8 +12,6 @@
 //!                        original.js   input before reduction
 //! <out>/<bucket>/hits                  findings in the bucket, also skipped ones
 //! <out>/known.txt                      buckets to skip, one per line
-//! <out>/engine-only/                   samples of findings that Node.js does
-//!                                      not reproduce
 //! ```
 
 use std::{
@@ -81,22 +79,6 @@ impl Store {
             max_shapes,
             lock: Mutex::new(()),
         })
-    }
-
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    /// Stores an unreduced finding that Node.js does not reproduce in
-    /// `engine-only/`.
-    pub fn record_engine_only(&self, index: u64, program: &str, minify: &Value, finding: &Finding) {
-        let directory = self.root.join("engine-only");
-        let _ = fs::create_dir_all(&directory);
-        let _ = fs::write(directory.join(format!("{index}.js")), program);
-        let report = serde_json::json!({ "minify": minify, "finding": finding });
-        if let Ok(text) = serde_json::to_string_pretty(&report) {
-            let _ = fs::write(directory.join(format!("{index}.json")), text);
-        }
     }
 
     /// Returns why the bucket needs no new case, and counts the hit, so that

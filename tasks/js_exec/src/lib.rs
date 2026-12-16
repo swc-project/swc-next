@@ -47,12 +47,7 @@ pub enum ExecOutcome {
 }
 
 /// Script that defines `console` and `$262` before a program runs.
-///
-/// The script reads the host callbacks `__swc_next_emit(line)`,
-/// `__swc_next_detach(buffer)`, and `__swc_next_gc()` from the global object
-/// and deletes them. Another engine can define these callbacks and run this
-/// script to print values in the same format.
-pub const BOOTSTRAP_JS: &str = r#"
+const BOOTSTRAP_JS: &str = r#"
 (function (emit) {
     const call = Function.prototype.call;
     const objToString = Object.prototype.toString;

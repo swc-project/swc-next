@@ -3,9 +3,9 @@
 //! See the README for usage.
 
 mod config;
+mod engine;
 mod fuzz;
 mod generate;
-mod node;
 mod oracle;
 mod reduce;
 mod rng;
@@ -71,9 +71,6 @@ enum Command {
         /// to the file when it exists.
         #[arg(long)]
         options: Option<PathBuf>,
-        /// Also report whether Node.js reproduces a behavior difference.
-        #[arg(long)]
-        node: bool,
     },
     /// Reduce one file that fails with the configuration in an
     /// `options.json` file, and print the result.
@@ -81,15 +78,6 @@ enum Command {
         file: PathBuf,
         #[arg(long)]
         options: Option<PathBuf>,
-        /// Keep only reductions whose behavior difference Node.js reproduces.
-        #[arg(long)]
-        node: bool,
-    },
-    /// Run the original and minified program of a stored case in Node.js and
-    /// write `node.json`.
-    Confirm {
-        /// Case directories.
-        cases: Vec<PathBuf>,
     },
 }
 
@@ -141,18 +129,14 @@ fn main() -> Result<()> {
             print!("{}", program.code);
             Ok(())
         }
-        Command::Check {
-            file,
-            options,
-            node,
-        } => {
-            let node = node_runner(node)?;
+        Command::Check { file, options } => {
+            engine::ensure_available()?;
             let source = fs::read_to_string(&file)?;
             let (source_type, configs) = match load_options(&file, options.as_deref())? {
                 Some((source_type, config)) => (source_type, vec![config]),
                 None => (corpus_source_type(&file), standard_configs()),
             };
-            let results = fuzz::check_file(&source, source_type, &configs, node.as_ref())?;
+            let results = fuzz::check_file(&source, source_type, &configs)?;
             let results: Vec<Value> = results
                 .into_iter()
                 .map(|(config, result)| json!({ "config": config, "outcome": result }))
@@ -160,48 +144,16 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&results)?);
             Ok(())
         }
-        Command::Reduce {
-            file,
-            options,
-            node,
-        } => {
-            let node = node_runner(node)?;
+        Command::Reduce { file, options } => {
+            engine::ensure_available()?;
             let source = fs::read_to_string(&file)?;
             let (source_type, config) = load_options(&file, options.as_deref())?
                 .unwrap_or_else(|| (corpus_source_type(&file), json!({})));
-            let reduced = fuzz::reduce_file(&source, source_type, &config, node.as_ref())?;
+            let reduced = fuzz::reduce_file(&source, source_type, &config)?;
             print!("{reduced}");
             Ok(())
         }
-        Command::Confirm { cases } => {
-            for case in cases {
-                let (source_type, _) = load_options(&case.join("input.js"), None)?
-                    .context("the case has no options.json")?;
-                let confirmation = node::confirm(&case, source_type)?;
-                println!(
-                    "{}: {}",
-                    case.display(),
-                    if confirmation.reproduces {
-                        "reproduces in Node.js"
-                    } else {
-                        "does not reproduce in Node.js"
-                    }
-                );
-            }
-            Ok(())
-        }
     }
-}
-
-/// A Node.js runner in a temporary directory when `enabled`.
-fn node_runner(enabled: bool) -> Result<Option<node::NodeRunner>> {
-    if !enabled {
-        return Ok(None);
-    }
-    let work = std::env::temp_dir().join(format!("minifier-fuzz-node-{}", std::process::id()));
-    node::NodeRunner::new(&work)?
-        .context("Node.js is not available")
-        .map(Some)
 }
 
 /// Configurations for `check` without an `options.json` file.
