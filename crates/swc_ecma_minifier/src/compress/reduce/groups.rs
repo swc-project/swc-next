@@ -17,6 +17,8 @@
 //! }
 //! ```
 
+use std::cell::Cell;
+
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{Ast, Expr, ExprData, SymbolId, VisitWith};
 use swc_next_ecma_semantic::ReferenceId;
@@ -31,7 +33,7 @@ use crate::compress::{order::Extent, value::skip_parentheses};
 const NONE: u32 = u32::MAX;
 
 /// The longest chain of uses that `GroupSearch::stays_independently` follows.
-const WITNESS_CHAIN: usize = 32;
+const WITNESS_CHAIN: usize = 1024;
 
 /// An extent that holds no other extent.
 const NO_EXTENT: Extent = Extent { start: 1, end: 0 };
@@ -99,6 +101,13 @@ pub(super) struct GroupSearch {
     root_misses: Vec<u32>,
     /// The members that got containers since the last update.
     unblocked: Vec<u32>,
+    /// The state of the search when `stays_independently` last found that
+    /// each member stays by a chain of uses to a live root.
+    independent: Vec<Cell<(u32, u32, u32, u32)>>,
+    /// Counts the changes to covers and witnesses within a search.
+    revision: u32,
+    /// A buffer for `stays_independently`.
+    chain: Cell<Vec<u32>>,
     /// The length of `Reduction::inlined_order` when the blocked members
     /// were last checked.
     inlined_seen: usize,
@@ -259,6 +268,9 @@ impl GroupSearch {
             epoch: 0,
             root_misses: vec![0; len],
             unblocked: Vec::new(),
+            independent: vec![Cell::new((0, 0, 0, 0)); len],
+            revision: 0,
+            chain: Cell::new(Vec::new()),
             inlined_seen: reduction.inlined_order.len(),
             expressions_seen: reduction.dead_expressions.len(),
             statements_seen: reduction.dead_statements,
@@ -436,6 +448,7 @@ impl GroupSearch {
                         let next =
                             self.next_root(reduction, ast, context, declarations, inner, index + 1);
                         self.roots[inner as usize] = next;
+                        self.revision += 1;
                         match next {
                             Some((next, _)) => {
                                 if self.liveness.stays[inner as usize] {
@@ -459,6 +472,7 @@ impl GroupSearch {
                         match self.cover_of(reduction, ast, context, declarations, position) {
                             Some(cover) if cover != self.forward[index as usize].0 => {
                                 self.forward[index as usize].0 = cover;
+                                self.revision += 1;
                                 self.liveness.link(cover, inner, index);
                                 if self.marks[inner as usize] != self.epoch
                                     && !self.keep_by_other_use(reduction, inner)
@@ -499,6 +513,7 @@ impl GroupSearch {
                         Some(root) => {
                             self.roots[member as usize] = Some(root);
                             self.liveness.witnesses[member as usize] = Some((NONE, root.0));
+                            self.revision += 1;
                             continue;
                         }
                         None => self.root_misses[member as usize] = self.epoch,
@@ -678,6 +693,7 @@ impl GroupSearch {
         };
         self.cursors[member as usize] = index + 1;
         self.liveness.witnesses[member as usize] = Some(self.forward[index as usize]);
+        self.revision += 1;
         true
     }
 
@@ -696,31 +712,60 @@ impl GroupSearch {
     /// pass through `member` or a member that this update revisits. A longer
     /// chain than `WITNESS_CHAIN` counts as dependent, and the update
     /// revisits `member` instead.
-    fn stays_independently(&self, reduction: &Reduction, mut cover: u32, member: u32) -> bool {
+    fn stays_independently(&self, reduction: &Reduction, cover: u32, member: u32) -> bool {
+        // A chain checked since the last change to the revisited or blocked
+        // members, the covers, and the witnesses still holds. It cannot pass
+        // through `member`, whose witness has not changed since.
+        let stamp = (
+            self.epoch,
+            self.revision,
+            self.touched.len() as u32,
+            self.blocked_list.len() as u32,
+        );
+        let mut chain = self.chain.take();
+        chain.clear();
+        let mut current = cover;
+        let mut independent = false;
         for _ in 0..WITNESS_CHAIN {
-            if cover == member || self.marks[cover as usize] == self.epoch {
-                return false;
+            if current == member || self.marks[current as usize] == self.epoch {
+                break;
             }
-            match self.liveness.witnesses[cover as usize] {
+            if self.independent[current as usize].get() == stamp {
+                independent = true;
+                break;
+            }
+            chain.push(current);
+            match self.liveness.witnesses[current as usize] {
                 Some((NONE, id)) => {
-                    return self.current(cover, (NONE, id)) && !reduction.is_removed(id);
+                    independent = self.current(current, (NONE, id)) && !reduction.is_removed(id);
+                    break;
                 }
                 Some((next, id))
-                    if self.current(cover, (next, id))
+                    if self.current(current, (next, id))
                         && !reduction.is_removed(id)
                         && !self.blocked[next as usize]
                         && (self.liveness.stays[next as usize]
                             || !reduction.is_lazy(self.members[next as usize].0)) =>
                 {
                     if !reduction.is_lazy(self.members[next as usize].0) {
-                        return true;
+                        independent = true;
+                        break;
                     }
-                    cover = next;
+                    current = next;
                 }
-                _ => return false,
+                _ => break,
             }
         }
-        false
+        // A cached chain through `member` would justify `member` by itself.
+        if independent && chain.iter().all(|&node| node != member) {
+            for &node in &chain {
+                self.independent[node as usize].set(stamp);
+            }
+        } else {
+            independent = false;
+        }
+        self.chain.set(chain);
+        independent
     }
 
     /// Whether `witness` is still a use of `member` as its last scan or an
