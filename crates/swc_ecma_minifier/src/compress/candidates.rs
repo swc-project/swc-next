@@ -813,7 +813,7 @@ impl Candidates {
         // Constructor names that the program assigns.
         let mut written_constructors = 0u32;
         let mut constructor_reads: Vec<(NodeId, u8)> = Vec::new();
-        // Collection constructors that the program assigns, by
+        // Collection constructors that the program assigns or deletes, by
         // `collapse::stable_global_index`. A direct `eval` or a `with`
         // statement can assign any global; `track_globals` excludes both.
         // The collection constructors are not in ES5 runtimes.
@@ -943,7 +943,8 @@ impl Candidates {
                         && matches!(name_len, 3 | 7)
                         && let Some(index) = builtins::collection_index(name.as_bytes())
                     {
-                        if reference.flags.is_write() {
+                        // `delete Map` neither reads nor writes the name.
+                        if !read_only {
                             written_collections |= 1 << index;
                         } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference
                             // A define replaces the constructor.
