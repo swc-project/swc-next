@@ -204,7 +204,10 @@ impl GroupSearch {
         };
         let mut members: Vec<(SymbolId, Extent)> = candidates(true).collect();
         let searched = members.len();
-        members.extend(candidates(false));
+        // A variable joins the search only from a use of another member.
+        if searched != 0 {
+            members.extend(candidates(false));
+        }
         let len = members.len();
         Box::new(Self {
             checked,
