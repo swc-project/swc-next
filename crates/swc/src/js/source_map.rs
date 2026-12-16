@@ -70,14 +70,15 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
         sourcemap::decode_slice(input.as_bytes()).map_err(|error| error.to_string())?;
     resolve_sources(&mut decoded);
     // Regular maps with the generated position where each one starts, sorted
-    // by that position. Tracing through each section, instead of a flattened
-    // map, keeps the start of a section unmapped up to its first segment, and
-    // keeps sources of different sections apart.
+    // by that position. `None` marks the start of an index map, which is
+    // unmapped up to its first section. Tracing through each section, instead
+    // of a flattened map, keeps the start of a section unmapped up to its first
+    // segment, and keeps sources of different sections apart.
     let mut sections = Vec::new();
     collect_sections(&decoded, (0, 0), &mut sections);
     // `sourcemap` decodes a negative position as a large `u32`.
     let is_negative = |position: u32| i32::try_from(position).is_err();
-    let has_negative_position = sections.iter().any(|(_, map)| {
+    let has_negative_position = sections.iter().filter_map(|(_, map)| *map).any(|map| {
         map.tokens().any(|token| {
             is_negative(token.get_dst_col())
                 || token.has_source()
@@ -93,7 +94,7 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
     // Output source index of each input source, assigned on first use.
     let mut source_ids: Vec<Vec<Option<u32>>> = sections
         .iter()
-        .map(|(_, map)| vec![None; map.get_source_count() as usize])
+        .map(|(_, map)| vec![None; map.map_or(0, |map| map.get_source_count() as usize)])
         .collect();
     let mut names = Vec::new();
     let mut name_ids = HashMap::new();
@@ -113,6 +114,7 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
             .checked_sub(1);
         let token = section.and_then(|section| {
             let ((line, column), input) = sections[section];
+            let input = input?;
             let line = original.line - line;
             let column = if line == 0 {
                 original.column - column
@@ -159,16 +161,21 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
 }
 
 /// Push the regular maps in `map` with the generated position where each one
-/// starts, the sections of nested index maps included.
+/// starts, the sections of nested index maps included. Push `None` at the start
+/// of an index map, so that the code before its first section is unmapped and
+/// not covered by the previous section.
 fn collect_sections<'a>(
     map: &'a DecodedMap,
     start: (u32, u32),
-    sections: &mut Vec<((u32, u32), &'a sourcemap::SourceMap)>,
+    sections: &mut Vec<((u32, u32), Option<&'a sourcemap::SourceMap>)>,
 ) {
     match map {
-        DecodedMap::Regular(map) => sections.push((start, map)),
-        DecodedMap::Hermes(map) => sections.push((start, map)),
+        DecodedMap::Regular(map) => sections.push((start, Some(map))),
+        DecodedMap::Hermes(map) => sections.push((start, Some(map))),
         DecodedMap::Index(index) => {
+            // A section that starts at the same position comes later and
+            // takes precedence.
+            sections.push((start, None));
             for section in index.sections() {
                 // `RequiredFields` checked that each section has a map.
                 let Some(map) = section.get_sourcemap() else {
@@ -619,6 +626,13 @@ mod tests {
         let nested = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}},{"offset":{"line":0,"column":6},"map":{"version":3,"sources":["b.ts"],"names":[],"mappings":"AAAA"}}]}}]}"#;
         let output = minify("foo();bar();", nested);
         assert_eq!(output.map.as_ref().unwrap().sources, ["a.ts", "b.ts"]);
+        assert_eq!(original_position(&output, "bar"), Some((0, 0)));
+
+        // The nested index map starts at `helper();`, but its first section
+        // starts at `bar();`.
+        let nested_gap = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}},{"offset":{"line":0,"column":6},"map":{"version":3,"sections":[{"offset":{"line":0,"column":9},"map":{"version":3,"sources":["b.ts"],"names":[],"mappings":"AAAA"}}]}}]}"#;
+        let output = minify("foo();helper();bar();", nested_gap);
+        assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((0, 0)));
 
         // Sections with the same source name keep their own contents.
