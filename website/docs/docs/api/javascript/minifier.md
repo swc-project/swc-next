@@ -136,5 +136,5 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 | Field | Contents |
 | --- | --- |
 | `code` | Minified JavaScript. Empty string when parsing, semantic checks, or minifier configuration reports an error diagnostic. |
-| `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. |
+| `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. An entry of `sourcesContent` is `null` only when `inputSourceMap` has no content for that source. The TypeScript return type of a call without `inputSourceMap` has `sourcesContent: string[]`; options in a variable typed as the options interface do not get this type, so write them with `satisfies` instead of a type annotation. |
 | `diagnostics` | Syntax, semantic, and minifier configuration diagnostics. |
