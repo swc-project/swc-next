@@ -62,8 +62,9 @@ pub(super) struct GroupSearch {
     /// scan. A variable is scanned only when it covers a use of a member that
     /// can go away.
     scanned: Vec<bool>,
-    /// The first use of each member that no member covers.
-    roots: Vec<Option<ReferenceId>>,
+    /// The first use of each member that no member covers, with its index
+    /// in the uses of the member.
+    roots: Vec<Option<(ReferenceId, u32)>>,
     /// The range in `forward` of the members that cover the uses of each
     /// member, with the uses. The range is empty for a member with a root.
     ranges: Vec<(u32, u32)>,
@@ -320,12 +321,24 @@ impl GroupSearch {
         let mut rescan = Vec::new();
         for &member in &changed {
             self.liveness.stays[member as usize] = false;
-            let root = self.roots[member as usize];
-            if root.is_some_and(|id| reduction.is_removed(id)) || !self.scanned[member as usize] {
+            if !self.scanned[member as usize] {
                 self.scanned[member as usize] = true;
-                self.liveness.renew(member);
-                rescan.push(member);
+            } else if let Some((id, index)) = self.roots[member as usize] {
+                if !reduction.is_removed(id) {
+                    continue;
+                }
+                // The uses before the root were covered, so the search for
+                // another root continues after it.
+                let next = self.next_root(reduction, context, member, index + 1);
+                self.roots[member as usize] = next;
+                if next.is_some() {
+                    continue;
+                }
+            } else {
+                continue;
             }
+            self.liveness.renew(member);
+            rescan.push(member);
         }
         rescan.sort_unstable();
         for &member in &changed {
@@ -363,6 +376,48 @@ impl GroupSearch {
                 .filter(|&member| self.removable(reduction, member))
                 .collect(),
         )
+    }
+
+    /// The first use of `member` from the index `start` in its uses that no
+    /// member covers, with its index. A variable that is not in the search
+    /// covers no use here, which can only find a root that a scan would not.
+    fn next_root(
+        &self,
+        reduction: &Reduction,
+        context: &Context<'_, '_>,
+        member: u32,
+        start: u32,
+    ) -> Option<(ReferenceId, u32)> {
+        let semantic = context.semantic;
+        let order = context.order;
+        let (symbol, extent) = self.members[member as usize];
+        let write_only = reduction.write_only.contains(symbol);
+        let covers = |cover: u32| {
+            !self.blocked[cover as usize] && reduction.is_lazy(self.members[cover as usize].0)
+        };
+        semantic.uses(symbol)[start as usize..]
+            .iter()
+            .zip(start..)
+            .find(|&(&id, _)| {
+                if reduction.is_removed(id) {
+                    return false;
+                }
+                let node = semantic.reference(id).node;
+                let position = order.extent(node);
+                if extent.end != 0 && extent.contains(position)
+                    || write_only && reduction.writes.contains_key(&node)
+                {
+                    return false;
+                }
+                self.searched_covers.enclosing(position, covers).is_none()
+                    && self
+                        .variable_covers
+                        .enclosing(position, |cover| {
+                            covers(cover) && self.active[cover as usize]
+                        })
+                        .is_none()
+            })
+            .map(|(&id, index)| (id, index))
     }
 
     /// Whether `member` stays by the use that made it stay.
@@ -408,7 +463,7 @@ impl GroupSearch {
         } = self;
         let start = forward.len();
         let mut root = None;
-        for &id in semantic.uses(symbol) {
+        for (index, &id) in (0..).zip(semantic.uses(symbol)) {
             if reduction.is_removed(id) {
                 continue;
             }
@@ -445,7 +500,7 @@ impl GroupSearch {
                 }
             }
             let Some(cover) = cover else {
-                root = Some(id);
+                root = Some((id, index));
                 break;
             };
             forward.push((cover, id));
@@ -461,7 +516,7 @@ impl GroupSearch {
             let (cover, id) = self.forward[index];
             self.liveness.link(cover, member, id);
         }
-        let witness = root.map(|id| (NONE, id)).or_else(|| {
+        let witness = root.map(|(id, _)| (NONE, id)).or_else(|| {
             self.forward[start..end]
                 .iter()
                 .copied()
@@ -509,7 +564,7 @@ impl GroupSearch {
     /// root, or a use that a member that stays covers. A member that the
     /// unused analysis no longer tracks is kept, and stays.
     fn witness(&self, reduction: &Reduction, member: u32) -> Option<(u32, ReferenceId)> {
-        if let Some(id) = self.roots[member as usize] {
+        if let Some((id, _)) = self.roots[member as usize] {
             return (!reduction.is_removed(id)).then_some((NONE, id));
         }
         let (start, end) = self.ranges[member as usize];
