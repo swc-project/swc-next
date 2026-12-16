@@ -23,8 +23,8 @@ use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
     AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
     CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeftData, FormalParameter,
-    FormalParameterItemData, FormalParameterPatternData, Function, NodeId, NodeKindData,
-    ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    FormalParameterItemData, FormalParameterPatternData, Function, MemberExpression, NodeId,
+    NodeKindData, ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
     SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, Super, SymbolId,
     ThisExpression, Visit, VisitWith,
 };
@@ -1698,17 +1698,38 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// the `this` and `super` expressions of such a class and of the top level
 /// of a script. An alias of an alias is external too, as
 /// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
-/// found again until no new one is found.
+/// found again until no new one is found. A property of a variable that
+/// holds an external value is external too, as `holder.ns` in
+/// `holder.ns = await import("a")` and in
+/// `const holder = { ns: await import("a") }`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
     let mut add = |symbols: Vec<SymbolId>, init: Expr| {
         candidates.extend(symbols.into_iter().map(|symbol| (init, symbol)));
     };
+    // The values stored as properties of variables, with the variable and
+    // the property name.
+    let mut stored = Vec::new();
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
             NodeKindData::VariableDeclarator(declarator) => {
                 if let Some(init) = declarator.init(ast) {
                     add(pattern_symbols(ast, semantic, declarator.id(ast)), init);
+                    if let BindingPatternData::BindingIdentifier(binding) =
+                        ast.binding_pattern_data(declarator.id(ast))
+                        && let ExprData::ObjectExpression(object) =
+                            ast.expr_data(skip_parentheses(ast, init))
+                        && let Some(symbol) = semantic.symbol_of(binding.node_id())
+                    {
+                        for id in object.properties(ast).iter() {
+                            if let ObjectPropertyKindData::ObjectProperty(property) =
+                                ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+                                && let Some(name) = static_name(ast, property.key(ast))
+                            {
+                                stored.push((property.value(ast), (symbol, name)));
+                            }
+                        }
+                    }
                 }
             }
             // A default value, as in `const [a = b] = c`.
@@ -1743,6 +1764,14 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                         target_symbols(ast, semantic, assignment.left(ast)),
                         assignment.right(ast),
                     );
+                    if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                        ast.assignment_target_data(assignment.left(ast))
+                        && let SimpleAssignmentTargetData::MemberExpression(member) =
+                            ast.simple_assignment_target_data(target)
+                        && let Some(property) = variable_property(ast, semantic, member)
+                    {
+                        stored.push((assignment.right(ast), property));
+                    }
                 }
             }
             // A class that extends an external value, whose instances and
@@ -1805,8 +1834,27 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             }
             !derived
         });
-        if aliases.is_empty() && receivers.is_empty() {
+        let mut properties = FxHashSet::default();
+        stored.retain(|&(value, property)| {
+            let held = external_root(ast, value, external, &mut roots);
+            if held {
+                properties.insert(property);
+            }
+            !held
+        });
+        if aliases.is_empty() && receivers.is_empty() && properties.is_empty() {
             break;
+        }
+        if !properties.is_empty() {
+            for index in 0..ast.node_count() {
+                if let NodeKindData::MemberExpression(member) =
+                    ast.kind_data(NodeId::from_usize(index))
+                    && variable_property(ast, semantic, member)
+                        .is_some_and(|property| properties.contains(&property))
+                {
+                    external.insert(member.node_id());
+                }
+            }
         }
         for symbol in aliases {
             for &id in semantic.uses(symbol) {
@@ -1817,6 +1865,22 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             external.insert(node);
         }
     }
+}
+
+/// The variable and the property name of `member`, as `holder` and `ns` in
+/// `holder.ns`.
+fn variable_property<'a>(
+    ast: &Ast<'a>,
+    semantic: &Semantic<'_>,
+    member: MemberExpression,
+) -> Option<(SymbolId, &'a str)> {
+    let ExprData::IdentifierReference(reference) = ast.expr_data(member.object(ast)) else {
+        return None;
+    };
+    let symbol = semantic
+        .reference(semantic.reference_of(reference.node_id())?)
+        .symbol?;
+    Some((symbol, static_name(ast, member.property(ast))?))
 }
 
 /// The `this` and `super` expressions that read a class or its instances,
@@ -2111,7 +2175,14 @@ fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mu
         }
         chain.push(expr.node_id());
         expr = match ast.expr_data(expr) {
-            ExprData::MemberExpression(member) => member.object(ast),
+            // A property that holds an external value, as `holder.ns` after
+            // `holder.ns = await import("a")`.
+            ExprData::MemberExpression(member) => {
+                if external.contains(expr.node_id()) {
+                    break true;
+                }
+                member.object(ast)
+            }
             ExprData::CallExpression(call) => call.callee(ast),
             ExprData::NewExpression(new) => new.callee(ast),
             ExprData::TaggedTemplateExpression(tagged) => tagged.tag(ast),
