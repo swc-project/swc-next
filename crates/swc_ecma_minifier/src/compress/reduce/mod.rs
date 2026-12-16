@@ -174,6 +174,9 @@ pub(super) struct Reduction {
     pub(super) alias_target_reads: FxHashMap<SymbolId, Vec<ReferenceId>>,
     /// Initializer references removed with eliminated alias declarators.
     pub(super) alias_removed_refs: IdSet<ReferenceId>,
+    /// Reads of eliminated `this` aliases (`var self = this`) that become
+    /// `this`.
+    pub(super) this_reads: Vec<NodeId>,
     /// Reads of lexical function bindings that cannot run before initialization.
     initialized_function_reads: IdSet<NodeId>,
     /// Lazily computed initialization end position of local functions that
@@ -725,6 +728,7 @@ impl Reduction {
         }
         if options.reduce_vars {
             reduction.resolve_aliases(ast, context, declarations, &mut shorthand_values);
+            reduction.resolve_this_aliases(ast, context, declarations, &mut shorthand_values);
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {

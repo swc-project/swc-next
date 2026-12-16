@@ -368,6 +368,8 @@ pub(super) struct Candidates {
     pub(super) kept_heritage: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
+    /// Reads of eliminated `this` aliases that become `this`.
+    pub(super) this_reads: IdSet<NodeId>,
     /// Whether `EXPR_REPLACED` contains any `MemberExpression` nodes (from chain
     /// `defines`), so `MemberExpression` traversal can skip `flags` probes
     /// in the common case.
@@ -1341,12 +1343,16 @@ impl Candidates {
         if candidates.moved.uses_len() != 0
             || !candidates.globals.is_empty()
             || !reduction.inlined.is_empty()
+            || !reduction.this_reads.is_empty()
         {
             candidates.ident_action = IdSet::with_capacity(node_count);
             for &id in candidates.globals.keys() {
                 candidates.ident_action.insert(id);
             }
             for &id in reduction.inlined.keys() {
+                candidates.ident_action.insert(id);
+            }
+            for &id in &reduction.this_reads {
                 candidates.ident_action.insert(id);
             }
             candidates.moved.for_each_use_node(|id| {
@@ -1383,6 +1389,13 @@ impl Candidates {
         }
         for &id in reduction.inlined.keys() {
             candidates.flags.set_replaced(id);
+        }
+        if !reduction.this_reads.is_empty() {
+            candidates.this_reads = IdSet::with_capacity(node_count);
+            for &id in &reduction.this_reads {
+                candidates.flags.set_replaced(id);
+                candidates.this_reads.insert(id);
+            }
         }
         candidates.has_replaced_members |= reduction.has_inlined_members;
         candidates.inlined = reduction.inlined;

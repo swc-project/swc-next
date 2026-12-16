@@ -556,6 +556,12 @@ impl Compressor {
         if !self.candidates.flags.is_replaced(node.node_id()) {
             return None;
         }
+        if self.candidates.this_reads.contains(node.node_id()) {
+            // The function now reads `this`, so it cannot become an arrow.
+            self.mark_arrow_blocked();
+            let span = node.span(ast);
+            return Some(ast.expr_this_expression(span));
+        }
         if let Some(constant) = self.candidates.inlined.get(&node.node_id()).copied() {
             // `delete a` becomes `false`; see `exit_expr`.
             if self.deleted_reads.contains(node.node_id()) {

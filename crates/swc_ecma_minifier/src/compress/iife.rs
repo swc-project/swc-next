@@ -171,6 +171,23 @@ fn quick_inlinable_body(
     }
 }
 
+/// Whether a call of `callee` can become its body: a function or arrow
+/// function whose body is one expression, one `return`, or empty.
+pub(super) fn has_inlinable_body(ast: &Ast<'_>, callee: Expr) -> bool {
+    match ast.expr_data(callee) {
+        ExprData::Function(function) if !function.generator(ast) && !function.r#async(ast) => {
+            body_outcome(ast, function.body(ast)).is_some()
+        }
+        ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
+            match ast.arrow_function_body_data(arrow.body(ast)) {
+                ArrowFunctionBodyData::Expr(_) => true,
+                ArrowFunctionBodyData::FunctionBody(body) => body_outcome(ast, body).is_some(),
+            }
+        }
+        _ => false,
+    }
+}
+
 /// Checks whether a callee whose shape passed `quick_inlinable_body` uses
 /// disallowed function context (`this`/`arguments`/`super`/`new.target`),
 /// direct `eval`, or `await`/`yield` in its parameters or `value_expr`, in a
