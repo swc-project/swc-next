@@ -164,3 +164,19 @@ const fallback = preset || { ns: await import("./dep.js") };
 export const fromFallback = fallback.ns.fallbackName;
 const nullish = preset ?? { ns: await import("./dep.js") };
 export const fromNullish = nullish.ns.nullishName;
+function Client() {
+  this.ns = require("./dep.js");
+}
+Client.prototype.read = function () {
+  return this.ns.prototypeMethodName;
+};
+export const fromConstructor = new Client().read();
+function Legacy() {
+  this.ns = require("./dep.js");
+}
+Legacy.prototype = {
+  read() {
+    return this.ns.prototypeObjectName;
+  },
+};
+export const fromPrototypeObject = new Legacy().read();

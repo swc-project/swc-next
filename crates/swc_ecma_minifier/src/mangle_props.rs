@@ -20,11 +20,11 @@ use std::{borrow::Cow, cell::RefCell, collections::hash_map::Entry, sync::OnceLo
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
-    ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
-    AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
-    CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeft,
+    ArgumentData, ArrayPattern, AssignmentExpression, AssignmentOperator, AssignmentTarget,
+    AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern,
+    BindingPatternData, CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeft,
     ForStatementLeftData, FormalParameter, FormalParameterItemData, FormalParameterPatternData,
-    Function, JsxAttributeNameData, MemberExpression, NodeId, NodeKind, NodeKindData,
+    Function, FunctionType, JsxAttributeNameData, MemberExpression, NodeId, NodeKind, NodeKindData,
     ObjectExpression, ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
     SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, Super, SymbolId,
     ThisExpression, Visit, VisitWith,
@@ -2731,17 +2731,20 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// through a class binding and their instances, as `this.ns` in a method of
 /// `class Derived extends App {}`. So is a property that the methods of an
 /// object literal store on `this`, as `this.ns` in
-/// `{ load() { this.ns = require("a") }, read() { return this.ns.a } }`.
-/// A copy of a variable that holds such a property holds the same property,
-/// as `alias.ns` in `const alias = holder` and after `alias = holder`, and a
-/// variable that is assigned several values holds the properties of each
-/// value that is a holder, as `active.ns` in
-/// `let active = holder; if (c) active = other`. So do a copy of a property
-/// value, as `state.ns` in `const state = holder.state` and in
-/// `const { state } = holder`, a property value that copies a holder, as
-/// `wrapper.holder.ns` in `const wrapper = { holder }`, and an object that
-/// spreads a holder, as `copy.ns` in `const copy = { ...holder }`. A holder
-/// that a function gets as an argument is not found, as `o.ns` in
+/// `{ load() { this.ns = require("a") }, read() { return this.ns.a } }`,
+/// and a property that a constructor function or its prototype holds, as
+/// `this.ns` in `function F() { this.ns = require("a") }`, which `new F().ns`
+/// and `this.ns` in a function on `F.prototype` read. A copy of a variable
+/// that holds such a property holds the same property, as `alias.ns` in
+/// `const alias = holder` and after `alias = holder`, and a variable that is
+/// assigned several values holds the properties of each value that is a
+/// holder, as `active.ns` in `let active = holder; if (c) active = other`.
+/// So do a copy of a property value, as `state.ns` in
+/// `const state = holder.state` and in `const { state } = holder`, a property
+/// value that copies a holder, as `wrapper.holder.ns` in
+/// `const wrapper = { holder }`, and an object that spreads a holder, as
+/// `copy.ns` in `const copy = { ...holder }`. A holder that a function gets
+/// as an argument is not found, as `o.ns` in
 /// `function f(o) { return o.ns.a } f(holder)`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
@@ -2752,7 +2755,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         classes,
         top_level,
         this_holders,
-    } = class_receivers(ast);
+    } = class_receivers(ast, semantic);
     // The values stored as properties of variables and of classes, with the
     // holder and the property name, and the holders that hold the same
     // properties.
@@ -2942,6 +2945,13 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     }
     for (&symbol, &class) in &class_bindings {
         groups.union(Holder::Variable(symbol), Holder::Class(class));
+    }
+    // The prototype of a constructor holds the properties of its instances,
+    // as `read` in `F.prototype = { read() {} }`, which `new F().read` reads.
+    for (id, &(holder, name)) in stores.paths.list.iter().enumerate() {
+        if name == "prototype" {
+            groups.union(Holder::Property(id), holder);
+        }
     }
     let class_groups: FxHashSet<_> = class_bindings
         .values()
@@ -3483,9 +3493,10 @@ struct ClassReceivers {
     /// The `this` expressions at the top level.
     top_level: Vec<NodeId>,
     /// What each `this` reads that reads a class or its instances, in a
-    /// class with or without a base class, or an object literal, in its
-    /// methods, and the private fields of the class that each private name
-    /// in a member expression reads, as `#ns` in `other.#ns`.
+    /// class with or without a base class, an object literal, in its
+    /// methods, or the instances of a constructor function, and the private
+    /// fields of the class that each private name in a member expression
+    /// reads, as `#ns` in `other.#ns`.
     this_holders: FxHashMap<NodeId, Holder>,
 }
 
@@ -3496,8 +3507,13 @@ struct ClassReceivers {
 /// and the class its own properties, as `super.a()` and `this.a()` call
 /// `a` of `Base` in `class extends Base`. The `extends` expression and the
 /// computed keys of a class read the `this` around the class. A private name
-/// reads the innermost class around it that declares the name.
-fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
+/// reads the innermost class around it that declares the name. The `this` of
+/// a function declaration and of a function that is stored on its prototype
+/// reads the instances that `new` makes of the function, as in
+/// `function F() { this.ns = require("a") }` and
+/// `F.prototype.read = function () { return this.ns.a }`, which the holder of
+/// the binding of the function stands for, as for `new F().ns`.
+fn class_receivers(ast: &Ast<'_>, semantic: &Semantic<'_>) -> ClassReceivers {
     /// What `this` reads in a context.
     #[derive(Clone, Copy)]
     enum Receiver {
@@ -3507,10 +3523,13 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
         Class(NodeId, Option<usize>),
         /// The object literal with this node, in its methods.
         Object(NodeId),
+        /// The instances of the constructor function with this binding.
+        Function(SymbolId),
         Other,
     }
     struct Collector<'a, 'b> {
         ast: &'b Ast<'a>,
+        semantic: &'b Semantic<'b>,
         stack: Vec<Receiver>,
         /// The classes around the visited node, innermost last, with the
         /// private names that each declares.
@@ -3533,6 +3552,11 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
                 Receiver::Object(object) => {
                     if this {
                         self.this_holders.insert(node, Holder::Object(object));
+                    }
+                }
+                Receiver::Function(symbol) => {
+                    if this {
+                        self.this_holders.insert(node, Holder::Variable(symbol));
                     }
                 }
                 Receiver::Other => {}
@@ -3569,9 +3593,45 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
         }
 
         fn visit_function(&mut self, node: Function) {
-            self.stack.push(Receiver::Other);
+            let ast = self.ast;
+            let receiver = match node.id(ast) {
+                Some(id) if node.function_type(ast) == FunctionType::FunctionDeclaration => self
+                    .semantic
+                    .symbol_of(id.node_id())
+                    .map_or(Receiver::Other, Receiver::Function),
+                _ => Receiver::Other,
+            };
+            self.stack.push(receiver);
             node.visit_children_with(self);
             self.stack.pop();
+        }
+
+        // A function that is stored on the prototype of a constructor, as in
+        // `F.prototype.read = function () {}`.
+        fn visit_assignment_expression(&mut self, node: AssignmentExpression) {
+            let ast = self.ast;
+            let semantic = self.semantic;
+            if let ExprData::Function(function) =
+                ast.expr_data(skip_parentheses(ast, node.right(ast)))
+                && let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(node.left(ast))
+                && let SimpleAssignmentTargetData::MemberExpression(member) =
+                    ast.simple_assignment_target_data(target)
+                && let ExprData::MemberExpression(prototype) = ast.expr_data(member.object(ast))
+                && static_name(ast, prototype.property(ast)) == Some("prototype")
+                && let ExprData::IdentifierReference(constructor) =
+                    ast.expr_data(prototype.object(ast))
+                && let Some(symbol) = semantic
+                    .reference_of(constructor.node_id())
+                    .and_then(|id| semantic.reference(id).symbol)
+            {
+                node.left(ast).visit_with(self);
+                self.stack.push(Receiver::Function(symbol));
+                function.visit_children_with(self);
+                self.stack.pop();
+            } else {
+                node.visit_children_with(self);
+            }
         }
 
         fn visit_object_expression(&mut self, node: ObjectExpression) {
@@ -3661,6 +3721,7 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
     }
     let mut collector = Collector {
         ast,
+        semantic,
         stack: Vec::new(),
         private_scopes: Vec::new(),
         classes: Vec::new(),
