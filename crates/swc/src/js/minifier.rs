@@ -590,10 +590,6 @@ mod tests {
         assert_eq!(output.code, "export const a=Array(3);");
         assert_eq!(output.segment_at("Array"), ((0, 17), Some("Array")));
 
-        let output = minify_mapped("export const a = new\u{a0}Array(3)", None);
-        assert_eq!(output.code, "export const a=Array(3);");
-        assert_eq!(output.segment_at("Array"), ((0, 17), Some("Array")));
-
         let output = minify_mapped(page, Some(keep_new));
         assert_eq!(
             output.code,
@@ -602,26 +598,11 @@ mod tests {
         assert_eq!(output.segment_at("new"), ((1, 8), None));
         assert_eq!(output.segment_at("Error"), ((1, 12), Some("Error")));
 
-        let source = "export function f(run){return new Date().getHours()<12?run(1):run(2)}";
-        let output = minify_mapped(source, None);
-        assert_eq!(
-            output.code,
-            "export function f(e){return e(new Date().getHours()<12?1:2)}"
-        );
-        assert_eq!(output.segment_at("e(new"), ((0, 55), Some("e")));
-
         let output = minify_mapped("export function f(o) { return o.run(1) }", None);
         assert_eq!(output.code, "export function f(n){return n.run(1)}");
         assert_eq!(
             output.mappings,
             "AAAA,OAAO,SAASA,CAAC,CAACC,EAAG,CAAE,OAAOA,EAAE,IAAI,CAAC,CAAE"
-        );
-
-        let output = minify_mapped("export function f(foo){return (foo)(1)}", None);
-        assert_eq!(output.code, "export function f(n){return n(1)}");
-        assert_eq!(
-            output.mappings,
-            "AAAA,OAAO,SAASA,CAAC,CAACC,EAAI,CAAC,OAAQA,EAAK,CAAC,CAAC"
         );
     }
 

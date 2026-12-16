@@ -1798,19 +1798,13 @@ impl<'a> Printer<'a> {
 
     #[inline(always)]
     fn print_identifier_reference(&mut self, id: IdentifierReference) {
-        self.print_identifier_reference_mapped(id, id.span(self.ast));
-    }
-
-    // Maps the identifier to the start of `mapping_span`.
-    #[inline(always)]
-    fn print_identifier_reference_mapped(&mut self, id: IdentifierReference, mapping_span: Span) {
         let name = self.ast.get_utf8(id.name(self.ast));
         let wrap = self.js.len() == self.for_of_init_start && name == "let";
         if wrap {
             self.print("(");
         }
         self.print_space_before_identifier();
-        self.add_source_mapping_for_name(mapping_span, name);
+        self.add_source_mapping_for_name(id.span(self.ast), name);
         self.print_identifier_text(name);
         if wrap {
             self.print(")");
@@ -2937,54 +2931,22 @@ impl<'a> Printer<'a> {
             Precedence::Call
         };
         let type_arguments = e.type_arguments(self.ast);
-        let span = e.span(self.ast);
-        match self.ast.expr_data(callee) {
-            // Map the callee of a call made from `new Callee()` to `new`, where
-            // stack traces report the original call, with one segment per column.
-            ExprData::IdentifierReference(id)
-                if self.is_call_from_new(span, id.span(self.ast).start) =>
-            {
-                self.print_expr_leading_comments(callee);
-                self.print_identifier_reference_mapped(id, span);
-            }
-            _ => {
-                let mut context = ExprContext::empty();
-                context.set(ExprContext::NO_INSTANTIATION, !optional);
-                self.print_expr_with_context(callee, callee_level, context);
-            }
-        }
+        let mut context = ExprContext::empty();
+        context.set(ExprContext::NO_INSTANTIATION, !optional);
+        self.print_expr_with_context(callee, callee_level, context);
         if optional {
             self.print("?.");
         }
         if let Some(args) = type_arguments {
             self.print_ts_type_args(args);
         }
-        self.print_arguments(e.arguments(self.ast), span.end.saturating_sub(1));
+        self.print_arguments(
+            e.arguments(self.ast),
+            e.span(self.ast).end.saturating_sub(1),
+        );
         if wrap {
             self.print(")");
         }
-    }
-
-    // The minifier makes a call from `new Callee()` with the span of the `new`
-    // expression. Other calls can also start before their callee, for example
-    // with a parenthesized callee or with a span that covers a factored
-    // condition, so check that only `new` and grouping come before the callee.
-    fn is_call_from_new(&self, span: Span, callee_start: u32) -> bool {
-        if self.builder.is_none() || span.is_dummy() || span.start >= callee_start {
-            return false;
-        }
-        // `char::is_whitespace` covers JavaScript white space and line
-        // terminators except U+FEFF. Its extra U+0085 is not valid here.
-        self.ast
-            .source()
-            .get(span.start as usize..callee_start as usize)
-            .and_then(|text| text.strip_prefix("new"))
-            .is_some_and(|rest| {
-                !rest.is_empty()
-                    && rest
-                        .chars()
-                        .all(|c| c == '(' || c == '\u{FEFF}' || c.is_whitespace())
-            })
     }
 
     fn print_new(&mut self, e: NewExpression, level: Precedence, context: ExprContext) {
