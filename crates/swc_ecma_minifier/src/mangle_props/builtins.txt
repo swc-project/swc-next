@@ -3897,6 +3897,7 @@ chrome
 ciphertext
 cite
 city
+claim
 claimInterface
 claimed
 classList
@@ -3933,6 +3934,7 @@ click
 clickCount
 clientDataJSON
 clientHeight
+clientId
 clientInformation
 clientLeft
 clientRect
@@ -3942,6 +3944,7 @@ clientWaitSync
 clientWidth
 clientX
 clientY
+clients
 clip
 clip-path
 clip-rule
@@ -4944,6 +4947,7 @@ focus
 focusNode
 focusOffset
 focusVisible
+focused
 font
 font-family
 font-feature-settings
@@ -5047,6 +5051,7 @@ frameId
 frameIds
 frameRate
 frameSpacing
+frameType
 framebuffer
 framebufferHeight
 framebufferRenderbuffer
@@ -5524,6 +5529,7 @@ hadRecentInput
 hand
 handedness
 handleEvent
+handled
 hangingBaseline
 hapticActuators
 hardwareConcurrency
@@ -5657,6 +5663,7 @@ inBandMetadataTrackDispatchType
 inIncognitoContext
 inLeapYear
 inRange
+includeUncontrolled
 includes
 incognito
 incomingBidirectionalStreams
@@ -5969,6 +5976,7 @@ languages
 largeArcFlag
 largestUnit
 last
+lastChance
 lastChild
 lastChunkHandling
 lastElementChild
@@ -6645,6 +6653,7 @@ networkState
 networkStatus
 newScale
 newState
+newSubscription
 newTranslate
 newURL
 newValue
@@ -6682,6 +6691,7 @@ note
 noteGrainOn
 noteOff
 noteOn
+notification
 notifications
 notify
 now
@@ -6737,6 +6747,7 @@ offsetX
 offsetY
 ok
 oldState
+oldSubscription
 oldURL
 oldValue
 oldVersion
@@ -6901,6 +6912,7 @@ onerror
 onerrorupdate
 onexit
 onfencedtreeclick
+onfetch
 onfilterchange
 onfinish
 onfocus
@@ -6929,6 +6941,7 @@ oninactive
 oninput
 oninputreport
 oninputsourceschange
+oninstall
 oninvalid
 onkeydown
 onkeypress
@@ -7003,6 +7016,8 @@ onnavigateerror
 onnavigatesuccess
 onnegotiationneeded
 onnomatch
+onnotificationclick
+onnotificationclose
 onnoupdate
 onobsolete
 onoffline
@@ -7018,6 +7033,7 @@ onpaste
 onpause
 onpayerdetailchange
 onpaymentmethodchange
+onperiodicsync
 onplay
 onplaying
 onpluginstreamstart
@@ -7038,6 +7054,8 @@ onprioritychange
 onprocessorerror
 onprogress
 onpropertychange
+onpush
+onpushsubscriptionchange
 onratechange
 onreading
 onreadystatechange
@@ -7100,6 +7118,7 @@ onstoragecommit
 onsubmit
 onsuccess
 onsuspend
+onsync
 onterminate
 ontextformatupdate
 ontextinput
@@ -7167,6 +7186,7 @@ openKeyCursor
 openOptionsPage
 openOrClosedShadowRoot
 openPopup
+openWindow
 opened
 opener
 opera
@@ -7493,6 +7513,7 @@ preferredStyleSheetSet
 preferredStylesheetSet
 prefix
 preload
+preloadResponse
 premultipliedAlpha
 prepareStackTrace
 prepend
@@ -7698,6 +7719,7 @@ registerInternalModuleStart
 registerInternalModuleStop
 registerProperty
 registerProtocolHandler
+registration
 reject
 rel
 relList
@@ -7783,6 +7805,7 @@ replaceSync
 replaceTrack
 replaceWholeText
 replaceWith
+replacesClientId
 reportError
 reportEvent
 reportId
@@ -7845,6 +7868,7 @@ resolveTarget
 resolvedOptions
 resource
 respond
+respondWith
 respondWithNewView
 response
 responseBody
@@ -7864,6 +7888,7 @@ restrictTo
 result
 resultIndex
 resultType
+resultingClientId
 results
 resume
 resumeDepthSensing
@@ -8376,6 +8401,7 @@ skewXSelf
 skewY
 skewYSelf
 skipTransition
+skipWaiting
 skipped
 slice
 slope
@@ -9150,6 +9176,7 @@ w
 wait
 waitAsync
 waitSync
+waitUntil
 waiting
 wake
 wakeLock
