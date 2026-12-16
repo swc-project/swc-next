@@ -15,7 +15,7 @@
 //! console.log(user.a);
 //! ```
 
-use std::{borrow::Cow, collections::hash_map::Entry, sync::OnceLock};
+use std::{borrow::Cow, cell::RefCell, collections::hash_map::Entry, sync::OnceLock};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::wtf8::Wtf8;
@@ -2135,6 +2135,11 @@ struct ConstantArrays {
     /// `replacer` in `const replacer = (key, value) => value`. They hold no
     /// names when no code assigns them.
     functions: FxHashSet<SymbolId>,
+    /// Whether each variable that a replacer reads holds only a function, as
+    /// `holds_function` tells. Many calls can read one variable, as
+    /// generated serializers that share one replacer do, and each check
+    /// reads every use of it.
+    holds_function: RefCell<FxHashMap<SymbolId, bool>>,
 }
 
 impl ConstantArrays {
@@ -2347,13 +2352,21 @@ impl ConstantArrays {
         else {
             return false;
         };
-        let flags = SymbolFlags::FUNCTION | SymbolFlags::CLASS | SymbolFlags::EXPRESSION_NAME;
-        (semantic.symbol(symbol).flags.intersects(flags) || self.functions.contains(&symbol))
-            && semantic.declarations(symbol).len() == 1
-            && !semantic
-                .uses(symbol)
-                .iter()
-                .any(|&id| semantic.reference(id).flags.is_write())
+        *self
+            .holds_function
+            .borrow_mut()
+            .entry(symbol)
+            .or_insert_with(|| {
+                let flags =
+                    SymbolFlags::FUNCTION | SymbolFlags::CLASS | SymbolFlags::EXPRESSION_NAME;
+                (semantic.symbol(symbol).flags.intersects(flags)
+                    || self.functions.contains(&symbol))
+                    && semantic.declarations(symbol).len() == 1
+                    && !semantic
+                        .uses(symbol)
+                        .iter()
+                        .any(|&id| semantic.reference(id).flags.is_write())
+            })
     }
 }
 
