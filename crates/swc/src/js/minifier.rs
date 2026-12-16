@@ -598,6 +598,14 @@ mod tests {
         assert_eq!(output.segment_at("new"), ((1, 8), None));
         assert_eq!(output.segment_at("Error"), ((1, 12), Some("Error")));
 
+        let source = "export function f(run){return new Date().getHours()<12?run(1):run(2)}";
+        let output = minify_mapped(source, None);
+        assert_eq!(
+            output.code,
+            "export function f(e){return e(new Date().getHours()<12?1:2)}"
+        );
+        assert_eq!(output.segment_at("e(new"), ((0, 55), Some("e")));
+
         let output = minify_mapped("export function f(o) { return o.run(1) }", None);
         assert_eq!(output.code, "export function f(n){return n.run(1)}");
         assert_eq!(

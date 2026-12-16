@@ -2966,16 +2966,20 @@ impl<'a> Printer<'a> {
     }
 
     // The minifier makes a call from `new Callee()` with the span of the `new`
-    // expression. A parenthesized callee also starts after its call, so check
-    // the source text. A standalone AST has no source text for its spans.
+    // expression. Other calls can also start before their callee, for example
+    // with a parenthesized callee or with a span that covers a factored
+    // condition, so check that only `new` and grouping come before the callee.
     fn is_call_from_new(&self, span: Span, callee_start: u32) -> bool {
         if self.builder.is_none() || span.is_dummy() || span.start >= callee_start {
             return false;
         }
         let source = self.ast.source().as_bytes();
         source
-            .get(span.start as usize..)
-            .is_some_and(|text| text.starts_with(b"new"))
+            .get(span.start as usize..callee_start as usize)
+            .and_then(|text| text.strip_prefix(b"new"))
+            .is_some_and(|rest| {
+                !rest.is_empty() && rest.iter().all(|&b| b == b'(' || b.is_ascii_whitespace())
+            })
     }
 
     fn print_new(&mut self, e: NewExpression, level: Precedence, context: ExprContext) {
