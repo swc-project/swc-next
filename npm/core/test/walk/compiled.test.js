@@ -107,6 +107,42 @@ test("merged visitors preserve per-visitor hook order in one traversal", () => {
   expect(() => merge({})).toThrow(/array/);
 });
 
+test("createWalker accepts visitor arrays directly with the same order as merge", () => {
+  const ast = program();
+  const events = [];
+  const visitor = (name) => ({
+    enter(node) { if (node === ast) events.push(`${name}:global enter`); },
+    Function: {
+      enter() { events.push(`${name}:alias enter`); },
+      leave() { events.push(`${name}:alias leave`); },
+    },
+    FunctionDeclaration: {
+      enter() { events.push(`${name}:typed enter`); },
+      leave() { events.push(`${name}:typed leave`); },
+    },
+    Identifier() { events.push(`${name}:Identifier`); },
+    leave(node) { if (node === ast) events.push(`${name}:global leave`); },
+  });
+  createWalker([visitor("A"), visitor("B")]).walk(ast);
+  expect(events).toEqual([
+    "A:global enter", "A:alias enter", "A:typed enter",
+    "B:global enter", "B:alias enter", "B:typed enter",
+    "A:Identifier", "B:Identifier",
+    "A:typed leave", "A:alias leave", "A:global leave",
+    "B:typed leave", "B:alias leave", "B:global leave",
+  ]);
+
+  const concreteEvents = [];
+  createWalker([
+    { Identifier: { enter() { concreteEvents.push("A:enter"); }, leave() { concreteEvents.push("A:leave"); } } },
+    { Identifier: { enter() { concreteEvents.push("B:enter"); }, leave() { concreteEvents.push("B:leave"); } } },
+  ]).walk(id("x"));
+  expect(concreteEvents).toEqual(["A:enter", "B:enter", "A:leave", "B:leave"]);
+
+  expect(createWalker([]).walk(ast)).toBe(ast);
+  expect(() => createWalker([{}, { UnknownNode() {} }])).toThrow(/Unknown/);
+});
+
 test("merge accepts merged visitors and snapshots callback arrays", () => {
   const events = [];
   const callbacks = [() => { events.push("A"); }, () => { events.push("B"); }];

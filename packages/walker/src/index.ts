@@ -693,10 +693,92 @@ export function walk<Root extends AstNode, State = unknown, Node extends AstNode
  * }
  * ```
  */
+function appendHandler(existing: Handlers | null, value: Handlers): Handlers | null {
+  if (typeof value !== "function") {
+    if (value.length === 0) return existing;
+    if (existing === null) return value.length === 1 ? value[0] : value.slice();
+    const out = typeof existing === "function" ? [existing] : (existing as WalkHandler[]);
+    out.push(...value);
+    return out;
+  }
+  if (existing === null) return value;
+  const out = typeof existing === "function" ? [existing] : (existing as WalkHandler[]);
+  out.push(value);
+  return out;
+}
+
+// Fast single-pass compiler for visitor arrays without global or alias hooks.
+// Skips merge()'s per-visitor compile, Object.freeze(), and second compile pass.
+function compileVisitors(visitors: readonly unknown[]): CompiledHooks {
+  if (visitors.length === 0) {
+    return { dispatch: baseDispatch, walkers: nodeWalkers, globalEnter: null, globalLeave: null };
+  }
+  const dispatch: CompiledHooks["dispatch"] = Object.create(baseDispatch);
+  const walkers: WalkerTable = Object.create(nodeWalkers);
+  let touched = false;
+
+  for (let i = 0; i < visitors.length; i++) {
+    const hooks = visitors[i];
+    if (!hooks || typeof hooks !== "object") {
+      throw new TypeError("Expected a hooks object");
+    }
+    const record = hooks as Record<string, unknown>;
+    for (const name in record) {
+      if (!owns(record, name)) continue;
+      const value = record[name];
+      if (value === undefined) continue;
+      if (name === "enter" || name === "leave" || owns(aliases, name)) {
+        return compile(merge(visitors as readonly (WalkHooks | MergedWalkHooks)[]));
+      }
+      if (!isNodeType(name)) throw new TypeError(`Unknown AST hook: ${name}`);
+
+      let enterVal: Handlers | undefined;
+      let leaveVal: Handlers | undefined;
+      if (typeof value === "function") {
+        enterVal = value as WalkHandler;
+      } else {
+        if (!value || typeof value !== "object") throw new TypeError(`Invalid hook: ${name}`);
+        const pair = value as Record<string, Handlers | undefined>;
+        for (const key in pair) {
+          if (!owns(pair, key)) continue;
+          if (
+            (key !== "enter" && key !== "leave") ||
+            (pair[key] !== undefined && !validHandlers(pair[key]))
+          ) {
+            throw new TypeError(`Invalid hook: ${name}.${key}`);
+          }
+        }
+        enterVal = pair.enter;
+        leaveVal = pair.leave;
+      }
+      if (enterVal === undefined && leaveVal === undefined) continue;
+
+      touched = true;
+      const entry = owns(dispatch, name)
+        ? dispatch[name]
+        : (dispatch[name] = { children: childVisitors[name as NodeType], enter: null, leave: null });
+      if (enterVal !== undefined) entry.enter = appendHandler(entry.enter, enterVal);
+      if (leaveVal !== undefined) entry.leave = appendHandler(entry.leave, leaveVal);
+      if (entry.enter !== null) walkers[name] = walkEnter;
+      else if (entry.leave !== null) walkers[name] = walkLeave;
+    }
+  }
+
+  return {
+    dispatch: touched ? dispatch : baseDispatch,
+    walkers: touched ? walkers : nodeWalkers,
+    globalEnter: null,
+    globalLeave: null,
+  };
+}
+
 export function createWalker<State = unknown, Node extends AstNode = AstNode>(
-  hooks: WalkHooks<State, Node> | MergedWalkHooks<State>,
+  hooks:
+    | WalkHooks<State, Node>
+    | MergedWalkHooks<State>
+    | readonly (WalkHooks<State, Node> | MergedWalkHooks<State>)[],
 ): CompiledWalker<State> {
-  const compiled = compile(hooks);
+  const compiled = Array.isArray(hooks) ? compileVisitors(hooks) : compile(hooks);
   return Object.freeze({
     walk<Root extends AstNode>(root: Root, state?: State): Root {
       assertNode(root);

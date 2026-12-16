@@ -1,5 +1,5 @@
 // Internal SWC Next transport; these APIs and formats do not follow semver.
-import { createWalker, merge } from "@swc-next/walker";
+import { createWalker } from "@swc-next/walker";
 import { encode } from "../ast/encode.js";
 import { decode } from "../ast/decode.js";
 import { createRoundtripMetadata } from "../ast/roundtrip.js";
@@ -164,23 +164,31 @@ function joinAstParts([header, spans, kinds, flags, payloads, extra, strings]) {
 
 function compileStage(visitors) {
   if (visitors.length === 0) return null;
-  return createWalker(visitors.length === 1 ? visitors[0] : merge(visitors));
+  return createWalker(visitors);
 }
 
 function isPlainObject(value) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  if (value === null || typeof value !== "object") return false;
   const prototype = Object.getPrototypeOf(value);
-  return prototype === null || Object.getPrototypeOf(prototype) === null;
+  return (
+    prototype === Object.prototype ||
+    prototype === null ||
+    (!Array.isArray(value) && Object.getPrototypeOf(prototype) === null)
+  );
 }
 
 function validatePlugin(plugin, path) {
   if (!isPlainObject(plugin)) {
     throw new TypeError(`${path} must be a plain object`);
   }
-  for (const key of Reflect.ownKeys(plugin)) {
+  for (const key in plugin) {
     if (key !== "name" && key !== "stage" && key !== "visitor") {
-      throw new TypeError(`Unsupported option ${path}.${String(key)}`);
+      throw new TypeError(`Unsupported option ${path}.${key}`);
     }
+  }
+  const symbols = Object.getOwnPropertySymbols(plugin);
+  if (symbols.length !== 0) {
+    throw new TypeError(`Unsupported option ${path}.${String(symbols[0])}`);
   }
   if (typeof plugin.name !== "string" || plugin.name.length === 0) {
     throw new TypeError(`${path}.name must be a non-empty string`);
