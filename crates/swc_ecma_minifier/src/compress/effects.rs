@@ -27,9 +27,10 @@ pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
     may_have_side_effects_with(ast, expr, &|_| false)
 }
 
-/// Like `may_have_side_effects`, but reads that `replaced` accepts are
-/// constants: the traversal replaces them, as it does the reads of global
-/// constants and inlined bindings, before it inspects the expression again.
+/// Like `may_have_side_effects`, but expressions that `replaced` accepts have
+/// no side effects: the traversal replaces them, as it does the reads of
+/// global constants and inlined bindings, before it inspects the expression
+/// again.
 pub(super) fn may_have_side_effects_with<R: Fn(NodeId) -> bool + ?Sized>(
     ast: &Ast<'_>,
     expr: Expr,
@@ -76,13 +77,11 @@ fn may_have_side_effects_impl<
             },
         )
     };
+    if replaced(expr.node_id()) {
+        return false;
+    }
     let data = ast.expr_data(expr);
     match data {
-        ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
-            if replaced(expr.node_id()) =>
-        {
-            false
-        }
         ExprData::StringLiteral(_)
         | ExprData::NumericLiteral(_)
         | ExprData::BigIntLiteral(_)

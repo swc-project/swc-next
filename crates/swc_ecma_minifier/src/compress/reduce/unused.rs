@@ -828,8 +828,21 @@ impl Reduction {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it
                     // removes the skipped code, so that `hoist_vars` does not
-                    // declare the name.
-                    let removed = self.constant(ast, context, declarations, init).is_some();
+                    // declare the name. So it does a declarator whose side
+                    // effects are all in code that a decided branch skips.
+                    let skipped = |node: NodeId| pure(node) || self.dead.contains(node);
+                    let removed = self.constant(ast, context, declarations, init).is_some()
+                        || !self.dead.is_known_empty()
+                            && !may_have_side_effects_with_calls(ast, init, &skipped, &|expr| {
+                                match ast.expr_data(expr) {
+                                    ExprData::CallExpression(call)
+                                        if context.options.side_effects =>
+                                    {
+                                        self.is_pure_call(ast, context, declarations, call)
+                                    }
+                                    _ => collection(expr),
+                                }
+                            });
                     return removed.then_some((container, true));
                 }
                 used_pure_call.get()

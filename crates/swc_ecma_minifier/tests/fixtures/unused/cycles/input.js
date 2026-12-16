@@ -35,3 +35,4 @@ export function inner(e) { function a() { function i() { return b() } return i()
 export function registry(e) { class Job { next() { return new t.Job() } } const t = { Job }; return e }
 export function expression(e) { const Job = class { next() { return new t.Job() } }; const t = { Job, fallback: Job }; return e }
 export function record(e) { const defaults = { priority: 1 }; function retry() { return job.retry() + job.retry() } const job = { retry, fallback: retry, priority: defaults.priority }; return e }
+export function guarded(e) { const DEBUG = false; function retry() { return job.retry() + job.retry() } const job = { retry, fallback: retry, debug: DEBUG && e() }; return e }
