@@ -9,17 +9,24 @@ use super::ends_line_after;
 pub(super) enum Ignore {
     #[default]
     Off,
-    Pending,
+    Pending(u32),
     Value {
-        first: Event,
+        target: Target,
         depth: u32,
     },
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Target {
+    pub first: Event,
+    /// Start of the first directive attached to this property or value.
+    pub directive: u32,
 }
 
 pub(super) enum Action {
     Format,
     Skip,
-    Verbatim(Event),
+    Verbatim(Target),
 }
 
 impl Ignore {
@@ -29,22 +36,25 @@ impl Ignore {
 
     pub(super) fn observe(&mut self, source: &str, event: Event) -> Action {
         if !self.in_value() && matches!(event.kind, LineComment | BlockComment) {
-            if is_directive(source, event) {
-                *self = Self::Pending;
+            if matches!(self, Self::Off) && is_directive(source, event) {
+                *self = Self::Pending(event.span.start);
             }
             return Action::Format;
         }
-        if matches!(self, Self::Pending) {
+        if let Self::Pending(directive) = *self {
             if matches!(event.kind, Comma | Colon | ObjectEnd | ArrayEnd) {
                 *self = Self::Off;
                 return Action::Format;
             }
             *self = Self::Value {
-                first: event,
+                target: Target {
+                    first: event,
+                    directive,
+                },
                 depth: 0,
             };
         }
-        let Self::Value { first, depth } = self else {
+        let Self::Value { target, depth } = self else {
             return Action::Format;
         };
         match event.kind {
@@ -56,19 +66,22 @@ impl Ignore {
         if *depth != 0 {
             return Action::Skip;
         }
-        let first = *first;
+        let target = *target;
         *self = Self::Off;
-        Action::Verbatim(first)
+        Action::Verbatim(target)
     }
 }
 
 pub(super) fn is_directive(source: &str, comment: Event) -> bool {
+    const MARKER: &str = "prettier-ignore";
+    if comment.span.end - comment.span.start < 2 + MARKER.len() as u32 {
+        return false;
+    }
     let text = span_text(source, comment.span);
     if comment.kind == BlockComment {
-        return text[2..text.len() - 2].trim() == "prettier-ignore"
-            && !ends_line_after(source, comment, ',');
+        return text[2..text.len() - 2].trim() == MARKER && !ends_line_after(source, comment, ',');
     }
-    if text[2..].trim() != "prettier-ignore" {
+    if text[2..].trim() != MARKER {
         return false;
     }
     // A trailing line comment belongs to the previous item.

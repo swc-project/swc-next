@@ -68,7 +68,7 @@ struct Open {
 }
 
 impl Open {
-    fn before(&mut self, gap: &str, kind: EventKind, syntax: SyntaxOptions) -> Gap {
+    fn before(&mut self, gap: &[u8], kind: EventKind, syntax: SyntaxOptions) -> Gap {
         if self.group == Group::Numbers && !matches!(kind, EventKind::Number | EventKind::Integer) {
             self.group = Group::Array;
         }
@@ -187,13 +187,16 @@ impl<'a, 'ctx> Builder<'a, 'ctx> {
         let key = pending.key;
         let start = if key.end == 0 { span.start } else { key.start };
         let gap = self.stack.last_mut().map_or(Gap::Normal, |parent| {
-            let before = if pending.comma == 0 {
-                parent.start + 1
+            // Objects check the line after the preceding property. Arrays
+            // check the line after the comma, including numeric fills.
+            let previous = self.previous.unwrap().span.end;
+            let before = if pending.comma == 0 || (key.end != 0 && previous + 1 < pending.comma) {
+                previous
             } else {
                 pending.comma
             };
             parent.before(
-                span_text(self.source, (before..start).into()),
+                &self.source.as_bytes()[before as usize..start as usize],
                 kind,
                 self.syntax,
             )
@@ -389,16 +392,16 @@ impl<'a> DocBuilder<'a> {
             formatter.writer.if_break(",");
         }
         let object = frame.group == Group::Object;
-        let group = formatter.close_group(if object {
+        let kind = if object {
             EventKind::ObjectEnd
         } else {
             EventKind::ArrayEnd
+        };
+        formatter.close_group(kind, |f| {
+            if !empty {
+                f.group_edge(object);
+            }
         });
-        if !empty {
-            formatter.group_edge(object);
-        }
-        formatter.writer.text(if object { "}" } else { "]" });
-        formatter.writer.end_group(group);
     }
 }
 

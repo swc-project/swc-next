@@ -4408,6 +4408,7 @@ dependencies = [
 name = "swc_next_formatter_json"
 version = "0.11.0"
 dependencies = [
+ "memchr",
  "swc_next_formatter_core",
  "swc_next_formatter_host",
  "swc_next_json_parser",
