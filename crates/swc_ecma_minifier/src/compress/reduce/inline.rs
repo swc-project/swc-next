@@ -150,7 +150,10 @@ impl Reduction {
             let Some(init) = declarator.init else {
                 continue;
             };
+            // A value in place of `__proto__` in `{ __proto__ }` sets the
+            // prototype.
             if declarator.kind != VariableKind::Const
+                || ast.get_wtf8(semantic.symbol(symbol).name).as_bytes() == b"__proto__"
                 || ast.node_kind(semantic.scope(declaration.scope).node)
                     == NodeKind::SwitchStatement
                 || !self.may_become_constant_init(ast, context, declarations, init)
