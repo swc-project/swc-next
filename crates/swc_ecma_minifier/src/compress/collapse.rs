@@ -487,7 +487,8 @@ impl<'a> Builder<'a> {
         if !dynamic.is_empty() {
             return;
         }
-        // The operand of `delete a` neither reads nor writes `a`.
+        // The operand of `delete a` is neither a read nor a write reference,
+        // but it removes `a`.
         if !reference.flags.is_read_only() {
             self.written_names.insert(name);
         } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference {

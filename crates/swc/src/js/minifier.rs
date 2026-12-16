@@ -153,6 +153,7 @@ pub struct JsCompressConfig {
     /// conditionals.
     pub booleans: Option<bool>,
     /// Move single-use local values and assignments into their next read.
+    /// Assumes that reads of global variables have no side effects.
     pub collapse_vars: Option<bool>,
     /// Shorten comparisons whose operand types permit it.
     pub comparisons: Option<bool>,
@@ -221,9 +222,9 @@ pub struct JsCompressConfig {
     pub loops: Option<bool>,
     /// Negate immediately invoked function expressions in statement position.
     pub negate_iife: Option<bool>,
-    /// Assume standard global constructors, built-in namespaces, and built-in
-    /// prototypes are unmodified to simplify builtin calls and move values past
-    /// standard global reads.
+    /// Assume standard global constructors, built-in namespaces including
+    /// `console`, and built-in prototypes are unmodified to simplify builtin
+    /// calls and move values past reads of their properties.
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,

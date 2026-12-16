@@ -17,7 +17,10 @@ export interface CompressConfig {
    * conditionals.
    */
   booleans?: boolean
-  /** Move single-use local values and assignments into their next read. */
+  /**
+   * Move single-use local values and assignments into their next read.
+   * Assumes that reads of global variables have no side effects.
+   */
   collapseVars?: boolean
   /** Shorten comparisons whose operand types permit it. */
   comparisons?: boolean
@@ -111,9 +114,9 @@ export interface CompressConfig {
   /** Negate immediately invoked function expressions in statement position. */
   negateIife?: boolean
   /**
-   * Assume standard global constructors, built-in namespaces, and built-in
-   * prototypes are unmodified to simplify builtin calls and move values past
-   * standard global reads.
+   * Assume standard global constructors, built-in namespaces including
+   * `console`, and built-in prototypes are unmodified to simplify builtin
+   * calls and move values past reads of their properties.
    */
   pristineGlobals?: boolean
   /** Shorten property names, such as `a["b"]` to `a.b`. */
