@@ -1680,18 +1680,28 @@ impl Scan<'_, '_> {
             }
         }
         let pattern = parameter.pattern(ast);
-        match ast.formal_parameter_pattern_data(pattern) {
+        let binding = match ast.formal_parameter_pattern_data(pattern) {
             FormalParameterPatternData::BindingIdentifier(ident) => {
                 self.order.leaf(ident.node_id());
+                Some(ident)
             }
             _ => {
                 complex = true;
                 self.walk_binding_pattern_id(pattern.node_id());
+                None
             }
-        }
+        };
         if let Some(initializer) = parameter.initializer(ast) {
             complex = true;
             self.walk_expr(initializer);
+            // A call that passes no argument gives the parameter its
+            // default, as `root` in `((root = globalThis) => {})()`.
+            if self.flag(SCAN_GLOBAL_OBJECT_WRITES)
+                && let Some(binding) = binding
+                && let Some(symbol) = self.semantic.symbol_of(binding.node_id())
+            {
+                self.record_global_value(GlobalTarget::Binding(symbol), initializer);
+            }
         }
         complex
     }

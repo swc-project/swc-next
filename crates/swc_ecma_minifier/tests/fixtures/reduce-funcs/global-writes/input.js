@@ -82,3 +82,10 @@ mark();
 function check() { console.log("default"); }
 console.log(typeof globalThis, "fetch" in globalThis, Object.keys(globalThis).length > 0, Reflect.has(root, "fetch"));
 check();
+function broadcast() { console.log("default"); }
+((root = globalThis) => { root.broadcast = () => console.log("override"); })();
+broadcast();
+function render() { console.log("default"); }
+function setup(root = globalThis) { root.render = () => console.log("override"); }
+setup();
+render();
