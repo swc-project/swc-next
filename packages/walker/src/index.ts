@@ -670,29 +670,6 @@ export function walk<Root extends AstNode, State = unknown, Node extends AstNode
   return runWalk(root, compile(hooks), state);
 }
 
-/**
- * Validate and snapshot hooks once for repeated synchronous tree traversal.
- * Later hook changes do not affect the snapshot; callback closures remain shared.
- * Use {@link merge} to combine multiple visitors before creating a walker.
- *
- * @param hooks - Callbacks with the same rules as {@link walk}.
- * @returns A frozen walker with a `walk(root, state?)` method.
- * @throws {TypeError} For invalid hook names or callback definitions.
- *
- * @example
- * ```ts
- * import { createWalker, parseSync } from "@swc-next/core";
- *
- * const collectNames = createWalker<string[]>({
- *   Identifier(node, ctx) { ctx.state.push(node.name); },
- * });
- * for (const source of ["first();", "second();"]) {
- *   const { program } = parseSync(source);
- *   const names: string[] = [];
- *   collectNames.walk(program, names);
- * }
- * ```
- */
 function appendHandler(existing: Handlers | null, value: Handlers): Handlers | null {
   if (typeof value !== "function") {
     if (value.length === 0) return existing;
@@ -707,8 +684,6 @@ function appendHandler(existing: Handlers | null, value: Handlers): Handlers | n
   return out;
 }
 
-// Fast single-pass compiler for visitor arrays without global or alias hooks.
-// Skips merge()'s per-visitor compile, Object.freeze(), and second compile pass.
 function compileVisitors(visitors: readonly unknown[]): CompiledHooks {
   if (visitors.length === 0) {
     return { dispatch: baseDispatch, walkers: nodeWalkers, globalEnter: null, globalLeave: null };
@@ -717,20 +692,39 @@ function compileVisitors(visitors: readonly unknown[]): CompiledHooks {
   const walkers: WalkerTable = Object.create(nodeWalkers);
   let touched = false;
 
-  for (let i = 0; i < visitors.length; i++) {
-    const hooks = visitors[i];
+  function add(type: NodeType, enter: Handlers | null | undefined, leave: Handlers | null | undefined) {
+    if (enter == null && leave == null) return;
+    touched = true;
+    let entry = dispatch[type];
+    if (entry === baseDispatch[type]) {
+      entry = dispatch[type] = { children: entry.children, enter: null, leave: null };
+    }
+    if (enter != null) entry.enter = appendHandler(entry.enter, enter);
+    if (leave != null) entry.leave = appendHandler(entry.leave, leave);
+    if (entry.enter !== null) walkers[type] = walkEnter;
+    else if (entry.leave !== null) walkers[type] = walkLeave;
+  }
+
+  for (const hooks of visitors) {
     if (!hooks || typeof hooks !== "object") {
       throw new TypeError("Expected a hooks object");
     }
     const record = hooks as Record<string, unknown>;
-    for (const name in record) {
-      if (!owns(record, name)) continue;
+    const keys = Object.keys(record);
+    if (keys.some(name => !isNodeType(name))) {
+      // Preserve global/alias ordering within this visitor without rereading earlier visitors.
+      const compiled = compile(record);
+      if (visitors.length === 1) return compiled;
+      const types = compiled.globalEnter || compiled.globalLeave ? baseDispatch : compiled.dispatch;
+      for (const type of Object.keys(types)) {
+        const entry = compiled.dispatch[type];
+        add(type as NodeType, entry.enter ?? compiled.globalEnter, entry.leave ?? compiled.globalLeave);
+      }
+      continue;
+    }
+    for (const name of keys) {
       const value = record[name];
       if (value === undefined) continue;
-      if (name === "enter" || name === "leave" || owns(aliases, name)) {
-        return compile(merge(visitors as readonly (WalkHooks | MergedWalkHooks)[]));
-      }
-      if (!isNodeType(name)) throw new TypeError(`Unknown AST hook: ${name}`);
 
       let enterVal: Handlers | undefined;
       let leaveVal: Handlers | undefined;
@@ -751,16 +745,7 @@ function compileVisitors(visitors: readonly unknown[]): CompiledHooks {
         enterVal = pair.enter;
         leaveVal = pair.leave;
       }
-      if (enterVal === undefined && leaveVal === undefined) continue;
-
-      touched = true;
-      const entry = owns(dispatch, name)
-        ? dispatch[name]
-        : (dispatch[name] = { children: childVisitors[name as NodeType], enter: null, leave: null });
-      if (enterVal !== undefined) entry.enter = appendHandler(entry.enter, enterVal);
-      if (leaveVal !== undefined) entry.leave = appendHandler(entry.leave, leaveVal);
-      if (entry.enter !== null) walkers[name] = walkEnter;
-      else if (entry.leave !== null) walkers[name] = walkLeave;
+      add(name as NodeType, enterVal, leaveVal);
     }
   }
 
@@ -772,6 +757,29 @@ function compileVisitors(visitors: readonly unknown[]): CompiledHooks {
   };
 }
 
+/**
+ * Validate and snapshot hooks once for repeated synchronous tree traversal.
+ * Later hook changes do not affect the snapshot; callback closures remain shared.
+ * Pass an array to run multiple visitors in order within the same traversal.
+ *
+ * @param hooks - Callbacks with the same rules as {@link walk}.
+ * @returns A frozen walker with a `walk(root, state?)` method.
+ * @throws {TypeError} For invalid hook names or callback definitions.
+ *
+ * @example
+ * ```ts
+ * import { createWalker, parseSync } from "@swc-next/core";
+ *
+ * const collectNames = createWalker<string[]>({
+ *   Identifier(node, ctx) { ctx.state.push(node.name); },
+ * });
+ * for (const source of ["first();", "second();"]) {
+ *   const { program } = parseSync(source);
+ *   const names: string[] = [];
+ *   collectNames.walk(program, names);
+ * }
+ * ```
+ */
 export function createWalker<State = unknown, Node extends AstNode = AstNode>(
   hooks:
     | WalkHooks<State, Node>
