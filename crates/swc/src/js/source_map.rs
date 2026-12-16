@@ -83,6 +83,20 @@ struct Composed {
 }
 
 fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
+    // `sourcemap` decodes the Metro function metadata in `x_facebook_sources`,
+    // which composition does not use, and rejects valid forms of it such as
+    // `null` entries. Remove the field, as ECMA-426 lets consumers ignore
+    // extension fields.
+    let without_metadata;
+    let input = if input.contains("\"x_facebook_sources\"") {
+        let mut value: serde_json::Value =
+            serde_json::from_str(input).map_err(|error| error.to_string())?;
+        remove_facebook_sources(&mut value);
+        without_metadata = value.to_string();
+        &without_metadata
+    } else {
+        input
+    };
     let fields: RequiredFields = serde_json::from_str(input).map_err(|error| error.to_string())?;
     if !fields.is_valid() {
         return Err("expected a Source Map v3 object".into());
@@ -193,6 +207,24 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
         sources_content,
         ignore_list,
     })
+}
+
+/// Remove `x_facebook_sources` from `map` and from the maps of its sections.
+fn remove_facebook_sources(map: &mut serde_json::Value) {
+    let Some(map) = map.as_object_mut() else {
+        return;
+    };
+    map.remove("x_facebook_sources");
+    if let Some(sections) = map
+        .get_mut("sections")
+        .and_then(|sections| sections.as_array_mut())
+    {
+        for section in sections {
+            if let Some(map) = section.get_mut("map") {
+                remove_facebook_sources(map);
+            }
+        }
+    }
 }
 
 /// Push the regular maps in `map` with the generated position where each one
@@ -897,6 +929,10 @@ mod tests {
         assert_eq!(original_position(&output, "foo"), Some((0, 0)));
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
+
+        // Metro function metadata with `null` entries does not block composition.
+        let metro = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA","x_facebook_sources":[[null]]}"#;
+        assert_eq!(minify("foo();", metro).map.unwrap().sources, ["a.ts"]);
 
         // The input map names the renamed `a` as `answer`.
         let named = r#"{"version":3,"sources":["a.ts"],"names":["answer"],"mappings":"AAAAA"}"#;
