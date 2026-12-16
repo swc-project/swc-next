@@ -3067,15 +3067,24 @@ impl<'a> Printer<'a> {
     }
 
     fn print_list_argument(&mut self, arg: Argument, more: bool) {
+        self.print_list_argument_at(arg, Precedence::Assignment, more);
+    }
+
+    fn print_list_argument_at(&mut self, arg: Argument, level: Precedence, more: bool) {
         if arg.as_spread_element(self.ast).is_some() {
             self.print("...");
         }
         let expr = self.argument_expr(arg);
-        self.print_expr_with_context(
-            expr,
-            Precedence::Assignment,
-            ExprContext::before_comma(more),
-        );
+        self.print_expr_with_context(expr, level, ExprContext::before_comma(more));
+    }
+
+    fn is_destructuring_assignment(&self, expr: Expr) -> bool {
+        expr.as_assignment_expression(self.ast).is_some_and(|e| {
+            !matches!(
+                self.ast.assignment_target_data(e.left(self.ast)),
+                AssignmentTargetData::SimpleAssignmentTarget(_)
+            )
+        })
     }
 
     fn print_arguments(&mut self, args: SubRange<Argument>, close_offset: u32) {
@@ -3118,7 +3127,16 @@ impl<'a> Printer<'a> {
                 self.print_comments_before(argument.span(self.ast).start, true, true);
                 self.print_indent();
             }
-            self.print_list_argument(argument, i < last_close);
+            // V8 rejects `f({a: 1}, [b] = c)` with "Invalid destructuring assignment
+            // target", although the grammar allows it. Keep a destructuring assignment
+            // that follows another argument in parentheses.
+            let level = if i != 0 && self.is_destructuring_assignment(self.argument_expr(argument))
+            {
+                Precedence::Conditional
+            } else {
+                Precedence::Assignment
+            };
+            self.print_list_argument_at(argument, level, i < last_close);
         }
         if multiline {
             self.print_newline();
