@@ -1,1 +1,1 @@
-function send(){console.log("default")}function f(){return globalThis.f=null,f}globalThis.send=()=>console.log("override"),send(),console.log(f());
+function send(){console.log("default")}function f(){return globalThis.f=null,f}globalThis.send=()=>console.log("override"),send(),console.log(f());var counter=1;globalThis.counter++,console.log(counter);var first=1;[globalThis.first]=[2],console.log(first);var second=1;({second:self.second}={second:3}),console.log(second);

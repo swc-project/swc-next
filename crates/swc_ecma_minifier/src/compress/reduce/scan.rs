@@ -672,9 +672,8 @@ impl Scan<'_, '_> {
         let object = unwrap_parens(ast, member.object(ast));
         let object_id = object.node_id();
         let object_kind = ast.node_kind(object_id);
-        if global_object_writes && let ExprData::IdentifierReference(ident) = ast.expr_data(object)
-        {
-            self.record_global_object_write(ident, member);
+        if global_object_writes {
+            self.record_global_object_write(member);
         }
         if check_prop_write
             && object_kind == NodeKind::IdentifierReference
@@ -699,15 +698,17 @@ impl Scan<'_, '_> {
         }
     }
 
-    /// Records `globalThis.a = b`, `window.a = b`, or `self.a = b`, which
-    /// writes the global `var` or function `a` of a script.
+    /// Records a write to `member` such as `globalThis.a = b`, `window.a++`,
+    /// or `[self.a] = b`, which writes the global `var` or function `a` of a
+    /// script.
     #[inline]
-    fn record_global_object_write(
-        &mut self,
-        object: IdentifierReference,
-        member: MemberExpression,
-    ) {
+    fn record_global_object_write(&mut self, member: MemberExpression) {
         let ast = self.ast;
+        let ExprData::IdentifierReference(object) =
+            ast.expr_data(unwrap_parens(ast, member.object(ast)))
+        else {
+            return;
+        };
         // A binding of that name is not the global object.
         if matches!(
             ast.get_utf8(object.name(ast)).as_bytes(),
@@ -1253,6 +1254,9 @@ impl Scan<'_, '_> {
                             }
                             SimpleAssignmentTargetData::MemberExpression(member) => {
                                 self.walk_member_expression(member, true);
+                                if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                                    self.record_global_object_write(member);
+                                }
                                 if self.flag(SCAN_TRACK_GLOBALS) {
                                     self.declarations.unmark_member_global(ast, member);
                                     self.sync_member_len_mask();
@@ -2248,6 +2252,9 @@ impl Scan<'_, '_> {
                         }
                         SimpleAssignmentTargetData::MemberExpression(member) => {
                             self.walk_member_expression(member, true);
+                            if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                                self.record_global_object_write(member);
+                            }
                             if self.flag(SCAN_TRACK_GLOBALS) {
                                 self.declarations.unmark_member_global(ast, member);
                                 self.sync_member_len_mask();
@@ -2389,6 +2396,9 @@ impl Scan<'_, '_> {
                 }
                 NodeKindData::MemberExpression(member) => {
                     self.walk_member_expression(member, true);
+                    if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                        self.record_global_object_write(member);
+                    }
                     return;
                 }
                 NodeKindData::AssignmentPattern(pattern) => {
