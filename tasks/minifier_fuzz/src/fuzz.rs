@@ -18,12 +18,12 @@ use swc_next_ecma_ast::SourceType;
 
 use crate::{
     config::{Explicit, configs_for_program},
+    engine,
     generate::generate,
-    node::NodeRunner,
     oracle::{Finding, Skip, Subject},
     reduce::{minimize_config, reduce},
     rng::Rng,
-    store::{Recorded, Store, bucket_name},
+    store::{Recorded, Store, bucket_name, error_signature},
 };
 
 /// Where the programs come from.
@@ -47,30 +47,20 @@ struct Stats {
     unsuitable: AtomicU64,
     checked: AtomicU64,
     findings: AtomicU64,
-    /// Findings that Node.js does not reproduce, mostly QuickJS defects.
-    engine_only: AtomicU64,
     new_cases: AtomicU64,
 }
-
-/// Findings that only QuickJS shows, kept for inspection of the oracle.
-const MAX_ENGINE_ONLY_SAMPLES: u64 = 20;
 
 /// Shared state of the workers.
 struct Context<'a> {
     store: &'a Store,
-    node: Option<NodeRunner>,
     stats: Stats,
 }
 
 /// Runs the loop on `jobs` threads and prints progress to stderr.
 pub fn run(source: Source, limits: Limits, jobs: usize, store: &Store) -> Result<()> {
-    let node = NodeRunner::new(&store.root().join(".node"))?;
-    if node.is_none() {
-        eprintln!("warning: Node.js is not available; findings are not confirmed in V8");
-    }
+    engine::ensure_available()?;
     let context = Context {
         store,
-        node,
         stats: Stats::default(),
     };
     let stats = &context.stats;
@@ -150,14 +140,13 @@ fn print_stats(stats: &Stats, start: Instant) {
     let seconds = start.elapsed().as_secs_f64().max(0.001);
     eprintln!(
         "[{:>6.0}s] programs {programs} ({:.0}/s), invalid {}, unsuitable {}, checked {}, \
-         findings {}, engine only {}, new cases {}",
+         findings {}, new cases {}",
         seconds,
         programs as f64 / seconds,
         stats.invalid.load(Ordering::Relaxed),
         stats.unsuitable.load(Ordering::Relaxed),
         stats.checked.load(Ordering::Relaxed),
         stats.findings.load(Ordering::Relaxed),
-        stats.engine_only.load(Ordering::Relaxed),
         stats.new_cases.load(Ordering::Relaxed),
     );
 }
@@ -208,15 +197,6 @@ fn check_program(
             Ok(None) => {}
             Ok(Some(finding)) => {
                 stats.findings.fetch_add(1, Ordering::Relaxed);
-                if !reproduces_in_node(context.node.as_ref(), &subject, &finding) {
-                    let count = stats.engine_only.fetch_add(1, Ordering::Relaxed);
-                    if count < MAX_ENGINE_ONLY_SAMPLES {
-                        context
-                            .store
-                            .record_engine_only(count, program, &config, &finding);
-                    }
-                    return;
-                }
                 if let Some(path) = handle_finding(&subject, &config, finding, origin, context) {
                     stats.new_cases.fetch_add(1, Ordering::Relaxed);
                     eprintln!("new case: {}", path.display());
@@ -230,27 +210,14 @@ fn check_program(
     }
 }
 
-/// Whether a behavior difference also appears in Node.js. Findings without a
-/// behavior difference, and all findings without Node.js, pass.
-fn reproduces_in_node(node: Option<&NodeRunner>, subject: &Subject<'_>, finding: &Finding) -> bool {
-    let (Some(node), Finding::Mismatch { output, .. } | Finding::Unstable { output, .. }) =
-        (node, finding)
-    else {
-        return true;
-    };
-    node.reproduces(
-        subject.source,
-        output,
-        subject.source_type,
-        &subject.behavior,
-    )
-}
-
 /// Whether `found` is the same defect as `expected` for reduction purposes.
 fn same_defect(expected: &Finding, found: &Finding) -> bool {
     match (expected, found) {
         (Finding::Panic { message: a }, Finding::Panic { message: b }) => {
             a.rsplit(" at ").next() == b.rsplit(" at ").next()
+        }
+        (Finding::InvalidOutput { error: a, .. }, Finding::InvalidOutput { error: b, .. }) => {
+            error_signature(a) == error_signature(b)
         }
         _ => expected.kind() == found.kind(),
     }
@@ -274,8 +241,20 @@ fn handle_finding(
     context: &Context<'_>,
 ) -> Option<PathBuf> {
     let store = context.store;
-    let node = context.node.as_ref();
     let source_type = subject.source_type;
+    // The bucket of a panic or invalid output does not depend on the options,
+    // so a full bucket needs no minimization.
+    let early = matches!(
+        finding,
+        Finding::Panic { .. } | Finding::InvalidOutput { .. }
+    );
+    if early
+        && store
+            .skip_bucket(&bucket_name(&finding, source_type, &[]))
+            .is_some()
+    {
+        return None;
+    }
     let minimal = minimize_config(config, |candidate| {
         subject
             .check(candidate)
@@ -285,34 +264,25 @@ fn handle_finding(
     });
     let active = Explicit::from_config(&minimal).active();
     let bucket = bucket_name(&finding, source_type, &active);
-    if store.skip_bucket(&bucket).is_some() {
+    if !early && store.skip_bucket(&bucket).is_some() {
         return None;
     }
 
-    let reduce_with = |with_node: bool| {
-        reduce(subject.source, source_type, |candidate| {
-            let Some(subject) = Subject::new(candidate, source_type).ok() else {
-                return false;
-            };
-            subject.check(&minimal).ok().flatten().is_some_and(|found| {
-                same_defect(&finding, &found)
-                    && (!with_node || reproduces_in_node(node, &subject, &found))
-            })
-        })
-    };
-    // Reduction can turn the input into a QuickJS defect. Reduce again with
-    // the slower check in Node.js in that case.
-    let mut reduced = reduce_with(false);
-    let mut final_subject = Subject::new(&reduced, source_type).ok()?;
-    let mut final_finding = final_subject.check(&minimal).ok().flatten()?;
-    if !reproduces_in_node(node, &final_subject, &final_finding) {
-        reduced = reduce_with(true);
-        final_subject = Subject::new(&reduced, source_type).ok()?;
-        final_finding = final_subject.check(&minimal).ok().flatten()?;
-        if !reproduces_in_node(node, &final_subject, &final_finding) {
-            return None;
-        }
-    }
+    let reduced = reduce(subject.source, source_type, |candidate| {
+        let Ok(subject) = Subject::new(candidate, source_type) else {
+            return false;
+        };
+        subject
+            .check(&minimal)
+            .ok()
+            .flatten()
+            .is_some_and(|found| same_defect(&finding, &found))
+    });
+    let final_finding = Subject::new(&reduced, source_type)
+        .ok()?
+        .check(&minimal)
+        .ok()
+        .flatten()?;
     match store.record(
         &bucket,
         active,
@@ -333,13 +303,10 @@ fn handle_finding(
 }
 
 /// Result of checking one file with each configuration.
-/// With `node`, a failure with a behavior difference also reports whether
-/// Node.js reproduces it.
 pub fn check_file(
     source: &str,
     source_type: SourceType,
     configs: &[Value],
-    node: Option<&NodeRunner>,
 ) -> Result<Vec<(Value, Value)>> {
     let subject = match Subject::new(source, source_type) {
         Ok(subject) => subject,
@@ -349,16 +316,7 @@ pub fn check_file(
     for config in configs {
         let result = match subject.check(config) {
             Ok(None) => json!({ "result": "pass" }),
-            Ok(Some(finding)) => {
-                let mut result = json!({ "result": "fail", "finding": finding });
-                if node.is_some()
-                    && matches!(finding, Finding::Mismatch { .. } | Finding::Unstable { .. })
-                {
-                    result["reproduces_in_node"] =
-                        json!(reproduces_in_node(node, &subject, &finding));
-                }
-                result
-            }
+            Ok(Some(finding)) => json!({ "result": "fail", "finding": finding }),
             Err(skip) => json!({ "result": "skip", "reason": skip.reason() }),
         };
         results.push((config.clone(), result));
@@ -367,13 +325,7 @@ pub fn check_file(
 }
 
 /// Reduces a file that fails with `config`, keeping the kind of failure.
-/// With `node`, a behavior difference must also appear in Node.js.
-pub fn reduce_file(
-    source: &str,
-    source_type: SourceType,
-    config: &Value,
-    node: Option<&NodeRunner>,
-) -> Result<String> {
+pub fn reduce_file(source: &str, source_type: SourceType, config: &Value) -> Result<String> {
     let Some(finding) = check(source, source_type, config) else {
         anyhow::bail!("the input does not fail with this configuration");
     };
@@ -381,8 +333,10 @@ pub fn reduce_file(
         let Ok(subject) = Subject::new(candidate, source_type) else {
             return false;
         };
-        subject.check(config).ok().flatten().is_some_and(|found| {
-            same_defect(&finding, &found) && reproduces_in_node(node, &subject, &found)
-        })
+        subject
+            .check(config)
+            .ok()
+            .flatten()
+            .is_some_and(|found| same_defect(&finding, &found))
     }))
 }

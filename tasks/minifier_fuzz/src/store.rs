@@ -12,8 +12,6 @@
 //!                        original.js   input before reduction
 //! <out>/<bucket>/hits                  findings in the bucket, also skipped ones
 //! <out>/known.txt                      buckets to skip, one per line
-//! <out>/engine-only/                   samples of findings that Node.js does
-//!                                      not reproduce
 //! ```
 
 use std::{
@@ -83,22 +81,6 @@ impl Store {
         })
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    /// Stores an unreduced finding that Node.js does not reproduce in
-    /// `engine-only/`.
-    pub fn record_engine_only(&self, index: u64, program: &str, minify: &Value, finding: &Finding) {
-        let directory = self.root.join("engine-only");
-        let _ = fs::create_dir_all(&directory);
-        let _ = fs::write(directory.join(format!("{index}.js")), program);
-        let report = serde_json::json!({ "minify": minify, "finding": finding });
-        if let Ok(text) = serde_json::to_string_pretty(&report) {
-            let _ = fs::write(directory.join(format!("{index}.json")), text);
-        }
-    }
-
     /// Returns why the bucket needs no new case, and counts the hit, so that
     /// the caller can skip the reduction. Returns `None` otherwise.
     pub fn skip_bucket(&self, bucket: &str) -> Option<Recorded> {
@@ -115,7 +97,8 @@ impl Store {
         None
     }
 
-    /// Stores a reduced case unless a case with the same shape exists.
+    /// Stores a reduced case unless a case with the same shape exists or the
+    /// bucket is full.
     #[allow(clippy::too_many_arguments)]
     pub fn record(
         &self,
@@ -138,6 +121,10 @@ impl Store {
             report.hits += 1;
             fs::write(&report_path, serde_json::to_string_pretty(&report)?)?;
             return Ok(Recorded::Duplicate);
+        }
+        // Another thread can fill the bucket during the reduction.
+        if count_cases(&bucket_dir) >= self.max_shapes {
+            return Ok(Recorded::Full);
         }
 
         fs::create_dir_all(&directory)?;
@@ -200,12 +187,41 @@ pub fn bucket_name(finding: &Finding, source_type: SourceType, active: &[String]
         SourceType::Module => "module",
         _ => "script",
     };
+    if let Finding::InvalidOutput { error, .. } = finding {
+        // The error identifies invalid output better than the options: a
+        // printer defect shows up with many option sets.
+        return format!(
+            "invalid_output-{source_type}-{}",
+            sanitize(&error_signature(error))
+        );
+    }
     let options = if active.is_empty() {
         "none".to_owned()
     } else {
         active.join("+")
     };
     format!("{}-{source_type}-{}", finding.kind(), sanitize(&options))
+}
+
+/// The error message without quoted names, at most 60 characters long.
+pub fn error_signature(error: &str) -> String {
+    let mut signature = String::new();
+    let mut quote = None;
+    for c in error.chars() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+            None if matches!(c, '\'' | '"' | '`') => quote = Some(c),
+            None => signature.push(c),
+        }
+    }
+    signature
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("_")
+        .chars()
+        .take(60)
+        .collect()
 }
 
 fn sanitize(text: &str) -> String {
@@ -320,7 +336,23 @@ pub fn shape_hash(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::shape_hash;
+    use swc_next_ecma_ast::SourceType;
+
+    use super::{bucket_name, shape_hash};
+    use crate::oracle::Finding;
+
+    #[test]
+    fn buckets() {
+        let finding = Finding::InvalidOutput {
+            error: "V8: Identifier 'a' has already been declared".to_owned(),
+            output: String::new(),
+        };
+        let bucket = bucket_name(&finding, SourceType::Script, &["mangle".to_owned()]);
+        assert_eq!(
+            bucket,
+            "invalid_output-script-V8__Identifier_has_already_been_declared"
+        );
+    }
 
     #[test]
     fn shapes() {

@@ -1,5 +1,5 @@
-//! Differential oracle: runs a program before and after minification and
-//! compares the console output and the thrown error type.
+//! Differential oracle: runs a program before and after minification in
+//! Node.js and compares the console output and the thrown error type.
 //!
 //! Error messages are not compared because they contain binding names that
 //! mangling changes.
@@ -8,11 +8,9 @@ use std::{
     any::Any,
     cell::RefCell,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::Path,
     time::Duration,
 };
 
-use js_exec::{ExecOutcome, eval_js};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use swc_next_allocator::Allocator;
@@ -22,7 +20,10 @@ use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 
-use crate::config::minifier_options;
+use crate::{
+    config::minifier_options,
+    engine::{self, Outcome},
+};
 
 /// Time limit for the original program. Programs that run longer are skipped.
 const ORIGINAL_TIMEOUT: Duration = Duration::from_millis(500);
@@ -45,7 +46,8 @@ pub enum Behavior {
 pub enum Finding {
     /// The minifier panicked.
     Panic { message: String },
-    /// The minified code does not parse or has an early error.
+    /// The minified code does not parse, has an early error, or V8 rejects
+    /// it.
     InvalidOutput { error: String, output: String },
     /// The minified code behaves differently.
     Mismatch {
@@ -75,10 +77,10 @@ impl Finding {
 /// Why a program or configuration cannot be checked.
 #[derive(Debug)]
 pub enum Skip {
-    /// The input does not parse or has an early error.
+    /// The input does not parse, has an early error, or V8 rejects it.
     InvalidInput(String),
-    /// The original program times out, overflows the stack, or runs out of
-    /// memory.
+    /// The original program times out, overflows the stack, or imports a
+    /// module, or Node.js failed.
     Unsuitable(&'static str),
     /// The original program prints different output on each run.
     Nondeterministic,
@@ -106,8 +108,9 @@ impl<'s> Subject<'s> {
     pub fn new(source: &'s str, source_type: SourceType) -> Result<Self, Skip> {
         check_input(source, source_type)?;
         let behavior = match run(source, source_type, ORIGINAL_TIMEOUT)? {
-            Behavior::Timeout => return Err(Skip::Unsuitable("timeout")),
-            behavior => behavior,
+            Run::Behavior(Behavior::Timeout) => return Err(Skip::Unsuitable("timeout")),
+            Run::Behavior(behavior) => behavior,
+            Run::Rejected(error) => return Err(Skip::InvalidInput(error)),
         };
         // Function and class source text changes with minification.
         let stdout = match &behavior {
@@ -141,7 +144,10 @@ impl<'s> Subject<'s> {
             };
             return Ok(Some(Finding::InvalidOutput { error, output }));
         }
-        let actual = run(&output, self.source_type, MINIFIED_TIMEOUT)?;
+        let actual = match run(&output, self.source_type, MINIFIED_TIMEOUT)? {
+            Run::Behavior(actual) => actual,
+            Run::Rejected(error) => return Ok(Some(Finding::InvalidOutput { error, output })),
+        };
         if actual != self.behavior {
             self.ensure_deterministic()?;
             return Ok(Some(Finding::Mismatch {
@@ -177,7 +183,15 @@ impl<'s> Subject<'s> {
                 output: second,
             }));
         }
-        let actual = run(&second, self.source_type, MINIFIED_TIMEOUT)?;
+        let actual = match run(&second, self.source_type, MINIFIED_TIMEOUT)? {
+            Run::Behavior(actual) => actual,
+            Run::Rejected(error) => {
+                return Ok(Some(Finding::InvalidOutput {
+                    error,
+                    output: second,
+                }));
+            }
+        };
         if actual != self.behavior {
             self.ensure_deterministic()?;
             return Ok(Some(Finding::Unstable {
@@ -190,7 +204,9 @@ impl<'s> Subject<'s> {
     }
 
     fn ensure_deterministic(&self) -> Result<(), Skip> {
-        if run(self.source, self.source_type, ORIGINAL_TIMEOUT)? == self.behavior {
+        if run(self.source, self.source_type, ORIGINAL_TIMEOUT)?
+            == Run::Behavior(self.behavior.clone())
+        {
             Ok(())
         } else {
             Err(Skip::Nondeterministic)
@@ -198,33 +214,37 @@ impl<'s> Subject<'s> {
     }
 }
 
-fn run(source: &str, source_type: SourceType, timeout: Duration) -> Result<Behavior, Skip> {
-    let module = source_type == SourceType::Module;
-    let path = Path::new(if module { "input.mjs" } else { "input.js" });
-    match eval_js(path, None, source, module, timeout) {
-        ExecOutcome::Ok(stdout) => Ok(Behavior::Completed {
+#[derive(PartialEq, Eq)]
+enum Run {
+    Behavior(Behavior),
+    /// V8 rejects the source with an early error.
+    Rejected(String),
+}
+
+fn run(source: &str, source_type: SourceType, timeout: Duration) -> Result<Run, Skip> {
+    let outcome = engine::run(source, source_type, timeout)
+        .map_err(|_| Skip::Unsuitable("Node.js is not available"))?;
+    Ok(Run::Behavior(match outcome {
+        Outcome::Completed { stdout } => Behavior::Completed {
             stdout: hide_error_messages(&stdout),
-        }),
-        ExecOutcome::Exception {
-            error_type,
-            message,
+        },
+        Outcome::Threw {
             stdout,
+            error,
+            message,
         } => {
-            let stdout = hide_error_messages(&stdout);
-            if message.contains("stack overflow")
-                || message.contains("call stack")
-                || message.contains("out of memory")
-            {
+            if message.contains("call stack") || message.contains("out of memory") {
                 return Err(Skip::Unsuitable("resource limit"));
             }
-            Ok(Behavior::Threw {
-                stdout,
-                error: error_name(error_type),
-            })
+            Behavior::Threw {
+                stdout: hide_error_messages(&stdout),
+                error: error_name((!error.is_empty()).then_some(error)),
+            }
         }
-        ExecOutcome::Timeout => Ok(Behavior::Timeout),
-        ExecOutcome::PreludeError(_) => Err(Skip::Unsuitable("engine setup")),
-    }
+        Outcome::Timeout => Behavior::Timeout,
+        Outcome::Rejected { message } => return Ok(Run::Rejected(format!("V8: {message}"))),
+        Outcome::Unsupported { .. } => return Err(Skip::Unsuitable("unsupported by the runner")),
+    }))
 }
 
 /// The name of a thrown value's constructor for built-in errors, `other` for
@@ -235,7 +255,6 @@ pub fn error_name(constructor: Option<String>) -> String {
         "Error",
         "AggregateError",
         "EvalError",
-        "InternalError",
         "RangeError",
         "ReferenceError",
         "SyntaxError",
