@@ -3221,6 +3221,7 @@ addTransceiver
 addWakeLockListener
 added
 addedNodes
+additionalData
 additionalName
 additiveSymbols
 addons
@@ -3451,6 +3452,7 @@ attributeStyleMap
 attributes
 attribution
 attributionSrc
+audio
 audioBitrateMode
 audioBitsPerSecond
 audioTracks
@@ -3458,6 +3460,8 @@ audioWorklet
 authenticatedSignedWrites
 authenticatorAttachment
 authenticatorData
+autoAllocateChunkSize
+autoGainControl
 autoIncrement
 autobuffer
 autocapitalize
@@ -3578,6 +3582,7 @@ blendFuncSeparate
 blink
 blitFramebuffer
 blob
+block
 block-size
 blockDirection
 blockSize
@@ -3764,6 +3769,7 @@ bufferedAmountLowThreshold
 buffers
 buildID
 buildNumber
+bundlePolicy
 button
 buttonID
 buttons
@@ -3775,6 +3781,7 @@ bytesPerRow
 bytesWritten
 c
 cache
+cacheName
 caches
 calendar
 calendarName
@@ -3843,6 +3850,7 @@ cellIndex
 cellPadding
 cellSpacing
 cells
+certificates
 ch
 chOff
 chain
@@ -4173,6 +4181,7 @@ cos
 cosh
 count
 countReset
+counter
 counter-increment
 counter-reset
 counter-set
@@ -4328,6 +4337,7 @@ createWaveShaper
 createWorklet
 createWritable
 creationTime
+credential
 credentialless
 credentials
 criticalCHRestart
@@ -4477,6 +4487,7 @@ dependentLocality
 deprecatedReplaceInURN
 deprecatedRunAdAuctionEnforcesKAnonymity
 deprecatedURNToURL
+depth
 depthActive
 depthBias
 depthBiasClamp
@@ -4511,6 +4522,7 @@ desiredSize
 destination
 destinationURL
 destroy
+desynchronized
 detach
 detachEvent
 detachShader
@@ -4566,6 +4578,7 @@ display
 displayHeight
 displayId
 displayName
+displaySurface
 displayWidth
 dispose
 disposeAsync
@@ -4672,6 +4685,7 @@ dy
 dynamicId
 dynsrc
 e
+echoCancellation
 edgeMode
 editContext
 effect
@@ -4703,6 +4717,7 @@ emulatedPosition
 enable
 enableBackground
 enableDelegations
+enableHighAccuracy
 enableStyleSheetsForSet
 enableVertexAttribArray
 enabled
@@ -4730,6 +4745,7 @@ endQuery
 endTime
 endTransformFeedback
 ended
+endings
 endpoint
 endpointNumber
 endpoints
@@ -4763,6 +4779,7 @@ eventPhase
 events
 every
 ex
+exact
 exception
 exchange
 exec
@@ -4809,7 +4826,9 @@ eye
 f
 f16round
 face
+facingMode
 factoryReset
+failIfMajorPerformanceCaveat
 failOp
 failureReason
 fallback
@@ -4914,6 +4933,7 @@ flush
 focus
 focusNode
 focusOffset
+focusVisible
 font
 font-family
 font-feature-settings
@@ -5015,6 +5035,7 @@ frameCount
 frameElement
 frameId
 frameIds
+frameRate
 frameSpacing
 framebuffer
 framebufferHeight
@@ -5570,12 +5591,17 @@ hypot
 i18n
 ic
 iccId
+iceCandidatePoolSize
 iceConnectionState
 iceGatheringState
+iceRestart
+iceServers
 iceTransport
+iceTransportPolicy
 icon
 iconURL
 id
+ideal
 identifier
 identity
 ideographicBaseline
@@ -5584,7 +5610,10 @@ idpLoginUrl
 ignoreBOM
 ignoreCase
 ignoreDepthValues
+ignoreMethod
 ignorePunctuation
+ignoreSearch
+ignoreVary
 image
 image-orientation
 image-rendering
@@ -5684,6 +5713,7 @@ initialize
 initiatorType
 inject
 ink
+inline
 inline-size
 inlineSize
 inlineVerticalFieldOfView
@@ -5871,7 +5901,9 @@ itemValue
 items
 iterateNext
 iterationComposite
+iterations
 iterator
+iv
 javaEnabled
 jitterBufferTarget
 jobTitle
@@ -5939,6 +5971,7 @@ lastParen
 lastState
 lastStyleSheetSet
 latency
+latencyHint
 latitude
 launchQueue
 layerName
@@ -6217,6 +6250,7 @@ maxVertexBufferArrayStride
 maxVertexBuffers
 maxWidth
 maximize
+maximumAge
 maximumFractionDigits
 maximumLatency
 maximumSignificantDigits
@@ -6293,6 +6327,7 @@ mode
 model
 modify
 module
+modulusLength
 month
 months
 monthsDisplay
@@ -6557,6 +6592,7 @@ nacl_arch
 name
 nameList
 nameProp
+namedCurve
 namedItem
 namedRecordset
 names
@@ -6610,6 +6646,7 @@ node
 nodeName
 nodeType
 nodeValue
+noiseSuppression
 nonce
 normDepthBufferFromNormView
 normalize
@@ -6653,6 +6690,8 @@ observedAttributes
 occlusionQuerySet
 of
 off
+offerToReceiveAudio
+offerToReceiveVideo
 offscreenBuffering
 offset
 offset-anchor
@@ -7270,6 +7309,7 @@ parseInt
 parseRequestOptionsFromJSON
 part
 participants
+partitioned
 passOp
 passive
 password
@@ -7438,12 +7478,17 @@ presentationTime
 preserveAlpha
 preserveAspectRatio
 preserveAspectRatioString
+preserveDrawingBuffer
 preservesPitch
 pressed
 pressure
 prevValue
+preventAbort
+preventCancel
+preventClose
 preventDefault
 preventExtensions
+preventScroll
 preventSilentAccess
 previousElementSibling
 previousNode
@@ -7500,9 +7545,12 @@ proxy
 pseudoClass
 pseudoElement
 pt
+public
+publicExponent
 publicId
 publicKey
 published
+pull
 pulse
 push
 pushDebugGroup
@@ -7577,6 +7625,7 @@ readReportRequested
 readText
 readValue
 readable
+readableType
 ready
 readyState
 reason
@@ -7762,6 +7811,7 @@ resetZoomLevel
 resizable
 resize
 resizeBy
+resizeMode
 resizeTo
 resolve
 resolveQuerySet
@@ -7838,6 +7888,7 @@ rowIndex
 rowSpan
 rows
 rowsPerImage
+rtcpMuxPolicy
 rtcpTransport
 rtt
 ruby-align
@@ -7854,12 +7905,16 @@ rx
 ry
 s
 safari
+salt
+saltLength
 sameDocument
+sameSite
 sample
 sampleCount
 sampleCoverage
 sampleInterval
 sampleRate
+sampleSize
 sampleType
 sampler
 samplerParameterf
@@ -8000,6 +8055,7 @@ second
 seconds
 secondsDisplay
 sectionRowIndex
+secure
 secureConnectionStart
 securePaymentConfirmationAvailability
 security
@@ -8382,6 +8438,7 @@ statusText
 statusbar
 stdDeviationX
 stdDeviationY
+stencil
 stencilBack
 stencilClearValue
 stencilFront
@@ -8535,6 +8592,7 @@ tableLayout
 tableValues
 tabs
 tag
+tagLength
 tagName
 tagUrn
 tags
@@ -8922,6 +8980,7 @@ upperBound
 upperOpen
 uri
 url
+urls
 urn
 urns
 usage
@@ -9011,6 +9070,7 @@ vh
 vi
 vibrate
 vibrationActuator
+video
 videoBitsPerSecond
 videoHeight
 videoTracks
@@ -9276,6 +9336,7 @@ widows
 width
 will-change
 willChange
+willReadFrequently
 willValidate
 window
 windowAttribution
@@ -9303,6 +9364,7 @@ wrap
 wrapKey
 writable
 writableAuxiliaries
+writableType
 write
 writeBuffer
 writeMask
@@ -9329,6 +9391,7 @@ xmllang
 xmlspace
 xor
 xr
+xrCompatible
 y
 y1
 y2
