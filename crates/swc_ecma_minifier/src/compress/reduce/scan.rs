@@ -704,7 +704,7 @@ impl Scan<'_, '_> {
                     declarations.iife_calls.push(iife);
                 }
             }
-            NodeKind::SequenceExpression if self.flag(SCAN_CALLEES) && !call.optional(ast) => {
+            NodeKind::SequenceExpression if self.flag(SCAN_CALLEES | SCAN_NOINLINE) => {
                 let mut tail = callee;
                 while let ExprData::SequenceExpression(seq) = ast.expr_data(tail) {
                     let Some(last) = seq.expressions(ast).iter().next_back() else {
@@ -714,9 +714,15 @@ impl Scan<'_, '_> {
                 }
                 let tail_id = tail.node_id();
                 if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
-                    self.declarations
-                        .sequence_callee_calls
-                        .push(CalleeCall::new(tail_id, call, args.len(), false));
+                    // An annotation of `(0, f)()` applies to `f`.
+                    if self.flag(SCAN_NOINLINE) && noinline(ast, ast.span(node)) {
+                        self.record_noinline(tail_id);
+                    }
+                    if self.flag(SCAN_CALLEES) && !call.optional(ast) {
+                        self.declarations
+                            .sequence_callee_calls
+                            .push(CalleeCall::new(tail_id, call, args.len(), false));
+                    }
                 }
             }
             _ => {}
