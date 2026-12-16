@@ -378,7 +378,8 @@ impl GroupSearch {
 
     /// The first use of `member` from the index `start` in its uses that no
     /// member covers, with its index. A variable that is not in the search
-    /// covers no use here, which can only find a root that a scan would not.
+    /// covers a use here, as a scan can add it to the search; when no root is
+    /// found, the scan that follows checks the variables.
     fn next_root(
         &self,
         reduction: &Reduction,
@@ -408,12 +409,7 @@ impl GroupSearch {
                     return false;
                 }
                 self.searched_covers.enclosing(position, covers).is_none()
-                    && self
-                        .variable_covers
-                        .enclosing(position, |cover| {
-                            covers(cover) && self.active[cover as usize]
-                        })
-                        .is_none()
+                    && self.variable_covers.enclosing(position, covers).is_none()
             })
             .map(|(&id, index)| (id, index))
     }
