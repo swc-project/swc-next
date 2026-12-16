@@ -37,3 +37,7 @@ export function objectWrite(m) {
   h(mode, e);
 }
 globalThis.mode = 1;
+export function accessor(f) {
+  const o = f();
+  return console._stdout === o;
+}

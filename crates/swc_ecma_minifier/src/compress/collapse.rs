@@ -233,6 +233,33 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
 /// properties are data.
 pub(super) const STABLE_NAMESPACES: usize = 9;
 
+/// Whether `name` is a method of the `console` namespace in the Console
+/// Standard.
+fn is_console_method(name: &str) -> bool {
+    matches!(
+        name,
+        "assert"
+            | "clear"
+            | "count"
+            | "countReset"
+            | "debug"
+            | "dir"
+            | "dirxml"
+            | "error"
+            | "group"
+            | "groupCollapsed"
+            | "groupEnd"
+            | "info"
+            | "log"
+            | "table"
+            | "time"
+            | "timeEnd"
+            | "timeLog"
+            | "trace"
+            | "warn"
+    )
+}
+
 impl Collapse {
     /// Records the read of each binding whose initializer can move into it,
     /// the bindings with a second read that the traversal can remove, and
@@ -2411,6 +2438,30 @@ impl Compressor {
             || self.candidates.collapse.unassigned_globals.contains(id)
     }
 
+    /// Whether `member` is a static property of a namespace in
+    /// [`Collapse::namespaces`] that is data, such as `Object.assign` or
+    /// `console.log`.
+    fn is_namespace_data(&self, ast: &Ast<'_>, member: MemberExpression) -> bool {
+        let namespaces = &self.candidates.collapse.namespaces;
+        if member.computed(ast) || namespaces.is_known_empty() {
+            return false;
+        }
+        let object = skip_parentheses(ast, member.object(ast));
+        if !namespaces.contains(object.node_id()) {
+            return false;
+        }
+        match ast.expr_data(object) {
+            // Hosts can also give `console` accessors, such as `_stdout` in
+            // Node.js, so only the methods of the Console Standard are data.
+            ExprData::IdentifierReference(reference)
+                if ast.get_utf8(reference.name(ast)) == "console" =>
+            {
+                super::calls::property_name(ast, member).is_some_and(is_console_method)
+            }
+            _ => true,
+        }
+    }
+
     /// Whether `expr` has no effects that a moved value can observe or
     /// change, for a value that `suspends` its function or not. Nothing is
     /// replaced.
@@ -2461,18 +2512,9 @@ impl Compressor {
                     && self.is_clean(ast, conditional.alternate(ast), suspends)
             }
             ExprData::MemberExpression(member) => {
-                if member.optional(ast)
-                    || member.computed(ast)
-                    || self.candidates.collapse.namespaces.is_known_empty()
-                {
-                    return false;
-                }
-                let object = member.object(ast);
-                self.candidates
-                    .collapse
-                    .namespaces
-                    .contains(skip_parentheses(ast, object).node_id())
-                    && self.is_clean(ast, object, suspends)
+                !member.optional(ast)
+                    && self.is_namespace_data(ast, member)
+                    && self.is_clean(ast, member.object(ast), suspends)
             }
             ExprData::TemplateLiteral(template) => template.expressions(ast).iter().all(|id| {
                 let item = ast.get_node_in_sub_range(id);
@@ -2816,15 +2858,7 @@ impl Compressor {
                 }
                 // A static property of a standard global object, such as
                 // `Object.assign`, is data.
-                if !computed
-                    && search.strict
-                    && !self.candidates.collapse.namespaces.is_known_empty()
-                    && self
-                        .candidates
-                        .collapse
-                        .namespaces
-                        .contains(skip_parentheses(ast, member.object(ast)).node_id())
-                {
+                if search.strict && self.is_namespace_data(ast, member) {
                     return Walk::Clean;
                 }
                 // A getter can run.
