@@ -2222,11 +2222,15 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// `this.ns = await import("a")` and in a class with the field
 /// `ns = require("a")`, a private field, as `this.#ns`, and a static field
 /// that the name of the class reads, as `App.ns` in
-/// `class App { static ns = require("a") }`. A copy of a
-/// variable that holds such a property holds the same property, as
-/// `alias.ns` in `const alias = holder` and after a single
-/// `alias = holder`. A holder that a function gets as an argument is not
-/// found, as `o.ns` in `function f(o) { return o.ns.a } f(holder)`.
+/// `class App { static ns = require("a") }`. The instances that `new` makes
+/// have such properties too, as `new App().ns` and `app.ns` after
+/// `const app = new App()`, and so do the classes that extend the class
+/// through a class binding and their instances, as `this.ns` in a method of
+/// `class Derived extends App {}`. A copy of a variable that holds such a
+/// property holds the same property, as `alias.ns` in `const alias = holder`
+/// and after a single `alias = holder`. A holder that a function gets as an
+/// argument is not found, as `o.ns` in
+/// `function f(o) { return o.ns.a } f(holder)`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
     let mut add = |symbols: Vec<SymbolId>, init: Expr| {
@@ -2246,9 +2250,17 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     // The class that each class binding names, as `App` in `class App {}` and
     // in `const App = class {}`, whose static fields `App.ns` reads.
     let mut class_bindings = FxHashMap::default();
-    // The variable that `value` copies, when it is the only value that is
+    // The variable that the `extends` expression of each class reads, as
+    // `Base` in `class App extends Base {}`.
+    let mut base_classes = FxHashMap::default();
+    // The variable that `value` copies, or the constructor that it makes an
+    // instance of, as `App` in `new App()`, when it is the only value that is
     // assigned to `symbol`, with `writes` assignments after the declaration.
     let copied = |symbol: SymbolId, value: Expr, writes: usize| {
+        let value = match ast.expr_data(skip_parentheses(ast, value)) {
+            ExprData::NewExpression(new) => new.callee(ast),
+            _ => value,
+        };
         let ExprData::IdentifierReference(source) = ast.expr_data(skip_parentheses(ast, value))
         else {
             return None;
@@ -2376,6 +2388,14 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                         add(vec![symbol], super_class);
                     }
                 }
+                if let Some(super_class) = class.super_class(ast)
+                    && let ExprData::IdentifierReference(base) =
+                        ast.expr_data(skip_parentheses(ast, super_class))
+                    && let Some(id) = semantic.reference_of(base.node_id())
+                    && let Some(base) = semantic.reference(id).symbol
+                {
+                    base_classes.insert(class.node_id(), base);
+                }
                 for id in class.body(ast).body(ast).iter() {
                     if let ClassElementData::PropertyDefinition(property) =
                         ast.class_element_data(ast.get_node_in_sub_range(id))
@@ -2410,20 +2430,41 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     // A copy of a holder, or a copy of a copy, holds the properties of the
     // holder. The bound stops at a cycle, as in `var a = b, b = a`. A class
     // binding holds the static fields of its class.
-    let holder_of = |holder: Holder| match holder {
-        Holder::Variable(mut symbol) => {
-            for _ in 0..copies.len() {
-                let Some(&source) = copies.get(&symbol) else {
-                    break;
-                };
-                symbol = source;
-            }
-            match class_bindings.get(&symbol) {
-                Some(&class) => Holder::Class(class),
-                None => Holder::Variable(symbol),
-            }
+    let variable_holder = |mut symbol: SymbolId| {
+        for _ in 0..copies.len() {
+            let Some(&source) = copies.get(&symbol) else {
+                break;
+            };
+            symbol = source;
         }
-        Holder::Class(_) | Holder::Private(_) | Holder::Object(_) => holder,
+        match class_bindings.get(&symbol) {
+            Some(&class) => Holder::Class(class),
+            None => Holder::Variable(symbol),
+        }
+    };
+    // A class inherits the public properties of its base class, and its
+    // instances those of the instances of the base class, as `this.ns` in a
+    // method of `class App extends Base {}` reads `ns` that the constructor
+    // of `Base` stores, so a class shares the holder of its outermost base
+    // class that a class binding names. The bound stops at a cycle.
+    let holder_of = |holder: Holder| {
+        let mut holder = match holder {
+            Holder::Variable(symbol) => variable_holder(symbol),
+            Holder::Class(_) | Holder::Private(_) | Holder::Object(_) => holder,
+        };
+        for _ in 0..base_classes.len() {
+            let Holder::Class(class) = holder else {
+                break;
+            };
+            let Some(&base) = base_classes.get(&class) else {
+                break;
+            };
+            let base @ Holder::Class(_) = variable_holder(base) else {
+                break;
+            };
+            holder = base;
+        }
+        holder
     };
     // What becomes external when the value of an item is: the reads of a
     // variable, the `this` and `super` expressions of a class, or the reads
@@ -2622,15 +2663,21 @@ fn add_object_fields<'a>(
 }
 
 /// The holder and the property name of `member`, as `holder` and `ns` in
-/// `holder.ns`, and the class and `ns` in `this.ns` and `this.#ns` in a class
-/// body. `this_classes` maps each `this` in a class body to the class.
+/// `holder.ns`, the constructor and `ns` in `new App().ns`, whose instance has
+/// the properties of `App`, and the class and `ns` in `this.ns` and
+/// `this.#ns` in a class body. `this_classes` maps each `this` in a class body
+/// to the class.
 fn held_property<'a>(
     ast: &Ast<'a>,
     semantic: &Semantic<'_>,
     this_classes: &FxHashMap<NodeId, NodeId>,
     member: MemberExpression,
 ) -> Option<(Holder, &'a str)> {
-    let holder = match ast.expr_data(member.object(ast)) {
+    let object = match ast.expr_data(member.object(ast)) {
+        ExprData::NewExpression(new) => new.callee(ast),
+        _ => member.object(ast),
+    };
+    let holder = match ast.expr_data(object) {
         ExprData::IdentifierReference(reference) => Holder::Variable(
             semantic
                 .reference(semantic.reference_of(reference.node_id())?)

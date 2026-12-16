@@ -73,3 +73,19 @@ pattern.ns = await import("./dep.js");
 let assignedNs;
 ({ ns: assignedNs } = pattern);
 export const fromAssignedPattern = assignedNs.assignedPatternName;
+class Service {
+  constructor() {
+    this.ns = require("./dep.js");
+  }
+}
+class DerivedService extends Service {
+  read() {
+    return this.ns.inheritedName;
+  }
+}
+export const fromSubclass = new DerivedService().read();
+export const fromInstance = new Service().ns.instanceName;
+const service = new Service();
+export const fromInstanceBinding = service.ns.instanceBindingName;
+class DerivedStatic extends StaticField {}
+export const fromStaticSubclass = DerivedStatic.ns.inheritedStaticName;
