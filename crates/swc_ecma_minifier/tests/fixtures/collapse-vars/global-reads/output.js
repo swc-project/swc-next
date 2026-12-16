@@ -1,1 +1,1 @@
-export function write(t){let n=g(t);x=1,h(n)}export function call(t){let n=g(t);k(),h(n)}export function assigned(t){let n=y=g(t);h(y,n)}export function read(t){h(z,g(t))}export function readWritten(t){let n=g(t);h(x,n)}
+export function report(o){console.error(createError(o))}export default function Page(){return console.error(Error("ssr-error-log")),null}export function write(o){let r=g(o);x=1,h(r)}export function call(o){let r=g(o);k(),h(r)}export function assigned(o){let r=y=g(o);h(y,r)}export function read(o){h(z,g(o))}export function readWritten(o){let r=g(o);h(x,r)}

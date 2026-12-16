@@ -210,9 +210,9 @@ pub struct CompressOptions {
     /// `!function(){}()`). Enabled by default.
     pub negate_iife: bool,
     /// Assume standard global constructors, built-in namespaces (`Math`,
-    /// `Number`, `String`, `RegExp`), and built-in prototypes are unmodified
-    /// to simplify builtin calls and allow `collapse_vars` to move values past
-    /// standard global reads. Enabled by default.
+    /// `Number`, `String`, `RegExp`, `console`), and built-in prototypes are
+    /// unmodified to simplify builtin calls and allow `collapse_vars` to move
+    /// values past their property reads. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten ASCII string, canonical integer, and constant computed property
     /// keys (`a["b"]` -> `a.b`, `a["404"]` -> `a[404]`, `{ ["a"]: b }` ->

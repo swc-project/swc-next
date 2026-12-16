@@ -1,3 +1,15 @@
+export function report(message) {
+  const error = createError(message);
+  console.error(error);
+}
+function logError() {
+  const error = new Error("ssr-error-log");
+  console.error(error);
+}
+export default function Page() {
+  logError();
+  return null;
+}
 export function write(m) {
   const e = g(m);
   x = 1;

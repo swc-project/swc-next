@@ -540,9 +540,24 @@ impl<'a> Builder<'a> {
         }
         if !self.unresolved_reads.is_empty() {
             collapse.unassigned_globals.grow_to(node_count);
+            // Like the standard namespaces, `console` has data properties
+            // unless the program assigns or passes it.
+            let mut console_safe = self.pristine_globals;
+            let mut console_reads = Vec::new();
             for (node, name) in self.unresolved_reads {
-                if !self.written_names.contains(name) {
-                    collapse.unassigned_globals.insert(node);
+                if self.written_names.contains(name) {
+                    continue;
+                }
+                collapse.unassigned_globals.insert(node);
+                if console_safe && name == "console" {
+                    console_safe = safe_global_reads.contains(node);
+                    console_reads.push(node);
+                }
+            }
+            if console_safe && !console_reads.is_empty() {
+                collapse.namespaces.grow_to(node_count);
+                for node in console_reads {
+                    collapse.namespaces.insert(node);
                 }
             }
         }
