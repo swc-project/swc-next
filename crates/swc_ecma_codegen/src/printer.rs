@@ -279,7 +279,7 @@ pub fn generate_expression<'a, 'id>(
         )
     };
     let span = expr.span(ast);
-    let comments = expression_comments(ast.comments(), span);
+    let comments = expression_comments(ast.comments(), ast.source(), span);
     let output_len = span.end.saturating_sub(span.start) as usize;
     let mut printer = Printer::init(ast, &comments, output_len, options);
     printer.print_expr(expr, Precedence::Lowest);
@@ -291,26 +291,36 @@ pub fn generate_expression<'a, 'id>(
 
 /// Returns the comments inside `span` and the leading comments before it that
 /// are attached to a token inside it.
-fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
+fn expression_comments<'c>(
+    comments: &'c [Comment],
+    source: &str,
+    span: Span,
+) -> Cow<'c, [Comment]> {
     let end = comments.partition_point(|comment| comment.span.end <= span.end);
     let inner_start = comments[..end].partition_point(|comment| comment.span.end <= span.start);
-    // A leading comment can precede a trailing comment of the previous token
-    // in the same gap, so scan the whole gap as the parser does.
+    // Scan back through the gap before the expression. The gap holds only
+    // comments, whitespace, and parentheses that the parser removed. A leading
+    // comment can precede a trailing comment of the previous token or of a
+    // removed parenthesis in the gap.
+    let source = source.as_bytes();
     let mut start = inner_start;
-    let mut previous_token_end = 0;
+    let mut gap_start = span.start as usize;
     for (index, comment) in comments[..inner_start].iter().enumerate().rev() {
-        if comment.span.end <= previous_token_end {
+        let between = &source[comment.span.end as usize..gap_start];
+        if !between
+            .iter()
+            .all(|&byte| byte.is_ascii_whitespace() || byte == b'(')
+        {
             break;
         }
         match comment.position {
             CommentPosition::Leading if (span.start..span.end).contains(&comment.attached_to) => {
                 start = index;
             }
-            CommentPosition::Trailing if comment.attached_to < span.start => {
-                previous_token_end = previous_token_end.max(comment.attached_to);
-            }
-            _ => break,
+            CommentPosition::Leading => break,
+            CommentPosition::Trailing => {}
         }
+        gap_start = comment.span.start as usize;
     }
     let leading = &comments[start..inner_start];
     if leading
@@ -319,7 +329,7 @@ fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
     {
         return Cow::Borrowed(&comments[start..end]);
     }
-    // Leave out the trailing comments of the previous token.
+    // Leave out the trailing comments of the previous tokens.
     leading
         .iter()
         .filter(|comment| comment.position == CommentPosition::Leading)
