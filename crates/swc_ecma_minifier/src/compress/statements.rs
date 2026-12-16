@@ -1162,7 +1162,10 @@ fn is_proto_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
     }
 }
 
-/// Whether `expr` reads `name` outside nested functions.
+/// Whether `expr` reads `name` outside nested functions, or can run code
+/// that reads it. A `/*#__PURE__*/` call has no side effects when dropped,
+/// but its callee runs when the value moves, and can read `name` before
+/// the literal is assigned to it.
 fn reads_name(ast: &Ast<'_>, expr: Expr, name: &str) -> bool {
     let mut finder = NameReads {
         ast,
@@ -1187,10 +1190,16 @@ impl<'a> Visit<'a> for NameReads<'a, '_> {
     }
 
     fn enter_node(&mut self, node: NodeKindData) {
-        if let NodeKindData::IdentifierReference(reference) = node
-            && self.ast.get_utf8(reference.name(self.ast)) == self.name
-        {
-            self.found = true;
+        match node {
+            NodeKindData::IdentifierReference(reference)
+                if self.ast.get_utf8(reference.name(self.ast)) == self.name =>
+            {
+                self.found = true;
+            }
+            NodeKindData::CallExpression(_)
+            | NodeKindData::NewExpression(_)
+            | NodeKindData::TaggedTemplateExpression(_) => self.found = true,
+            _ => {}
         }
     }
 
