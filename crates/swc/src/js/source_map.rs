@@ -53,12 +53,19 @@ fn compose(map: &SourceMap, input: &str) -> sourcemap::Result<(SourceMap, Vec<Op
     let mut mappings = MappingsEncoder::default();
     for segment in Segments::new(&map.mappings) {
         let Some(original) = segment.original else {
+            mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
         let Some(token) = input.lookup_token(original.line, original.column) else {
             continue;
         };
-        if token.get_dst_line() != original.line || !token.has_source() {
+        if token.get_dst_line() != original.line {
+            continue;
+        }
+        // A segment without a source marks generated code without an original
+        // position, so it must also end the previous mapping in the output.
+        if !token.has_source() {
+            mappings.push_unmapped(segment.line, segment.column);
             continue;
         }
         let input_source = token.get_src_id();
@@ -211,13 +218,17 @@ impl Iterator for Segments<'_> {
     }
 }
 
+/// Source, original line, original column, and name of a mapped segment.
+type MappedSegment = (u32, u32, u32, Option<u32>);
+
 /// Encoder of `mappings` from segments in generated order.
 #[derive(Default)]
 struct MappingsEncoder {
     mappings: String,
     line: u32,
-    /// Original position and name of the previous segment on `line`.
-    previous: Option<(u32, u32, u32, Option<u32>)>,
+    /// Previous segment on `line`: `None` before the first one, `Some(None)` for
+    /// an unmapped segment, and the original position and name otherwise.
+    previous: Option<Option<MappedSegment>>,
     column: u32,
     source: u32,
     original_line: u32,
@@ -235,22 +246,10 @@ impl MappingsEncoder {
         original_column: u32,
         name: Option<u32>,
     ) {
-        if line != self.line {
-            for _ in self.line..line {
-                self.mappings.push(';');
-            }
-            self.line = line;
-            self.previous = None;
-            self.column = 0;
+        // Skip the segment when the previous segment already maps this position.
+        if !self.start_segment(line, Some((source, original_line, original_column, name))) {
+            return;
         }
-        let current = (source, original_line, original_column, name);
-        match self.previous.replace(current) {
-            // The previous segment already maps this position.
-            Some(previous) if previous == current => return,
-            Some(_) => self.mappings.push(','),
-            None => {}
-        }
-
         self.push_delta(column, self.column);
         self.push_delta(source, self.source);
         self.push_delta(original_line, self.original_line);
@@ -263,6 +262,48 @@ impl MappingsEncoder {
             self.push_delta(name, self.name);
             self.name = name;
         }
+    }
+
+    /// Push a segment without an original position, which ends the previous
+    /// mapping.
+    fn push_unmapped(&mut self, line: u32, column: u32) {
+        // Skip the segment at the line start or after another unmapped segment,
+        // where nothing is mapped.
+        if !self.start_segment(line, None) {
+            return;
+        }
+        self.push_delta(column, self.column);
+        self.column = column;
+    }
+
+    /// Record `current` as the previous segment on `line`, and write the
+    /// separator before it. Return whether to write the segment.
+    fn start_segment(&mut self, line: u32, current: Option<MappedSegment>) -> bool {
+        let previous = if line == self.line {
+            self.previous
+        } else {
+            None
+        };
+        let write = match previous {
+            Some(previous) => previous != current,
+            None => current.is_some(),
+        };
+        if !write {
+            return false;
+        }
+        if line == self.line {
+            if previous.is_some() {
+                self.mappings.push(',');
+            }
+        } else {
+            for _ in self.line..line {
+                self.mappings.push(';');
+            }
+            self.line = line;
+            self.column = 0;
+        }
+        self.previous = Some(current);
+        true
     }
 
     fn push_delta(&mut self, value: u32, previous: u32) {
@@ -290,8 +331,8 @@ impl MappingsEncoder {
 mod tests {
     use super::*;
     use crate::js::{
-        JsMinifyApiOptions, JsTransformApiOptions, minifier::minify_js,
-        transformer::transform_js_v1,
+        JsMinifyApiOptions, JsTransformApiOptions, generator::JsGeneratorConfig,
+        minifier::minify_js, transformer::transform_js_v1,
     };
 
     const SOURCE: &str = "export const answer: number = 42";
@@ -309,6 +350,10 @@ mod tests {
         let options = JsMinifyApiOptions {
             source_map: Some(true),
             input_source_map: Some(input_source_map.into()),
+            generator: Some(JsGeneratorConfig {
+                minify: Some(true),
+                ..JsGeneratorConfig::default()
+            }),
             ..JsMinifyApiOptions::default()
         };
         minify_js(source, options)
@@ -323,15 +368,17 @@ mod tests {
         transform_js_v1(source, options)
     }
 
-    /// Return the original line and column of the first `needle` in the
-    /// single-line output code.
-    fn original_position(output: &JsOutput, needle: &str) -> (u32, u32) {
-        let column = output.code.find(needle).unwrap() as u32;
+    /// Return the original line and column of the first `needle` in the ASCII
+    /// output code, or `None` when it has no original position.
+    fn original_position(output: &JsOutput, needle: &str) -> Option<(u32, u32)> {
+        let offset = output.code.find(needle).unwrap();
+        let line = output.code[..offset].matches('\n').count() as u32;
+        let column = (offset - output.code[..offset].rfind('\n').map_or(0, |i| i + 1)) as u32;
         let json = output.map.as_ref().unwrap().to_json_string(None);
         let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
-        let token = map.lookup_token(0, column).unwrap();
-        assert_eq!(token.get_dst(), (0, column));
-        token.get_src()
+        let token = map.lookup_token(line, column).unwrap();
+        assert_eq!(token.get_dst(), (line, column));
+        token.has_source().then(|| token.get_src())
     }
 
     fn assert_original(output: &JsOutput) {
@@ -339,7 +386,7 @@ mod tests {
         assert!(output.diagnostics.is_empty());
         assert_eq!(map.sources, ["a.ts"]);
         assert_eq!(output.sources_content, Some(vec![Some(SOURCE.into())]));
-        assert_eq!(original_position(output, "42"), (0, 30));
+        assert_eq!(original_position(output, "42"), Some((0, 30)));
     }
 
     #[test]
@@ -355,6 +402,13 @@ mod tests {
             r#"{{"version":3,"sections":[{{"offset":{{"line":0,"column":0}},"map":{input_map}}}]}}"#
         );
         assert_original(&minify(&compiled.code, &index_map));
+
+        // `helper();` has no original position in the input map.
+        let unmapped = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA,M,SACA"}"#;
+        let output = minify("foo();helper();bar();", unmapped);
+        assert_eq!(original_position(&output, "foo"), Some((0, 0)));
+        assert_eq!(original_position(&output, "helper"), None);
+        assert_eq!(original_position(&output, "bar"), Some((1, 0)));
 
         let invalid = minify(&compiled.code, "{");
         assert_eq!(invalid.diagnostics.len(), 1);
