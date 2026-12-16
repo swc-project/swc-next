@@ -5,3 +5,4 @@ function d(x) { if (x) { for (;;) h(); return 1; } return 2; }
 function e(x) { if (x === 1) { let y = g(); for (;;) h(y); return y; } return 2; }
 function f(x) { if (x === 1) { for (;;) h(); return 1; } if (x === 2) return 2; return 3; }
 function m(x) { if (x === 0) return 2; if (x === 1) { for (;;) h(); return 1; } return 2; }
+function n(x, y) { if (!x) { if (y) return; throw 1; } return h(); }
