@@ -1476,9 +1476,9 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 /// in `JSON.stringify(a, [...(c ? ["b"] : [])])`. The second argument of `f` holds the
 /// reads of such constants that lead to the name, outermost first, as the
 /// reads of `keys` and `base` for `"b"` in `const base = ["b"]` and
-/// `const keys = [...base]`. An empty array is given itself, so the reads
-/// that lead to it are seen too, as for `const keys = []` that
-/// `keys.push("b")` fills.
+/// `const keys = [...base]`. Such a read is given itself first, so it is
+/// seen even when its array holds no name that `f` is given, as for
+/// `const keys = [...load()]` that `keys.push("b")` fills.
 fn for_each_name(
     ast: &Ast<'_>,
     argument: Expr,
@@ -1498,9 +1498,6 @@ fn for_each_name(
     ) {
         match ast.expr_data(argument) {
             ExprData::ArrayExpression(array) => {
-                if array.elements(ast).is_empty() {
-                    f(argument, reads);
-                }
                 for id in array.elements(ast).iter() {
                     let Some(element) = ast.get_node_in_sub_range(id) else {
                         continue;
@@ -1550,6 +1547,7 @@ fn for_each_name(
                 Some(&array) if !arrays.contains(&array) => {
                     arrays.push(array);
                     reads.push(reference.node_id());
+                    f(argument, reads);
                     visit(ast, array, constants, arrays, reads, f);
                     reads.pop();
                     arrays.pop();
