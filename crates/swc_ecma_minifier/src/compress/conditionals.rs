@@ -1705,7 +1705,9 @@ fn is_empty_data(ast: &Ast<'_>, data: NodeKindData) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{minify_no_mangle, minify_stable, minify_with_compress, no_mangle};
+    use super::super::tests::{
+        minify_no_mangle, minify_stable, minify_with_comments, minify_with_compress, no_mangle,
+    };
     use crate::CompressOptions;
 
     #[test]
@@ -1804,6 +1806,10 @@ mod tests {
 
         let output = minify_no_mangle("function f(a,b){function g(){h(1)}if(a)g();else if(b)g()}");
         assert_eq!(output, "function f(a,b){function g(){h(1)}a?g():b&&g()}");
+
+        let output =
+            minify_with_comments("function f(b){void(skip?/*#__PURE__*/load():b?load():0)}");
+        assert_eq!(output, "function f(o){skip||o&&load()}");
     }
 
     #[test]

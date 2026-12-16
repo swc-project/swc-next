@@ -21,7 +21,7 @@ use swc_next_ecma_ast::{
     Visit, VisitWith,
 };
 
-use super::{booleans::RemovedReads, value::skip_parentheses};
+use super::{annotations::pure_annotation, booleans::RemovedReads, value::skip_parentheses};
 use crate::node_flags::NodeFlags;
 
 /// Maximum AST nodes compared in one equivalence check so comparisons stay O(1).
@@ -119,11 +119,13 @@ pub(super) fn expr_eq_budget(ast: &Ast<'_>, left: Expr, right: Expr, budget: &mu
         }
         (ExprData::CallExpression(a), ExprData::CallExpression(b)) => {
             a.optional(ast) == b.optional(ast)
+                && same_purity(ast, left, right)
                 && expr_eq_budget(ast, a.callee(ast), b.callee(ast), budget)
                 && arguments_eq(ast, a.arguments(ast), b.arguments(ast), budget)
         }
         (ExprData::NewExpression(a), ExprData::NewExpression(b)) => {
-            expr_eq_budget(ast, a.callee(ast), b.callee(ast), budget)
+            same_purity(ast, left, right)
+                && expr_eq_budget(ast, a.callee(ast), b.callee(ast), budget)
                 && arguments_eq(ast, a.arguments(ast), b.arguments(ast), budget)
         }
         (ExprData::AssignmentExpression(a), ExprData::AssignmentExpression(b)) => {
@@ -199,6 +201,14 @@ pub(super) fn expr_eq_budget(ast: &Ast<'_>, left: Expr, right: Expr, budget: &mu
         }
         _ => false,
     }
+}
+
+/// Whether both calls or both `new` expressions have a `/* #__PURE__ */`
+/// annotation, or neither has one. One copy can replace the other only then:
+/// an unused annotated call can be dropped.
+fn same_purity(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
+    pure_annotation(ast, ast.span(left.node_id()))
+        == pure_annotation(ast, ast.span(right.node_id()))
 }
 
 fn stmt_eq_budget(ast: &Ast<'_>, left: Stmt, right: Stmt, budget: &mut u32) -> bool {
