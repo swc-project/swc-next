@@ -15,12 +15,12 @@ The minifier shortens expressions and removes unused local variables. It also ma
 
 The output uses the default options.
 
-```js title="Input"
+```js filename="input.js"
 function choose(value) {
   return value ? [true] : { flag: false };
 }
 ```
 
-```js title="Output"
+```js filename="output.js"
 function choose(e){return e?[!0]:{flag:!1}}
 ```

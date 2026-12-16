@@ -79,7 +79,7 @@ Boolean options default to `true` unless noted.
 | `ifReturn` | `boolean` | Shorten conditional returns and remove redundant trailing returns. |
 | `iifeParams` | `boolean` | Remove trailing parameters of immediately called function expressions that are unused or receive no argument. |
 | `inline` | `boolean` | Replace calls of functions that only return a value with the value. |
-| `joinVars` | `boolean` | Join adjacent declarations of the same kind. |
+| `joinVars` | `boolean` | Join adjacent declarations of the same kind. With `sequences` and `pristineGlobals`, also move the property assignments that follow a declaration into its object literal initializer. |
 | `keepClassNames` | `boolean` | Keep the unused names of class expressions. Defaults to `false`. |
 | `keepFargs` | `boolean` | Keep unused trailing parameters of functions that are not called immediately. |
 | `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
@@ -89,7 +89,7 @@ Boolean options default to `true` unless noted.
 | `properties` | `boolean` | Shorten property names, such as `a["b"]` to `a.b`. |
 | `pureFuncs` | `string[]` | Functions, such as `Math.floor`, whose calls have no side effects when their values are unused. Defaults to none. |
 | `reduceFuncs` | `boolean` | Move single-use local functions to their only reference. |
-| `reduceVars` | `boolean` | Inline safe local constants when the replacement is shorter. Reads of top-level and exported `const` bindings also take their values, and those declarations stay. |
+| `reduceVars` | `boolean` | Inline safe local constants and `this` aliases (`var self = this`) when the replacement is shorter. Reads of top-level and exported `const` bindings also take their values, and those declarations stay. |
 | `sequences` | `boolean` | Join expression statements with comma operators. |
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |

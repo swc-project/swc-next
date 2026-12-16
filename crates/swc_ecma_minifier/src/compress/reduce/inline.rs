@@ -41,8 +41,11 @@ use crate::{
 #[derive(Clone, Copy)]
 pub(super) struct InlineCandidate {
     /// The `var` declaration that holds the declarator, which must be in
-    /// `Declarations::top_level`.
+    /// `Declarations::top_level` unless `within` is set.
     holder: Option<NodeId>,
+    /// The block that holds a `var` declaration outside
+    /// `Declarations::top_level`, whose reads must all be in the block.
+    within: Option<NodeId>,
     declarator: VariableDeclarator,
     extent: Extent,
     pub(super) symbol: SymbolId,
@@ -136,6 +139,7 @@ impl Reduction {
             self.inline_candidate_symbols.insert(symbol);
             self.inline_candidates.push(InlineCandidate {
                 holder: None,
+                within: None,
                 declarator: declarator.node,
                 extent: declarator.extent,
                 symbol,
@@ -171,6 +175,7 @@ impl Reduction {
         // A `var` declaration can join the top level when a branch is
         // decided.
         let holder = declarator.holder.node_id();
+        let within = var_block(declarations, declarator);
         let (dominates, var_holder) = match declarator.kind {
             VariableKind::Var => (declarations.joinable(holder), Some(holder)),
             // A `case` can jump past the declaration.
@@ -184,40 +189,43 @@ impl Reduction {
             }
             _ => (false, None),
         };
-        if dominates {
-            if self.may_become_constant_init(ast, context, declarations, init) {
-                let candidate = InlineCandidate {
-                    holder: var_holder,
-                    declarator: declarator.node,
-                    extent: declarator.extent,
-                    symbol,
-                    binding: declaration.node,
-                    scope: declaration.scope,
-                    init,
-                    keep: false,
-                };
-                if context.not_read_only.contains(symbol) {
-                    let dormant = self.dormant_written.get_or_insert_default();
-                    dormant.symbols.insert(symbol);
-                    dormant.candidates.push(candidate);
-                } else {
-                    self.inline_candidate_symbols.insert(symbol);
-                    self.inline_candidates.push(candidate);
-                }
-            } else if let ExprData::ObjectExpression(object) =
-                ast.expr_data(skip_parentheses(ast, init))
-            {
-                self.try_push_record_candidate(
-                    ast,
-                    context,
-                    declarations,
-                    var_holder,
-                    symbol,
-                    declaration,
-                    declarator,
-                    object,
-                );
+        // A scalar can also be inlined from a `var` in a block, when its
+        // reads are in the block; see `inline_scalars`.
+        if (dominates || within.is_some())
+            && self.may_become_constant_init(ast, context, declarations, init)
+        {
+            let candidate = InlineCandidate {
+                holder: var_holder,
+                within,
+                declarator: declarator.node,
+                extent: declarator.extent,
+                symbol,
+                binding: declaration.node,
+                scope: declaration.scope,
+                init,
+                keep: false,
+            };
+            if context.not_read_only.contains(symbol) {
+                let dormant = self.dormant_written.get_or_insert_default();
+                dormant.symbols.insert(symbol);
+                dormant.candidates.push(candidate);
+            } else {
+                self.inline_candidate_symbols.insert(symbol);
+                self.inline_candidates.push(candidate);
             }
+        } else if dominates
+            && let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init))
+        {
+            self.try_push_record_candidate(
+                ast,
+                context,
+                declarations,
+                var_holder,
+                symbol,
+                declaration,
+                declarator,
+                object,
+            );
         }
     }
 
@@ -415,6 +423,7 @@ impl Reduction {
                 continue;
             }
             let holder = declarator.holder.node_id();
+            let within = var_block(declarations, declarator);
             let (dominates, var_holder) = match declarator.kind {
                 VariableKind::Var => (declarations.joinable(holder), Some(holder)),
                 VariableKind::Let | VariableKind::Const => {
@@ -427,12 +436,15 @@ impl Reduction {
                 }
                 _ => (false, None),
             };
-            if !dominates || !self.may_become_constant_init(ast, context, declarations, init) {
+            if !(dominates || within.is_some())
+                || !self.may_become_constant_init(ast, context, declarations, init)
+            {
                 continue;
             }
             self.inline_candidate_symbols.insert(symbol);
             self.inline_candidates.push(InlineCandidate {
                 holder: var_holder,
+                within,
                 declarator: declarator.node,
                 extent: declarator.extent,
                 symbol,
@@ -577,6 +589,7 @@ impl Reduction {
             let candidate = candidates[read];
             let InlineCandidate {
                 holder,
+                within,
                 declarator,
                 extent,
                 symbol,
@@ -588,10 +601,26 @@ impl Reduction {
             if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
                 continue;
             }
-            if holder.is_some_and(|holder| !declarations.top_level.contains(holder)) {
+            // A `var` in a block outside the top level is read only in the
+            // block; see `var_block`.
+            let outside = holder.is_some_and(|holder| !declarations.top_level.contains(holder));
+            let within = within.filter(|_| outside);
+            if outside && within.is_none() {
                 candidates[write] = candidate;
                 write += 1;
                 continue;
+            }
+            // A read outside the block keeps the candidate pending, without
+            // evaluating its initializer; see `var_block`.
+            if let Some(block) = within {
+                let block = context.order.extent(block);
+                if !self.live_uses(semantic, symbol).all(|id| {
+                    block.contains_start(context.order.start(semantic.reference(id).node))
+                }) {
+                    candidates[write] = candidate;
+                    write += 1;
+                    continue;
+                }
             }
             // Cheap checks first: most initializers are not constant.
             // When `dead_code` is enabled, `inline_candidate_reads` avoids
@@ -745,6 +774,24 @@ impl Reduction {
         self.inline_candidates = candidates;
         changed
     }
+}
+
+/// The block that directly holds the `var` declaration of `declarator`
+/// outside `Declarations::top_level`.
+///
+/// The statements of a block run in order, and a jump only leaves the block
+/// or goes back to its start, so a read in the block that follows the
+/// declarator runs after it, also in a loop. A read elsewhere can run when
+/// the block does not, and sees `undefined`.
+fn var_block(declarations: &Declarations, declarator: Declarator) -> Option<NodeId> {
+    if declarator.kind != VariableKind::Var {
+        return None;
+    }
+    let holder = declarator.holder.node_id();
+    if declarations.top_level.contains(holder) {
+        return None;
+    }
+    declarations.var_blocks.get(&holder).copied()
 }
 
 const MAX_VISITED_FUNCTIONS: usize = 16;

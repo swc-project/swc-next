@@ -16,7 +16,6 @@
 use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
-use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
     AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, DeclData, Expr,
@@ -60,6 +59,10 @@ pub(super) struct Collapse {
     /// The two reads of each binding whose initializer can move into the
     /// first read once the traversal removed the second, by binding.
     pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// The reads of each binding initialized with an object literal whose
+    /// initializer can move into the last remaining read once the traversal
+    /// removed the others, by binding.
+    groups: FxHashMap<NodeId, Box<[NodeId]>>,
     /// Reads duplicated by a rewrite, whose single- or two-read collapse plans
     /// are no longer valid.
     invalidated_reads: IdSet<NodeId>,
@@ -232,17 +235,19 @@ impl Collapse {
         &mut self,
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+        groups: FxHashMap<NodeId, Box<[NodeId]>>,
         single_writes: SingleWrites,
         flags: &mut NodeFlags,
     ) {
         for &binding in reads.keys() {
             flags.set_collapse_binding(binding);
         }
-        for &binding in pairs.keys() {
+        for &binding in pairs.keys().chain(groups.keys()) {
             flags.set_collapse_pair_binding(binding);
         }
         self.reads = reads;
         self.pairs = pairs;
+        self.groups = groups;
         self.invalidated_reads = IdSet::default();
         self.single_writes = RefCell::new(single_writes);
     }
@@ -250,7 +255,7 @@ impl Collapse {
     /// Invalidates any single- or two-read collapse plan targeting `read` when
     /// a rewrite duplicates `read`.
     pub(super) fn invalidate_read(&mut self, read: NodeId) {
-        if !self.reads.is_empty() || !self.pairs.is_empty() {
+        if !self.reads.is_empty() || !self.pairs.is_empty() || !self.groups.is_empty() {
             self.invalidated_reads.insert(read);
         }
         self.single_writes.get_mut().invalidate_read(read);
@@ -909,7 +914,9 @@ impl Compressor {
     #[inline]
     fn active_pair_read(&self, binding: NodeId) -> Option<NodeId> {
         let collapse = &self.candidates.collapse;
-        let &(first, second) = collapse.pairs.get(&binding)?;
+        let Some(&(first, second)) = collapse.pairs.get(&binding) else {
+            return self.active_group_read(binding);
+        };
         if !collapse.invalidated_reads.is_known_empty()
             && (collapse.invalidated_reads.contains(first)
                 || collapse.invalidated_reads.contains(second))
@@ -923,6 +930,29 @@ impl Compressor {
             Some(second)
         } else {
             None
+        }
+    }
+
+    /// Returns the remaining live read of a binding in `Collapse::groups` if
+    /// the traversal has removed all its other reads and none of its reads
+    /// has been invalidated.
+    #[cold]
+    #[inline(never)]
+    fn active_group_read(&self, binding: NodeId) -> Option<NodeId> {
+        let collapse = &self.candidates.collapse;
+        let reads = collapse.groups.get(&binding)?;
+        if !collapse.invalidated_reads.is_known_empty()
+            && reads
+                .iter()
+                .any(|&read| collapse.invalidated_reads.contains(read))
+        {
+            return None;
+        }
+        let removed = self.removed_reads.borrow();
+        let mut live = reads.iter().filter(|&&read| !removed.contains(read));
+        match (live.next(), live.next()) {
+            (Some(&read), None) => Some(read),
+            _ => None,
         }
     }
 
@@ -1701,16 +1731,22 @@ impl Compressor {
     }
 
     /// Returns the assigned local identifier reference if `item` is an
-    /// assignment to an assignable local variable without blocking comments.
+    /// assignment or update of an assignable local variable without blocking
+    /// comments.
     fn assignable_reference(&self, ast: &Ast<'_>, item: Expr) -> Option<IdentifierReference> {
-        let ExprData::AssignmentExpression(assignment) = ast.expr_data(skip_parentheses(ast, item))
-        else {
-            return None;
-        };
-        let AssignmentTargetData::SimpleAssignmentTarget(target) =
-            ast.assignment_target_data(assignment.left(ast))
-        else {
-            return None;
+        let target = match ast.expr_data(skip_parentheses(ast, item)) {
+            ExprData::AssignmentExpression(assignment) => {
+                let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                else {
+                    return None;
+                };
+                target
+            }
+            // The value of an item that is not the last one is unused, so
+            // `a++` moves as `++a`, whose value is what a later read sees.
+            ExprData::UpdateExpression(update) => update.argument(ast),
+            _ => return None,
         };
         let SimpleAssignmentTargetData::IdentifierReference(reference) =
             ast.simple_assignment_target_data(target)
@@ -1875,6 +1911,7 @@ impl Compressor {
         found: &mut bool,
     ) -> Walk {
         if let Some(value) = self.found(ast, search, expr) {
+            prefix_update(ast, search, value);
             let value = self.move_unnamed(ast, value, flags);
             return Walk::Found(Some(self.compress_moved(ast, value, flags)));
         }
@@ -2411,6 +2448,7 @@ impl Compressor {
         });
         self.collapse_depth -= 1;
         if let Some((value, detach)) = matched {
+            prefix_update(ast, search, value);
             let value = self.move_unnamed(ast, value, flags);
             let value = self.compress_moved(ast, value, flags);
             let replacement = if detach {
@@ -2498,6 +2536,18 @@ impl Compressor {
         };
         let replacement = self.compress_expr(ast, expr, context, flags)?;
         Some(self.keep_unnamed(ast, data, replacement, flags))
+    }
+}
+
+/// Turns a moved pending `a++` into `++a`: the read it replaces sees the
+/// updated value. Only a pending assignment (`Target::Name`) is an item whose
+/// own value is unused; a moved initializer or assigned value keeps its
+/// update as written, because its value is what the read sees.
+fn prefix_update(ast: &mut Ast<'_>, search: &Search, value: Expr) {
+    if matches!(search.target, Some(Target::Name(_)))
+        && let ExprData::UpdateExpression(update) = ast.expr_data(skip_parentheses(ast, value))
+    {
+        update.set_prefix(ast, true);
     }
 }
 
@@ -2792,6 +2842,35 @@ mod tests {
             &no_mangle,
         );
         assert_eq!(output, "function f(x){let a=x.execute;return g(),a()}");
+    }
+
+    #[test]
+    fn collapse_updates() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+
+        let output = minify_stable("function f(a){var c=a.x;c++;return c>5}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return++c>5}");
+
+        let output = minify_stable("function f(a){var c=a.x;c--;return[c,c]}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return[--c,c]}");
+
+        let output = minify_stable("function f(a){var c=a.x;c++;c++;return c}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return c++,++c}");
+
+        let output = minify_stable(
+            "function f(s){for(var n=0;;){n++;if(n===s.t)break;g()}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(s){for(var n=0;++n!==s.t;)g()}");
+
+        let output = minify_stable("function f(a){var b=a++;return[b,a]}", &no_mangle);
+        assert_eq!(output, "function f(a){return[a++,a]}");
+
+        let output = minify_stable("function f(s,x){var i=s.n++;s[i]=x}", &no_mangle);
+        assert_eq!(output, "function f(s,x){s[s.n++]=x}");
     }
 
     #[test]

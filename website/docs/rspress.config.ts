@@ -57,6 +57,6 @@ export default defineConfig({
       docRepoBaseUrl: "https://github.com/swc-project/swc-next/tree/main/website/docs/docs",
     },
     lastUpdated: false,
-    llmsUI: { placement: "outline", viewOptions: ["markdownLink"], injectLlmsHint: false },
+    llmsUI: { placement: "outline", viewOptions: ["markdownLink", "viewMarkdown"], injectLlmsHint: false },
   },
 });

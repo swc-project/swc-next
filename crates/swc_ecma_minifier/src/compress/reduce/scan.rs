@@ -63,6 +63,7 @@ const SCAN_CALLEES: u32 = 1 << 14;
 const SCAN_EQ_BINARIES: u32 = 1 << 15;
 const SCAN_DIRECTIVES: u32 = 1 << 16;
 const SCAN_GENERATORS: u32 = 1 << 17;
+const SCAN_VAR_BLOCKS: u32 = 1 << 18;
 
 /// Whether a statement can cause `always_jumps` to return `true`.
 const JUMP_NONE: u8 = 0;
@@ -1205,6 +1206,18 @@ impl Scan<'_, '_> {
                 function_body: false,
                 async_generator: self.async_generator,
             });
+        }
+        if self.flag(SCAN_VAR_BLOCKS) && self.top_level_state != TopLevelState::TopLevel {
+            for id in body.iter() {
+                if let NodeKindData::VariableDeclaration(declaration) =
+                    ast.kind_data(ast.get_node_in_sub_range(id).node_id())
+                    && declaration.kind(ast) == VariableKind::Var
+                {
+                    self.declarations
+                        .var_blocks
+                        .insert(declaration.node_id(), block.node_id());
+                }
+            }
         }
         let (non_final_jump, any_jump) = self.walk_stmt_list::<true>(body);
         let extent = self.order.finish(block.node_id(), start);
@@ -2602,6 +2615,10 @@ impl Declarations {
         }
         if options.reduce_vars && options.evaluate {
             flags |= SCAN_EQ_BINARIES;
+        }
+        // Constant `var` bindings in blocks are inlined with `reduce_vars`.
+        if options.reduce_vars {
+            flags |= SCAN_VAR_BLOCKS;
         }
         let mut scan = Scan {
             ast,

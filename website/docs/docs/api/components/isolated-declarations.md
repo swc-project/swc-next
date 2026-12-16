@@ -9,12 +9,12 @@ Isolated declaration generation produces `.d.ts` output describing a module's pu
 
 ## Example
 
-```ts title="Input"
+```ts filename="input.ts"
 export function greet(name: string): string {
   return "Hello, " + name;
 }
 ```
 
-```ts title="Output (.d.ts)"
+```ts filename="output.d.ts"
 export declare function greet(name: string): string;
 ```

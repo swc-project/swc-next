@@ -711,17 +711,31 @@ unsafe fn write_utf8_spans(
     source: &str,
     source_utf16_limit: u32,
 ) {
+    let chunks = span_bytes.as_chunks::<SPAN_SIZE>().0;
+    // Fast path for pure-ASCII sources: UTF-16 code-unit offsets equal UTF-8 byte offsets.
+    if source.len() == source_utf16_limit as usize {
+        for (index, chunk) in chunks.iter().enumerate() {
+            let start = read_u32(chunk, 0);
+            let end = read_u32(chunk, size_of::<u32>());
+            let span = if start <= end && end <= source_utf16_limit {
+                Span::new(start, end)
+            } else {
+                Span::new(0, 0)
+            };
+            // SAFETY: Caller reserved at least `span_bytes.len() / SPAN_SIZE` slots.
+            unsafe { tree.nodes.span.as_ptr().add(index).write(span) };
+        }
+        return;
+    }
+
     let utf16_map = build_utf16_to_utf8_map(source, source_utf16_limit as usize);
     let mut cache = Utf16ToUtf8Cache::new(&utf16_map, source_utf16_limit);
-    let ascii_only = utf16_map.is_empty();
 
-    for (index, chunk) in span_bytes.as_chunks::<SPAN_SIZE>().0.iter().enumerate() {
+    for (index, chunk) in chunks.iter().enumerate() {
         let start = read_u32(chunk, 0);
         let end = read_u32(chunk, size_of::<u32>());
         let span = if (start == 0 && end == 0) || start > end || end > source_utf16_limit {
             Span::new(0, 0)
-        } else if ascii_only {
-            Span::new(start, end)
         } else {
             Span::new(cache.convert(start), cache.convert(end))
         };

@@ -183,8 +183,11 @@ pub struct CompressOptions {
     /// Respects `/* #__NOINLINE__ */`. Enabled by default.
     pub inline: bool,
     /// Join adjacent `var`/`let`/`const` declarations of the same kind, move
-    /// `var` into a following `for` init, and hoist uninitialized `var` names
-    /// to the first `var` in a function. Enabled by default.
+    /// `var` into a following `for` init, hoist uninitialized `var` names to
+    /// the first `var` in a function, and, with `sequences` and
+    /// `pristine_globals`, move following property assignments into an object
+    /// literal initializer (`var o = {}; o.a = 1` -> `var o = { a: 1 }`).
+    /// Enabled by default.
     pub join_vars: bool,
     /// Preserve class names during compression (disables removing unused class
     /// expression names and moving anonymous classes out of naming bindings).
@@ -221,10 +224,11 @@ pub struct CompressOptions {
     /// (`function f(a){} f(b)` -> `(function(a){})(b)`). Respects
     /// `/* #__NOINLINE__ */`. Enabled by default.
     pub reduce_funcs: bool,
-    /// Inline never-reassigned local constants when shorter and remove their
-    /// declarations. Reads of top-level and exported `const` bindings also
-    /// take their values when no longer than the name, and those declarations
-    /// stay. Enabled by default.
+    /// Inline never-reassigned local constants and `this` aliases
+    /// (`var self = this`) when shorter and remove their declarations. Reads
+    /// of top-level and exported `const` bindings also take their values when
+    /// no longer than the name, and those declarations stay. Enabled by
+    /// default.
     pub reduce_vars: bool,
     /// Join adjacent expression statements with the comma operator and fold
     /// them into leading expressions of following statements. Enabled by

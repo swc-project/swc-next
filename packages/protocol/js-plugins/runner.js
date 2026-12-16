@@ -1,15 +1,12 @@
 // Internal SWC Next transport; these APIs and formats do not follow semver.
-import { createWalker, merge } from "@swc-next/walker";
-import { encode } from "../ast/encode.js";
+import { createWalker } from "@swc-next/walker";
+import { encodeBuffer } from "../ast/encode.js";
 import { decode } from "../ast/decode.js";
 import { createRoundtripMetadata } from "../ast/roundtrip.js";
 import { hasSourceMap } from "../transform.js";
 
 const AFTER_PARSE = 1;
 const BEFORE_CODEGEN = 2;
-const HEADER_FLAGS_OFFSET = 32;
-const HEADER_LANG_SHIFT = 2;
-const HEADER_LANG_MASK = 7 << HEADER_LANG_SHIFT;
 
 /**
  * Validate plugins and compile only stages that have at least one plugin.
@@ -64,16 +61,17 @@ class JsPluginRunner {
         const isBeforeCodegen = stage === BEFORE_CODEGEN;
         const metadata = isBeforeCodegen ? beforeCodegenMetadata : afterParseMetadata;
         const { program } = decode(buffer, source, {
+          transformed: isBeforeCodegen,
           sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
           metadata,
         });
         (stage === AFTER_PARSE ? this.afterParse : this.beforeCodegen).walk(program);
-        const parts = encode(program, {
+        return encodeBuffer(program, {
+          source,
           sourceByteLength: sourceBytes.byteLength,
           metadata,
+          incomingBuffer: buffer,
         });
-        preserveHeaderLang(buffer, parts[0]);
-        return joinAstParts(parts);
       } catch (error) {
         pluginFailure = { error };
         throw error;
@@ -117,70 +115,33 @@ function utf16OffsetToLineColumn(source, offset) {
   return { line, column: limit - lineStart + 1 };
 }
 
-function preserveHeaderLang(incoming, outgoingHeader) {
-  const incomingLang =
-    (new DataView(incoming.buffer, incoming.byteOffset, incoming.byteLength).getUint32(
-      HEADER_FLAGS_OFFSET,
-      true,
-    ) &
-      HEADER_LANG_MASK) >>
-    HEADER_LANG_SHIFT;
-  const outView = new DataView(
-    outgoingHeader.buffer,
-    outgoingHeader.byteOffset,
-    outgoingHeader.byteLength,
-  );
-  const outFlags = outView.getUint32(HEADER_FLAGS_OFFSET, true);
-  const outIsTs = ((outFlags & HEADER_LANG_MASK) >> HEADER_LANG_SHIFT) === 1;
-  let lang = incomingLang;
-  if (outIsTs) {
-    if (lang === 0) lang = 1;
-    else if (lang === 2) lang = 3;
-  }
-  outView.setUint32(
-    HEADER_FLAGS_OFFSET,
-    (outFlags & ~HEADER_LANG_MASK) | (lang << HEADER_LANG_SHIFT),
-    true,
-  );
-}
-
-function joinAstParts([header, spans, kinds, flags, payloads, extra, strings]) {
-  const payloadStart =
-    (header.length + spans.length + kinds.length + flags.length + 7) & ~7;
-  const totalLength = (payloadStart + payloads.length + extra.length + strings.length + 3) & ~3;
-  const bytes = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const part of [header, spans, kinds, flags]) {
-    bytes.set(part, offset);
-    offset += part.length;
-  }
-  offset = payloadStart;
-  for (const part of [payloads, extra, strings]) {
-    bytes.set(part, offset);
-    offset += part.length;
-  }
-  return bytes;
-}
-
 function compileStage(visitors) {
   if (visitors.length === 0) return null;
-  return createWalker(visitors.length === 1 ? visitors[0] : merge(visitors));
+  return createWalker(visitors);
 }
 
 function isPlainObject(value) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  if (value === null || typeof value !== "object") return false;
   const prototype = Object.getPrototypeOf(value);
-  return prototype === null || Object.getPrototypeOf(prototype) === null;
+  return (
+    prototype === Object.prototype ||
+    prototype === null ||
+    (!Array.isArray(value) && Object.getPrototypeOf(prototype) === null)
+  );
 }
 
 function validatePlugin(plugin, path) {
   if (!isPlainObject(plugin)) {
     throw new TypeError(`${path} must be a plain object`);
   }
-  for (const key of Reflect.ownKeys(plugin)) {
+  for (const key in plugin) {
     if (key !== "name" && key !== "stage" && key !== "visitor") {
-      throw new TypeError(`Unsupported option ${path}.${String(key)}`);
+      throw new TypeError(`Unsupported option ${path}.${key}`);
     }
+  }
+  const symbols = Object.getOwnPropertySymbols(plugin);
+  if (symbols.length !== 0) {
+    throw new TypeError(`Unsupported option ${path}.${String(symbols[0])}`);
   }
   if (typeof plugin.name !== "string" || plugin.name.length === 0) {
     throw new TypeError(`${path}.name must be a non-empty string`);

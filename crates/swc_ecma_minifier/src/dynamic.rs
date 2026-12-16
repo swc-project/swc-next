@@ -9,7 +9,6 @@
 //! function g(other) { return other + 1; }
 //! ```
 
-use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     Ast, CallExpression, Expr, ExprData, IdentifierReference, ScopeId, SymbolId, Visit, VisitWith,
 };

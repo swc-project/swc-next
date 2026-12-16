@@ -22,7 +22,6 @@
 use std::cmp::Reverse;
 
 use rustc_hash::FxHashSet;
-use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     AssignmentOperator, Ast, AstNode, AstUtf8, AstWtf8, BindingIdentifier, ClassType, Expr,
     ExprData, FunctionType, IdentifierReference, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
