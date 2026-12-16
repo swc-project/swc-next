@@ -1192,6 +1192,7 @@ fn factor_call(
         || left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
         || annotated_test(ast, span)
+        || !equiv::same_purity(ast, Expr::CallExpression(left), Expr::CallExpression(right))
     {
         return None;
     }
@@ -1318,6 +1319,7 @@ fn factor_new(
     if left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
         || annotated_test(ast, span)
+        || !equiv::same_purity(ast, Expr::NewExpression(left), Expr::NewExpression(right))
     {
         return None;
     }

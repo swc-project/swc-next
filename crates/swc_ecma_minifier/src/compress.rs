@@ -5236,6 +5236,27 @@ mod tests {
         generate(&ast, options).code
     }
 
+    /// Minifies `source` twice on the same AST, first with only mangling, so
+    /// that the second pass sees `/* #__PURE__ */` annotations as node flags.
+    fn minify_after_mangle_with_comments(source: &str) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, script_options(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        let mangle_only = MinifierOptions {
+            compress: None,
+            ..MinifierOptions::default()
+        };
+        Minifier::minify(&mut ast, mangle_only);
+        Minifier::minify(&mut ast, MinifierOptions::default());
+        let options = GeneratorOptions {
+            minify: true,
+            comments: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, options).code
+    }
+
     #[test]
     fn parenthesized_eval() {
         let options = Options {
@@ -5377,6 +5398,20 @@ mod tests {
         let output =
             minify_with_comments("function f(c,g){c ? (a(), g()) : (b(), /*#__PURE__*/g())}");
         assert!(output.contains("(a(),"));
+
+        let output = minify_after_mangle_with_comments(
+            "function f(c,G){c ? /*#__PURE__*/new G(1) : new G(2)}",
+        );
+        assert!(output.contains(":new "));
+
+        let output =
+            minify_after_mangle_with_comments("function f(c,g){c ? /*#__PURE__*/g(1) : g(2)}");
+        assert!(output.contains(":g(2)"));
+
+        let output = minify_after_mangle_with_comments(
+            "function f(c,G){c ? (a(), /*#__PURE__*/new G()) : (b(), new G())}",
+        );
+        assert!(output.contains("(b(),new "));
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/h() ? g(1) : g(2)}");
         assert!(output.contains("return/* #__PURE__ */ h()?"));

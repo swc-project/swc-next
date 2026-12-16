@@ -206,9 +206,20 @@ pub(super) fn expr_eq_budget(ast: &Ast<'_>, left: Expr, right: Expr, budget: &mu
 /// Whether both calls or both `new` expressions have a `/* #__PURE__ */`
 /// annotation, or neither has one. One copy can replace the other only then:
 /// an unused annotated call can be dropped.
-fn same_purity(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
-    pure_annotation(ast, ast.span(left.node_id()))
-        == pure_annotation(ast, ast.span(right.node_id()))
+pub(super) fn same_purity(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
+    is_annotated(ast, left) == is_annotated(ast, right)
+}
+
+/// Whether the call or `new` expression `expr` is marked as pure, by its
+/// node flag, which an earlier pass sets from the annotation, or by a
+/// `/* #__PURE__ */` comment right before it.
+fn is_annotated(ast: &Ast<'_>, expr: Expr) -> bool {
+    let marked = match ast.expr_data(expr) {
+        ExprData::CallExpression(call) => call.pure(ast),
+        ExprData::NewExpression(new) => new.pure(ast),
+        _ => false,
+    };
+    marked || pure_annotation(ast, ast.span(expr.node_id()))
 }
 
 fn stmt_eq_budget(ast: &Ast<'_>, left: Stmt, right: Stmt, budget: &mut u32) -> bool {
