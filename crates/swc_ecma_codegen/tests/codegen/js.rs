@@ -1259,6 +1259,33 @@ fn test_update_expression_parentheses() {
 }
 
 #[test]
+fn test_destructuring_assignment_arguments() {
+    expect_generated_minify("n({a:1},([c]=l));", "n({a:1},([c]=l));");
+
+    expect_generated_minify("n({a:1},({c}=l));", "n({a:1},({c}=l));");
+
+    expect_generated_minify("n({a:1},...([c]=l));", "n({a:1},...([c]=l));");
+
+    expect_generated_minify("new N([1],([c]=l));", "new N([1],([c]=l));");
+
+    expect_generated_minify("import({a:1},([c]=l));", "import({a:1},([c]=l));");
+
+    expect_generated("n({a:1},([c]=l),2);", "n({ a: 1 }, ([c] = l), 2);\n");
+
+    expect_generated_minify("n(f({a:1}),([c]=l));", "n(f({a:1}),([c]=l));");
+
+    expect_generated_minify("n({a:1},x,([c]=l));", "n({a:1},x,([c]=l));");
+
+    expect_generated_minify("n(([c]=l),{a:1});", "n([c]=l,{a:1});");
+
+    expect_generated_minify("n(x,1,\"s\",this,([c]=l));", "n(x,1,\"s\",this,[c]=l);");
+
+    expect_generated_minify("n({a:1},(x=l));", "n({a:1},x=l);");
+
+    expect_generated_minify("n([{a:1},([c]=l)]);", "n([{a:1},[c]=l]);");
+}
+
+#[test]
 #[ignore = "minified BigInt literals do not yet choose the shortest representation"]
 fn test_minify_bigint() {
     expect_generated_minify("0x33333333n;", "858993459n;");
