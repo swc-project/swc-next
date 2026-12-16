@@ -684,9 +684,8 @@ impl Declarations {
         loop {
             match ast.expr_data(skip_parentheses(ast, member.object(ast))) {
                 ExprData::IdentifierReference(object) => {
-                    if matches!(
+                    if crate::compress::collapse::is_global_object_name(
                         ast.get_utf8(object.name(ast)),
-                        "globalThis" | "window" | "self" | "global"
                     ) {
                         self.global_object_writes.push((object.node_id(), member));
                     }

@@ -1045,6 +1045,7 @@ impl Candidates {
                 ast,
                 &semantic,
                 &declarations.global_object_writes,
+                &declarations.safe_global_reads,
             );
             collapse.finish(
                 &semantic,

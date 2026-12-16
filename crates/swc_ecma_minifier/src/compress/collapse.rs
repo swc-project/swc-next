@@ -233,6 +233,11 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
 /// properties are data.
 pub(super) const STABLE_NAMESPACES: usize = 9;
 
+/// Whether `name` names the global object, as in `globalThis.a = b`.
+pub(super) fn is_global_object_name(name: &str) -> bool {
+    matches!(name, "globalThis" | "window" | "self" | "global")
+}
+
 /// Whether `name` is a method of the `console` namespace in the Console
 /// Standard.
 fn is_console_method(name: &str) -> bool {
@@ -341,6 +346,9 @@ pub(super) struct Builder<'a> {
     unresolved_reads: Vec<(NodeId, &'a str)>,
     /// The unresolved names that the program assigns.
     written_names: FxHashSet<&'a str>,
+    /// Reads of the global object names of [`is_global_object_name`] in
+    /// `unresolved_reads`.
+    global_object_reads: Vec<NodeId>,
 }
 
 impl<'a> Builder<'a> {
@@ -479,18 +487,33 @@ impl<'a> Builder<'a> {
             self.written_names.insert(name);
         } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference {
             self.unresolved_reads.push((reference.node, name));
+            if is_global_object_name(name) {
+                self.global_object_reads.push(reference.node);
+            }
         }
     }
 
     /// Records the globals that writes through a global object assign, such
-    /// as `a` in `globalThis.a = b`. A write with a computed key can assign
-    /// any global.
+    /// as `a` in `globalThis.a = b`. A write with a computed key, or a global
+    /// object used as a value, as in `Object.assign(globalThis, a)`, can
+    /// assign any global.
+    ///
+    /// `safe_global_reads` holds the reads that are not used as values; it is
+    /// empty without `pristine_globals`.
     pub(super) fn record_global_object_writes(
         &mut self,
         ast: &Ast<'a>,
         semantic: &Semantic<'_>,
         writes: &[(NodeId, MemberExpression)],
+        safe_global_reads: &IdSet<NodeId>,
     ) {
+        // The object of a written property is not a safe read either.
+        if self.global_object_reads.iter().any(|&node| {
+            !safe_global_reads.contains(node) && !writes.iter().any(|&(object, _)| object == node)
+        }) {
+            self.unresolved_reads.clear();
+            return;
+        }
         for &(object, member) in writes {
             if semantic
                 .reference_of(object)

@@ -41,3 +41,6 @@ export function accessor(f) {
   const o = f();
   return console._stdout === o;
 }
+export function listen(f) {
+  if (typeof window !== "undefined") window.addEventListener("load", f);
+}
