@@ -74,3 +74,5 @@ const pick = (list) => list.slice();
 export const picked = JSON.stringify({ _pick: 44, _drop: 45 }, pick(pickKeys));
 const filledKeys = ["_blank"];
 export const filled = JSON.stringify({ _full: 46, _blank: 47 }, filledKeys.fill("_full"));
+const refKeys = ["_ref"];
+export const changed = JSON.stringify({ _ref: 48, _alias: 49 }, refKeys.with(0, "_alias"));

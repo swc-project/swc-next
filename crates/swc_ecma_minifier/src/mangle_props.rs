@@ -1989,7 +1989,10 @@ fn for_each_copied_source(
     if copy && method == Some("slice") {
         return;
     }
-    for id in call.arguments(ast).iter() {
+    // The index that `with` is given is not an element, as `0` in
+    // `keys.with(0, "b")`.
+    let index = usize::from(copy && method == Some("with"));
+    for id in call.arguments(ast).iter().skip(index) {
         match ast.argument_data(ast.get_node_in_sub_range(id)) {
             ArgumentData::Expr(value) => {
                 if gives(value) {
@@ -2009,13 +2012,13 @@ fn for_each_copied_source(
 
 /// The receiver of `call` when the call makes a new array of the elements of
 /// its receiver and of its arguments, as `keys.slice(1)`,
-/// `keys.concat(["b"])`, and `Array.of("b")` do.
+/// `keys.concat(["b"])`, `keys.with(0, "b")`, and `Array.of("b")` do.
 fn copied_receiver(ast: &Ast<'_>, call: CallExpression) -> Option<Expr> {
     match ast.expr_data(call.callee(ast)) {
         ExprData::MemberExpression(member)
             if matches!(
                 static_name(ast, member.property(ast)),
-                Some("slice" | "concat" | "of")
+                Some("slice" | "concat" | "with" | "of")
             ) =>
         {
             Some(member.object(ast))
