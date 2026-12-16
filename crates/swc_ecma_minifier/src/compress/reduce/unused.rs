@@ -241,16 +241,17 @@ impl Reduction {
         let semantic = context.semantic;
         while let Some(symbol) = worklist.pop() {
             let container = match self.unused_states[symbol.index()] {
-                UnusedState::None
-                | UnusedState::Lazy { .. }
-                | UnusedState::EffectsPending { .. } => {
+                UnusedState::None | UnusedState::Lazy { .. } => {
                     continue;
                 }
                 UnusedState::EffectsReady(declarator) => {
                     (!self.dead.contains(declarator.node_id()))
                         .then_some(Container::Effects(declarator))
                 }
-                UnusedState::Pending => {
+                // A declarator that waits for its uses in the dropped parts
+                // of its initializer can go away whole after a reduction
+                // removes the side effects of the initializer.
+                UnusedState::Pending | UnusedState::EffectsPending { .. } => {
                     let Some((container, _)) = self
                         .container(ast, context, declarations, symbol)
                         .or_else(|| self.effects_container(ast, context, declarations, symbol))
@@ -268,6 +269,7 @@ impl Reduction {
                             })
                             .count();
                         if live > 0 {
+                            next_pending.push(symbol);
                             self.unused_states[symbol.index()] = UnusedState::EffectsPending {
                                 declarator,
                                 outside: live as u32,

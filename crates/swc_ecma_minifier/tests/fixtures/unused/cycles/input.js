@@ -36,3 +36,4 @@ export function registry(e) { class Job { next() { return new t.Job() } } const 
 export function expression(e) { const Job = class { next() { return new t.Job() } }; const t = { Job, fallback: Job }; return e }
 export function record(e) { const defaults = { priority: 1 }; function retry() { return job.retry() + job.retry() } const job = { retry, fallback: retry, priority: defaults.priority }; return e }
 export function guarded(e) { const DEBUG = false; function retry() { return job.retry() + job.retry() } const job = { retry, fallback: retry, debug: DEBUG && e() }; return e }
+export function pending(e) { const DEBUG = false; const Job = class { static trace = DEBUG && e(); next() { return new Job() } }; class A { a() { return new B(Job) } } class B { b() { return new A() } } return 1 }
