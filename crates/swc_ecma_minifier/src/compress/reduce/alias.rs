@@ -435,6 +435,7 @@ impl Reduction {
         let mut uses: Vec<ReferenceId> = Vec::new();
         let mut aliased: Vec<ReferenceId> = Vec::new();
         let mut inlined_arguments: Option<IdSet<NodeId>> = None;
+        let mut constructors: FxHashMap<NodeId, Option<NodeId>> = FxHashMap::default();
         for &(symbol, binding, declarator) in &declarations.declarator_list {
             let Some(init) = declarator.init else {
                 continue;
@@ -471,7 +472,7 @@ impl Reduction {
             };
             if decl.node != binding
                 || (has_dynamic && context.dynamic.contains(semantic, symbol))
-                || in_derived_constructor(ast, semantic, decl.scope)
+                || in_derived_constructor(ast, semantic, decl.scope, &mut constructors)
             {
                 continue;
             }
@@ -1056,7 +1057,14 @@ fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
 
 /// Whether `scope` is in a derived class constructor, or in an arrow
 /// function nested in one, where reading `this` before `super()` throws.
-fn in_derived_constructor(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: ScopeId) -> bool {
+/// `constructors` caches the constructor function of each derived class, so
+/// that each class body is scanned once.
+fn in_derived_constructor(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    mut scope: ScopeId,
+    constructors: &mut FxHashMap<NodeId, Option<NodeId>>,
+) -> bool {
     loop {
         let info = semantic.scope(scope);
         match info.kind {
@@ -1084,13 +1092,22 @@ fn in_derived_constructor(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: Sco
     let NodeKindData::Class(class) = ast.kind_data(semantic.scope(parent).node) else {
         return false;
     };
-    class.super_class(ast).is_some()
-        && class.body(ast).body(ast).iter().any(|id| {
-            matches!(ast.class_element_data(ast.get_node_in_sub_range(id)),
+    if class.super_class(ast).is_none() {
+        return false;
+    }
+    let constructor = *constructors.entry(class.node_id()).or_insert_with(|| {
+        class.body(ast).body(ast).iter().find_map(|id| {
+            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method)
-                    if method.kind(ast) == MethodDefinitionKind::Constructor
-                        && method.value(ast).node_id() == function)
+                    if method.kind(ast) == MethodDefinitionKind::Constructor =>
+                {
+                    Some(method.value(ast).node_id())
+                }
+                _ => None,
+            }
         })
+    });
+    constructor == Some(function)
 }
 
 /// Whether `scope` reaches `declared` through blocks only, so that `this`
