@@ -5,8 +5,8 @@ JSX and TSX.
 
 The generator prints a whole program or one expression of an AST, with an
 optional source map. It supports readable or compact output, ASCII-only
-escaping, and inline-script escaping. Compact output controls formatting; AST optimizations
-are provided separately by [the minifier](../swc_ecma_minifier).
+escaping, and inline-script escaping. Compact output controls formatting; AST
+optimizations are provided separately by [the minifier](../swc_ecma_minifier).
 
 See the [generator API and options](src/printer.rs).
 

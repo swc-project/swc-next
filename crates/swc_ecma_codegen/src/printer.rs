@@ -211,9 +211,11 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 
 /// Prints one expression of an AST.
 ///
-/// The code contains only `expr`, printed at the lowest precedence, so it has
-/// no outer parentheses. The source map contains only the mappings of `expr`,
-/// and its generated positions start at the start of the code.
+/// The code contains only `expr`, printed at the lowest precedence, so the
+/// printer adds no outer parentheses. A parenthesized expression node keeps its
+/// parentheses; parse with `preserve_parens: false` to remove them. The source
+/// map contains only the mappings of `expr`, and its generated positions start
+/// at the start of the code.
 ///
 /// Only the comments inside `expr` and the leading comments attached to it are
 /// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
