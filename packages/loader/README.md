@@ -34,7 +34,7 @@ When omitted:
 
 - `filename` defaults to the loader's `resourcePath`, which `@swc-next/core` uses to infer language and source type.
 - `sourceMap` defaults to the bundler's `this.sourceMap` flag. Generated source maps are passed to the bundler callback as Source Map v3 objects.
-- `inputSourceMap` defaults to the source map from the previous loader when source maps are enabled, so that the generated source map points to the original sources.
+- `inputSourceMap` defaults to the source map from the previous loader. When source maps are enabled, the generated source map is composed with it and points to the original sources.
 
 ## Customization
 

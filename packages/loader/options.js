@@ -1,4 +1,4 @@
-export function resolveTransformOptions(context) {
+export function resolveTransformOptions(context, inputSourceMap) {
   const rawOptions =
     typeof context.getOptions === "function" ? context.getOptions() : undefined;
   const options =
@@ -10,22 +10,15 @@ export function resolveTransformOptions(context) {
   if (options.sourceMap === undefined) {
     options.sourceMap = Boolean(context.sourceMap);
   }
+  // Set the previous loader's map before the `options` hook runs, so that
+  // the hook result is used as it is. The map is composed only when the final
+  // options enable source maps.
+  if (options.inputSourceMap === undefined && inputSourceMap) {
+    options.inputSourceMap =
+      typeof inputSourceMap === "string" ? inputSourceMap : JSON.stringify(inputSourceMap);
+  }
 
   return options;
-}
-
-/** Use the previous loader's source map as `inputSourceMap` when the final options enable source maps. */
-export function withInputSourceMap(options, inputSourceMap) {
-  if (options.inputSourceMap !== undefined || !options.sourceMap || !inputSourceMap) {
-    return options;
-  }
-  // Keep the prototype, so that options inherited from it still apply.
-  return {
-    __proto__: Object.getPrototypeOf(options),
-    ...options,
-    inputSourceMap:
-      typeof inputSourceMap === "string" ? inputSourceMap : JSON.stringify(inputSourceMap),
-  };
 }
 
 export function normalizeSource(source) {
