@@ -275,8 +275,6 @@ jobs:
       - name: Install Node.js dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install the React Compiler guest toolchain
-        run: rustup toolchain install nightly --profile minimal --component rust-src
       - name: Build WebAssembly bindings
         run: pnpm build:wasm --profile wasm-release
 
@@ -292,13 +290,6 @@ jobs:
             npm/*/dist/*.browser.mjs
             npm/*/dist/*.module.mjs
             npm/*/dist/*.runtime.mjs
-
-      - name: Upload React Compiler plugin
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          if-no-files-found: error
-          name: react-compiler-plugin
-          path: packages/react-compiler/dist/
 
   release_npm:
     name: Release NPM packages
@@ -344,11 +335,6 @@ jobs:
 
       - name: Build JavaScript APIs
         run: pnpm build:js
-
-      - name: Stage React Compiler plugin
-        run: |
-          mkdir -p packages/react-compiler/dist
-          cp -R artifacts/react-compiler-plugin/. packages/react-compiler/dist/
 
       - name: Assemble NPM packages
         run: |

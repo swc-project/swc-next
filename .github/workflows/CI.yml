@@ -156,8 +156,6 @@ jobs:
           cache: pnpm
       - name: Install Node.js dependencies
         run: pnpm install --frozen-lockfile
-      - name: Install the React Compiler guest toolchain
-        run: rustup toolchain install nightly --profile minimal --component rust-src
       - name: Build WebAssembly bindings
         run: pnpm build:wasm --profile wasm-release
       - name: Build JavaScript APIs
