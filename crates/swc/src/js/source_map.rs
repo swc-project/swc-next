@@ -429,8 +429,10 @@ mod tests {
         let column = (offset - output.code[..offset].rfind('\n').map_or(0, |i| i + 1)) as u32;
         let json = output.map.as_ref().unwrap().to_json_string(None);
         let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
-        let token = map.lookup_token(line, column).unwrap();
-        assert_eq!(token.get_dst(), (line, column));
+        let token = map
+            .lookup_token(line, column)
+            .filter(|token| token.get_dst_line() == line)?;
+        assert_eq!(token.get_dst_col(), column);
         token.has_source().then(|| token.get_src())
     }
 
@@ -466,6 +468,12 @@ mod tests {
         // `helper();` has no original position in the input map.
         let unmapped = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA,M,SACA"}"#;
         let output = minify("foo();helper();bar();", unmapped);
+        assert_eq!(original_position(&output, "foo"), Some((0, 0)));
+        assert_eq!(original_position(&output, "helper"), None);
+        assert_eq!(original_position(&output, "bar"), Some((1, 0)));
+
+        // The transform prints each statement on its own line.
+        let output = transform("foo();helper();bar();", unmapped);
         assert_eq!(original_position(&output, "foo"), Some((0, 0)));
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
