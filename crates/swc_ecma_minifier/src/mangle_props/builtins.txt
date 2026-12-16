@@ -3573,6 +3573,7 @@ bindTransformFeedback
 bindVertexArray
 binding
 bitness
+blank
 blend
 blendColor
 blendEquation
@@ -3784,6 +3785,7 @@ cache
 cacheName
 caches
 calendar
+calendarId
 calendarName
 calendars
 call
@@ -4400,9 +4402,14 @@ dataset
 dateStyle
 dateTime
 day
+dayOfWeek
+dayOfYear
 dayPeriod
 days
 daysDisplay
+daysInMonth
+daysInWeek
+daysInYear
 db
 debug
 debuggerEnabled
@@ -4762,8 +4769,11 @@ enumerate
 enumerateDevices
 enumerateEditable
 environmentBlendMode
+epochMilliseconds
+epochNanoseconds
 equals
 era
+eraYear
 error
 errorCode
 errorDetail
@@ -5055,6 +5065,8 @@ fromCharCode
 fromCodePoint
 fromElement
 fromEntries
+fromEpochMilliseconds
+fromEpochNanoseconds
 fromFloat32Array
 fromFloat64Array
 fromHex
@@ -5388,6 +5400,7 @@ getTexParameter
 getTextFormats
 getTextInfo
 getTime
+getTimeZoneTransition
 getTimeZones
 getTimezoneOffset
 getTiming
@@ -5573,6 +5586,7 @@ hourCycle
 hourCycles
 hours
 hoursDisplay
+hoursInDay
 href
 hrefTranslate
 hreflang
@@ -5641,6 +5655,7 @@ in1
 in2
 inBandMetadataTrackDispatchType
 inIncognitoContext
+inLeapYear
 inRange
 includes
 incognito
@@ -5761,6 +5776,7 @@ inspect
 install
 installing
 instanceRoot
+instant
 instantiate
 instantiateStreaming
 instruments
@@ -6283,9 +6299,11 @@ metadata
 method
 methodDetails
 methodName
+microsecond
 microseconds
 microsecondsDisplay
 mid
+millisecond
 milliseconds
 millisecondsDisplay
 mimeType
@@ -6329,8 +6347,10 @@ modify
 module
 modulusLength
 month
+monthCode
 months
 monthsDisplay
+monthsInYear
 mount
 move
 moveBefore
@@ -6598,6 +6618,7 @@ namedRecordset
 names
 namespaceURI
 namespaces
+nanosecond
 nanoseconds
 nanosecondsDisplay
 nativeApplication
@@ -6616,6 +6637,7 @@ navigationType
 navigator
 near
 nearestViewportElement
+negated
 negative
 negotiated
 netscape
@@ -6703,6 +6725,7 @@ offsetAnchor
 offsetDistance
 offsetHeight
 offsetLeft
+offsetNanoseconds
 offsetNode
 offsetParent
 offsetPath
@@ -7389,7 +7412,10 @@ placeContent
 placeItems
 placeSelf
 placeholder
+plainDateISO
+plainDateTimeISO
 plainTime
+plainTimeISO
 platform
 platformVersion
 platforms
@@ -8334,6 +8360,7 @@ signalingState
 signature
 silent
 sin
+since
 singleNodeValue
 sinh
 sinkId
@@ -8421,6 +8448,7 @@ startIce
 startLoadTime
 startMessages
 startNotifications
+startOfDay
 startOffset
 startProfiling
 startRendering
@@ -8533,6 +8561,7 @@ substr
 substring
 substringData
 subtle
+subtract
 subtree
 suffix
 suffixes
@@ -8716,6 +8745,7 @@ timeRemaining
 timeStamp
 timeStyle
 timeZone
+timeZoneId
 timeZoneName
 timeZones
 timecode
@@ -8743,6 +8773,7 @@ toFloat64Array
 toGMTString
 toHex
 toISOString
+toInstant
 toJSON
 toLocaleDateString
 toLocaleFormat
@@ -8753,6 +8784,11 @@ toLocaleUpperCase
 toLowerCase
 toMatrix
 toMethod
+toPlainDate
+toPlainDateTime
+toPlainMonthDay
+toPlainTime
+toPlainYearMonth
 toPrecision
 toPrimitive
 toReversed
@@ -8769,6 +8805,8 @@ toTimeString
 toUTCString
 toUpperCase
 toWellFormed
+toZonedDateTime
+toZonedDateTimeISO
 toggle
 toggleAttribute
 toggleLongPressEnabled
@@ -8942,6 +8980,7 @@ unshift
 unsubscribe
 unsuspendRedraw
 unsuspendRedrawAll
+until
 unwatch
 unwrapKey
 upDegrees
@@ -9314,6 +9353,7 @@ webkitdirectory
 webkitdropzone
 webstore
 weekInfo
+weekOfYear
 weekday
 weekend
 weeks
@@ -9345,8 +9385,11 @@ windowId
 windowIds
 windows
 with
+withCalendar
 withCredentials
+withPlainTime
 withResolvers
+withTimeZone
 word-break
 word-spacing
 word-wrap
@@ -9398,12 +9441,14 @@ y2
 yChannelSelector
 yandex
 year
+yearOfWeek
 years
 yearsDisplay
 yield
 z
 z-index
 zIndex
+zonedDateTimeISO
 zoom
 zoomAndPan
 zoomLevel

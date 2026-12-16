@@ -1,0 +1,1 @@
+export const since=(e,o)=>e.since(o).days+e.until(o).days;export const fields=e=>e.daysInMonth+":"+e.monthCode+":"+e.dayOfWeek;export const instant=e=>e.subtract({hours:1}).epochMilliseconds+":"+e.toZonedDateTimeISO("UTC").withCalendar("iso8601").calendarId;export const now=e=>e.plainDateISO("UTC").calendarId;export const local={h:1};
