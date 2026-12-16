@@ -412,7 +412,8 @@ impl StatementList {
                         {
                             while let Some(previous) = self.last_stmt
                                 && ast.node_kind(previous.node_id()) == NodeKind::IfStatement
-                                && let Some(merged) = merge_if_returns(ast, previous, statement)
+                                && let Some(merged) =
+                                    merge_if_returns(ast, branches, previous, statement)
                             {
                                 self.pop_last(ast);
                                 self.joined = None;
