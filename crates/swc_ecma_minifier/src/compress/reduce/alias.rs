@@ -400,6 +400,7 @@ impl Reduction {
         let has_comments = !ast.comments().is_empty();
         let has_dynamic = !context.dynamic.is_empty();
         let mut uses: Vec<ReferenceId> = Vec::new();
+        let mut aliased: Vec<ReferenceId> = Vec::new();
         for &(symbol, binding, declarator) in &declarations.declarator_list {
             let Some(init) = declarator.init else {
                 continue;
@@ -455,11 +456,21 @@ impl Reduction {
                     continue;
                 }
             }
+            // Reads of an eliminated alias of the alias (`var me = self`)
+            // now read `symbol`, and the initializer of that alias is gone.
             uses.clear();
-            uses.extend(self.live_uses(semantic, symbol));
-            if uses.is_empty() {
+            aliased.clear();
+            for (id, is_aliased) in self.post_alias_live_uses(semantic, symbol) {
+                if is_aliased {
+                    aliased.push(id);
+                } else {
+                    uses.push(id);
+                }
+            }
+            if uses.is_empty() && aliased.is_empty() {
                 continue;
             }
+            let count = uses.len() + aliased.len();
             let Some(name) = printed_name(ast, semantic, context.renames, symbol) else {
                 continue;
             };
@@ -468,20 +479,20 @@ impl Reduction {
             let shorthand = if name.as_bytes() == ast.get_wtf8(sym.name).as_bytes() {
                 let values = shorthand_values.get_or_insert_with(|| collect_shorthand_values(ast));
                 uses.iter()
+                    .chain(&aliased)
                     .filter(|&&id| values.contains(semantic.reference(id).node))
                     .count()
             } else {
                 0
             };
             // The declarator `self=this,` is removed.
-            let cost = (uses.len() * 4).saturating_add(shorthand * (name_len + 1));
-            if cost > uses.len() * name_len + name_len + 6 {
+            let cost = (count * 4).saturating_add(shorthand * (name_len + 1));
+            if cost > count * name_len + name_len + 6 {
                 continue;
             }
-            let valid = uses.iter().all(|&id| {
+            let valid = uses.iter().chain(&aliased).all(|&id| {
                 let reference = semantic.reference(id);
-                reference.symbol == Some(symbol)
-                    && reference.flags.is_read_only()
+                reference.flags.is_read_only()
                     && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                     && !declarations.deleted.contains(reference.node)
                     && !self.inlined_set.contains(reference.node)
@@ -489,25 +500,37 @@ impl Reduction {
                     && (!has_dynamic || !context.dynamic.shadows(reference.scope))
                     && in_this_scope(semantic, reference.scope, decl.scope)
             });
-            if !valid
-                || !reads_follow(
+            // `reads_follow` also checks that each read refers to the
+            // symbol it gets. An aliased read refers to its eliminated alias,
+            // and must also run after the declarator of `symbol`.
+            let follows = |uses: &[ReferenceId], symbol: SymbolId| {
+                reads_follow(
                     ast,
                     context,
                     self.moved.targets_lookup(),
                     &self.removed_references,
-                    &uses,
+                    uses,
                     symbol,
                     decl.scope,
                     declarator.extent,
                 )
+            };
+            if !valid
+                || !follows(&uses, symbol)
+                || !aliased.iter().all(|&id| {
+                    semantic
+                        .reference(id)
+                        .symbol
+                        .is_some_and(|alias| follows(&[id], alias))
+                })
             {
                 continue;
             }
             self.removed_symbols.insert(symbol);
             self.removed.insert(binding);
             self.constant_bindings.insert(binding);
-            self.this_reads.reserve(uses.len());
-            for &id in &uses {
+            self.this_reads.reserve(count);
+            for &id in uses.iter().chain(&aliased) {
                 let node = semantic.reference(id).node;
                 self.inlined_set.insert(node);
                 self.this_reads.push(node);
@@ -1375,6 +1398,22 @@ mod tests {
         assert_eq!(
             out,
             "function f(){var self=this;return[delete self,self.a]}"
+        );
+
+        let out = compress("function f(){var self=this;var x=self;return x}");
+        assert_eq!(out, "function f(){return this}");
+
+        let out = compress("function f(){var self=this,me=self;me.a();me.b()}");
+        assert_eq!(out, "function f(){this.a(),this.b()}");
+
+        let out = compress("function f(){var self=this;var me=self;me.a();self.b()}");
+        assert_eq!(out, "function f(){this.a(),this.b()}");
+
+        let out =
+            compress("function f(){var self=this;var me=self;return function(){return me.a}}");
+        assert_eq!(
+            out,
+            "function f(){var self=this;return function(){return self.a}}"
         );
     }
 }
