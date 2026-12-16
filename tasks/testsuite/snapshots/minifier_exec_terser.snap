@@ -1,6 +1,6 @@
 minifier_exec * terser
 ========================
-Positive Passed: 1071/1279 (83.74%)
+Positive Passed: 1139/1279 (89.05%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/1279 (0.00%)
-Skipped: 208/1279 (16.26%)
+Skipped: 140/1279 (10.95%)

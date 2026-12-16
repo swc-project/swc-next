@@ -97,7 +97,7 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
         ExecMode::Test262 => {
             let orig = eval(case.code(), is_module);
             if let Some(expected_err) = case.expected_runtime_error() {
-                // Skip if the original test does not throw the expected error in QuickJS.
+                // Skip if the original test does not throw the expected error in Node.js.
                 match &orig {
                     ExecOutcome::Exception {
                         error_type: Some(actual_type),

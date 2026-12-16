@@ -124,7 +124,6 @@ jsonc-parser  = { version = "0.34.2", features = ["serde"] }
 mimalloc      = "0.1.52"
 oxc           = { version = "0.163.0", features = ["ast_visit", "semantic"] }
 oxc_allocator = "0.163.0"
-rquickjs      = { version = "0.15.0", features = ["loader"] }
 saphyr        = "0.4.1"
 self_cell     = "1.3.0"
 tempfile      = "3.27.0"

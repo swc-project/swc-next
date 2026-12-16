@@ -5,4 +5,5 @@ publish = false
 version = "0.0.0"
 
 [dependencies]
-rquickjs = { workspace = true }
+serde      = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
