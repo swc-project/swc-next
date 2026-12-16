@@ -180,6 +180,12 @@ pub use swc_next_ecma_codegen::SourceMap;
 pub struct JsOutput {
     pub code: String,
     /// Source map data. `None` when source maps are disabled.
+    ///
+    /// When `sources_content` is `None`, `map.to_json_string(Some(source))`
+    /// serializes the map with the processed source as its content. A map
+    /// composed with an input source map has other sources, so serialize it
+    /// with `to_json_string(None)` and add `sources_content` as
+    /// `sourcesContent`.
     pub map: Option<SourceMap>,
     /// Contents of `map.sources` when `map` is composed with an input source
     /// map. `None` when `map` points to the processed source, whose content is
