@@ -20,7 +20,7 @@
 //! }
 //! ```
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     ArrowFunctionBodyData, Ast, AstCtx, BindingPatternData, ForStatementLeftData,
     FormalParameterItemData, FormalParameterPatternData, FormalParameters, NodeId, NodeKind,
@@ -595,6 +595,12 @@ impl Candidates {
                 }
             }
         }
+        let global_object_writes: FxHashSet<&[u8]> = declarations
+            .global_object_writes
+            .iter()
+            .filter_map(|&member| calls::property_name(ast, member))
+            .map(str::as_bytes)
+            .collect();
         let has_dynamic = !dynamic.is_empty();
         let mut loop_cursor = 0usize;
         for entry in semantic.iter_symbols() {
@@ -749,7 +755,14 @@ impl Candidates {
                     && !flags.contains(SymbolFlags::EXPORTED)
                     && uses.iter().all(|&id| {
                         ast.node_kind(semantic.reference(id).node) == NodeKind::IdentifierReference
-                    });
+                    })
+                    // `globalThis.a = b` writes the global `var` or function
+                    // `a` of a script.
+                    && !(is_global
+                        && !global_object_writes.is_empty()
+                        && flags.intersects(SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_SCOPED_VAR)
+                        && global_object_writes
+                            .contains(ast.get_wtf8(entry.symbol.name).as_bytes()));
             if !local_binding {
                 // No code can assign a `const` of the program scope, so its
                 // reads can take its value even when the declaration stays.

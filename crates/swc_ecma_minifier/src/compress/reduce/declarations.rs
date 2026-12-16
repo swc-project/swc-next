@@ -203,6 +203,10 @@ pub(in crate::compress) struct Declarations {
     pub(in crate::compress) noinline: IdSet<NodeId>,
     /// Operands of `delete`.
     pub(in crate::compress) deleted: IdSet<NodeId>,
+    /// Assignments to a property of the global object, as in
+    /// `globalThis.a = b`, in a script with `top_level`. They write the
+    /// global `var` or function of that name.
+    pub(in crate::compress) global_object_writes: Vec<MemberExpression>,
     /// Extents of loop statements.
     pub(in crate::compress) loops: Vec<Extent>,
     /// Tree positions of private names, such as `#a` in `b.#a`, sorted.

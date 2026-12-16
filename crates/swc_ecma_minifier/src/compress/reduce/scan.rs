@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
     FunctionType, IdentifierReference, ImportDeclarationSpecifierData, JsxIdentifier,
     LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData,
     ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData, SequenceExpression,
-    SimpleAssignmentTarget, SimpleAssignmentTargetData, StaticBlock, Stmt, SubRange,
+    SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, StaticBlock, Stmt, SubRange,
     TsMethodDefinition, UnaryOperator, VariableDeclaration, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{Semantic, SymbolFlags};
@@ -64,6 +64,7 @@ const SCAN_EQ_BINARIES: u32 = 1 << 15;
 const SCAN_DIRECTIVES: u32 = 1 << 16;
 const SCAN_GENERATORS: u32 = 1 << 17;
 const SCAN_VAR_BLOCKS: u32 = 1 << 18;
+const SCAN_GLOBAL_OBJECT_WRITES: u32 = 1 << 19;
 
 /// Whether a statement can cause `always_jumps` to return `true`.
 const JUMP_NONE: u8 = 0;
@@ -664,12 +665,17 @@ impl Scan<'_, '_> {
             && unused
             && assignment.operator(ast) == AssignmentOperator::Assign;
         let track_globals = self.flag(SCAN_TRACK_GLOBALS);
-        if !check_prop_write && !track_globals {
+        let global_object_writes = self.flag(SCAN_GLOBAL_OBJECT_WRITES);
+        if !check_prop_write && !track_globals && !global_object_writes {
             return;
         }
         let object = unwrap_parens(ast, member.object(ast));
         let object_id = object.node_id();
         let object_kind = ast.node_kind(object_id);
+        if global_object_writes && let ExprData::IdentifierReference(ident) = ast.expr_data(object)
+        {
+            self.record_global_object_write(ident, member);
+        }
         if check_prop_write
             && object_kind == NodeKind::IdentifierReference
             && self.is_property_write_candidate(object_id)
@@ -690,6 +696,28 @@ impl Scan<'_, '_> {
         if track_globals {
             self.declarations.unmark_member_global(ast, member);
             self.sync_member_len_mask();
+        }
+    }
+
+    /// Records `globalThis.a = b`, `window.a = b`, or `self.a = b`, which
+    /// writes the global `var` or function `a` of a script.
+    #[inline]
+    fn record_global_object_write(
+        &mut self,
+        object: IdentifierReference,
+        member: MemberExpression,
+    ) {
+        let ast = self.ast;
+        // A binding of that name is not the global object.
+        if matches!(
+            ast.get_utf8(object.name(ast)).as_bytes(),
+            b"globalThis" | b"window" | b"self"
+        ) && self
+            .semantic
+            .reference_of(object.node_id())
+            .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
+        {
+            self.declarations.global_object_writes.push(member);
         }
     }
 
@@ -2714,6 +2742,9 @@ impl Declarations {
         }
         if options.typeofs {
             flags |= SCAN_TYPEOFS;
+        }
+        if options.top_level && ast.source_type() != SourceType::Module {
+            flags |= SCAN_GLOBAL_OBJECT_WRITES;
         }
         if options.reduce_vars && options.evaluate {
             flags |= SCAN_EQ_BINARIES;
