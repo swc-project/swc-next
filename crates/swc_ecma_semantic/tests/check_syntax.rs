@@ -677,16 +677,23 @@ fn regular_expression_diagnostics() {
     let js_module = TestOptions::new(Lang::Js, SourceType::Module);
     let js_module_unchecked = TestOptions::new(Lang::Js, SourceType::Module).syntax(SyntaxChecks::empty());
 
-    let actual = syntax_diagnostics(" /a/gg;", js_module, 0);
-    let [diagnostic] = actual.as_slice() else { panic!("expected one diagnostic"); };
-    assert_eq!((diagnostic.span.start, diagnostic.span.end), (1, 6));
-    assert!(diagnostic.help.is_none());
+    let actual = syntax_diagnostics(" /a/gg;", js_module, 1);
+    assert!(actual.is_empty());
 
-    let actual = error_spans(" /a/gg;", js_module_unchecked);
-    assert_eq!(actual, []);
+    let actual = syntax_diagnostics(" /a/z;", js_module, 1);
+    assert!(actual.is_empty());
+
+    let actual = syntax_diagnostics(" /a/uv;", js_module, 1);
+    assert!(actual.is_empty());
+
+    let actual = syntax_diagnostics(r" /\a/\u0067;", js_module, 1);
+    assert!(actual.is_empty());
 
     let actual = error_spans(" /🥹[z-a]/u;", js_module);
     assert_eq!(actual, [(1, 13)]);
+
+    let actual = error_spans(" /🥹[z-a]/u;", js_module_unchecked);
+    assert_eq!(actual, []);
 
     let actual = syntax_diagnostics(" /(?<x>a)(?<x>b)/;", js_module, 0);
     let [diagnostic] = actual.as_slice() else { panic!("expected one diagnostic"); };
@@ -695,7 +702,7 @@ fn regular_expression_diagnostics() {
 
     let without_regexp = js_module.syntax(SyntaxChecks::all() - SyntaxChecks::REGEXP_LITERALS);
 
-    let actual = error_spans(" /a/gg;", without_regexp);
+    let actual = error_spans(" /🥹[z-a]/u;", without_regexp);
     assert_eq!(actual, []);
 }
 

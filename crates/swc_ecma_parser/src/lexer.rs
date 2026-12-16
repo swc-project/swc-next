@@ -1680,7 +1680,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                 self.cursor += 1;
                 let closing_delimiter_pos = self.cursor;
                 // Preserve the full IdentifierPart sequence, including Unicode
-                // and escapes. Semantic syntax checks validate the raw flags.
+                // and escapes. The parser validates the raw flags.
                 self.scan_identifier_body(false)?;
 
                 let end = self.cursor;

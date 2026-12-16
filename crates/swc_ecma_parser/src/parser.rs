@@ -10204,6 +10204,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 return None;
             }
         };
+        self.validate_regex_flags(result.flags);
         let regex_token =
             self.lexer
                 .create_token(TokenTag::RegexLiteral, result.span.start, result.span.end);
@@ -10216,6 +10217,54 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             )
         };
         Some(self.ast.expr_reg_exp_literal(result.span, pattern, flags))
+    }
+
+    fn validate_regex_flags(&mut self, flags: Span) {
+        if flags.start == flags.end {
+            return;
+        }
+        let mut flags_seen = 0u32;
+        let mut error = None;
+
+        for byte in self.source[flags.start as usize..flags.end as usize].bytes() {
+            let bit = match byte {
+                b'g' | b'i' | b'm' | b's' | b'u' | b'y' | b'd' | b'v' => 1u32 << (byte - b'a'),
+                _ => {
+                    error.get_or_insert((
+                        "Invalid regular expression flag",
+                        "Valid regex flags are: `g` (global), `i` (ignoreCase), `m` (multiline), `s` (dotAll), `u` (unicode), `y` (sticky), `d` (hasIndices), `v` (setNotation)",
+                    ));
+                    continue;
+                }
+            };
+            if (flags_seen & bit) != 0 {
+                error.get_or_insert((
+                    "Duplicate regular expression flag",
+                    "Remove the duplicate flag; each flag can only appear once",
+                ));
+            }
+            flags_seen |= bit;
+        }
+
+        let u_bit = 1u32 << (b'u' - b'a');
+        let v_bit = 1u32 << (b'v' - b'a');
+        if flags_seen & u_bit != 0 && flags_seen & v_bit != 0 {
+            error.get_or_insert((
+                "The 'u' and 'v' regular expression flags cannot be used together",
+                "The 'u' (unicode) and 'v' (unicodeSets) flags are mutually exclusive; use one or the other",
+            ));
+        }
+
+        if let Some((message, help)) = error {
+            self.report(
+                flags,
+                message,
+                ReportOptions {
+                    help: Some(Cow::Borrowed(help)),
+                    ..ReportOptions::default()
+                },
+            );
+        }
     }
 
     fn parse_no_substitution_template(&mut self, tagged: bool) -> Option<TemplateLiteral> {
@@ -15478,6 +15527,51 @@ mod tests {
 
         let errors = error_spans("0x_1;", Options::default());
         assert_eq!(errors, ["_"]);
+    }
+
+    #[test]
+    fn regexp_literals() {
+        let js = Options::default();
+        let ts = Options {
+            lang: Lang::Ts,
+            ..Options::default()
+        };
+
+        for options in [js, ts] {
+            let errors = error_spans("/a/dgimsuy;", options);
+            assert!(errors.is_empty());
+
+            let errors = error_spans("/a/dgimsvy;", options);
+            assert!(errors.is_empty());
+
+            let errors = error_spans("/a/gg;", options);
+            assert_eq!(errors, ["gg"]);
+
+            let errors = error_spans("/a/z;", options);
+            assert_eq!(errors, ["z"]);
+
+            let errors = error_spans("/a/uv;", options);
+            assert_eq!(errors, ["uv"]);
+
+            let errors = error_spans(r"/a/\u0067;", options);
+            assert_eq!(errors, [r"\u0067"]);
+
+            let errors = error_spans("/a/é;", options);
+            assert_eq!(errors, ["é"]);
+
+            let errors = error_spans(r"/a/\uZZZZ;", options);
+            assert_eq!(errors, ["/"]);
+        }
+
+        let allocator = Allocator::new();
+        let parsed = Parser::init(&allocator, "/a/gg;", ts, NoTokenParserConfig).parse();
+        assert_eq!(parsed.diagnostics.len(), 1);
+        let ast = take_ast(parsed.ast);
+        let stmt = ast.root_program().body(&ast).get_node(&ast, 0).unwrap();
+        let expr_stmt = stmt.as_expression_statement(&ast).unwrap();
+        let regex = expr_stmt.expression(&ast).as_reg_exp_literal(&ast).unwrap();
+        assert_eq!(ast.get_utf8(regex.pattern(&ast)), "a");
+        assert_eq!(ast.get_utf8(regex.flags(&ast)), "gg");
     }
 
     #[test]
