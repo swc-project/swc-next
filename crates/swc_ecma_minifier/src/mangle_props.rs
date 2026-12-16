@@ -949,7 +949,8 @@ fn global_name(
 }
 
 /// What `expr` is among the values that `FunctionAliases` tracks, and whether
-/// it passes through an uncertain alias.
+/// it passes through an uncertain alias. A value with a fallback, as
+/// `Object.hasOwn || hasOwn` or `a ? Reflect.get : get`, is uncertain.
 fn classify(
     ast: &Ast<'_>,
     expr: Expr,
@@ -989,6 +990,16 @@ fn classify(
                     .map(|object| (Alias::Bound(object), uncertain))
             }
         }
+        ExprData::LogicalExpression(logical) => {
+            classify(ast, logical.left(ast), aliases, undeclared)
+                .or_else(|| classify(ast, logical.right(ast), aliases, undeclared))
+                .map(|(alias, _)| (alias, true))
+        }
+        ExprData::ConditionalExpression(conditional) => {
+            classify(ast, conditional.consequent(ast), aliases, undeclared)
+                .or_else(|| classify(ast, conditional.alternate(ast), aliases, undeclared))
+                .map(|(alias, _)| (alias, true))
+        }
         _ => None,
     }
 }
@@ -996,14 +1007,16 @@ fn classify(
 /// Finds the variables that hold a function that names a property, as `get`
 /// in `const get = Reflect.get` and `const { get } = Reflect`, and
 /// `hasOwnProperty` in `const { hasOwnProperty } = Object.prototype`, also
-/// through another such variable, as `read` in `const read = get`, when no
-/// other value is assigned to them and no other declaration declares them,
-/// as `var get = (a, b) => b` does with `var get = Reflect.get`.
+/// through another such variable, as `read` in `const read = get`.
 ///
-/// Global script `var` bindings and bindings in dynamic scopes (`eval`/`with`)
-/// are retained as uncertain aliases so calls through them keep the passed
-/// property names unmangled rather than breaking either the original builtin
-/// or a dynamic/external reassignment.
+/// A variable that may hold another value is an uncertain alias, so calls
+/// through it keep the passed property names unmangled rather than breaking
+/// either the builtin or the other function. Such a variable is initialized
+/// with a fallback, as `Object.hasOwn || hasOwn`, is assigned another value,
+/// as in `if (!has) has = hasOwn`, or is declared again, as
+/// `var get = (a, b) => b` is with `var get = Reflect.get`. Global script
+/// `var` bindings and bindings in dynamic scopes (`eval`/`with`) are uncertain
+/// too, because external or dynamic code may assign them.
 fn function_aliases(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -1017,26 +1030,24 @@ fn function_aliases(
                 return;
             };
             let flags = semantic.symbol(symbol).flags;
+            let uses = semantic.uses(symbol);
             uncertain |= dynamic.contains(semantic, symbol)
                 || (semantic.scope(semantic.scope_of_symbol(symbol)).kind == ScopeKind::Global
-                    && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR));
-            let uses = semantic.uses(symbol);
-            if semantic.declarations(symbol).len() == 1
-                && uses
+                    && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR))
+                || semantic.declarations(symbol).len() != 1
+                || uses
                     .iter()
-                    .all(|&id| !semantic.reference(id).flags.is_write())
-            {
-                for &id in uses {
-                    let node = semantic.reference(id).node;
-                    match alias {
-                        Alias::Function => aliases.functions.insert(node),
-                        Alias::Method => aliases.methods.insert(node),
-                        Alias::Bound(object) => aliases.bound.insert(node, object).is_none(),
-                        Alias::Object(name) => aliases.objects.insert(node, name).is_none(),
-                    };
-                    if uncertain {
-                        aliases.uncertain.insert(node);
-                    }
+                    .any(|&id| semantic.reference(id).flags.is_write());
+            for &id in uses {
+                let node = semantic.reference(id).node;
+                match alias {
+                    Alias::Function => aliases.functions.insert(node),
+                    Alias::Method => aliases.methods.insert(node),
+                    Alias::Bound(object) => aliases.bound.insert(node, object).is_none(),
+                    Alias::Object(name) => aliases.objects.insert(node, name).is_none(),
+                };
+                if uncertain {
+                    aliases.uncertain.insert(node);
                 }
             }
         };
@@ -1059,6 +1070,8 @@ fn function_aliases(
                     ExprData::MemberExpression(_)
                         | ExprData::IdentifierReference(_)
                         | ExprData::CallExpression(_)
+                        | ExprData::LogicalExpression(_)
+                        | ExprData::ConditionalExpression(_)
                 ) {
                     candidates.push((declarator.id(ast), init));
                 }

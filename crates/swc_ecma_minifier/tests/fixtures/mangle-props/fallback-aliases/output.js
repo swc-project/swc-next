@@ -1,0 +1,1 @@
+let t=Object.hasOwn;t||(t=Function.call.bind(Object.prototype.hasOwnProperty));export const state={_ready:!0,h:!1};export const ready=t(state,"_ready");let e=Object.hasOwn||((t,e)=>Object.prototype.hasOwnProperty.call(t,e));export const options={_debug:!0};export const debug=e(options,"_debug");export const pending=state.h;
