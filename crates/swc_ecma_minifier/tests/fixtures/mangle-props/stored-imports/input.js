@@ -46,3 +46,12 @@ let assignedAlias;
 assignedAlias = assignedHolder;
 assignedAlias.ns = await import("./dep.js");
 export const throughAlias = assignedHolder.ns.assignedAliasName;
+const staticModule = await import("./dep.js");
+export class StaticField {
+  static ns = staticModule;
+}
+export const throughClass = StaticField.ns.staticName;
+const ExpressionField = class {
+  static ns = import.meta.expressionModule;
+};
+export const throughExpression = ExpressionField.ns.expressionName;

@@ -2008,7 +2008,9 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// and in `holder = { ns: await import("a") }`. So is a property of the
 /// instances of a class, as `this.ns` in a method that runs
 /// `this.ns = await import("a")` and in a class with the field
-/// `ns = require("a")`, and a private field, as `this.#ns`. A copy of a
+/// `ns = require("a")`, a private field, as `this.#ns`, and a static field
+/// that the name of the class reads, as `App.ns` in
+/// `class App { static ns = require("a") }`. A copy of a
 /// variable that holds such a property holds the same property, as
 /// `alias.ns` in `const alias = holder` and after a single
 /// `alias = holder`. A holder that a function gets as an argument is not
@@ -2029,6 +2031,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     // The variables that only a copy of another variable is assigned to, as
     // `alias` in `const alias = holder`, with the variable that they copy.
     let mut copies = FxHashMap::default();
+    // The class that each class binding names, as `App` in `class App {}` and
+    // in `const App = class {}`, whose static fields `App.ns` reads.
+    let mut class_bindings = FxHashMap::default();
     // The variable that `value` copies, when it is the only value that is
     // assigned to `symbol`, with `writes` assignments after the declaration.
     let copied = |symbol: SymbolId, value: Expr, writes: usize| {
@@ -2060,6 +2065,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                         add_object_fields(ast, init, Holder::Variable(symbol), &mut stored);
                         if let Some(source) = copied(symbol, init, 0) {
                             copies.insert(symbol, source);
+                        }
+                        if let ExprData::Class(class) = ast.expr_data(skip_parentheses(ast, init)) {
+                            class_bindings.insert(symbol, class.node_id());
                         }
                     }
                 }
@@ -2134,11 +2142,14 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             // subclasses have the properties of that value too, as `A` in
             // `class A extends Base {}`.
             NodeKindData::Class(class) => {
-                if let (Some(id), Some(super_class)) = (class.id(ast), class.super_class(ast)) {
-                    add(
-                        semantic.symbol_of(id.node_id()).into_iter().collect(),
-                        super_class,
-                    );
+                let symbol = class
+                    .id(ast)
+                    .and_then(|id| semantic.symbol_of(id.node_id()));
+                if let Some(symbol) = symbol {
+                    class_bindings.insert(symbol, class.node_id());
+                    if let Some(super_class) = class.super_class(ast) {
+                        add(vec![symbol], super_class);
+                    }
                 }
                 for id in class.body(ast).body(ast).iter() {
                     if let ClassElementData::PropertyDefinition(property) =
@@ -2172,7 +2183,8 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         }
     }
     // A copy of a holder, or a copy of a copy, holds the properties of the
-    // holder. The bound stops at a cycle, as in `var a = b, b = a`.
+    // holder. The bound stops at a cycle, as in `var a = b, b = a`. A class
+    // binding holds the static fields of its class.
     let holder_of = |holder: Holder| match holder {
         Holder::Variable(mut symbol) => {
             for _ in 0..copies.len() {
@@ -2181,7 +2193,10 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                 };
                 symbol = source;
             }
-            Holder::Variable(symbol)
+            match class_bindings.get(&symbol) {
+                Some(&class) => Holder::Class(class),
+                None => Holder::Variable(symbol),
+            }
         }
         Holder::Class(_) | Holder::Private(_) => holder,
     };
@@ -2253,7 +2268,8 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Holder {
     Variable(SymbolId),
-    /// The class node, which `this` reads in the class body.
+    /// The class node, which `this` reads in the class body and which the
+    /// name of the class reads.
     Class(NodeId),
     /// The class node for the private names of the class and its instances,
     /// as `#ns` in `this.#ns`, which are apart from the public names.
