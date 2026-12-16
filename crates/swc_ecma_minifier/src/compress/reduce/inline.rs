@@ -25,6 +25,9 @@ use swc_next_ecma_semantic::{Declaration, ReferenceId, Semantic, SymbolFlags};
 
 use super::{
     Constant, Context, Declarations, Declarator, Reduction, cost,
+    declarations::{
+        DECL_EMPTY, DECL_INDEX_MASK, DECL_OVERFLOW, DECL_TAG_DECLARATOR, DECL_TAG_FUNCTION,
+    },
     eval::Eval,
     unused::{Container, UnusedState},
 };
@@ -73,30 +76,48 @@ impl Reduction {
         declarations: &Declarations,
     ) {
         let semantic = context.semantic;
-        for entry in semantic.iter_symbols() {
-            let flags = entry.symbol.flags;
+        let symbol_decls = &declarations.symbol_decls;
+        for symbol in context.in_function.iter() {
+            let raw = symbol_decls
+                .get(symbol.index())
+                .copied()
+                .unwrap_or(DECL_EMPTY);
+            if raw < DECL_TAG_DECLARATOR
+                || (raw >= DECL_TAG_FUNCTION && raw != DECL_OVERFLOW)
+                || semantic.uses(symbol).is_empty()
+            {
+                continue;
+            }
+            let info = semantic.symbol(symbol);
+            let flags = info.flags;
             if !flags.intersects(
                 SymbolFlags::FUNCTION_SCOPED_VAR
                     | SymbolFlags::BLOCK_SCOPED_VAR
                     | SymbolFlags::CONST_VAR,
             ) || flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                || !context.in_function.contains(entry.id)
-                || semantic.uses(entry.id).is_empty()
+                || semantic.declaration_ids(symbol).len() != 1
             {
                 continue;
             }
-            let mut iter = semantic.declarations(entry.id);
-            let (Some(declaration), None) = (iter.next(), iter.next()) else {
-                continue;
-            };
-            let Some(declarator) = declarations.statement(entry.id, declaration.node) else {
-                continue;
+            let declaration = semantic.declaration(info.declaration);
+            let declarator = if raw != DECL_OVERFLOW {
+                let (_, binding, decl) =
+                    declarations.declarator_list[(raw & DECL_INDEX_MASK) as usize];
+                if binding != declaration.node || decl.in_loop_head {
+                    continue;
+                }
+                decl
+            } else {
+                let Some(declarator) = declarations.statement(symbol, declaration.node) else {
+                    continue;
+                };
+                declarator
             };
             self.try_push_inline_candidate(
                 ast,
                 context,
                 declarations,
-                entry.id,
+                symbol,
                 declaration,
                 declarator,
             );
@@ -159,6 +180,36 @@ impl Reduction {
         let Some(init) = declarator.init else {
             return;
         };
+        // Reject initializers that can never become either a scalar constant or
+        // a constant record before touching `Semantic`, string tables, or
+        // `declarations.joinable`.
+        let unwrapped = skip_parentheses(ast, init);
+        match ast.expr_data(unwrapped) {
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::IdentifierReference(_)
+            | ExprData::UnaryExpression(_)
+            | ExprData::BinaryExpression(_)
+            | ExprData::LogicalExpression(_)
+            | ExprData::ConditionalExpression(_)
+            | ExprData::SequenceExpression(_)
+            | ExprData::CallExpression(_)
+            | ExprData::ChainExpression(_)
+            | ExprData::TemplateLiteral(_)
+            | ExprData::ObjectExpression(_) => {}
+            ExprData::MemberExpression(_) => {
+                if !self.has_record_candidates
+                    && !self.has_inlined_members
+                    && !self.global_members.contains(unwrapped.node_id())
+                {
+                    return;
+                }
+            }
+            _ => return,
+        }
         let semantic = context.semantic;
         let name = semantic.symbol(symbol).name;
         // `arguments` can also name the arguments object, and a value
@@ -185,7 +236,18 @@ impl Reduction {
             _ => (false, None),
         };
         if dominates {
-            if self.may_become_constant_init(ast, context, declarations, init) {
+            if let ExprData::ObjectExpression(object) = ast.expr_data(unwrapped) {
+                self.try_push_record_candidate(
+                    ast,
+                    context,
+                    declarations,
+                    var_holder,
+                    symbol,
+                    declaration,
+                    declarator,
+                    object,
+                );
+            } else if self.may_become_constant_init(ast, context, declarations, unwrapped) {
                 let candidate = InlineCandidate {
                     holder: var_holder,
                     declarator: declarator.node,
@@ -204,19 +266,6 @@ impl Reduction {
                     self.inline_candidate_symbols.insert(symbol);
                     self.inline_candidates.push(candidate);
                 }
-            } else if let ExprData::ObjectExpression(object) =
-                ast.expr_data(skip_parentheses(ast, init))
-            {
-                self.try_push_record_candidate(
-                    ast,
-                    context,
-                    declarations,
-                    var_holder,
-                    symbol,
-                    declaration,
-                    declarator,
-                    object,
-                );
             }
         }
     }
@@ -329,6 +378,9 @@ impl Reduction {
         self.has_inline_candidates = !self.inline_candidates.is_empty();
         if context.options.dead_code && self.has_inline_candidates {
             let semantic = context.semantic;
+            if self.inline_candidates.len() >= 16 && ast.node_count() >= 512 {
+                self.inline_candidate_reads.grow_to(ast.node_count());
+            }
             for candidate in &self.inline_candidates {
                 let symbol = candidate.symbol;
                 for &use_id in semantic.uses(symbol) {
@@ -406,14 +458,11 @@ impl Reduction {
             {
                 continue;
             }
-            if context.not_read_only.contains(symbol)
+            let has_live_write = context.not_read_only.contains(symbol)
                 && !semantic.uses(symbol).iter().all(|&use_id| {
                     self.removed_references.contains(use_id)
                         || semantic.reference(use_id).flags.is_read_only()
-                })
-            {
-                continue;
-            }
+                });
             let holder = declarator.holder.node_id();
             let (dominates, var_holder) = match declarator.kind {
                 VariableKind::Var => (declarations.joinable(holder), Some(holder)),
@@ -430,8 +479,7 @@ impl Reduction {
             if !dominates || !self.may_become_constant_init(ast, context, declarations, init) {
                 continue;
             }
-            self.inline_candidate_symbols.insert(symbol);
-            self.inline_candidates.push(InlineCandidate {
+            let candidate = InlineCandidate {
                 holder: var_holder,
                 declarator: declarator.node,
                 extent: declarator.extent,
@@ -440,7 +488,15 @@ impl Reduction {
                 scope: declaration.scope,
                 init,
                 keep: false,
-            });
+            };
+            if has_live_write {
+                let dormant = self.dormant_written.get_or_insert_default();
+                dormant.symbols.insert(symbol);
+                dormant.candidates.push(candidate);
+                continue;
+            }
+            self.inline_candidate_symbols.insert(symbol);
+            self.inline_candidates.push(candidate);
             if context.options.dead_code {
                 for &use_id in semantic.uses(symbol) {
                     let reference = semantic.reference(use_id);
@@ -572,6 +628,7 @@ impl Reduction {
         let mut uses = Vec::new();
         let mut candidates = std::mem::take(&mut self.inline_candidates);
         let has_dormant = self.dormant_written.is_some();
+        let dead_code = context.options.dead_code;
         let mut write = 0;
         for read in 0..candidates.len() {
             let candidate = candidates[read];
@@ -598,7 +655,7 @@ impl Reduction {
             // touching `Semantic` per identifier; any candidate depending on an
             // unpassed IIFE/moved parameter is re-collected via `recheck_extents`
             // if `apply_undefined` actually inlines one.
-            let eval_result = if context.options.dead_code {
+            let eval_result = if dead_code {
                 self.eval::<true, false, false>(ast, context, declarations, init)
             } else {
                 self.eval::<true, true, false>(ast, context, declarations, init)
@@ -862,7 +919,8 @@ fn reference_follows(
         // that holds it, which can be before the declarator, as for a
         // `var` in a block. It still runs after the declarator when all
         // of its live non-self uses follow the declarator.
-        if let NodeKindData::Function(function) = ast.kind_data(scope.node)
+        if scope.kind == swc_next_ecma_semantic::scope::ScopeKind::Function
+            && let NodeKindData::Function(function) = ast.kind_data(scope.node)
             && function.function_type(ast) == FunctionType::FunctionDeclaration
             && (parent == declaration_scope
                 || order

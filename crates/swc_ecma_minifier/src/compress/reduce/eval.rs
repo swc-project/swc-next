@@ -41,21 +41,20 @@ use crate::{
     id_set::IdSet,
 };
 
-/// Lazily built index of `CallExpression` nodes that may fold to constants
-/// (`call_constant` / `call_may_become_constant`) and the eligible local
-/// function declarations they invoke.
+/// Lazily built index of eligible local function declarations and callee
+/// identifier nodes whose calls may fold to constants (`call_constant` /
+/// `call_may_become_constant`).
 pub(super) struct ConstantCalls {
-    /// Non-optional `CallExpression` nodes whose callee is an eligible local
-    /// function declaration, a movable non-function binding, or an inlinable
-    /// IIFE.
-    calls: IdSet<NodeId>,
+    /// Non-optional `IdentifierReference` callee nodes whose target is an
+    /// eligible local function declaration or a movable non-function binding.
+    callees: IdSet<NodeId>,
     /// Symbols of local function declarations that passed cheap shape checks
     /// (and have not been rejected by `uses_function_context`).
     inlinable_symbols: IdSet<SymbolId>,
     /// Lazily verified `(params, returned_expr)` for symbols in
     /// `inlinable_symbols` that have passed `uses_function_context`.
     inlinable_functions: FxHashMap<SymbolId, (FormalParameters, Expr)>,
-    /// Number of `Reduction::record_candidates` already synced into `calls`
+    /// Number of `Reduction::record_candidates` already synced into `callees`
     /// and `inlinable_symbols` while `has_record_candidates` is true.
     records_synced: usize,
 }
@@ -70,6 +69,15 @@ pub(super) enum ConstantCallsState {
     Some(Box<ConstantCalls>),
 }
 
+/// Classification of a non-optional `CallExpression` whose callee may fold to
+/// a constant.
+pub(super) enum PotentialConstantCall {
+    /// Direct call to an identifier callee in `ConstantCalls::callees`.
+    Ident(NodeId),
+    /// Direct inlinable IIFE call (`(function(...) { return ... })(...)`).
+    Iife(FormalParameters, Expr),
+}
+
 /// Result of single-pass constant evaluation.
 pub(super) enum Eval<'a> {
     /// The expression evaluates to a constant now.
@@ -81,17 +89,90 @@ pub(super) enum Eval<'a> {
     Never,
 }
 
+/// Zero-cost abstraction for optional `decide_branches` subexpression memoization
+/// inside `Reduction::eval_cached`.
+trait EvalCache: Copy {
+    fn contains_never(self, node: NodeId) -> bool;
+    fn contains_pending(self, node: NodeId) -> bool;
+}
+
+#[derive(Clone, Copy)]
+struct NoCache;
+
+impl EvalCache for NoCache {
+    #[inline(always)]
+    fn contains_never(self, _node: NodeId) -> bool {
+        false
+    }
+
+    #[inline(always)]
+    fn contains_pending(self, _node: NodeId) -> bool {
+        false
+    }
+}
+
+impl EvalCache for &super::dead_code::BranchCache {
+    #[inline(always)]
+    fn contains_never(self, node: NodeId) -> bool {
+        super::dead_code::BranchCache::contains_never(self, node)
+    }
+
+    #[inline(always)]
+    fn contains_pending(self, node: NodeId) -> bool {
+        super::dead_code::BranchCache::contains_pending(self, node)
+    }
+}
+
+/// Result of checking a single-return function body in `build_constant_calls`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BodyConstness {
+    /// Cannot evaluate to a constant.
+    Never,
+    /// Can become constant without depending on any inner call expression.
+    Ready,
+    /// Can become constant only if its inner call expression(s) can.
+    HasCall,
+}
+
 impl Reduction {
-    /// Returns whether `call` is a non-optional call whose callee is an
+    /// Classifies `call` if it is a non-optional call whose callee is an
     /// eligible local function declaration, a movable non-function binding, or
     /// an inlinable IIFE.
     #[inline]
-    fn is_potential_constant_call(
+    pub(super) fn classify_potential_constant_call(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        call: NodeId,
+        call: CallExpression,
+    ) -> Option<PotentialConstantCall> {
+        if call.optional(ast) {
+            return None;
+        }
+        let callee = skip_parentheses(ast, call.callee(ast));
+        match ast.expr_data(callee) {
+            ExprData::IdentifierReference(_) => {
+                let callee_id = callee.node_id();
+                self.is_candidate_callee(ast, context, declarations, callee_id)
+                    .then_some(PotentialConstantCall::Ident(callee_id))
+            }
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+                let (params, value) = iife::inlinable(ast, callee)?;
+                Some(PotentialConstantCall::Iife(params, value))
+            }
+            _ => None,
+        }
+    }
+
+    /// Returns whether `callee_id` is in `ConstantCalls::callees`, initializing
+    /// or syncing lazily.
+    #[inline]
+    fn is_candidate_callee(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        callee_id: NodeId,
     ) -> bool {
         let state = self.constant_calls.borrow();
         let needs_sync = self.has_record_candidates;
@@ -99,7 +180,7 @@ impl Reduction {
             ConstantCallsState::Some(cc)
                 if !needs_sync || self.record_candidates.len() <= cc.records_synced =>
             {
-                return cc.calls.contains(call);
+                return cc.callees.contains(callee_id);
             }
             ConstantCallsState::Empty { records_synced }
                 if !needs_sync || self.record_candidates.len() <= *records_synced =>
@@ -109,21 +190,21 @@ impl Reduction {
             _ => {}
         }
         drop(state);
-        self.is_potential_constant_call_slow(ast, context, declarations, call)
+        self.is_candidate_callee_slow(ast, context, declarations, callee_id)
     }
 
     #[cold]
     #[inline(never)]
-    fn is_potential_constant_call_slow(
+    fn is_candidate_callee_slow(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        call: NodeId,
+        callee_id: NodeId,
     ) -> bool {
         self.ensure_constant_calls(ast, context, declarations);
         match &*self.constant_calls.borrow() {
-            ConstantCallsState::Some(cc) => cc.calls.contains(call),
+            ConstantCallsState::Some(cc) => cc.callees.contains(callee_id),
             _ => false,
         }
     }
@@ -154,46 +235,63 @@ impl Reduction {
         declarations: &Declarations,
     ) -> ConstantCallsState {
         let semantic = context.semantic;
+        let has_dynamic = !context.dynamic.is_empty();
         let records_synced = if self.has_record_candidates {
             self.record_candidates.len()
         } else {
             0
         };
         let mut inlinable_symbols = IdSet::default();
-        let mut candidate_callees = IdSet::default();
+        let mut callees = IdSet::default();
         let mut has_callees = false;
+        let mut call_wrappers: Vec<(SymbolId, Expr)> = Vec::new();
+        let mut call_wrapper_symbols = IdSet::default();
 
-        // `wrapper_functions` already pre-filtered `FunctionDeclaration`s during
-        // `Declarations::scan` to non-async, non-generator, simple-param,
-        // directive-free empty or single-return functions.
+        let mut record_symbol_callees = |symbol: SymbolId, callees: &mut IdSet<NodeId>| {
+            for &use_id in semantic.uses(symbol) {
+                let reference = semantic.reference(use_id);
+                if declarations.callees.contains(reference.node) && reference.symbol == Some(symbol)
+                {
+                    if !has_callees && ast.node_count() >= 512 {
+                        *callees = IdSet::with_capacity(ast.node_count());
+                    }
+                    callees.insert(reference.node);
+                    has_callees = true;
+                }
+            }
+        };
+
+        // Pass 1: reject non-constant bodies before touching `Semantic`, accept
+        // call-free constant bodies directly, and defer call-containing bodies
+        // to Pass 2 so wrappers around non-inlinable functions are rejected
+        // without scanning their uses.
         for &(binding, _, _, returned_value) in &declarations.wrapper_functions {
             let Some(value) = returned_value else {
                 continue;
             };
-            if !self.may_become_constant_body(ast, context, value) {
+            let constness = self.body_constness(ast, context, value, None);
+            if constness == BodyConstness::Never {
                 continue;
             }
             let Some(symbol) = semantic.symbol_of(binding) else {
                 continue;
             };
-            if !context.in_function.contains(symbol) || context.not_read_only.contains(symbol) {
-                continue;
-            }
-            let flags = semantic.symbol(symbol).flags;
-            if !flags.contains(SymbolFlags::FUNCTION)
-                || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
-                || context.dynamic.contains(semantic, symbol)
+            if !context.in_function.contains(symbol)
+                || context.not_read_only.contains(symbol)
+                || semantic.uses(symbol).is_empty()
             {
                 continue;
             }
-            let uses = semantic.uses(symbol);
-            if uses.is_empty() {
+            let info = semantic.symbol(symbol);
+            let flags = info.flags;
+            if !flags.contains(SymbolFlags::FUNCTION)
+                || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                || (has_dynamic && context.dynamic.contains(semantic, symbol))
+                || semantic.declaration_ids(symbol).len() != 1
+            {
                 continue;
             }
-            let mut decls = semantic.declarations(symbol);
-            let (Some(declaration), None) = (decls.next(), decls.next()) else {
-                continue;
-            };
+            let declaration = semantic.declaration(info.declaration);
             if declaration.node != binding
                 || !matches!(
                     semantic.scope(declaration.scope).kind,
@@ -202,16 +300,48 @@ impl Reduction {
             {
                 continue;
             }
-            inlinable_symbols.insert(symbol);
-            for &use_id in uses {
-                let reference = semantic.reference(use_id);
-                if declarations.callees.contains(reference.node) && reference.symbol == Some(symbol)
-                {
-                    if !has_callees && ast.node_count() >= 512 {
-                        candidate_callees = IdSet::with_capacity(ast.node_count());
+            if constness == BodyConstness::Ready {
+                inlinable_symbols.insert(symbol);
+                record_symbol_callees(symbol, &mut callees);
+            } else {
+                call_wrapper_symbols.insert(symbol);
+                call_wrappers.push((symbol, value));
+            }
+        }
+
+        // Pass 2: resolve the small subset of single-return functions whose
+        // body contains a call expression against `inlinable_symbols`,
+        // `moved.may_move`, and inlinable IIFEs (up to call-constant depth 4).
+        if !call_wrappers.is_empty() {
+            for _ in 0..4 {
+                let mut added = false;
+                let mut write = 0;
+                for read in 0..call_wrappers.len() {
+                    let (symbol, value) = call_wrappers[read];
+                    match self.body_constness(
+                        ast,
+                        context,
+                        value,
+                        Some((&inlinable_symbols, &call_wrapper_symbols)),
+                    ) {
+                        BodyConstness::Ready => {
+                            call_wrapper_symbols.remove(symbol);
+                            inlinable_symbols.insert(symbol);
+                            record_symbol_callees(symbol, &mut callees);
+                            added = true;
+                        }
+                        BodyConstness::HasCall => {
+                            call_wrappers[write] = (symbol, value);
+                            write += 1;
+                        }
+                        BodyConstness::Never => {
+                            call_wrapper_symbols.remove(symbol);
+                        }
                     }
-                    candidate_callees.insert(reference.node);
-                    has_callees = true;
+                }
+                call_wrappers.truncate(write);
+                if !added || call_wrappers.is_empty() {
+                    break;
                 }
             }
         }
@@ -225,50 +355,16 @@ impl Reduction {
                         .flags
                         .contains(SymbolFlags::FUNCTION)
                 {
-                    for &use_id in semantic.uses(symbol) {
-                        let reference = semantic.reference(use_id);
-                        if declarations.callees.contains(reference.node)
-                            && reference.symbol == Some(symbol)
-                        {
-                            if !has_callees && ast.node_count() >= 512 {
-                                candidate_callees = IdSet::with_capacity(ast.node_count());
-                            }
-                            candidate_callees.insert(reference.node);
-                            has_callees = true;
-                        }
-                    }
+                    record_symbol_callees(symbol, &mut callees);
                 }
             });
         }
 
-        let mut calls = if has_callees && ast.node_count() >= 512 {
-            IdSet::with_capacity(ast.node_count())
-        } else {
-            IdSet::default()
-        };
-        if has_callees {
-            for cc in &declarations.callee_calls {
-                if !cc.is_optional() && candidate_callees.contains(cc.callee) {
-                    calls.insert(cc.call.node_id());
-                }
-            }
-        }
-
-        for iife in &declarations.iife_calls {
-            let call = iife.call;
-            if !call.optional(ast) {
-                let callee = skip_parentheses(ast, call.callee(ast));
-                if iife::inlinable(ast, callee).is_some() {
-                    calls.insert(call.node_id());
-                }
-            }
-        }
-
-        if calls.is_known_empty() && inlinable_symbols.is_known_empty() {
+        if !has_callees && inlinable_symbols.is_known_empty() {
             ConstantCallsState::Empty { records_synced }
         } else {
             ConstantCallsState::Some(Box::new(ConstantCalls {
-                calls,
+                callees,
                 inlinable_symbols,
                 inlinable_functions: FxHashMap::default(),
                 records_synced,
@@ -299,7 +395,7 @@ impl Reduction {
             return;
         }
         let semantic = context.semantic;
-        let mut newly_inlinable: Vec<SymbolId> = Vec::new();
+        let mut found_new = false;
         let mut seen_fns = IdSet::default();
         for symbol in self.record_candidate_symbols.iter() {
             for &use_id in semantic.uses(symbol) {
@@ -333,7 +429,7 @@ impl Reduction {
                                     )
                                     .is_some()
                             {
-                                newly_inlinable.push(fn_symbol);
+                                found_new = true;
                             }
                         }
                         break;
@@ -345,7 +441,7 @@ impl Reduction {
                 }
             }
         }
-        if newly_inlinable.is_empty() {
+        if !found_new {
             match &mut *state {
                 ConstantCallsState::Empty { records_synced } => *records_synced = target_len,
                 ConstantCallsState::Some(cc) => cc.records_synced = target_len,
@@ -353,38 +449,9 @@ impl Reduction {
             }
             return;
         }
-        let mut candidate_callees = IdSet::default();
-        let mut has_callees = false;
-        if matches!(&*state, ConstantCallsState::Empty { .. }) {
-            *state = ConstantCallsState::Some(Box::new(ConstantCalls {
-                calls: IdSet::default(),
-                inlinable_symbols: IdSet::default(),
-                inlinable_functions: FxHashMap::default(),
-                records_synced: target_len,
-            }));
-        }
-        if let ConstantCallsState::Some(cc) = &mut *state {
-            cc.records_synced = target_len;
-            for fn_symbol in newly_inlinable {
-                cc.inlinable_symbols.insert(fn_symbol);
-                for &use_id in semantic.uses(fn_symbol) {
-                    let reference = semantic.reference(use_id);
-                    if declarations.callees.contains(reference.node)
-                        && reference.symbol == Some(fn_symbol)
-                    {
-                        candidate_callees.insert(reference.node);
-                        has_callees = true;
-                    }
-                }
-            }
-            if has_callees {
-                for call_entry in &declarations.callee_calls {
-                    if !call_entry.is_optional() && candidate_callees.contains(call_entry.callee) {
-                        cc.calls.insert(call_entry.call.node_id());
-                    }
-                }
-            }
-        }
+        drop(state);
+        let rebuilt = self.build_constant_calls(ast, context, declarations);
+        *self.constant_calls.borrow_mut() = rebuilt;
     }
 
     /// Lazily checks the cheap shape preconditions for `symbol` being an
@@ -530,13 +597,26 @@ impl Reduction {
         depth: u8,
     ) -> Option<Value<'a>> {
         const MAX_CALL_CONSTANT_DEPTH: u8 = 4;
-        if depth >= MAX_CALL_CONSTANT_DEPTH
-            || !self.is_potential_constant_call(ast, context, declarations, call.node_id())
-        {
+        if depth >= MAX_CALL_CONSTANT_DEPTH {
             return None;
         }
+        let target = self.classify_potential_constant_call(ast, context, declarations, call)?;
+        self.call_constant_target(ast, context, declarations, call, target, outer, depth)
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    fn call_constant_target<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        call: CallExpression,
+        target: PotentialConstantCall,
+        outer: Option<&FxHashMap<SymbolId, Value<'a>>>,
+        depth: u8,
+    ) -> Option<Value<'a>> {
         // Evaluate arguments first so calls with non-constant arguments reject
-        // immediately without inspecting or resolving the callee.
+        // immediately without inspecting or resolving the callee body.
         let arguments = call.arguments(ast);
         let arg_len = arguments.len();
         let mut small_args = [Value::Undefined; 4];
@@ -558,32 +638,28 @@ impl Reduction {
         } else {
             &large_args
         };
-        let callee = skip_parentheses(ast, call.callee(ast));
-        let is_ident = match ast.expr_data(callee) {
-            ExprData::IdentifierReference(_) => true,
-            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => false,
-            _ => return None,
-        };
-        let (params, value) = if is_ident {
-            let semantic = context.semantic;
-            let use_id = semantic.reference_of(callee.node_id())?;
-            let symbol = semantic.reference(use_id).symbol?;
-            if let Some(inlinable) = self.inlinable_function(ast, context, declarations, symbol) {
-                inlinable
-            } else if self.moved.has_candidate_functions()
-                && !semantic
-                    .symbol(symbol)
-                    .flags
-                    .contains(SymbolFlags::FUNCTION)
-                && self.moved.may_move(symbol)
-                && let Some(func) = self.moved.candidate_function(use_id)
-            {
-                iife::inlinable(ast, func)?
-            } else {
-                return None;
+        let (params, value) = match target {
+            PotentialConstantCall::Ident(callee_id) => {
+                let semantic = context.semantic;
+                let use_id = semantic.reference_of(callee_id)?;
+                let symbol = semantic.reference(use_id).symbol?;
+                if let Some(inlinable) = self.inlinable_function(ast, context, declarations, symbol)
+                {
+                    inlinable
+                } else if self.moved.has_candidate_functions()
+                    && !semantic
+                        .symbol(symbol)
+                        .flags
+                        .contains(SymbolFlags::FUNCTION)
+                    && self.moved.may_move(symbol)
+                    && let Some(func) = self.moved.candidate_function(use_id)
+                {
+                    iife::inlinable(ast, func)?
+                } else {
+                    return None;
+                }
             }
-        } else {
-            iife::inlinable(ast, callee)?
+            PotentialConstantCall::Iife(params, value) => (params, value),
         };
         if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
             return None;
@@ -601,14 +677,15 @@ impl Reduction {
         .flatten()
     }
 
-    /// Single-pass evaluation of a `CallExpression` that is already known to be
-    /// in `ConstantCalls::calls` during `eval::<true, ...>`.
+    /// Single-pass evaluation of a `CallExpression` classified by
+    /// `classify_potential_constant_call` during `eval::<true, ...>`.
     fn eval_call<'a, const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
         &self,
         ast: &Ast<'a>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         call: CallExpression,
+        target: PotentialConstantCall,
     ) -> Eval<'a> {
         let arguments = call.arguments(ast);
         let arg_len = arguments.len();
@@ -641,30 +718,25 @@ impl Reduction {
                 Eval::Never => return Eval::Never,
             }
         }
-        let callee = skip_parentheses(ast, call.callee(ast));
-        let is_ident = match ast.expr_data(callee) {
-            ExprData::IdentifierReference(_) => true,
-            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => false,
-            _ => return Eval::Never,
-        };
         if saw_pending {
-            let eligible = if is_ident {
-                let semantic = context.semantic;
-                let Some(use_id) = semantic.reference_of(callee.node_id()) else {
-                    return Eval::Never;
-                };
-                let Some(symbol) = semantic.reference(use_id).symbol else {
-                    return Eval::Never;
-                };
-                self.may_be_inlinable_function(ast, context, declarations, symbol)
-                    || (self.moved.has_may_move()
-                        && !semantic
-                            .symbol(symbol)
-                            .flags
-                            .contains(SymbolFlags::FUNCTION)
-                        && self.moved.may_move(symbol))
-            } else {
-                true
+            let eligible = match target {
+                PotentialConstantCall::Ident(callee_id) => {
+                    let semantic = context.semantic;
+                    let Some(use_id) = semantic.reference_of(callee_id) else {
+                        return Eval::Never;
+                    };
+                    let Some(symbol) = semantic.reference(use_id).symbol else {
+                        return Eval::Never;
+                    };
+                    self.may_be_inlinable_function(ast, context, declarations, symbol)
+                        || (self.moved.has_may_move()
+                            && !semantic
+                                .symbol(symbol)
+                                .flags
+                                .contains(SymbolFlags::FUNCTION)
+                            && self.moved.may_move(symbol))
+                }
+                PotentialConstantCall::Iife(_, _) => true,
             };
             return if eligible { Eval::Pending } else { Eval::Never };
         }
@@ -673,39 +745,38 @@ impl Reduction {
         } else {
             &large_args
         };
-        let (params, value) = if is_ident {
-            let semantic = context.semantic;
-            let Some(use_id) = semantic.reference_of(callee.node_id()) else {
-                return Eval::Never;
-            };
-            let Some(symbol) = semantic.reference(use_id).symbol else {
-                return Eval::Never;
-            };
-            if let Some(inlinable) = self.inlinable_function(ast, context, declarations, symbol) {
-                inlinable
-            } else if self.moved.has_may_move()
-                && !semantic
-                    .symbol(symbol)
-                    .flags
-                    .contains(SymbolFlags::FUNCTION)
-                && self.moved.may_move(symbol)
-            {
-                if let Some(func) = self.moved.candidate_function(use_id) {
-                    let Some(inlinable) = iife::inlinable(ast, func) else {
-                        return Eval::Never;
-                    };
+        let (params, value) = match target {
+            PotentialConstantCall::Ident(callee_id) => {
+                let semantic = context.semantic;
+                let Some(use_id) = semantic.reference_of(callee_id) else {
+                    return Eval::Never;
+                };
+                let Some(symbol) = semantic.reference(use_id).symbol else {
+                    return Eval::Never;
+                };
+                if let Some(inlinable) = self.inlinable_function(ast, context, declarations, symbol)
+                {
                     inlinable
+                } else if self.moved.has_may_move()
+                    && !semantic
+                        .symbol(symbol)
+                        .flags
+                        .contains(SymbolFlags::FUNCTION)
+                    && self.moved.may_move(symbol)
+                {
+                    if let Some(func) = self.moved.candidate_function(use_id) {
+                        let Some(inlinable) = iife::inlinable(ast, func) else {
+                            return Eval::Never;
+                        };
+                        inlinable
+                    } else {
+                        return Eval::Pending;
+                    }
                 } else {
-                    return Eval::Pending;
+                    return Eval::Never;
                 }
-            } else {
-                return Eval::Never;
             }
-        } else {
-            let Some(inlinable) = iife::inlinable(ast, callee) else {
-                return Eval::Never;
-            };
-            inlinable
+            PotentialConstantCall::Iife(params, value) => (params, value),
         };
         if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
             return Eval::Never;
@@ -735,7 +806,10 @@ impl Reduction {
         declarations: &Declarations,
         call: CallExpression,
     ) -> bool {
-        if !self.is_potential_constant_call(ast, context, declarations, call.node_id()) {
+        if self
+            .classify_potential_constant_call(ast, context, declarations, call)
+            .is_none()
+        {
             return false;
         }
         call.arguments(ast).iter().all(|id| {
@@ -770,7 +844,9 @@ impl Reduction {
             | ExprData::NullLiteral(_)
             | ExprData::IdentifierReference(_) => true,
             ExprData::MemberExpression(member) => {
-                context.globals_filter.contains(expr.node_id())
+                let node = expr.node_id();
+                (self.has_inlined_members && self.inlined_set.contains(node))
+                    || self.global_members.contains(node)
                     || self.has_record_candidates
                         && !member.optional(ast)
                         && self.may_inline_record_member(ast, member)
@@ -921,14 +997,54 @@ impl Reduction {
         declarations: &Declarations,
         expr: Expr,
     ) -> Eval<'a> {
+        self.eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, _>(
+            ast,
+            context,
+            declarations,
+            expr,
+            NoCache,
+        )
+    }
+
+    /// Evaluates `expr` during `decide_branches`, consulting `cache` for
+    /// already-inspected `LogicalExpression` and `ConditionalExpression`
+    /// subexpressions so enclosing tests (`if (a && b && c)`, `if (!(a && b))`)
+    /// do not re-walk undecided chains.
+    #[inline]
+    pub(super) fn eval_branch<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        expr: Expr,
+        cache: &super::dead_code::BranchCache,
+    ) -> Eval<'a> {
+        self.eval_cached::<false, false, false, _>(ast, context, declarations, expr, cache)
+    }
+
+    fn eval_cached<
+        'a,
+        const CALL_MAY_BECOME_CONSTANT: bool,
+        const ALLOW_IIFE_PARAMS: bool,
+        const INCLUDE_DORMANT: bool,
+        C: EvalCache,
+    >(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        expr: Expr,
+        cache: C,
+    ) -> Eval<'a> {
         let options = context.options;
         match ast.expr_data(expr) {
             ExprData::ParenthesizedExpression(parenthesized) => self
-                .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                .eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, C>(
                     ast,
                     context,
                     declarations,
                     parenthesized.expression(ast),
+                    cache,
                 ),
             ExprData::StringLiteral(literal) => {
                 Eval::Constant(Value::String(ast.get_wtf8(literal.value(ast))))
@@ -961,7 +1077,7 @@ impl Reduction {
                         )
                     }
                 } else {
-                    self.inline_candidate_reads.contains(node)
+                    self.has_inline_candidates && self.inline_candidate_reads.contains(node)
                 };
                 if may_inline {
                     Eval::Pending
@@ -971,12 +1087,13 @@ impl Reduction {
             }
             ExprData::MemberExpression(member) => {
                 let node = expr.node_id();
-                if self.inlined_set.contains(node)
+                if self.has_inlined_members
+                    && self.inlined_set.contains(node)
                     && let Some(constant) = self.inlined.get(&node)
                 {
                     return Eval::Constant(constant.value(ast));
                 }
-                if context.globals_filter.contains(node)
+                if self.global_members.contains(node)
                     && let Some(constant) = context.globals.get(&node)
                 {
                     return Eval::Constant(constant.value(ast));
@@ -995,11 +1112,17 @@ impl Reduction {
                 if operator == UnaryOperator::Delete {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                    match self.eval_cached::<
+                        CALL_MAY_BECOME_CONSTANT,
+                        ALLOW_IIFE_PARAMS,
+                        INCLUDE_DORMANT,
+                        C,
+                    >(
                         ast,
                         context,
                         declarations,
                         unary.argument(ast),
+                        cache,
                     ) {
                         Eval::Constant(argument) => {
                             Value::unary(operator, argument).map_or(Eval::Never, Eval::Constant)
@@ -1015,20 +1138,27 @@ impl Reduction {
                 if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                        ast,
-                        context,
-                        declarations,
-                        binary.left(ast),
-                    ) {
+                    match self.eval_cached::<
+                        CALL_MAY_BECOME_CONSTANT,
+                        ALLOW_IIFE_PARAMS,
+                        INCLUDE_DORMANT,
+                        C,
+                    >(ast, context, declarations, binary.left(ast), cache)
+                    {
                         Eval::Never => Eval::Never,
                         Eval::Pending => {
                             if matches!(
-                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                                self.eval_cached::<
+                                    CALL_MAY_BECOME_CONSTANT,
+                                    ALLOW_IIFE_PARAMS,
+                                    INCLUDE_DORMANT,
+                                    C,
+                                >(
                                     ast,
                                     context,
                                     declarations,
                                     binary.right(ast),
+                                    cache,
                                 ),
                                 Eval::Never
                             ) {
@@ -1038,11 +1168,17 @@ impl Reduction {
                             }
                         }
                         Eval::Constant(left) => {
-                            match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                            match self.eval_cached::<
+                                CALL_MAY_BECOME_CONSTANT,
+                                ALLOW_IIFE_PARAMS,
+                                INCLUDE_DORMANT,
+                                C,
+                            >(
                                 ast,
                                 context,
                                 declarations,
                                 binary.right(ast),
+                                cache,
                             ) {
                                 Eval::Constant(right) => Value::binary(ast, operator, left, right)
                                     .map_or(Eval::Never, Eval::Constant),
@@ -1055,48 +1191,81 @@ impl Reduction {
                 }
             }
             ExprData::LogicalExpression(logical) if options.dead_code => {
-                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                    ast,
-                    context,
-                    declarations,
-                    logical.left(ast),
-                ) {
+                let id = expr.node_id();
+                if cache.contains_never(id) {
+                    return Eval::Never;
+                }
+                if cache.contains_pending(id) {
+                    return Eval::Pending;
+                }
+                match self
+                    .eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, C>(
+                        ast,
+                        context,
+                        declarations,
+                        logical.left(ast),
+                        cache,
+                    ) {
                     Eval::Constant(left) => match keeps_left(logical.operator(ast), left) {
                         Some(true) => Eval::Constant(left),
-                        Some(false) => self
-                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                                ast,
-                                context,
-                                declarations,
-                                logical.right(ast),
-                            ),
+                        Some(false) => self.eval_cached::<
+                            CALL_MAY_BECOME_CONSTANT,
+                            ALLOW_IIFE_PARAMS,
+                            INCLUDE_DORMANT,
+                            C,
+                        >(
+                            ast,
+                            context,
+                            declarations,
+                            logical.right(ast),
+                            cache,
+                        ),
                         None => Eval::Never,
                     },
                     other => other,
                 }
             }
             ExprData::ConditionalExpression(conditional) if options.dead_code => {
-                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                    ast,
-                    context,
-                    declarations,
-                    conditional.test(ast),
-                ) {
+                let id = expr.node_id();
+                if cache.contains_never(id) {
+                    return Eval::Never;
+                }
+                if cache.contains_pending(id) {
+                    return Eval::Pending;
+                }
+                match self
+                    .eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, C>(
+                        ast,
+                        context,
+                        declarations,
+                        conditional.test(ast),
+                        cache,
+                    ) {
                     Eval::Constant(test) => match test.to_boolean() {
-                        Some(true) => self
-                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                                ast,
-                                context,
-                                declarations,
-                                conditional.consequent(ast),
-                            ),
-                        Some(false) => self
-                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                                ast,
-                                context,
-                                declarations,
-                                conditional.alternate(ast),
-                            ),
+                        Some(true) => self.eval_cached::<
+                            CALL_MAY_BECOME_CONSTANT,
+                            ALLOW_IIFE_PARAMS,
+                            INCLUDE_DORMANT,
+                            C,
+                        >(
+                            ast,
+                            context,
+                            declarations,
+                            conditional.consequent(ast),
+                            cache,
+                        ),
+                        Some(false) => self.eval_cached::<
+                            CALL_MAY_BECOME_CONSTANT,
+                            ALLOW_IIFE_PARAMS,
+                            INCLUDE_DORMANT,
+                            C,
+                        >(
+                            ast,
+                            context,
+                            declarations,
+                            conditional.alternate(ast),
+                            cache,
+                        ),
                         None => Eval::Never,
                     },
                     other => other,
@@ -1106,7 +1275,8 @@ impl Reduction {
                 if context.dropped_calls.contains(expr.node_id()) {
                     Eval::Constant(Value::Undefined)
                 } else if options.inline
-                    && self.is_potential_constant_call(ast, context, declarations, call.node_id())
+                    && let Some(target) =
+                        self.classify_potential_constant_call(ast, context, declarations, call)
                 {
                     if CALL_MAY_BECOME_CONSTANT {
                         self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
@@ -1114,9 +1284,10 @@ impl Reduction {
                             context,
                             declarations,
                             call,
+                            target,
                         )
                     } else if let Some(value) =
-                        self.call_constant(ast, context, declarations, call, None, 0)
+                        self.call_constant_target(ast, context, declarations, call, target, None, 0)
                     {
                         Eval::Constant(value)
                     } else {
@@ -1143,12 +1314,13 @@ impl Reduction {
                 let mut evaluated = 0usize;
                 let value = |expr| {
                     evaluated += 1;
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
-                        ast,
-                        context,
-                        declarations,
-                        expr,
-                    ) {
+                    match self.eval_cached::<
+                        CALL_MAY_BECOME_CONSTANT,
+                        ALLOW_IIFE_PARAMS,
+                        INCLUDE_DORMANT,
+                        C,
+                    >(ast, context, declarations, expr, cache)
+                    {
                         Eval::Constant(value) => Some(value),
                         Eval::Pending => {
                             saw_pending = true;
@@ -1165,11 +1337,17 @@ impl Reduction {
                     None if saw_pending
                         && template.expressions(ast).iter().skip(evaluated).all(|id| {
                             !matches!(
-                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                                self.eval_cached::<
+                                    CALL_MAY_BECOME_CONSTANT,
+                                    ALLOW_IIFE_PARAMS,
+                                    INCLUDE_DORMANT,
+                                    C,
+                                >(
                                     ast,
                                     context,
                                     declarations,
                                     ast.get_node_in_sub_range(id),
+                                    cache,
                                 ),
                                 Eval::Never
                             )
@@ -1188,11 +1366,12 @@ impl Reduction {
                 if items.any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id))) {
                     return Eval::Never;
                 }
-                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                self.eval_cached::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT, C>(
                     ast,
                     context,
                     declarations,
                     ast.get_node_in_sub_range(last),
+                    cache,
                 )
             }
             _ => Eval::Never,
@@ -1261,12 +1440,13 @@ impl Reduction {
             }
             ExprData::MemberExpression(_) => {
                 let node = expr.node_id();
-                if self.inlined_set.contains(node)
+                if self.has_inlined_members
+                    && self.inlined_set.contains(node)
                     && let Some(constant) = self.inlined.get(&node)
                 {
                     return Some(constant.value(ast));
                 }
-                if context.globals_filter.contains(node) {
+                if self.global_members.contains(node) {
                     context.globals.get(&node).map(|c| c.value(ast))
                 } else {
                     None
@@ -1464,8 +1644,8 @@ impl Reduction {
             ExprData::IdentifierReference(_) => true,
             ExprData::MemberExpression(member) => {
                 let node = expr.node_id();
-                self.inlined_set.contains(node)
-                    || context.globals_filter.contains(node)
+                (self.has_inlined_members && self.inlined_set.contains(node))
+                    || self.global_members.contains(node)
                     || self.has_record_candidates
                         && !member.optional(ast)
                         && self.may_inline_record_member(ast, member)
@@ -1504,6 +1684,210 @@ impl Reduction {
         }
     }
 
+    /// Classifies a single-return function body for `build_constant_calls`.
+    ///
+    /// When `call_sets` is `None` (Pass 1), rejects non-constant expressions
+    /// without touching `Semantic` and marks eligible calls as `HasCall`.
+    /// When `call_sets` is `Some((inlinable_symbols, call_wrapper_symbols))`
+    /// (Pass 2), validates inner call callees against known inlinable symbols,
+    /// pending call wrappers, movable non-function bindings, and inlinable
+    /// IIFEs before inspecting call arguments.
+    fn body_constness(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        expr: Expr,
+        call_sets: Option<(&IdSet<SymbolId>, &IdSet<SymbolId>)>,
+    ) -> BodyConstness {
+        let options = context.options;
+        match ast.expr_data(expr) {
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.body_constness(ast, context, parenthesized.expression(ast), call_sets)
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::IdentifierReference(_) => BodyConstness::Ready,
+            ExprData::MemberExpression(member) => {
+                let node = expr.node_id();
+                if (self.has_inlined_members && self.inlined_set.contains(node))
+                    || self.global_members.contains(node)
+                    || self.has_record_candidates
+                        && !member.optional(ast)
+                        && self.may_inline_record_member(ast, member)
+                {
+                    BodyConstness::Ready
+                } else {
+                    BodyConstness::Never
+                }
+            }
+            ExprData::UnaryExpression(unary) => {
+                if unary.operator(ast) == UnaryOperator::Delete {
+                    BodyConstness::Never
+                } else if options.evaluate {
+                    self.body_constness(ast, context, unary.argument(ast), call_sets)
+                } else if Value::of(ast, expr).is_some() {
+                    BodyConstness::Ready
+                } else {
+                    BodyConstness::Never
+                }
+            }
+            ExprData::BinaryExpression(binary) => {
+                if matches!(
+                    binary.operator(ast),
+                    BinaryOperator::In | BinaryOperator::Instanceof
+                ) {
+                    BodyConstness::Never
+                } else if options.evaluate {
+                    let left = self.body_constness(ast, context, binary.left(ast), call_sets);
+                    if left == BodyConstness::Never {
+                        return BodyConstness::Never;
+                    }
+                    let right = self.body_constness(ast, context, binary.right(ast), call_sets);
+                    if right == BodyConstness::Never {
+                        BodyConstness::Never
+                    } else if left == BodyConstness::HasCall || right == BodyConstness::HasCall {
+                        BodyConstness::HasCall
+                    } else {
+                        BodyConstness::Ready
+                    }
+                } else if Value::of(ast, expr).is_some() {
+                    BodyConstness::Ready
+                } else {
+                    BodyConstness::Never
+                }
+            }
+            ExprData::LogicalExpression(logical) => {
+                if options.dead_code {
+                    self.body_constness(ast, context, logical.left(ast), call_sets)
+                } else {
+                    BodyConstness::Never
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                if options.dead_code {
+                    self.body_constness(ast, context, conditional.test(ast), call_sets)
+                } else {
+                    BodyConstness::Never
+                }
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if !options.side_effects {
+                    return BodyConstness::Never;
+                }
+                match sequence.expressions(ast).iter().next_back() {
+                    Some(id) => {
+                        self.body_constness(ast, context, ast.get_node_in_sub_range(id), call_sets)
+                    }
+                    None => BodyConstness::Never,
+                }
+            }
+            ExprData::CallExpression(call) => {
+                if context.dropped_calls.contains(expr.node_id()) {
+                    return BodyConstness::Ready;
+                }
+                if !options.inline || call.optional(ast) {
+                    return BodyConstness::Never;
+                }
+                let callee = skip_parentheses(ast, call.callee(ast));
+                let Some((inlinable_symbols, call_wrapper_symbols)) = call_sets else {
+                    return if matches!(
+                        ast.expr_data(callee),
+                        ExprData::IdentifierReference(_)
+                            | ExprData::Function(_)
+                            | ExprData::ArrowFunctionExpression(_)
+                    ) {
+                        BodyConstness::HasCall
+                    } else {
+                        BodyConstness::Never
+                    };
+                };
+                let callee_state = match ast.expr_data(callee) {
+                    ExprData::IdentifierReference(_) => {
+                        let semantic = context.semantic;
+                        let Some(use_id) = semantic.reference_of(callee.node_id()) else {
+                            return BodyConstness::Never;
+                        };
+                        let Some(symbol) = semantic.reference(use_id).symbol else {
+                            return BodyConstness::Never;
+                        };
+                        if inlinable_symbols.contains(symbol)
+                            || (self.moved.has_may_move()
+                                && self.moved.may_move(symbol)
+                                && !semantic
+                                    .symbol(symbol)
+                                    .flags
+                                    .contains(SymbolFlags::FUNCTION))
+                        {
+                            BodyConstness::Ready
+                        } else if call_wrapper_symbols.contains(symbol) {
+                            BodyConstness::HasCall
+                        } else {
+                            return BodyConstness::Never;
+                        }
+                    }
+                    ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+                        if iife::inlinable(ast, callee).is_some() =>
+                    {
+                        BodyConstness::Ready
+                    }
+                    _ => return BodyConstness::Never,
+                };
+                let mut result = callee_state;
+                for id in call.arguments(ast).iter() {
+                    let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id))
+                    else {
+                        return BodyConstness::Never;
+                    };
+                    match self.body_constness(ast, context, arg, call_sets) {
+                        BodyConstness::Never => return BodyConstness::Never,
+                        BodyConstness::HasCall => result = BodyConstness::HasCall,
+                        BodyConstness::Ready => {}
+                    }
+                }
+                result
+            }
+            ExprData::ChainExpression(_) => {
+                if context.dropped_calls.contains(expr.node_id()) {
+                    BodyConstness::Ready
+                } else {
+                    BodyConstness::Never
+                }
+            }
+            ExprData::TemplateLiteral(template) => {
+                if !options.evaluate {
+                    if Value::of(ast, expr).is_some() {
+                        BodyConstness::Ready
+                    } else {
+                        BodyConstness::Never
+                    }
+                } else {
+                    let mut has_call = false;
+                    for id in template.expressions(ast).iter() {
+                        match self.body_constness(
+                            ast,
+                            context,
+                            ast.get_node_in_sub_range(id),
+                            call_sets,
+                        ) {
+                            BodyConstness::Never => return BodyConstness::Never,
+                            BodyConstness::HasCall => has_call = true,
+                            BodyConstness::Ready => {}
+                        }
+                    }
+                    if has_call {
+                        BodyConstness::HasCall
+                    } else {
+                        BodyConstness::Ready
+                    }
+                }
+            }
+            _ => BodyConstness::Never,
+        }
+    }
+
     /// Whether the returned value of an inlinable function can ever evaluate to a
     /// constant in `Reduction::constant_with` for some constant parameter values.
     fn may_become_constant_body(
@@ -1525,8 +1909,8 @@ impl Reduction {
             | ExprData::IdentifierReference(_) => true,
             ExprData::MemberExpression(member) => {
                 let node = expr.node_id();
-                self.inlined_set.contains(node)
-                    || context.globals_filter.contains(node)
+                (self.has_inlined_members && self.inlined_set.contains(node))
+                    || self.global_members.contains(node)
                     || self.has_record_candidates
                         && !member.optional(ast)
                         && self.may_inline_record_member(ast, member)
