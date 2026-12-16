@@ -138,9 +138,9 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
             } else {
                 original.column
             };
-            lookup(input, line, column).map(|(token, column)| (section, input, token, column))
+            lookup(input, line, column).map(|token| (section, input, token))
         });
-        let Some((section, input, token, original_column)) = token else {
+        let Some((section, input, token)) = token else {
             mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
@@ -164,7 +164,7 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
             segment.column,
             source,
             token.get_src_line(),
-            original_column,
+            token.get_src_col(),
             name,
         );
     }
@@ -241,12 +241,13 @@ fn collect_sections<'a>(
 }
 
 /// Return the last segment of `map` at or before `column` on `line`, if it has
-/// a source, and the original column of the position.
+/// a source.
 ///
-/// Unlike `SourceMap::lookup_token`, look only at `line`: that method applies
-/// the offset of a range mapping before the caller can check the line, which
-/// underflows when the segment is on an earlier line at a larger column.
-fn lookup(map: &sourcemap::SourceMap, line: u32, column: u32) -> Option<(Token<'_>, u32)> {
+/// Unlike `SourceMap::lookup_token`, look only at `line`, and do not apply the
+/// offset of a range mapping: `sourcemap` decodes `rangeMappings` in an older
+/// encoding than tools such as Babel emit, and `@jridgewell/trace-mapping`
+/// ignores the field.
+fn lookup(map: &sourcemap::SourceMap, line: u32, column: u32) -> Option<Token<'_>> {
     // Segments are sorted by generated position. Find the first segment at or
     // after the position.
     let (mut low, mut high) = (0, map.get_token_count() as usize);
@@ -264,15 +265,7 @@ fn lookup(map: &sourcemap::SourceMap, line: u32, column: u32) -> Option<(Token<'
         Some(token) if token.get_dst() == (line, column) => token,
         _ => map.get_token(low.checked_sub(1)?)?,
     };
-    if token.get_dst_line() != line || !token.has_source() {
-        return None;
-    }
-    let offset = if token.is_range() {
-        column - token.get_dst_col()
-    } else {
-        0
-    };
-    Some((token, token.get_src_col().saturating_add(offset)))
+    (token.get_dst_line() == line && token.has_source()).then_some(token)
 }
 
 /// Prepend the source root to each source, so that the composed map, which
