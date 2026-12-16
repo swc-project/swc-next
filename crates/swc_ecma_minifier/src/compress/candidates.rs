@@ -945,7 +945,10 @@ impl Candidates {
                     {
                         if reference.flags.is_write() {
                             written_collections |= 1 << index;
-                        } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference {
+                        } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                            // A define replaces the constructor.
+                            && !(has_define_names && defines.names.contains_key(name))
+                        {
                             collection_reads.push((reference.node, index as u8));
                         }
                     }
