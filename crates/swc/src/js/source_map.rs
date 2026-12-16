@@ -411,8 +411,8 @@ type MappedSegment = (u32, u32, u32, Option<u32>);
 struct MappingsEncoder {
     mappings: String,
     line: u32,
-    /// Previous segment on `line`: `None` before the first one, `Some(None)` for
-    /// an unmapped segment, and the original position and name otherwise.
+    /// Last written segment: `None` before the first one, `Some(None)` for an
+    /// unmapped segment, and the original position and name otherwise.
     previous: Option<Option<MappedSegment>>,
     column: u32,
     source: u32,
@@ -471,7 +471,10 @@ impl MappingsEncoder {
         };
         let write = match previous {
             Some(previous) => previous != current,
-            None => current.is_some(),
+            // At the start of a line, write an unmapped segment only after a
+            // mapped one: consumers such as Chrome DevTools look up the
+            // previous segment across lines.
+            None => current.is_some() || matches!(self.previous, Some(Some(_))),
         };
         if !write {
             return false;
@@ -561,10 +564,9 @@ mod tests {
         let column = (offset - output.code[..offset].rfind('\n').map_or(0, |i| i + 1)) as u32;
         let json = output.map.as_ref().unwrap().to_json_string(None);
         let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
-        let token = map
-            .lookup_token(line, column)
-            .filter(|token| token.get_dst_line() == line)?;
-        assert_eq!(token.get_dst_col(), column);
+        // Look up across lines, as Chrome DevTools does.
+        let token = map.lookup_token(line, column)?;
+        assert_eq!(token.get_dst(), (line, column));
         token.has_source().then(|| token.get_src())
     }
 
@@ -667,6 +669,12 @@ mod tests {
         let range =
             r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"EAAA;","rangeMappings":"B"}"#;
         let output = transform("  foo();\nhelper();", range);
+        assert_eq!(original_position(&output, "helper"), None);
+
+        // The unmapped `helper();` starts a line of the output.
+        let unmapped_start =
+            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA;A;AACA"}"#;
+        let output = transform("foo();\nhelper();\nbar();", unmapped_start);
         assert_eq!(original_position(&output, "helper"), None);
 
         // `helper();` is on a line without segments in the input map.
