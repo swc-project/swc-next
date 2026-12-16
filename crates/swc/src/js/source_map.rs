@@ -491,10 +491,11 @@ const BASE64_VALUES: [u8; 256] = {
     values
 };
 
-/// Whether `mappings` has only Base64 VLQ digits, `,`, and `;`, and no VLQ
-/// value for negative zero. `sourcemap` decodes other characters as digits,
-/// and decodes negative zero, which ECMA-426 decodes as the smallest 32-bit
-/// value, as zero.
+/// Whether `mappings` has only Base64 VLQ digits, `,`, and `;`, no VLQ value
+/// for negative zero, and no VLQ value outside 32 bits. `sourcemap` decodes
+/// other characters as digits, decodes negative zero, which ECMA-426 decodes
+/// as the smallest 32-bit value, as zero, and truncates larger values to
+/// 32 bits, which ECMA-426 rejects.
 fn is_valid_mappings(mappings: &str) -> bool {
     let mut value = 0u64;
     let mut shift = 0;
@@ -508,11 +509,15 @@ fn is_valid_mappings(mappings: &str) -> bool {
             return false;
         }
         let digit = u64::from(BASE64_VALUES[byte as usize]);
-        if shift < 64 {
+        if shift < 32 {
             value |= (digit & 31) << shift;
+        } else if digit & 31 != 0 {
+            return false;
         }
         if digit & 32 == 0 {
-            if value == 1 {
+            // `value` is the magnitude shifted left by one with the sign in
+            // the lowest bit, so a 32-bit signed value fits in 32 bits.
+            if value == 1 || value > u64::from(u32::MAX) {
                 return false;
             }
             value = 0;
@@ -981,6 +986,9 @@ mod tests {
         assert_direct(minify(&compiled.code, invalid));
 
         let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA;AAAD"}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAggggggI"}"#;
         assert_direct(minify(&compiled.code, invalid));
     }
 
