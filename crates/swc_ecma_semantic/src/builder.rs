@@ -3,7 +3,6 @@
 
 mod declarations;
 mod js;
-mod js_fast;
 mod regex;
 mod ts;
 
@@ -17,15 +16,17 @@ use swc_next_ecma_ast::{
     BlockStatement, BooleanLiteral, CallExpression, CatchClause, Class, ClassBody, ClassType,
     Decorator, Diagnostic, Directive, ExportAllDeclaration, ExportDefaultDeclaration,
     ExportDefaultDeclarationKindData, ExportNamedDeclaration, ExportSpecifier, Expr,
-    ForInStatement, ForOfStatement, ForStatement, FormalParameters, Function, FunctionBody,
-    FunctionType, IdentifierName, IdentifierReference, IfStatement, ImportDeclaration,
-    ImportOrExportKind, ImportSpecifier, JsxClosingElement, JsxIdentifier, JsxOpeningElement,
-    JsxText, Label, MemberExpression, MethodDefinition, NodeId, NodeKind, NodeKindData,
-    ObjectExpression, ObjectPattern, ParenthesizedExpression, Program, PropertyDefinition,
-    PropertyKey, PropertyKeyData, ScopeId, Severity, Span, StaticBlock, SwitchStatement,
-    ThisExpression, TsArrayType, TsAsExpression, TsCallSignatureDeclaration, TsClassImplements,
-    TsConditionalType, TsConstructSignatureDeclaration, TsConstructorType, TsEnumBody,
-    TsEnumDeclaration, TsEnumMember, TsExportAssignment, TsFunction, TsFunctionType,
+    ForInStatement, ForOfStatement, ForStatement, FormalParameterItemData, FormalParameters,
+    Function, FunctionBody, FunctionType, IdentifierName, IdentifierReference, IfStatement,
+    ImportDeclaration, ImportOrExportKind, ImportSpecifier, JsxAttributeItemData,
+    JsxAttributeValueData, JsxChild, JsxChildData, JsxClosingElement, JsxElement,
+    JsxExpressionData, JsxFragment, JsxIdentifier, JsxOpeningElement, JsxText, Label,
+    MemberExpression, MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectExpression,
+    ObjectPattern, ObjectPropertyKindData, ParenthesizedExpression, Program, PropertyDefinition,
+    PropertyKey, PropertyKeyData, ScopeId, Severity, Span, StaticBlock, Stmt, SubRange,
+    SwitchStatement, ThisExpression, TsArrayType, TsAsExpression, TsCallSignatureDeclaration,
+    TsClassImplements, TsConditionalType, TsConstructSignatureDeclaration, TsConstructorType,
+    TsEnumBody, TsEnumDeclaration, TsEnumMember, TsExportAssignment, TsFunction, TsFunctionType,
     TsGlobalDeclaration, TsImportEqualsDeclaration, TsImportType, TsIndexSignature,
     TsIndexedAccessType, TsInferType, TsInterfaceBody, TsInterfaceDeclaration, TsInterfaceHeritage,
     TsIntersectionType, TsJsDocNonNullableType, TsJsDocNullableType, TsJsDocUnknownType,
@@ -41,25 +42,27 @@ use swc_next_ecma_ast::{
 
 use crate::{
     ReferenceFlags, ReferenceSpace, Semantic, SymbolFlags, SyntaxChecks,
-    binder::{PreparedDeclaration, SymbolTracker},
+    binder::{Excludes, ExportState, PreparedDeclaration, SymbolTracker},
     ecmascript,
     scope::{Scope, ScopeFlags, ScopeKind, ScopeTree},
 };
 
 pub struct SemanticBuilder<'traverse, 'a> {
-    exported_names: FxHashMap<&'traverse [u8], NodeId>,
-    export_specifiers: Vec<ExportSpecifier>,
-    diagnostics: Vec<Diagnostic>,
-    scope: ScopeTree<'a>,
-    symbols: SymbolTracker<'a>,
+    pub(crate) exported_names: FxHashMap<&'traverse [u8], NodeId>,
+    pub(crate) export_specifiers: Vec<ExportSpecifier>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) scope: ScopeTree<'a>,
+    pub(crate) symbols: SymbolTracker<'a>,
     current_scope: ScopeId,
     // Type syntax and erased value expressions save and restore this default.
     default_reference_flags: ReferenceFlags,
     ts_namespace_depth: u32,
     reference_flags: ReferenceFlags,
-    ast: &'traverse Ast<'a>,
+    pub(crate) ast: &'traverse Ast<'a>,
     path: Vec<NodeId>,
-    check_syntax: SyntaxChecks,
+    pub(crate) check_syntax: SyntaxChecks,
+    has_checks: bool,
+    is_ts: bool,
     in_ts_module_name: bool,
     annex_b_if_function: Option<NodeId>,
     catch_shared_body: Option<NodeId>,
@@ -77,11 +80,9 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         for (id, scope) in scope.list.iter_enumerated() {
             symbols.record_scope(scope.node, id);
         }
-        let path_capacity = if !check_syntax.is_empty() || ast.is_ts() {
-            64
-        } else {
-            0
-        };
+        let has_checks = !check_syntax.is_empty();
+        let is_ts = ast.is_ts();
+        let path_capacity = if has_checks || is_ts { 64 } else { 0 };
         Self {
             exported_names: FxHashMap::default(),
             export_specifiers: Vec::new(),
@@ -95,6 +96,8 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             ast,
             path: Vec::with_capacity(path_capacity),
             check_syntax,
+            has_checks,
+            is_ts,
             in_ts_module_name: false,
             annex_b_if_function: None,
             catch_shared_body: None,
@@ -107,20 +110,13 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
 
     pub fn visit_program(&mut self) {
         let root = self.ast.root_program();
-        match (!self.check_syntax.is_empty(), self.ast.is_ts()) {
-            (true, true) => root.visit_with(&mut BuilderVisitor::<true, true>(self)),
-            (true, false) => root.visit_with(&mut BuilderVisitor::<true, false>(self)),
-            (false, true) => root.visit_with(&mut BuilderVisitor::<false, true>(self)),
-            (false, false) => self.visit_js_program(root),
-        }
+        root.visit_with(self);
     }
 
     pub fn build(mut self) -> (Semantic<'a>, Vec<Diagnostic>) {
         self.finish();
-        (
-            self.symbols.finalize(self.ast, self.scope),
-            self.diagnostics,
-        )
+        let semantic = self.symbols.finalize(self.ast, self.scope);
+        (semantic, self.diagnostics)
     }
 
     pub fn into_diagnostics(mut self) -> Vec<Diagnostic> {
@@ -133,32 +129,227 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         debug_assert!(self.path.is_empty());
     }
 
-    fn parent(&self) -> Option<NodeId> {
+    #[inline]
+    pub(crate) fn parent(&self) -> Option<NodeId> {
         self.path.iter().rev().nth(1).copied()
     }
 
-    fn current_node(&self) -> Option<NodeId> {
+    #[inline]
+    pub(crate) fn current_node(&self) -> Option<NodeId> {
         self.path.last().copied()
     }
 
-    fn ancestors(&self) -> impl Iterator<Item = NodeId> + '_ {
+    #[inline]
+    pub(crate) fn ancestors(&self) -> impl Iterator<Item = NodeId> + '_ {
         self.path.iter().rev().copied()
     }
 
     #[inline]
+    pub(crate) fn is_strict(&self) -> bool {
+        self.current_scope().flags.contains(ScopeFlags::STRICT)
+    }
+
+    #[inline]
+    pub(crate) fn in_ts_namespace(&self) -> bool {
+        self.ts_namespace_depth > 0
+    }
+
+    #[inline(always)]
+    fn check(&mut self, node_data: NodeKindData) {
+        match node_data {
+            NodeKindData::Program(_) => js::check_program(self),
+            NodeKindData::StringLiteral(node) => js::check_string_literal(self, node),
+            NodeKindData::NumericLiteral(node) => js::check_numeric_literal(self, node),
+            NodeKindData::RegExpLiteral(node) => js::check_reg_exp_literal(self, node),
+            NodeKindData::IdentifierReference(node) => {
+                let tree = self.ast;
+                let name = tree.get_utf8(node.name(tree)).as_bytes();
+                js::check_identifier_reference(self, node, name);
+                if tree.is_ts() && name == b"await" {
+                    ts::check_contextual_await(
+                        self,
+                        node.node_id(),
+                        "'await' cannot be used as an identifier here",
+                    );
+                }
+            }
+            NodeKindData::LabelIdentifier(node) => js::check_label_identifier(self, node),
+            NodeKindData::BinaryExpression(node) => js::check_binary_expression(self, node),
+            NodeKindData::UnaryExpression(node) => js::check_unary_expression(self, node),
+            NodeKindData::UpdateExpression(node) => js::check_update_expression(self, node),
+            NodeKindData::AssignmentExpression(node) => js::check_assignment_expression(self, node),
+            NodeKindData::VariableDeclaration(node) => js::check_variable_declaration(self, node),
+            NodeKindData::SwitchStatement(node) => js::check_switch_statement(self, node),
+            NodeKindData::ForInStatement(node) => js::check_for_in_statement(self, node),
+            NodeKindData::ForOfStatement(node) => js::check_for_of_statement(self, node),
+            NodeKindData::BreakStatement(node) => js::check_break_statement(self, node),
+            NodeKindData::ContinueStatement(node) => js::check_continue_statement(self, node),
+            NodeKindData::LabeledStatement(node) => {
+                js::check_labeled_statement(self, node);
+                ts::check_labeled_statement(self, node);
+            }
+            NodeKindData::Directive(node) => js::check_directive(self, node),
+            NodeKindData::ClassBody(node) => js::check_class_body(self, node),
+            NodeKindData::MethodDefinition(node) => ts::check_method_definition(self, node),
+            NodeKindData::Function(node) => js::check_function(self, node),
+            NodeKindData::WithStatement(node) => js::check_with_statement(self, node),
+            NodeKindData::ObjectExpression(node) => js::check_object_expression(self, node),
+            NodeKindData::MemberExpression(node) => js::check_member_expression(self, node),
+            NodeKindData::CallExpression(node) => js::check_call_expression(self, node),
+            NodeKindData::AwaitExpression(node) => js::check_await_expression(self, node),
+            NodeKindData::YieldExpression(node) => js::check_yield_expression(self, node),
+            NodeKindData::TsParameterProperty(node) => ts::check_parameter_property(self, node),
+            NodeKindData::ImportDeclaration(node) => js::check_import_declaration(self, node),
+            NodeKindData::ExportNamedDeclaration(node) => {
+                js::check_export_named_declaration(self, node)
+            }
+            NodeKindData::ExportDefaultDeclaration(node) => {
+                js::check_export_default_declaration(self, node)
+            }
+            NodeKindData::TsExportAssignment(node) => ts::check_ts_export_assignment(self, node),
+            NodeKindData::TsModuleDeclaration(node) => ts::check_ts_module_declaration(self, node),
+            NodeKindData::TsGlobalDeclaration(node) => ts::check_ts_global_declaration(self, node),
+            NodeKindData::ExportAllDeclaration(node) => {
+                js::check_export_all_declaration(self, node)
+            }
+            NodeKindData::ExportSpecifier(node) => js::check_export_specifier(self, node),
+            _ => {}
+        }
+    }
+
+    fn report_unresolved_export(&mut self, tree: &Ast<'a>, name: &[u8], node: NodeId) {
+        let message = self.unresolved_export_message(name);
+        self.report(tree.span(node), message, ReportOptions::default());
+    }
+
+    fn unresolved_export_message(&self, name: &[u8]) -> String {
+        self.fmt(format_args!(
+            "Export '{}' is not defined",
+            String::from_utf8_lossy(name)
+        ))
+    }
+
+    /// Kept out-of-line so syntax checks do not bloat hot binding code.
+    #[inline(never)]
+    fn check_binding_identifier_cold(
+        &mut self,
+        node: BindingIdentifier,
+    ) -> Option<PreparedDeclaration> {
+        self.enter_node(node.node_id());
+        let tree = self.ast;
+        let name = tree.get_utf8(node.name(tree)).as_bytes();
+        let prepared = js::check_binding_identifier(self, node, name);
+        if tree.is_ts() && name == b"await" {
+            ts::check_contextual_await(
+                self,
+                node.node_id(),
+                "'await' cannot be used as a binding identifier here",
+            );
+        }
+        let current = self.path.pop();
+        debug_assert_eq!(current, Some(node.node_id()));
+        prepared
+    }
+
+    #[cold]
+    fn report_redeclaration(
+        &mut self,
+        tree: &Ast<'a>,
+        name: &[u8],
+        node: NodeId,
+        existing_node: NodeId,
+        existing_flags: SymbolFlags,
+    ) {
+        let name = String::from_utf8_lossy(name);
+        let current_span = tree.span(node);
+        let existing_span = tree.span(existing_node);
+        let kind = existing_flags.diagnostic_kind();
+        let article = if matches!(kind.as_bytes()[0], b'a' | b'e' | b'i' | b'o' | b'u') {
+            "an"
+        } else {
+            "a"
+        };
+        let name = name.as_ref();
+        let message = ["Identifier '", name, "' has already been declared"].concat();
+        let first = [
+            "'",
+            name,
+            "' was first declared as ",
+            article,
+            " ",
+            kind,
+            " here",
+        ]
+        .concat();
+        let help = [
+            "Consider removing or renaming this declaration of '",
+            name,
+            "'",
+        ]
+        .concat();
+        self.report(
+            current_span,
+            message,
+            ReportOptions {
+                help: Some(Cow::Owned(help)),
+                labels: vec![
+                    self.label(existing_span, first),
+                    self.label(current_span, "cannot be redeclared here"),
+                ],
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    #[cold]
+    fn report(
+        &mut self,
+        span: Span,
+        message: impl Into<Cow<'static, str>>,
+        options: ReportOptions,
+    ) {
+        let message = message.into();
+        debug_assert!(span.start <= span.end);
+        debug_assert!(!message.is_empty());
+        self.diagnostics.push(Diagnostic {
+            severity: options.severity,
+            message,
+            span,
+            help: options.help,
+            labels: options.labels,
+        });
+    }
+
+    fn label(&self, span: Span, message: impl Into<Cow<'static, str>>) -> Label {
+        Label {
+            span,
+            message: message.into(),
+        }
+    }
+
+    fn labels(&self, items: &[Label]) -> Vec<Label> {
+        items.to_vec()
+    }
+
+    fn fmt(&self, arguments: std::fmt::Arguments<'_>) -> String {
+        arguments.to_string()
+    }
+
+    #[inline(always)]
     fn record_identifier_reference(&mut self, node: IdentifierReference, flags: ReferenceFlags) {
-        self.symbols
-            .add_identifier_reference(self.ast, node, self.current_scope, flags);
+        if !self.is_ts {
+            self.symbols
+                .add_js_identifier_reference(self.ast, node, self.current_scope, flags);
+        } else {
+            self.symbols
+                .add_identifier_reference(self.ast, node, self.current_scope, flags);
+        }
     }
 
     /// Type syntax uses type defaults; erased computed keys use expression defaults.
-    fn in_type_position(&self) -> bool {
+    #[inline]
+    pub(crate) fn in_type_position(&self) -> bool {
         self.default_reference_flags.space == ReferenceSpace::Type
-    }
-
-    /// True when the walker is currently inside a TS namespace body.
-    fn in_ts_namespace(&self) -> bool {
-        self.ts_namespace_depth > 0
     }
 
     #[inline]
@@ -276,7 +467,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
 
     /// The current scope.
     #[inline]
-    fn current_scope(&self) -> Scope {
+    pub(crate) fn current_scope(&self) -> Scope {
         self.scope.get(self.current_scope)
     }
 
@@ -284,12 +475,6 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     // Mutable view used while collecting strict-mode flags.
     fn current_scope_mut(&mut self) -> &mut Scope {
         &mut self.scope.list[self.current_scope]
-    }
-
-    /// Whether the current scope is in strict mode.
-    #[inline]
-    fn is_strict(&self) -> bool {
-        self.current_scope().flags.contains(ScopeFlags::STRICT)
     }
 
     #[inline]
@@ -315,211 +500,16 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         }
         false
     }
-
-    #[inline(always)]
-    fn check(&mut self, node_data: NodeKindData) {
-        match node_data {
-            NodeKindData::Program(_) => js::check_program(self),
-            NodeKindData::StringLiteral(node) => js::check_string_literal(self, node),
-            NodeKindData::NumericLiteral(node) => js::check_numeric_literal(self, node),
-            NodeKindData::RegExpLiteral(node) => js::check_reg_exp_literal(self, node),
-            NodeKindData::IdentifierReference(node) => {
-                let tree = self.ast;
-                let name = tree.get_utf8(node.name(tree)).as_bytes();
-                js::check_identifier_reference(self, node, name);
-                if tree.is_ts() && name == b"await" {
-                    ts::check_contextual_await(
-                        self,
-                        node.node_id(),
-                        "'await' cannot be used as an identifier here",
-                    );
-                }
-            }
-            NodeKindData::LabelIdentifier(node) => js::check_label_identifier(self, node),
-            NodeKindData::BinaryExpression(node) => js::check_binary_expression(self, node),
-            NodeKindData::UnaryExpression(node) => js::check_unary_expression(self, node),
-            NodeKindData::UpdateExpression(node) => js::check_update_expression(self, node),
-            NodeKindData::AssignmentExpression(node) => js::check_assignment_expression(self, node),
-            NodeKindData::VariableDeclaration(node) => js::check_variable_declaration(self, node),
-            NodeKindData::SwitchStatement(node) => js::check_switch_statement(self, node),
-            NodeKindData::ForInStatement(node) => js::check_for_in_statement(self, node),
-            NodeKindData::ForOfStatement(node) => js::check_for_of_statement(self, node),
-            NodeKindData::BreakStatement(node) => js::check_break_statement(self, node),
-            NodeKindData::ContinueStatement(node) => js::check_continue_statement(self, node),
-            NodeKindData::LabeledStatement(node) => {
-                js::check_labeled_statement(self, node);
-                ts::check_labeled_statement(self, node);
-            }
-            NodeKindData::Directive(node) => js::check_directive(self, node),
-            NodeKindData::ClassBody(node) => js::check_class_body(self, node),
-            NodeKindData::MethodDefinition(node) => ts::check_method_definition(self, node),
-            NodeKindData::Function(node) => js::check_function(self, node),
-            NodeKindData::WithStatement(node) => js::check_with_statement(self, node),
-            NodeKindData::ObjectExpression(node) => js::check_object_expression(self, node),
-            NodeKindData::MemberExpression(node) => js::check_member_expression(self, node),
-            NodeKindData::CallExpression(node) => js::check_call_expression(self, node),
-            NodeKindData::AwaitExpression(node) => js::check_await_expression(self, node),
-            NodeKindData::YieldExpression(node) => js::check_yield_expression(self, node),
-            NodeKindData::TsParameterProperty(node) => ts::check_parameter_property(self, node),
-            NodeKindData::ImportDeclaration(node) => js::check_import_declaration(self, node),
-            NodeKindData::ExportNamedDeclaration(node) => {
-                js::check_export_named_declaration(self, node)
-            }
-            NodeKindData::ExportDefaultDeclaration(node) => {
-                js::check_export_default_declaration(self, node)
-            }
-            NodeKindData::TsExportAssignment(node) => ts::check_ts_export_assignment(self, node),
-            NodeKindData::TsModuleDeclaration(node) => ts::check_ts_module_declaration(self, node),
-            NodeKindData::TsGlobalDeclaration(node) => ts::check_ts_global_declaration(self, node),
-            NodeKindData::ExportAllDeclaration(node) => {
-                js::check_export_all_declaration(self, node)
-            }
-            NodeKindData::ExportSpecifier(node) => js::check_export_specifier(self, node),
-            _ => {}
-        }
-    }
-
-    fn report_unresolved_export(&mut self, tree: &Ast<'a>, name: &[u8], node: NodeId) {
-        let message = self.unresolved_export_message(name);
-        self.report(tree.span(node), message, ReportOptions::default());
-    }
-
-    fn unresolved_export_message(&self, name: &[u8]) -> String {
-        self.fmt(format_args!(
-            "Export '{}' is not defined",
-            String::from_utf8_lossy(name)
-        ))
-    }
-
-    #[cold]
-    fn report_redeclaration(
-        &mut self,
-        tree: &Ast<'a>,
-        name: &[u8],
-        node: NodeId,
-        existing_node: NodeId,
-        existing_flags: SymbolFlags,
-    ) {
-        let name = String::from_utf8_lossy(name);
-        let current_span = tree.span(node);
-        let existing_span = tree.span(existing_node);
-        let kind = existing_flags.diagnostic_kind();
-        let article = if matches!(kind.as_bytes()[0], b'a' | b'e' | b'i' | b'o' | b'u') {
-            "an"
-        } else {
-            "a"
-        };
-        let name = name.as_ref();
-        let message = ["Identifier '", name, "' has already been declared"].concat();
-        let first = [
-            "'",
-            name,
-            "' was first declared as ",
-            article,
-            " ",
-            kind,
-            " here",
-        ]
-        .concat();
-        let help = [
-            "Consider removing or renaming this declaration of '",
-            name,
-            "'",
-        ]
-        .concat();
-        self.report(
-            current_span,
-            message,
-            ReportOptions {
-                help: Some(Cow::Owned(help)),
-                labels: vec![
-                    self.label(existing_span, first),
-                    self.label(current_span, "cannot be redeclared here"),
-                ],
-                ..ReportOptions::default()
-            },
-        );
-    }
-
-    #[cold]
-    fn report(
-        &mut self,
-        span: Span,
-        message: impl Into<Cow<'static, str>>,
-        options: ReportOptions,
-    ) {
-        let message = message.into();
-        debug_assert!(span.start <= span.end);
-        debug_assert!(!message.is_empty());
-        self.diagnostics.push(Diagnostic {
-            severity: options.severity,
-            message,
-            span,
-            help: options.help,
-            labels: options.labels,
-        });
-    }
-
-    fn label(&self, span: Span, message: impl Into<Cow<'static, str>>) -> Label {
-        Label {
-            span,
-            message: message.into(),
-        }
-    }
-
-    fn labels(&self, items: &[Label]) -> Vec<Label> {
-        items.to_vec()
-    }
-
-    fn fmt(&self, arguments: std::fmt::Arguments<'_>) -> String {
-        arguments.to_string()
-    }
-}
-
-#[repr(transparent)]
-struct BuilderVisitor<'b, 'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool>(
-    &'b mut SemanticBuilder<'traverse, 'a>,
-);
-
-impl<'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool> std::ops::Deref
-    for BuilderVisitor<'_, 'traverse, 'a, CHECK_SYNTAX, IS_TS>
-{
-    type Target = SemanticBuilder<'traverse, 'a>;
-
-    #[inline(always)]
-    fn deref(&self) -> &Self::Target {
-        self.0
-    }
-}
-
-impl<'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool> std::ops::DerefMut
-    for BuilderVisitor<'_, 'traverse, 'a, CHECK_SYNTAX, IS_TS>
-{
-    #[inline(always)]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.0
-    }
-}
-
-impl<'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool>
-    BuilderVisitor<'_, 'traverse, 'a, CHECK_SYNTAX, IS_TS>
-{
-    const TRACK_PATH: bool = CHECK_SYNTAX;
-    /// When `CHECK_SYNTAX` is false and `IS_TS` is true, only push container
-    /// and block nodes needed by `TsExpandoBindingSite` onto `self.path`
-    /// instead of pushing/popping every AST node.
-    const TRACK_TS_EXPANDO_PATH: bool = !CHECK_SYNTAX && IS_TS;
-
     #[inline(always)]
     fn enter_ts_container(&mut self, node: NodeId) {
-        if Self::TRACK_TS_EXPANDO_PATH {
+        if !self.has_checks && self.is_ts {
             self.path.push(node);
         }
     }
 
     #[inline(always)]
     fn leave_ts_container(&mut self, node: NodeId) {
-        if Self::TRACK_TS_EXPANDO_PATH {
+        if !self.has_checks && self.is_ts {
             let current = self.path.pop();
             debug_assert_eq!(current, Some(node));
         }
@@ -527,11 +517,8 @@ impl<'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool>
 
     #[inline(always)]
     fn take_reference_flags(&mut self) -> ReferenceFlags {
-        if !CHECK_SYNTAX && !IS_TS {
-            return ReferenceFlags::default();
-        }
         let flags = self.reference_flags;
-        self.reference_flags = if IS_TS {
+        self.reference_flags = if self.is_ts {
             self.default_reference_flags
         } else {
             ReferenceFlags::default()
@@ -541,7 +528,7 @@ impl<'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool>
 
     #[inline(always)]
     fn enter_node(&mut self, node: NodeId) -> ReferenceFlags {
-        if Self::TRACK_PATH {
+        if self.has_checks {
             self.path.push(node);
         }
         self.take_reference_flags()
@@ -630,20 +617,781 @@ impl<'traverse, 'a, const CHECK_SYNTAX: bool, const IS_TS: bool>
             self.scope.list[function].function_body = Some(body_scope);
         }
         self.enter_node(node.node_id());
-        node.visit_children_with(self);
+        if !self.has_checks {
+            let tree = self.ast;
+            for stmt in node.body(tree).iter() {
+                let stmt = tree.get_node_in_sub_range(stmt);
+                self.visit_stmt_fast(stmt);
+            }
+        } else {
+            node.visit_children_with(self);
+        }
         if has_param_expr {
             let current = self.current_scope;
-            self.0.symbols.link_parameter_vars(&self.0.scope, current);
+            self.symbols.link_parameter_vars(&self.scope, current);
             self.current_scope = saved_scope;
         }
         self.leave_node(NodeKindData::FunctionBody(node));
     }
+
+    /// Pure-JS fast path (`!has_checks && !is_ts`): binds simple parameters
+    /// directly and tracks default/computed expressions in one pass.
+    fn visit_formal_parameters_js_fast(&mut self, node: FormalParameters) -> bool {
+        let tree = self.ast;
+        let items = node.items(tree);
+        let rest = node.rest(tree);
+        if items.is_empty() && rest.is_none() {
+            self.symbols.export_state = Default::default();
+            return false;
+        }
+        let current = self.current_scope;
+        let mut has_param_expr = false;
+        for item in items.iter() {
+            let item = tree.get_node_in_sub_range(item);
+            match tree.formal_parameter_item_data(item) {
+                FormalParameterItemData::FormalParameter(param) => {
+                    let decorators = param.decorators(tree);
+                    if !decorators.is_empty() {
+                        decorators.visit_with(self);
+                    }
+                    let pattern_id = param.pattern(tree).node_id();
+                    if let NodeKindData::BindingIdentifier(ident) = tree.kind_data(pattern_id) {
+                        self.symbols.declare_js_simple_binding(
+                            tree,
+                            ident,
+                            current,
+                            SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER,
+                            Excludes::PARAMETER,
+                        );
+                    } else {
+                        let saved = self.symbols.enter_formal_parameters(current);
+                        param.pattern(tree).visit_with(self);
+                        self.symbols.restore_context(saved);
+                        if !has_param_expr
+                            && ecmascript::find_pattern_expression(tree, Some(pattern_id)).is_some()
+                        {
+                            has_param_expr = true;
+                        }
+                    }
+                    if let Some(ty) = param.type_annotation(tree) {
+                        ty.visit_with(self);
+                    }
+                    if let Some(init) = param.initializer(tree) {
+                        has_param_expr = true;
+                        self.visit_expr_inline(init.node_id());
+                    }
+                }
+                FormalParameterItemData::TsParameterProperty(prop) => {
+                    let saved = self.symbols.enter_formal_parameters(current);
+                    prop.visit_with(self);
+                    self.symbols.restore_context(saved);
+                    if !has_param_expr {
+                        let inner = prop.parameter(tree);
+                        if inner.initializer(tree).is_some()
+                            || ecmascript::find_pattern_expression(
+                                tree,
+                                Some(inner.pattern(tree).node_id()),
+                            )
+                            .is_some()
+                        {
+                            has_param_expr = true;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(rest) = rest {
+            let arg_id = rest.argument(tree).node_id();
+            if let NodeKindData::BindingIdentifier(ident) = tree.kind_data(arg_id) {
+                self.symbols.declare_js_simple_binding(
+                    tree,
+                    ident,
+                    current,
+                    SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER,
+                    Excludes::PARAMETER,
+                );
+            } else {
+                let saved = self.symbols.enter_formal_parameters(current);
+                rest.visit_with(self);
+                self.symbols.restore_context(saved);
+                if !has_param_expr
+                    && ecmascript::find_pattern_expression(tree, Some(arg_id)).is_some()
+                {
+                    has_param_expr = true;
+                }
+            }
+        }
+        self.symbols.export_state = Default::default();
+        has_param_expr
+    }
+
+    /// Pre-sizes the scope table for larger functions to avoid rehashes.
+    #[inline]
+    fn reserve_function_bindings(&mut self, params: FormalParameters, body: FunctionBody) {
+        const RESERVE_BINDINGS_THRESHOLD: usize = 7;
+        let tree = self.ast;
+        let estimate = params.items(tree).len() + body.body(tree).len();
+        if estimate > RESERVE_BINDINGS_THRESHOLD {
+            self.symbols.reserve_bindings(self.current_scope, estimate);
+        }
+    }
+
+    #[inline(never)]
+    fn record_ts_default_identifier_reference(&mut self, ident: IdentifierReference) {
+        self.symbols.add_identifier_reference(
+            self.ast,
+            ident,
+            self.current_scope,
+            self.default_reference_flags,
+        );
+    }
+
+    /// Hot expression entry for normal read positions (`!has_checks`).
+    /// Handles identifiers and common literals inline without touching `reference_flags`.
+    #[inline(always)]
+    fn visit_expr_inline(&mut self, node_id: NodeId) {
+        let tree = self.ast;
+        match tree.kind_data(node_id) {
+            NodeKindData::IdentifierReference(ident) => {
+                if !self.is_ts {
+                    self.symbols.add_js_identifier_reference(
+                        tree,
+                        ident,
+                        self.current_scope,
+                        ReferenceFlags::default(),
+                    );
+                } else {
+                    self.record_ts_default_identifier_reference(ident);
+                }
+            }
+            NodeKindData::NumericLiteral(_)
+            | NodeKindData::StringLiteral(_)
+            | NodeKindData::BooleanLiteral(_)
+            | NodeKindData::NullLiteral(_)
+            | NodeKindData::ThisExpression(_) => {}
+            other => self.visit_expr_complex(other),
+        }
+    }
+
+    /// Direct target walker for writes/updates/deletes (`!has_checks`).
+    #[inline]
+    fn visit_reference_target_fast<T>(&mut self, node: T, node_id: NodeId, flags: ReferenceFlags)
+    where
+        T: VisitWith<'a, Self>,
+    {
+        let tree = self.ast;
+        match tree.kind_data(node_id) {
+            NodeKindData::IdentifierReference(ident) => {
+                self.record_identifier_reference(ident, flags);
+            }
+            NodeKindData::MemberExpression(member) => {
+                let object_flags = self.flags_with_space(flags.space);
+                self.visit_member_chain_fast(member, object_flags);
+            }
+            _ => {
+                self.visit_with_reference_flags(node, flags);
+            }
+        }
+    }
+
+    /// Unwraps `a.b.c` member chains iteratively and skips non-computed keys (`!has_checks`).
+    #[inline]
+    fn visit_member_chain_fast(
+        &mut self,
+        mut member: MemberExpression,
+        object_flags: ReferenceFlags,
+    ) {
+        let tree = self.ast;
+        loop {
+            if member.computed(tree) {
+                let object = member.object(tree);
+                if self.is_ts && object_flags != self.default_reference_flags {
+                    self.visit_with_reference_flags(object, object_flags);
+                } else {
+                    self.visit_expr_inline(object.node_id());
+                }
+                self.visit_expr_inline(member.property(tree).node_id());
+                return;
+            }
+            let object = member.object(tree);
+            match tree.kind_data(object.node_id()) {
+                NodeKindData::MemberExpression(inner) => {
+                    member = inner;
+                }
+                NodeKindData::IdentifierReference(ident) => {
+                    self.record_identifier_reference(ident, object_flags);
+                    return;
+                }
+                NodeKindData::ThisExpression(_) => return,
+                other => {
+                    if self.is_ts && object_flags != self.default_reference_flags {
+                        self.visit_with_reference_flags(object, object_flags);
+                    } else {
+                        self.visit_expr_complex(other);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Out-of-line expression walker for `!has_checks` using a single `match`
+    /// and tail loops instead of generic `Visit` recursion.
+    fn visit_expr_complex(&mut self, mut data: NodeKindData) {
+        let tree = self.ast;
+        loop {
+            match data {
+                NodeKindData::IdentifierReference(ident) => {
+                    if !self.is_ts {
+                        self.symbols.add_js_identifier_reference(
+                            tree,
+                            ident,
+                            self.current_scope,
+                            ReferenceFlags::default(),
+                        );
+                    } else {
+                        self.symbols.add_identifier_reference(
+                            tree,
+                            ident,
+                            self.current_scope,
+                            self.default_reference_flags,
+                        );
+                    }
+                    return;
+                }
+                NodeKindData::NumericLiteral(_)
+                | NodeKindData::StringLiteral(_)
+                | NodeKindData::BooleanLiteral(_)
+                | NodeKindData::NullLiteral(_)
+                | NodeKindData::ThisExpression(_)
+                | NodeKindData::BigIntLiteral(_)
+                | NodeKindData::RegExpLiteral(_)
+                | NodeKindData::Super(_)
+                | NodeKindData::MetaProperty(_)
+                | NodeKindData::PrivateIdentifier(_) => return,
+                NodeKindData::MemberExpression(mut member) => {
+                    if !self.is_ts {
+                        loop {
+                            if member.computed(tree) {
+                                self.visit_expr_inline(member.object(tree).node_id());
+                                data = tree.kind_data(member.property(tree).node_id());
+                                break;
+                            }
+                            let obj_id = member.object(tree).node_id();
+                            match tree.kind_data(obj_id) {
+                                NodeKindData::MemberExpression(inner) => {
+                                    member = inner;
+                                }
+                                NodeKindData::IdentifierReference(ident) => {
+                                    self.symbols.add_js_identifier_reference(
+                                        tree,
+                                        ident,
+                                        self.current_scope,
+                                        ReferenceFlags::default(),
+                                    );
+                                    return;
+                                }
+                                NodeKindData::ThisExpression(_) => return,
+                                other => {
+                                    data = other;
+                                    break;
+                                }
+                            }
+                        }
+                    } else {
+                        let object_flags =
+                            self.flags_with_space(self.default_reference_flags.space);
+                        self.visit_member_chain_fast(member, object_flags);
+                        return;
+                    }
+                }
+                NodeKindData::CallExpression(call) => {
+                    let args = call.arguments(tree);
+                    if args.is_empty() && (!self.is_ts || call.type_arguments(tree).is_none()) {
+                        data = tree.kind_data(call.callee(tree).node_id());
+                    } else {
+                        self.visit_expr_inline(call.callee(tree).node_id());
+                        if self.is_ts {
+                            call.type_arguments(tree).visit_with(self);
+                        }
+                        for arg in args.iter() {
+                            let arg = tree.get_node_in_sub_range(arg);
+                            self.visit_expr_inline(arg.node_id());
+                        }
+                        return;
+                    }
+                }
+                NodeKindData::BinaryExpression(bin) => {
+                    self.visit_expr_inline(bin.left(tree).node_id());
+                    data = tree.kind_data(bin.right(tree).node_id());
+                }
+                NodeKindData::LogicalExpression(log) => {
+                    self.visit_expr_inline(log.left(tree).node_id());
+                    data = tree.kind_data(log.right(tree).node_id());
+                }
+                NodeKindData::AssignmentExpression(assign) => {
+                    let read = assign.operator(tree) != AssignmentOperator::Assign;
+                    let flags = self.assignment_reference_flags(read);
+                    let left = assign.left(tree);
+                    self.visit_reference_target_fast(left, left.node_id(), flags);
+                    data = tree.kind_data(assign.right(tree).node_id());
+                }
+                NodeKindData::UnaryExpression(unary) => {
+                    let arg = unary.argument(tree);
+                    if unary.operator(tree) == UnaryOperator::Delete {
+                        let flags = self.default_reference_flags.no_access();
+                        self.visit_reference_target_fast(arg, arg.node_id(), flags);
+                        return;
+                    }
+                    data = tree.kind_data(arg.node_id());
+                }
+                NodeKindData::UpdateExpression(update) => {
+                    let flags = self.assignment_reference_flags(true);
+                    let arg = update.argument(tree);
+                    self.visit_reference_target_fast(arg, arg.node_id(), flags);
+                    return;
+                }
+                NodeKindData::ConditionalExpression(cond) => {
+                    self.visit_expr_inline(cond.test(tree).node_id());
+                    self.visit_expr_inline(cond.consequent(tree).node_id());
+                    data = tree.kind_data(cond.alternate(tree).node_id());
+                }
+                NodeKindData::ParenthesizedExpression(paren) => {
+                    data = tree.kind_data(paren.expression(tree).node_id());
+                }
+                NodeKindData::ChainExpression(chain) => {
+                    data = tree.kind_data(chain.expression(tree).node_id());
+                }
+                NodeKindData::SpreadElement(spread) => {
+                    data = tree.kind_data(spread.argument(tree).node_id());
+                }
+                NodeKindData::ArrayExpression(arr) => {
+                    for elem in arr.elements(tree).iter() {
+                        if let Some(elem) = tree.get_node_in_sub_range(elem) {
+                            self.visit_expr_inline(elem.node_id());
+                        }
+                    }
+                    return;
+                }
+                NodeKindData::ObjectExpression(obj) => {
+                    self.enter_ts_container(obj.node_id());
+                    for prop in obj.properties(tree).iter() {
+                        let prop = tree.get_node_in_sub_range(prop);
+                        match tree.object_property_kind_data(prop) {
+                            ObjectPropertyKindData::ObjectProperty(prop) => {
+                                if prop.computed(tree) {
+                                    self.visit_expr_inline(prop.key(tree).node_id());
+                                }
+                                self.visit_expr_inline(prop.value(tree).node_id());
+                            }
+                            ObjectPropertyKindData::SpreadElement(spread) => {
+                                self.visit_expr_inline(spread.argument(tree).node_id());
+                            }
+                        }
+                    }
+                    self.leave_ts_container(obj.node_id());
+                    return;
+                }
+                NodeKindData::NewExpression(new_expr) => {
+                    let args = new_expr.arguments(tree);
+                    if args.is_empty() && (!self.is_ts || new_expr.type_arguments(tree).is_none()) {
+                        data = tree.kind_data(new_expr.callee(tree).node_id());
+                    } else {
+                        self.visit_expr_inline(new_expr.callee(tree).node_id());
+                        if self.is_ts {
+                            new_expr.type_arguments(tree).visit_with(self);
+                        }
+                        for arg in args.iter() {
+                            let arg = tree.get_node_in_sub_range(arg);
+                            self.visit_expr_inline(arg.node_id());
+                        }
+                        return;
+                    }
+                }
+                NodeKindData::SequenceExpression(seq) => {
+                    for expr in seq.expressions(tree).iter() {
+                        let expr = tree.get_node_in_sub_range(expr);
+                        self.visit_expr_inline(expr.node_id());
+                    }
+                    return;
+                }
+                NodeKindData::TemplateLiteral(tpl) => {
+                    for expr in tpl.expressions(tree).iter() {
+                        let expr = tree.get_node_in_sub_range(expr);
+                        self.visit_expr_inline(expr.node_id());
+                    }
+                    return;
+                }
+                NodeKindData::TaggedTemplateExpression(tagged) => {
+                    self.visit_expr_inline(tagged.tag(tree).node_id());
+                    if self.is_ts {
+                        tagged.type_arguments(tree).visit_with(self);
+                    }
+                    for expr in tagged.quasi(tree).expressions(tree).iter() {
+                        let expr = tree.get_node_in_sub_range(expr);
+                        self.visit_expr_inline(expr.node_id());
+                    }
+                    return;
+                }
+                NodeKindData::AwaitExpression(expr) => {
+                    data = tree.kind_data(expr.argument(tree).node_id());
+                }
+                NodeKindData::YieldExpression(expr) => {
+                    let Some(arg) = expr.argument(tree) else {
+                        return;
+                    };
+                    data = tree.kind_data(arg.node_id());
+                }
+                NodeKindData::ArrowFunctionExpression(arrow) => {
+                    self.visit_arrow_function_expression(arrow);
+                    return;
+                }
+                NodeKindData::Function(func) => {
+                    self.visit_function(func);
+                    return;
+                }
+                NodeKindData::Class(class) => {
+                    self.visit_class(class);
+                    return;
+                }
+                NodeKindData::ImportExpression(imp) => {
+                    self.take_reference_flags();
+                    if let Some(options) = imp.options(tree) {
+                        self.visit_expr_inline(imp.source(tree).node_id());
+                        data = tree.kind_data(options.node_id());
+                    } else {
+                        data = tree.kind_data(imp.source(tree).node_id());
+                    }
+                }
+                NodeKindData::JsxElement(el) => {
+                    self.visit_jsx_element_fast(el);
+                    return;
+                }
+                NodeKindData::JsxFragment(fr) => {
+                    self.visit_jsx_fragment_fast(fr);
+                    return;
+                }
+                NodeKindData::TsAsExpression(node) => {
+                    self.visit_ts_as_expression(node);
+                    return;
+                }
+                NodeKindData::TsSatisfiesExpression(node) => {
+                    self.visit_ts_satisfies_expression(node);
+                    return;
+                }
+                NodeKindData::TsTypeAssertion(node) => {
+                    self.visit_ts_type_assertion(node);
+                    return;
+                }
+                NodeKindData::TsNonNullExpression(node) => {
+                    self.visit_ts_non_null_expression(node);
+                    return;
+                }
+                NodeKindData::TsInstantiationExpression(node) => {
+                    node.visit_with(self);
+                    return;
+                }
+                other => {
+                    debug_assert!(
+                        false,
+                        "unhandled node kind in visit_expr_complex: {:?}",
+                        other
+                    );
+                    self.take_reference_flags();
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Direct JSX walker for `!has_checks` (covers both JSX and TSX), skipping
+    /// wrapper nodes (`JsxAttributeItem`, `JsxExpressionContainer`, `JsxText`).
+    fn visit_jsx_element_fast(&mut self, node: JsxElement) {
+        let tree = self.ast;
+        let current = self.current_scope;
+        self.symbols
+            .record_jsx_usage(node.node_id(), current, false);
+        let opening = node.opening_element(tree);
+        self.enter_ts_container(opening.node_id());
+        self.symbols
+            .add_jsx_opening_element_reference(tree, opening, current);
+        if self.is_ts {
+            opening.type_arguments(tree).visit_with(self);
+        }
+        for attr in opening.attributes(tree).iter() {
+            let attr = tree.get_node_in_sub_range(attr);
+            match tree.jsx_attribute_item_data(attr) {
+                JsxAttributeItemData::JsxAttribute(attr) => {
+                    if let Some(value) = attr.value(tree) {
+                        match tree.jsx_attribute_value_data(value) {
+                            JsxAttributeValueData::StringLiteral(_) => {}
+                            JsxAttributeValueData::JsxExpressionContainer(container) => {
+                                if let JsxExpressionData::Expr(expr) =
+                                    tree.jsx_expression_data(container.expression(tree))
+                                {
+                                    self.visit_expr_inline(expr.node_id());
+                                }
+                            }
+                            JsxAttributeValueData::JsxElement(el) => {
+                                self.visit_jsx_element_fast(el);
+                            }
+                            JsxAttributeValueData::JsxFragment(fr) => {
+                                self.visit_jsx_fragment_fast(fr);
+                            }
+                        }
+                    }
+                }
+                JsxAttributeItemData::JsxSpreadAttribute(spread) => {
+                    self.visit_expr_inline(spread.argument(tree).node_id());
+                }
+            }
+        }
+        self.leave_ts_container(opening.node_id());
+        self.visit_jsx_children_fast(node.children(tree));
+        if let Some(closing) = node.closing_element(tree) {
+            self.symbols
+                .add_jsx_closing_element_reference(tree, closing, current);
+        }
+    }
+
+    fn visit_jsx_fragment_fast(&mut self, node: JsxFragment) {
+        let tree = self.ast;
+        self.symbols
+            .record_jsx_usage(node.node_id(), self.current_scope, true);
+        self.visit_jsx_children_fast(node.children(tree));
+    }
+
+    fn visit_jsx_children_fast(&mut self, children: SubRange<JsxChild>) {
+        let tree = self.ast;
+        for child in children.iter() {
+            let child = tree.get_node_in_sub_range(child);
+            match tree.jsx_child_data(child) {
+                JsxChildData::JsxText(_) => {}
+                JsxChildData::JsxExpressionContainer(container) => {
+                    if let JsxExpressionData::Expr(expr) =
+                        tree.jsx_expression_data(container.expression(tree))
+                    {
+                        self.visit_expr_inline(expr.node_id());
+                    }
+                }
+                JsxChildData::JsxSpreadChild(spread) => {
+                    self.visit_expr_inline(spread.expression(tree).node_id());
+                }
+                JsxChildData::JsxElement(el) => self.visit_jsx_element_fast(el),
+                JsxChildData::JsxFragment(fr) => self.visit_jsx_fragment_fast(fr),
+            }
+        }
+    }
+
+    /// Out-of-line statement walker for `!has_checks` using a single `match`
+    /// and tail loops to avoid generic `Visit` dispatch overhead.
+    #[inline(always)]
+    fn visit_stmt_fast(&mut self, node: Stmt) {
+        self.visit_stmt_fast_data(node, self.ast.kind_data(node.node_id()));
+    }
+
+    fn visit_stmt_fast_data(&mut self, mut node: Stmt, mut data: NodeKindData) {
+        let tree = self.ast;
+        loop {
+            match data {
+                NodeKindData::ExpressionStatement(stmt) => {
+                    self.visit_expr_inline(stmt.expression(tree).node_id());
+                    return;
+                }
+                NodeKindData::VariableDeclaration(decl) => {
+                    self.visit_variable_declaration(decl);
+                    return;
+                }
+                NodeKindData::BlockStatement(block) => {
+                    let saved_scope = self.push_block_scope(block.node_id());
+                    self.enter_ts_container(block.node_id());
+                    for s in block.body(tree).iter() {
+                        let s = tree.get_node_in_sub_range(s);
+                        self.visit_stmt_fast(s);
+                    }
+                    self.current_scope = saved_scope;
+                    self.leave_ts_container(block.node_id());
+                    return;
+                }
+                NodeKindData::ReturnStatement(ret) => {
+                    if let Some(arg) = ret.argument(tree) {
+                        self.visit_expr_inline(arg.node_id());
+                    }
+                    return;
+                }
+                NodeKindData::IfStatement(mut if_stmt) => loop {
+                    self.visit_expr_inline(if_stmt.test(tree).node_id());
+                    let consequent = if_stmt.consequent(tree);
+                    match tree.kind_data(consequent.node_id()) {
+                        NodeKindData::BlockStatement(block) => {
+                            let saved_scope = self.push_block_scope(block.node_id());
+                            self.enter_ts_container(block.node_id());
+                            for s in block.body(tree).iter() {
+                                let s = tree.get_node_in_sub_range(s);
+                                self.visit_stmt_fast(s);
+                            }
+                            self.current_scope = saved_scope;
+                            self.leave_ts_container(block.node_id());
+                        }
+                        NodeKindData::ReturnStatement(ret) => {
+                            if let Some(arg) = ret.argument(tree) {
+                                self.visit_expr_inline(arg.node_id());
+                            }
+                        }
+                        NodeKindData::ExpressionStatement(expr_stmt) => {
+                            self.visit_expr_inline(expr_stmt.expression(tree).node_id());
+                        }
+                        NodeKindData::Function(func) => {
+                            let prev = self.annex_b_if_function.replace(consequent.node_id());
+                            self.visit_function(func);
+                            self.annex_b_if_function = prev;
+                        }
+                        other => self.visit_stmt_fast_data(consequent, other),
+                    }
+                    let Some(alternate) = if_stmt.alternate(tree) else {
+                        return;
+                    };
+                    match tree.kind_data(alternate.node_id()) {
+                        NodeKindData::IfStatement(next_if) => {
+                            if_stmt = next_if;
+                        }
+                        NodeKindData::Function(func) => {
+                            let prev = self.annex_b_if_function.replace(alternate.node_id());
+                            self.visit_function(func);
+                            self.annex_b_if_function = prev;
+                            return;
+                        }
+                        other => {
+                            node = alternate;
+                            data = other;
+                            break;
+                        }
+                    }
+                },
+                NodeKindData::Function(func) => {
+                    self.visit_function(func);
+                    return;
+                }
+                NodeKindData::ForStatement(for_stmt) => {
+                    let saved_scope = self.push_block_scope(for_stmt.node_id());
+                    self.enter_ts_container(for_stmt.node_id());
+                    if let Some(init) = for_stmt.init(tree) {
+                        let init_id = init.node_id();
+                        if let NodeKindData::VariableDeclaration(decl) = tree.kind_data(init_id) {
+                            self.visit_variable_declaration(decl);
+                        } else {
+                            self.visit_expr_inline(init_id);
+                        }
+                    }
+                    if let Some(test) = for_stmt.test(tree) {
+                        self.visit_expr_inline(test.node_id());
+                    }
+                    if let Some(update) = for_stmt.update(tree) {
+                        self.visit_expr_inline(update.node_id());
+                    }
+                    self.visit_stmt_fast(for_stmt.body(tree));
+                    self.current_scope = saved_scope;
+                    self.leave_ts_container(for_stmt.node_id());
+                    return;
+                }
+                NodeKindData::ForInStatement(for_in) => {
+                    let saved_scope = self.push_block_scope(for_in.node_id());
+                    self.enter_ts_container(for_in.node_id());
+                    let left = for_in.left(tree);
+                    let left_id = left.node_id();
+                    if let NodeKindData::VariableDeclaration(decl) = tree.kind_data(left_id) {
+                        self.visit_variable_declaration(decl);
+                    } else {
+                        let flags = self.assignment_reference_flags(false);
+                        self.visit_reference_target_fast(left, left_id, flags);
+                    }
+                    self.visit_expr_inline(for_in.right(tree).node_id());
+                    self.visit_stmt_fast(for_in.body(tree));
+                    self.current_scope = saved_scope;
+                    self.leave_ts_container(for_in.node_id());
+                    return;
+                }
+                NodeKindData::ForOfStatement(for_of) => {
+                    let saved_scope = self.push_block_scope(for_of.node_id());
+                    self.enter_ts_container(for_of.node_id());
+                    let left = for_of.left(tree);
+                    let left_id = left.node_id();
+                    if let NodeKindData::VariableDeclaration(decl) = tree.kind_data(left_id) {
+                        self.visit_variable_declaration(decl);
+                    } else {
+                        let flags = self.assignment_reference_flags(false);
+                        self.visit_reference_target_fast(left, left_id, flags);
+                    }
+                    self.visit_expr_inline(for_of.right(tree).node_id());
+                    self.visit_stmt_fast(for_of.body(tree));
+                    self.current_scope = saved_scope;
+                    self.leave_ts_container(for_of.node_id());
+                    return;
+                }
+                NodeKindData::WhileStatement(while_stmt) => {
+                    self.visit_expr_inline(while_stmt.test(tree).node_id());
+                    node = while_stmt.body(tree);
+                    data = tree.kind_data(node.node_id());
+                }
+                NodeKindData::DoWhileStatement(do_stmt) => {
+                    self.visit_stmt_fast(do_stmt.body(tree));
+                    self.visit_expr_inline(do_stmt.test(tree).node_id());
+                    return;
+                }
+                NodeKindData::SwitchStatement(switch_stmt) => {
+                    self.enter_ts_container(switch_stmt.node_id());
+                    self.visit_expr_inline(switch_stmt.discriminant(tree).node_id());
+                    let cases = switch_stmt.cases(tree);
+                    if !cases.is_empty() {
+                        let saved_scope = self.push_block_scope(switch_stmt.node_id());
+                        for case in cases.iter() {
+                            let case = tree.get_node_in_sub_range(case);
+                            if let Some(test) = case.test(tree) {
+                                self.visit_expr_inline(test.node_id());
+                            }
+                            for s in case.consequent(tree).iter() {
+                                let s = tree.get_node_in_sub_range(s);
+                                self.visit_stmt_fast(s);
+                            }
+                        }
+                        self.current_scope = saved_scope;
+                    }
+                    self.leave_ts_container(switch_stmt.node_id());
+                    return;
+                }
+                NodeKindData::TryStatement(try_stmt) => {
+                    self.visit_block_statement(try_stmt.block(tree));
+                    if let Some(handler) = try_stmt.handler(tree) {
+                        self.visit_catch_clause(handler);
+                    }
+                    if let Some(finalizer) = try_stmt.finalizer(tree) {
+                        self.visit_block_statement(finalizer);
+                    }
+                    return;
+                }
+                NodeKindData::ThrowStatement(throw_stmt) => {
+                    self.visit_expr_inline(throw_stmt.argument(tree).node_id());
+                    return;
+                }
+                NodeKindData::LabeledStatement(labeled) => {
+                    node = labeled.body(tree);
+                    data = tree.kind_data(node.node_id());
+                }
+                NodeKindData::BreakStatement(_)
+                | NodeKindData::ContinueStatement(_)
+                | NodeKindData::EmptyStatement(_)
+                | NodeKindData::DebuggerStatement(_) => return,
+                _ => {
+                    node.visit_children_with(self);
+                    return;
+                }
+            }
+        }
+    }
 }
 
-impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
-    for BuilderVisitor<'_, '_, 'a, CHECK_SYNTAX, IS_TS>
-{
-    const VISIT_TS_TYPES: bool = IS_TS;
+impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
+    const VISIT_TS_TYPES: bool = true;
 
     #[inline(always)]
     fn ast(&self) -> &Ast<'a> {
@@ -652,17 +1400,15 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
 
     #[inline(always)]
     fn enter_node(&mut self, node: NodeKindData) {
-        if Self::TRACK_PATH {
+        if self.has_checks {
             self.path.push(node.node_id());
         }
-        if CHECK_SYNTAX || IS_TS {
-            self.reference_flags = self.default_reference_flags;
-        }
+        self.reference_flags = self.default_reference_flags;
     }
 
     #[inline(always)]
     fn leave_node(&mut self, node: NodeKindData) {
-        if CHECK_SYNTAX {
+        if self.has_checks {
             self.check(node);
             let current = self.path.pop();
             debug_assert_eq!(current, Some(node.node_id()));
@@ -673,7 +1419,15 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_program(&mut self, node: Program) {
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
-        node.visit_children_with(self);
+        if !self.has_checks {
+            let tree = self.ast;
+            for stmt in node.body(tree).iter() {
+                let stmt = tree.get_node_in_sub_range(stmt);
+                self.visit_stmt_fast(stmt);
+            }
+        } else {
+            node.visit_children_with(self);
+        }
         self.leave_node(NodeKindData::Program(node));
         self.leave_ts_container(node.node_id());
     }
@@ -707,30 +1461,20 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.leave_node(NodeKindData::AssignmentExpression(node));
     }
 
-    #[inline]
+    #[inline(always)]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.has_checks {
+            self.visit_stmt_fast(node);
+            return;
+        }
+        node.visit_children_with(self);
+    }
+
+    #[inline(always)]
     fn visit_expr(&mut self, node: Expr) {
-        if !CHECK_SYNTAX {
-            let tree = self.ast;
-            match tree.kind_data(node.node_id()) {
-                NodeKindData::IdentifierReference(ident) => {
-                    let flags = self.take_reference_flags();
-                    self.record_identifier_reference(ident, flags);
-                    return;
-                }
-                NodeKindData::NumericLiteral(_)
-                | NodeKindData::StringLiteral(_)
-                | NodeKindData::BooleanLiteral(_)
-                | NodeKindData::NullLiteral(_)
-                | NodeKindData::ThisExpression(_)
-                | NodeKindData::BigIntLiteral(_)
-                | NodeKindData::RegExpLiteral(_)
-                | NodeKindData::Super(_)
-                | NodeKindData::MetaProperty(_) => {
-                    self.take_reference_flags();
-                    return;
-                }
-                _ => {}
-            }
+        if !self.has_checks && self.reference_flags == self.default_reference_flags {
+            self.visit_expr_inline(node.node_id());
+            return;
         }
         node.visit_children_with(self);
     }
@@ -741,7 +1485,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         // Assignment writes the property, not its base. Both the base and a
         // computed property are evaluated as reads.
         let object_flags = self.flags_with_space(node_flags.space);
-        if !CHECK_SYNTAX {
+        if !self.has_checks {
             let tree = self.ast;
             loop {
                 if node.computed(tree) {
@@ -767,7 +1511,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             }
         }
         self.visit_with_reference_flags(node.object(self.ast), object_flags);
-        if CHECK_SYNTAX || node.computed(self.ast) {
+        if self.has_checks || node.computed(self.ast) {
             node.property(self.ast).visit_with(self);
         }
         self.leave_node(NodeKindData::MemberExpression(node));
@@ -777,7 +1521,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_object_property(&mut self, node: swc_next_ecma_ast::ObjectProperty) {
         self.enter_node(node.node_id());
         let tree = self.ast;
-        if CHECK_SYNTAX || node.computed(tree) {
+        if self.has_checks || node.computed(tree) {
             node.key(tree).visit_with(self);
         }
         node.value(tree).visit_with(self);
@@ -789,7 +1533,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_node(node.node_id());
         let tree = self.ast;
         node.decorators(tree).visit_with(self);
-        if CHECK_SYNTAX || node.computed(tree) {
+        if self.has_checks || node.computed(tree) {
             node.key(tree).visit_with(self);
         }
         node.value(tree).visit_with(self);
@@ -847,42 +1591,39 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.leave_node(NodeKindData::UnaryExpression(node));
     }
 
-    // These leaves have neither binding actions nor syntax checks. Consume
-    // pending reference flags without adding an unused ancestry entry.
+    // These leaves have no binding actions. Consume pending reference flags.
     #[inline(always)]
     fn visit_this_expression(&mut self, _node: ThisExpression) {
-        if CHECK_SYNTAX || IS_TS {
+        if self.is_ts || self.has_checks {
             self.take_reference_flags();
         }
     }
 
     #[inline(always)]
     fn visit_boolean_literal(&mut self, _node: BooleanLiteral) {
-        if CHECK_SYNTAX || IS_TS {
+        if self.is_ts || self.has_checks {
             self.take_reference_flags();
         }
     }
 
     #[inline(always)]
     fn visit_identifier_name(&mut self, _node: IdentifierName) {
-        if CHECK_SYNTAX || IS_TS {
+        if self.is_ts || self.has_checks {
             self.take_reference_flags();
         }
     }
 
     #[inline(always)]
     fn visit_string_literal(&mut self, node: swc_next_ecma_ast::StringLiteral) {
-        if CHECK_SYNTAX {
-            self.enter_node(node.node_id());
-            self.leave_node(NodeKindData::StringLiteral(node));
+        if self.check_syntax.octal_escapes() {
+            js::check_string_literal(self, node);
         }
     }
 
     #[inline(always)]
     fn visit_numeric_literal(&mut self, node: swc_next_ecma_ast::NumericLiteral) {
-        if CHECK_SYNTAX {
-            self.enter_node(node.node_id());
-            self.leave_node(NodeKindData::NumericLiteral(node));
+        if self.check_syntax.legacy_numeric_literals() {
+            js::check_numeric_literal(self, node);
         }
     }
 
@@ -894,9 +1635,8 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
 
     #[inline(always)]
     fn visit_reg_exp_literal(&mut self, node: swc_next_ecma_ast::RegExpLiteral) {
-        if CHECK_SYNTAX {
-            self.enter_node(node.node_id());
-            self.leave_node(NodeKindData::RegExpLiteral(node));
+        if self.check_syntax.regexp_literals() {
+            js::check_reg_exp_literal(self, node);
         }
     }
 
@@ -908,9 +1648,8 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
 
     #[inline(always)]
     fn visit_label_identifier(&mut self, node: swc_next_ecma_ast::LabelIdentifier) {
-        if CHECK_SYNTAX {
-            self.enter_node(node.node_id());
-            self.leave_node(NodeKindData::LabelIdentifier(node));
+        if self.check_syntax.strict_reserved_words() {
+            js::check_label_identifier(self, node);
         }
     }
 
@@ -925,9 +1664,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
 
     #[inline]
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        // This leaf has no children. Only syntax checks inspect its ancestry;
-        // binding still consumes the pending reference flags in either mode.
-        if CHECK_SYNTAX && self.check_syntax.identifier_references() {
+        if self.check_syntax.identifier_references() {
             let flags = self.enter_node(node.node_id());
             self.record_identifier_reference(node, flags);
             self.check(NodeKindData::IdentifierReference(node));
@@ -941,42 +1678,33 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
 
     #[inline]
     fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
-        self.enter_node(node.node_id());
-        node.visit_children_with(self);
-        let prepared = if CHECK_SYNTAX && self.check_syntax.binding_identifiers() {
-            let tree = self.ast;
-            let name = tree.get_utf8(node.name(tree)).as_bytes();
-            let prepared = js::check_binding_identifier(self.0, node, name);
-            if tree.is_ts() && name == b"await" {
-                ts::check_contextual_await(
-                    self.0,
-                    node.node_id(),
-                    "'await' cannot be used as a binding identifier here",
-                );
-            }
-            prepared
+        let prepared = if self.check_syntax.binding_identifiers() {
+            self.check_binding_identifier_cold(node)
         } else {
+            self.take_reference_flags();
             None
         };
-        if Self::TRACK_PATH {
-            let current = self.path.pop();
-            debug_assert_eq!(current, Some(node.node_id()));
-        }
-        let builder = &mut *self.0;
         if let Some(prepared) = prepared {
-            builder.symbols.declare_prepared_binding_identifier(
-                builder.ast,
+            self.symbols.declare_prepared_binding_identifier(
+                self.ast,
                 node,
-                &builder.scope,
-                builder.current_scope,
+                &self.scope,
+                self.current_scope,
                 prepared,
             );
-        } else {
-            builder.symbols.declare_binding_identifier(
-                builder.ast,
+        } else if !self.is_ts {
+            self.symbols.declare_js_binding_identifier(
+                self.ast,
                 node,
-                &builder.scope,
-                builder.current_scope,
+                &self.scope,
+                self.current_scope,
+            );
+        } else {
+            self.symbols.declare_binding_identifier(
+                self.ast,
+                node,
+                &self.scope,
+                self.current_scope,
             );
         }
     }
@@ -1027,12 +1755,12 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_binding_property(&mut self, node: BindingProperty) {
         let node_flags = self.enter_node(node.node_id());
         let computed = node.computed(self.ast);
-        if node_flags.space.in_type_position() {
-            if CHECK_SYNTAX || computed {
+        if self.has_checks || computed {
+            if node_flags.space.in_type_position() {
                 self.visit_type_member_key(node.key(self.ast), computed);
+            } else {
+                node.key(self.ast).visit_with(self);
             }
-        } else if CHECK_SYNTAX || computed {
-            node.key(self.ast).visit_with(self);
         }
         self.visit_with_reference_flags(node.value(self.ast), node_flags);
         self.leave_node(NodeKindData::BindingProperty(node));
@@ -1040,16 +1768,88 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
 
     #[inline]
     fn visit_variable_declaration(&mut self, node: VariableDeclaration) {
+        // Pure-JS fast path (`!has_checks && !is_ts`): bind plain identifiers directly.
+        if !self.has_checks && !self.is_ts {
+            let tree = self.ast;
+            let current_scope = self.current_scope;
+            let export_state = self.symbols.export_state;
+            let (base_flags, excludes, target, is_hoisting) = match node.kind(tree) {
+                VariableKind::Var => {
+                    let target = self.scope.get(current_scope).hoist_target;
+                    let mut excludes = Excludes::FUNCTION_SCOPED_VAR;
+                    if self.scope.get(target).kind != ScopeKind::Module {
+                        excludes.remove(SymbolFlags::FUNCTION);
+                    }
+                    (
+                        SymbolFlags::FUNCTION_SCOPED_VAR,
+                        excludes,
+                        target,
+                        current_scope != target,
+                    )
+                }
+                VariableKind::Const | VariableKind::Using | VariableKind::AwaitUsing => (
+                    SymbolFlags::BLOCK_SCOPED_VAR | SymbolFlags::CONST_VAR,
+                    Excludes::BLOCK_SCOPED_VAR,
+                    current_scope,
+                    false,
+                ),
+                VariableKind::Let => (
+                    SymbolFlags::BLOCK_SCOPED_VAR,
+                    Excludes::BLOCK_SCOPED_VAR,
+                    current_scope,
+                    false,
+                ),
+            };
+            let mut simple_flags = base_flags;
+            if export_state != ExportState::None {
+                simple_flags.insert(SymbolFlags::EXPORTED);
+                if export_state == ExportState::Default {
+                    simple_flags.insert(SymbolFlags::IS_DEFAULT);
+                }
+            }
+            for declarator in node.declarators(tree).iter() {
+                let declarator = tree.get_node_in_sub_range(declarator);
+                let id = declarator.id(tree);
+                if let NodeKindData::BindingIdentifier(ident) = tree.kind_data(id.node_id()) {
+                    let decl_id = self.symbols.declare_js_simple_binding(
+                        tree,
+                        ident,
+                        target,
+                        simple_flags,
+                        excludes,
+                    );
+                    if is_hoisting {
+                        self.symbols.record_hoisting_var(
+                            tree,
+                            ident.name(tree),
+                            decl_id,
+                            &self.scope,
+                            current_scope,
+                        );
+                    }
+                } else {
+                    let saved = self
+                        .symbols
+                        .enter_js_pattern_binding(base_flags, excludes, target);
+                    id.visit_with(self);
+                    self.symbols.restore_context(saved);
+                }
+                if let Some(ty) = declarator.type_annotation(tree) {
+                    ty.visit_with(self);
+                }
+                if let Some(init) = declarator.init(tree) {
+                    self.visit_expr_inline(init.node_id());
+                }
+            }
+            return;
+        }
         self.enter_node(node.node_id());
-        let saved = {
-            let builder = &mut *self.0;
-            builder.symbols.enter_variable_declaration(
-                builder.ast,
-                node,
-                &builder.scope,
-                builder.current_scope,
-            )
-        };
+        let saved = self.symbols.enter_variable_declaration(
+            self.ast,
+            node,
+            &self.scope,
+            self.current_scope,
+        );
         node.visit_children_with(self);
         self.symbols.restore_context(saved);
         self.leave_node(NodeKindData::VariableDeclaration(node));
@@ -1090,14 +1890,22 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         //   catch (e)       { let e }   // shared, conflict found
         //   catch ([e = 1]) { let e }   // split; default cannot see let
         let shares_catch_scope = self.catch_shared_body == Some(node.node_id());
-        let saved_scope = self.current_scope;
-        if !shares_catch_scope {
-            let flags = self.inherit_strict_flag();
-            self.push_scope(ScopeKind::Block, node.node_id(), flags);
-        }
+        let saved_scope = if shares_catch_scope {
+            self.current_scope
+        } else {
+            self.push_block_scope(node.node_id())
+        };
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
-        node.visit_children_with(self);
+        if !self.has_checks {
+            let tree = self.ast;
+            for stmt in node.body(tree).iter() {
+                let stmt = tree.get_node_in_sub_range(stmt);
+                self.visit_stmt_fast(stmt);
+            }
+        } else {
+            node.visit_children_with(self);
+        }
         self.current_scope = saved_scope;
         self.leave_node(NodeKindData::BlockStatement(node));
         self.leave_ts_container(node.node_id());
@@ -1173,6 +1981,42 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
 
     fn visit_catch_clause(&mut self, node: CatchClause) {
         let tree = self.ast;
+        // Pure-JS fast path (`!has_checks && !is_ts`): bind simple catch params directly.
+        if !self.has_checks && !self.is_ts {
+            let saved_scope = self.push_block_scope(node.node_id());
+            let current = self.current_scope;
+            let shares_scope = if let Some(param) = node.param(tree) {
+                let param_id = param.node_id();
+                if let NodeKindData::BindingIdentifier(ident) = tree.kind_data(param_id) {
+                    self.symbols.declare_js_simple_binding(
+                        tree,
+                        ident,
+                        current,
+                        SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::CATCH_VAR,
+                        Excludes::CATCH_VAR,
+                    );
+                    true
+                } else {
+                    let saved = self.symbols.enter_catch_clause(current);
+                    param.visit_with(self);
+                    self.symbols.restore_context(saved);
+                    ecmascript::find_pattern_expression(tree, Some(param_id)).is_none()
+                }
+            } else {
+                true
+            };
+            let body = node.body(tree);
+            if shares_scope {
+                for stmt in body.body(tree).iter() {
+                    let stmt = tree.get_node_in_sub_range(stmt);
+                    self.visit_stmt_fast(stmt);
+                }
+            } else {
+                self.visit_block_statement(body);
+            }
+            self.current_scope = saved_scope;
+            return;
+        }
         let saved_scope = self.current_scope;
         let flags = self.inherit_strict_flag();
         self.push_scope(ScopeKind::Block, node.node_id(), flags);
@@ -1182,7 +2026,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let saved_ctx = self.symbols.enter_catch_clause(current);
         let param = node.param(tree);
         param.visit_with(self);
-        if IS_TS {
+        if self.is_ts {
             node.type_annotation(tree).visit_with(self);
         }
         let body = node.body(tree);
@@ -1238,19 +2082,81 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_function(&mut self, node: Function) {
         let tree = self.ast;
         let saved_scope = self.current_scope;
-        let annex_b_if_body = self.annex_b_if_function == Some(node.node_id())
-            && node.function_type(tree) == FunctionType::FunctionDeclaration;
+        let is_declaration = node.function_type(tree) == FunctionType::FunctionDeclaration;
+        let annex_b_if_body = self.annex_b_if_function == Some(node.node_id()) && is_declaration;
         let body = node.body(tree);
-        let flags = if self.has_retroactive_use_strict(body) {
+        let enclosing = self.scope.get(saved_scope);
+        let flags = if enclosing.flags.contains(ScopeFlags::STRICT)
+            || self.has_retroactive_use_strict(body)
+        {
             ScopeFlags::STRICT
         } else {
-            self.inherit_strict_flag()
+            ScopeFlags::empty()
         };
         self.push_function_scope(node.node_id(), flags);
+        // Pure-JS fast path (`!has_checks && !is_ts`): bind simple functions directly
+        // without saving/restoring binder context.
+        if !self.has_checks && !self.is_ts {
+            let params = node.params(tree);
+            self.reserve_function_bindings(params, body);
+            let id = node.id(tree);
+            if !is_declaration && id.is_none() {
+                let saved_export = self.symbols.enter_arrow_function_expression();
+                let has_param_expr = self.visit_formal_parameters_js_fast(params);
+                self.visit_function_body_with_params(body, has_param_expr);
+                self.symbols.exit_arrow_function_expression(saved_export);
+                self.current_scope = saved_scope;
+                return;
+            }
+            if is_declaration
+                && !annex_b_if_body
+                && let Some(ident) = id
+            {
+                let strict = enclosing.flags.contains(ScopeFlags::STRICT);
+                let ordinary = !node.generator(tree) && !node.r#async(tree);
+                let target_kind = enclosing.kind;
+                let annex_b_block_function = target_kind == ScopeKind::Block && !strict && ordinary;
+                if annex_b_block_function {
+                    self.symbols.record_annex_b_function(ident, saved_scope);
+                }
+                let hoist_scope = target_kind.is_hoist_target() && target_kind != ScopeKind::Module;
+                let export_state = self.symbols.export_state;
+                let mut decl_flags = SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_IMPLEMENTATION;
+                if !ordinary {
+                    decl_flags.insert(SymbolFlags::NON_ANNEX_B_FUNCTION);
+                }
+                if export_state != ExportState::None {
+                    decl_flags.insert(SymbolFlags::EXPORTED);
+                    if export_state == ExportState::Default {
+                        decl_flags.insert(SymbolFlags::IS_DEFAULT);
+                    }
+                }
+                let mut excludes = Excludes::FUNCTION | SymbolFlags::CLASS;
+                excludes.set(SymbolFlags::FUNCTION_SCOPED_VAR, !hoist_scope);
+                excludes.set(
+                    SymbolFlags::FUNCTION_IMPLEMENTATION,
+                    !hoist_scope && !annex_b_block_function,
+                );
+                excludes.set(SymbolFlags::NON_ANNEX_B_FUNCTION, annex_b_block_function);
+                self.symbols.declare_js_simple_binding(
+                    tree,
+                    ident,
+                    saved_scope,
+                    decl_flags,
+                    excludes,
+                );
+                let saved_export = self.symbols.enter_arrow_function_expression();
+                let has_param_expr = self.visit_formal_parameters_js_fast(params);
+                self.visit_function_body_with_params(body, has_param_expr);
+                self.symbols.exit_arrow_function_expression(saved_export);
+                self.current_scope = saved_scope;
+                return;
+            }
+        }
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.enter_function(
                 builder.ast,
                 node,
@@ -1260,15 +2166,21 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             )
         };
         node.id(tree).visit_with(self);
-        if IS_TS {
+        if self.is_ts {
             node.type_parameters(tree).visit_with(self);
             node.this_param(tree).visit_with(self);
         }
         let params = node.params(tree);
-        params.visit_with(self);
-        let has_param_expr = (!params.items(tree).is_empty() || params.rest(tree).is_some())
-            && ecmascript::find_parameter_expression(tree, params).is_some();
-        if IS_TS && let Some(return_type) = node.return_type(tree) {
+        let has_param_expr = if !self.has_checks && !self.is_ts {
+            self.visit_formal_parameters_js_fast(params)
+        } else {
+            params.visit_with(self);
+            (!params.items(tree).is_empty() || params.rest(tree).is_some())
+                && ecmascript::find_parameter_expression(tree, params).is_some()
+        };
+        if self.is_ts
+            && let Some(return_type) = node.return_type(tree)
+        {
             let prev = self.ts_return_annotation.replace(return_type.node_id());
             return_type.visit_with(self);
             self.ts_return_annotation = prev;
@@ -1287,7 +2199,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder
                 .symbols
                 .enter_ts_function(&builder.scope, builder.current_scope)
@@ -1316,15 +2228,38 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             NodeKindData::FunctionBody(body) => Some(body),
             _ => None,
         };
-        let flags = match function_body {
-            Some(body) if self.has_retroactive_use_strict(body) => ScopeFlags::STRICT,
-            _ => self.inherit_strict_flag(),
+        let parent_strict = self
+            .scope
+            .get(saved_scope)
+            .flags
+            .contains(ScopeFlags::STRICT);
+        let flags = if parent_strict
+            || function_body.is_some_and(|body| self.has_retroactive_use_strict(body))
+        {
+            ScopeFlags::STRICT
+        } else {
+            ScopeFlags::empty()
         };
         self.push_scope(ScopeKind::Function, node.node_id(), flags);
         let export_state = self.symbols.enter_arrow_function_expression();
+        // Pure-JS fast path (`!has_checks && !is_ts`): direct params + inline expression body.
+        if !self.has_checks && !self.is_ts {
+            let params = node.params(tree);
+            if let Some(body) = function_body {
+                self.reserve_function_bindings(params, body);
+                let has_param_expr = self.visit_formal_parameters_js_fast(params);
+                self.visit_function_body_with_params(body, has_param_expr);
+            } else {
+                self.visit_formal_parameters_js_fast(params);
+                self.visit_expr_inline(body_node.node_id());
+            }
+            self.symbols.exit_arrow_function_expression(export_state);
+            self.current_scope = saved_scope;
+            return;
+        }
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
-        if IS_TS {
+        if self.is_ts {
             node.type_parameters(tree).visit_with(self);
         }
         let params = node.params(tree);
@@ -1332,13 +2267,17 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let has_param_expr = function_body.is_some()
             && (!params.items(tree).is_empty() || params.rest(tree).is_some())
             && ecmascript::find_parameter_expression(tree, params).is_some();
-        if IS_TS && let Some(return_type) = node.return_type(tree) {
+        if self.is_ts
+            && let Some(return_type) = node.return_type(tree)
+        {
             let prev = self.ts_return_annotation.replace(return_type.node_id());
             return_type.visit_with(self);
             self.ts_return_annotation = prev;
         }
         if let Some(body) = function_body {
             self.visit_function_body_with_params(body, has_param_expr);
+        } else if !self.has_checks {
+            self.visit_expr_inline(body_node.node_id());
         } else {
             body_node.visit_with(self);
         }
@@ -1369,7 +2308,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         // Bind parameters to their owner before entering the lookup-only region.
         let current = self.current_scope;
         let saved = self.symbols.enter_formal_parameters(current);
-        let parameter_view = IS_TS && self.ast.is_ts();
+        let parameter_view = self.is_ts && self.ast.is_ts();
         if parameter_view {
             self.enter_ts_lookup_view(node.node_id(), ScopeKind::TsSignatureParameter);
         }
@@ -1392,7 +2331,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder
                 .symbols
                 .enter_class(builder.ast, node, &builder.scope, builder.current_scope)
@@ -1404,11 +2343,11 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             self.decorator_class_type = prev;
         }
         node.id(tree).visit_with(self);
-        if IS_TS {
+        if self.is_ts {
             node.type_parameters(tree).visit_with(self);
         }
         node.super_class(tree).visit_with(self);
-        if IS_TS {
+        if self.is_ts {
             node.super_type_arguments(tree).visit_with(self);
             node.implements(tree).visit_with(self);
         }
@@ -1521,7 +2460,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_import_declaration(&mut self, node: ImportDeclaration) {
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder
                 .symbols
                 .enter_import_declaration(builder.ast, node, builder.current_scope)
@@ -1534,7 +2473,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_import_specifier(&mut self, node: ImportSpecifier) {
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.enter_import_specifier(builder.ast, node)
         };
         node.visit_children_with(self);
@@ -1609,7 +2548,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             flags = flags.no_access();
         }
         if declaration.is_some_and(|declaration| declaration.source(self.ast).is_none()) {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.add_local_export_reference(
                 builder.ast,
                 node,
@@ -1637,7 +2576,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder
                 .symbols
                 .enter_ts_enum_declaration(builder.ast, node, builder.current_scope)
@@ -1671,7 +2610,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_ts_enum_member(&mut self, node: TsEnumMember) {
         self.enter_node(node.node_id());
         let prepared = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.prepare_ts_enum_member(
                 builder.ast,
                 node,
@@ -1680,8 +2619,8 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             )
         };
         if let Some(prepared) = prepared {
-            if CHECK_SYNTAX && self.check_syntax.redeclarations() {
-                declarations::check_prepared_redeclaration(self.0, prepared);
+            if self.check_syntax.redeclarations() {
+                declarations::check_prepared_redeclaration(self, prepared);
             }
             let tree = self.ast;
             self.symbols.declare_prepared_ts_enum_member(tree, prepared);
@@ -1693,7 +2632,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_ts_module_declaration(&mut self, node: TsModuleDeclaration) {
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder
                 .symbols
                 .enter_ts_module_declaration(builder.ast, node, builder.current_scope)
@@ -1705,9 +2644,9 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         node.attributes(self.ast).visit_with(self);
         let tree = self.ast;
         let declarations = self.symbols.enter_ts_module_body(tree, node);
-        if CHECK_SYNTAX && self.check_syntax.redeclarations() {
+        if self.check_syntax.redeclarations() {
             for prepared in declarations {
-                declarations::check_prepared_redeclaration(self.0, prepared);
+                declarations::check_prepared_redeclaration(self, prepared);
             }
         }
         node.body(self.ast).visit_with(self);
@@ -1748,7 +2687,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             return;
         }
         {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder
                 .symbols
                 .record_ts_global_export(builder.ast, node, builder.current_scope);
@@ -1763,7 +2702,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.enter_ts_type_alias_declaration(
                 builder.ast,
                 node,
@@ -1784,7 +2723,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.enter_ts_interface_declaration(
                 builder.ast,
                 node,
@@ -1892,7 +2831,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_node(node.node_id());
         let in_infer_type = self.ts_infer_type_param == Some(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.enter_ts_type_parameter(
                 builder.ast,
                 in_infer_type,
@@ -1903,7 +2842,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         node.name(self.ast).visit_with(self);
         if in_infer_type {
             self.enter_ts_lookup_view(node.node_id(), ScopeKind::TsInferConstraint);
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.expose_ts_infer_parameter(
                 builder.ast,
                 node.name(builder.ast),
@@ -1999,8 +2938,8 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_ts_optional_type(&mut self, node: TsOptionalType) {
         let type_position = self.enter_type_position();
         self.enter_node(node.node_id());
-        if CHECK_SYNTAX && !self.check_syntax.is_empty() {
-            ts::check_tuple_optional_type(self.0, node);
+        if self.has_checks {
+            ts::check_tuple_optional_type(self, node);
         }
         node.visit_children_with(self);
         self.leave_node(NodeKindData::TsOptionalType(node));
@@ -2011,8 +2950,8 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_ts_rest_type(&mut self, node: TsRestType) {
         let type_position = self.enter_type_position();
         self.enter_node(node.node_id());
-        if CHECK_SYNTAX && !self.check_syntax.is_empty() {
-            ts::check_tuple_rest_type(self.0, node);
+        if self.has_checks {
+            ts::check_tuple_rest_type(self, node);
         }
         node.visit_children_with(self);
         self.leave_node(NodeKindData::TsRestType(node));
@@ -2119,7 +3058,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let type_position = self.enter_type_position();
         self.enter_node(node.node_id());
         {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.add_ts_type_predicate_reference(
                 builder.ast,
                 node,
@@ -2195,7 +3134,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_node(node.node_id());
         let in_infer_type = self.ts_infer_type_param == Some(node.node_id());
         let saved_ctx = {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.enter_ts_mapped_type(
                 in_infer_type,
                 &builder.scope,
@@ -2324,7 +3263,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.add_jsx_opening_element_reference(
                 builder.ast,
                 node,
@@ -2339,7 +3278,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_jsx_closing_element(&mut self, node: JsxClosingElement) {
         self.enter_node(node.node_id());
         {
-            let builder = &mut *self.0;
+            let builder = &mut *self;
             builder.symbols.add_jsx_closing_element_reference(
                 builder.ast,
                 node,
