@@ -446,7 +446,8 @@ impl<'a> Builder<'a> {
         if !dynamic.is_empty() {
             return;
         }
-        if reference.flags.is_write() {
+        // The operand of `delete a` neither reads nor writes `a`.
+        if !reference.flags.is_read_only() {
             self.written_names.insert(name);
         } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference {
             self.unresolved_reads.push((reference.node, name));
