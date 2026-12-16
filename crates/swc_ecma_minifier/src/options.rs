@@ -184,9 +184,10 @@ pub struct CompressOptions {
     pub inline: bool,
     /// Join adjacent `var`/`let`/`const` declarations of the same kind, move
     /// `var` into a following `for` init, hoist uninitialized `var` names to
-    /// the first `var` in a function, and move following property assignments
-    /// into an object literal initializer (`var o = {}; o.a = 1` ->
-    /// `var o = { a: 1 }`). Enabled by default.
+    /// the first `var` in a function, and, with `sequences` and
+    /// `pristine_globals`, move following property assignments into an object
+    /// literal initializer (`var o = {}; o.a = 1` -> `var o = { a: 1 }`).
+    /// Enabled by default.
     pub join_vars: bool,
     /// Preserve class names during compression (disables removing unused class
     /// expression names and moving anonymous classes out of naming bindings).

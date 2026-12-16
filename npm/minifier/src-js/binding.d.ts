@@ -80,8 +80,9 @@ export interface CompressConfig {
   /**
    * Join adjacent declarations of the same kind, move `var` into a
    * following `for` init, hoist uninitialized `var` names to the first
-   * `var` in a function, and move following property assignments into an
-   * object literal initializer.
+   * `var` in a function, and, with `sequences` and `pristine_globals`,
+   * move following property assignments into an object literal
+   * initializer.
    */
   joinVars?: boolean
   /**
