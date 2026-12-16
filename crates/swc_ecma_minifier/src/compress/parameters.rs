@@ -18,7 +18,7 @@ use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BindingPatternData,
     CallExpression, Expr, ExprData, FormalParameterItemData, FormalParameterKind,
     FormalParameterPatternData, FormalParameters, FunctionBody, FunctionType, IdentifierReference,
-    NodeId, NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
+    JsxIdentifier, NodeId, NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic};
 
@@ -209,6 +209,13 @@ impl<'a> Visit<'a> for Refers<'a, '_> {
     }
 
     fn visit_identifier_reference(&mut self, reference: IdentifierReference) {
+        self.found |= self
+            .semantic
+            .reference_of(reference.node_id())
+            .is_some_and(|id| self.semantic.reference(id).symbol == Some(self.symbol));
+    }
+
+    fn visit_jsx_identifier(&mut self, reference: JsxIdentifier) {
         self.found |= self
             .semantic
             .reference_of(reference.node_id())
