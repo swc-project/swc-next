@@ -1376,7 +1376,8 @@ impl Scan<'_, '_> {
             .flatten()
             .map(|binding| {
                 let symbols = &mut self.declarations.param_symbols;
-                let params = parameters::ParamList::read(ast, self.semantic, params, symbols);
+                let body = Some(function.body(ast));
+                let params = parameters::ParamList::read(ast, self.semantic, params, body, symbols);
                 (binding.node_id(), params)
             });
         if let Some(binding) = id {
