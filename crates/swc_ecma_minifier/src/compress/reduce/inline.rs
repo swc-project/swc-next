@@ -91,8 +91,7 @@ impl Reduction {
             {
                 continue;
             }
-            let info = semantic.symbol(symbol);
-            let flags = info.flags;
+            let flags = semantic.symbol_flags(symbol);
             if !flags.intersects(
                 SymbolFlags::FUNCTION_SCOPED_VAR
                     | SymbolFlags::BLOCK_SCOPED_VAR
@@ -102,7 +101,7 @@ impl Reduction {
             {
                 continue;
             }
-            let declaration = semantic.declaration(info.declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             let declarator = if raw != DECL_OVERFLOW {
                 let (_, binding, decl) =
                     declarations.declarator_list[(raw & DECL_INDEX_MASK) as usize];
@@ -143,14 +142,17 @@ impl Reduction {
             if context.not_read_only.contains(symbol) {
                 continue;
             }
-            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             let Some(declarator) = declarations.statement(symbol, declaration.node) else {
                 continue;
             };
             let Some(init) = declarator.init else {
                 continue;
             };
+            // A value in place of `__proto__` in `{ __proto__ }` sets the
+            // prototype.
             if declarator.kind != VariableKind::Const
+                || ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes() == b"__proto__"
                 || ast.node_kind(semantic.scope(declaration.scope).node)
                     == NodeKind::SwitchStatement
                 || !self.may_become_constant_init(ast, context, declarations, init)
@@ -215,7 +217,7 @@ impl Reduction {
             _ => return,
         }
         let semantic = context.semantic;
-        let name = semantic.symbol(symbol).name;
+        let name = semantic.symbol_name(symbol);
         // `arguments` can also name the arguments object, and a value
         // in place of `__proto__` in `{ __proto__ }` sets the prototype.
         if semantic.uses(symbol).is_empty()
@@ -443,7 +445,7 @@ impl Reduction {
             {
                 continue;
             }
-            let flags = semantic.symbol(symbol).flags;
+            let flags = semantic.symbol_flags(symbol);
             if !flags.intersects(
                 SymbolFlags::FUNCTION_SCOPED_VAR
                     | SymbolFlags::BLOCK_SCOPED_VAR
@@ -462,7 +464,7 @@ impl Reduction {
             let Some(init) = declarator.init else {
                 continue;
             };
-            let name = semantic.symbol(symbol).name;
+            let name = semantic.symbol_name(symbol);
             if semantic.uses(symbol).is_empty()
                 || matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__")
             {
@@ -723,6 +725,17 @@ impl Reduction {
                 &uses
             };
             if live.is_empty() {
+                continue;
+            }
+            // A JSX element name such as `<Tag />` cannot take a value, and
+            // needs the declaration.
+            if !keep
+                && live.iter().any(|&id| {
+                    ast.node_kind(semantic.reference(id).node) != NodeKind::IdentifierReference
+                })
+            {
+                candidates[write] = candidate;
+                write += 1;
                 continue;
             }
             debug_assert!(
@@ -1065,14 +1078,15 @@ fn hoisted_function_follows(
     {
         return false;
     }
-    let fn_info = semantic.symbol(fn_symbol);
-    if fn_info.flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+    if semantic
+        .symbol_flags(fn_symbol)
+        .contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
         || semantic.declarations(fn_symbol).len() != 1
         || semantic.linked_symbols(fn_symbol).nth(1).is_some()
     {
         return false;
     }
-    let fn_decl = semantic.declaration(fn_info.declaration);
+    let fn_decl = semantic.declaration(semantic.symbol_declaration(fn_symbol));
     if fn_decl.scope != parent || !visited.insert(fn_symbol) {
         return false;
     }

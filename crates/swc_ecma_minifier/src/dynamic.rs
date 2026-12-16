@@ -56,12 +56,10 @@ impl<'a> Visit<'a> for EvalCalls<'a, '_> {
         {
             let scope_id = self.semantic.reference(id).scope;
             let scope = self.semantic.scope(scope_id);
+            let hoist_target = (!scope.flags.contains(ScopeFlags::STRICT))
+                .then(|| self.semantic.scope_hoist_target(scope_id));
             // Strict eval creates its own environment for declarations.
-            self.scopes.mark(
-                self.semantic,
-                scope_id,
-                (!scope.flags.contains(ScopeFlags::STRICT)).then_some(scope.hoist_target),
-            );
+            self.scopes.mark(self.semantic, scope_id, hoist_target);
         }
         call.visit_children_with(self);
     }
@@ -81,9 +79,9 @@ pub(crate) struct DynamicScopes {
 impl DynamicScopes {
     pub(crate) fn build(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Self {
         let mut scopes = Self::default();
-        for entry in semantic.iter_scopes() {
-            if entry.scope.kind == ScopeKind::With {
-                scopes.mark(semantic, entry.id, Some(entry.id));
+        for (id, scope) in semantic.scopes().iter_enumerated() {
+            if scope.kind == ScopeKind::With {
+                scopes.mark(semantic, id, Some(id));
             }
         }
         // A direct `eval` call reads a reference named `eval` (whether
@@ -109,11 +107,11 @@ impl DynamicScopes {
             return scopes;
         }
         // Scopes are created before their descendants, in id order.
-        for entry in semantic.iter_scopes() {
-            if let Some(parent) = entry.scope.parent
+        for (id, scope) in semantic.scopes().iter_enumerated() {
+            if let Some(parent) = scope.parent
                 && scopes.shadowed[parent.index()]
             {
-                scopes.shadowed[entry.id.index()] = true;
+                scopes.shadowed[id.index()] = true;
             }
         }
         scopes
@@ -123,10 +121,7 @@ impl DynamicScopes {
     /// of shadowed scopes.
     fn mark(&mut self, semantic: &Semantic<'_>, scope: ScopeId, shadowed: Option<ScopeId>) {
         if self.visible.is_empty() {
-            let count = semantic
-                .iter_scopes()
-                .last()
-                .map_or(0, |entry| entry.id.index() + 1);
+            let count = semantic.scope_count();
             self.visible = vec![false; count];
             self.shadowed = vec![false; count];
         }

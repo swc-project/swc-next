@@ -98,16 +98,14 @@ impl Reduction {
                 if !is_alias_target && live_count == 0 {
                     continue;
                 }
-                let info = semantic.symbol(symbol);
-                if !info.flags.intersects(
+                let flags = semantic.symbol_flags(symbol);
+                let name = semantic.symbol_name(symbol);
+                if !flags.intersects(
                     SymbolFlags::FUNCTION_SCOPED_VAR
                         | SymbolFlags::BLOCK_SCOPED_VAR
                         | SymbolFlags::CONST_VAR,
-                ) || (info.name.len() == 9
-                    && matches!(
-                        ast.get_wtf8(info.name).as_bytes(),
-                        b"arguments" | b"__proto__"
-                    ))
+                ) || (name.len() == 9
+                    && matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__"))
                 {
                     continue;
                 }
@@ -189,7 +187,7 @@ impl Reduction {
                 let kind = match declarator.kind {
                     VariableKind::Var => true,
                     VariableKind::Let | VariableKind::Const => {
-                        !declarations.blocks_function(ast, info.name)
+                        !declarations.blocks_function(ast, name)
                     }
                     _ => false,
                 };
@@ -261,16 +259,13 @@ impl Reduction {
                 {
                     continue;
                 }
-                let info = semantic.symbol(symbol);
-                if !info
-                    .flags
+                let flags = semantic.symbol_flags(symbol);
+                let name = semantic.symbol_name(symbol);
+                if !flags
                     .intersects(SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::BLOCK_SCOPED_VAR)
-                    || info.flags.contains(SymbolFlags::CONST_VAR)
-                    || (info.name.len() == 9
-                        && matches!(
-                            ast.get_wtf8(info.name).as_bytes(),
-                            b"arguments" | b"__proto__"
-                        ))
+                    || flags.contains(SymbolFlags::CONST_VAR)
+                    || (name.len() == 9
+                        && matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__"))
                 {
                     continue;
                 }
@@ -283,9 +278,7 @@ impl Reduction {
                 if self.moved.blocks_collapse(declaration.node) {
                     continue;
                 }
-                if declarator.kind == VariableKind::Let
-                    && declarations.blocks_function(ast, info.name)
-                {
+                if declarator.kind == VariableKind::Let && declarations.blocks_function(ast, name) {
                     continue;
                 }
                 let decl_boundary = context.scopes.enclosing_boundary(declaration.scope);
@@ -394,16 +387,14 @@ impl Reduction {
             return;
         }
         let semantic = context.semantic;
-        let info = semantic.symbol(symbol);
-        if !info.flags.intersects(
+        let flags = semantic.symbol_flags(symbol);
+        let name = semantic.symbol_name(symbol);
+        if !flags.intersects(
             SymbolFlags::FUNCTION_SCOPED_VAR
                 | SymbolFlags::BLOCK_SCOPED_VAR
                 | SymbolFlags::CONST_VAR,
-        ) || (info.name.len() == 9
-            && matches!(
-                ast.get_wtf8(info.name).as_bytes(),
-                b"arguments" | b"__proto__"
-            ))
+        ) || (name.len() == 9
+            && matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__"))
         {
             return;
         }
@@ -418,9 +409,7 @@ impl Reduction {
         }
         let kind = match declarator.kind {
             VariableKind::Var => true,
-            VariableKind::Let | VariableKind::Const => {
-                !declarations.blocks_function(ast, info.name)
-            }
+            VariableKind::Let | VariableKind::Const => !declarations.blocks_function(ast, name),
             _ => false,
         };
         if !kind {

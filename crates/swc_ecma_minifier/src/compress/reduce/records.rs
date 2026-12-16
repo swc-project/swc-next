@@ -240,8 +240,7 @@ impl Reduction {
             }
             added_from = self.record_candidates.len();
             if has_unnumbered {
-                for entry in semantic.iter_symbols() {
-                    let symbol = entry.id;
+                for symbol in semantic.symbol_ids() {
                     if self.skip_record_dependent_symbol(semantic, context, symbol) {
                         continue;
                     }
@@ -359,7 +358,7 @@ impl Reduction {
         {
             return true;
         }
-        let flags = semantic.symbol(symbol).flags;
+        let flags = semantic.symbol_flags(symbol);
         !flags.intersects(
             SymbolFlags::FUNCTION_SCOPED_VAR
                 | SymbolFlags::BLOCK_SCOPED_VAR

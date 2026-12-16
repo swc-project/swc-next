@@ -1,0 +1,18 @@
+export const source = new ReadableStream({ start(c) {}, pull(c) {}, cancel() {} }, { highWaterMark: 1 });
+export const bytes = new ReadableStream({ type: "bytes", autoAllocateChunkSize: 1024 });
+export const pipe = (src, dest) => src.pipeTo(dest, { preventClose: true, preventAbort: true, preventCancel: true });
+export const encrypt = (key, iv, data) => crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: data, tagLength: 128 }, key, data);
+export const ctr = (key, counter, data) => crypto.subtle.encrypt({ name: "AES-CTR", counter, length: 64 }, key, data);
+export const ecdsa = () => crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+export const scroll = (el) => el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+export const focus = (el) => el.focus({ preventScroll: true });
+export const context = (canvas) => canvas.getContext("2d", { willReadFrequently: true, desynchronized: true });
+export const gl = (canvas) => canvas.getContext("webgl", { depth: false, stencil: true, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true });
+export const blob = new Blob(["a"], { type: "text/plain", endings: "native" });
+export const cookie = () => cookieStore.set({ name: "a", value: "b", sameSite: "strict", secure: true, partitioned: true });
+export const media = () => navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "user" }, frameRate: { exact: 30 } }, audio: { echoCancellation: true } });
+export const position = (ok, err) => navigator.geolocation.getCurrentPosition(ok, err, { enableHighAccuracy: true, maximumAge: 0 });
+export const peer = () => new RTCPeerConnection({ iceServers: [{ urls: "stun:x" }], iceTransportPolicy: "relay" });
+export const cached = (req) => caches.match(req, { ignoreSearch: true });
+export const audio = () => new AudioContext({ latencyHint: "interactive" });
+export const local = { userKey: 1 };

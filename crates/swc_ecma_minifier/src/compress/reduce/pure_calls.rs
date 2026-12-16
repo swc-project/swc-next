@@ -86,7 +86,7 @@ impl Reduction {
         // A function declaration is initialized when its scope is entered. Code
         // in a nested function can run before a variable is initialized.
         if initialized != 0 {
-            let declared = semantic.declaration(semantic.symbol(symbol).declaration);
+            let declared = semantic.declaration(semantic.symbol_declaration(symbol));
             if context.order.start(callee_id) < initialized
                 || in_nested_code(semantic, reference.scope, declared.scope)
             {
@@ -109,11 +109,11 @@ fn pure_callee(
     symbol: SymbolId,
 ) -> Option<u32> {
     let semantic = context.semantic;
-    let info = semantic.symbol(symbol);
+    let flags = semantic.symbol_flags(symbol);
     // Dynamic lookup or Annex B block-function hoisting can replace the
     // function.
     if (!context.dynamic.is_empty() && context.dynamic.contains(semantic, symbol))
-        || info.flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+        || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
     {
         return None;
     }
@@ -121,7 +121,7 @@ fn pure_callee(
     let (Some(declaration), None) = (iter.next(), iter.next()) else {
         return None;
     };
-    let pure = if info.flags.contains(SymbolFlags::FUNCTION) {
+    let pure = if flags.contains(SymbolFlags::FUNCTION) {
         // A function in a block can also bind a name in the function scope.
         if !matches!(
             semantic.scope(declaration.scope).kind,

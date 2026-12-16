@@ -275,22 +275,24 @@ impl Reduction {
         self.pending_checked = Some(pending_key);
     }
 
-    /// Collects the removable bindings that `write_only` holds: `var`
-    /// bindings declared by a declaration statement and written by plain
-    /// writes whose values are unused. A write to a `let` binding can throw
-    /// in its temporal dead zone, as in `f(() => { a = 1 }); let a`. A write
-    /// whose value is used, as in `return a = b` or `(a = b).c`, keeps its
-    /// binding: `collapse_vars` moves writes into such positions, and a
-    /// repeated pass would remove the bindings that it leaves. Removing a
-    /// write changes which value an anonymous function or class takes its
-    /// name from, so `keep_fn_names` and `keep_class_names` keep the writes.
+    /// Collects the removable bindings that `write_only` holds: `var` and
+    /// `let` bindings declared by a declaration statement and written by
+    /// plain writes whose values are unused. Like SWC v1, the minifier
+    /// assumes that no temporal dead zone violation occurs, so a removed write
+    /// to a `let` binding, as in `f(() => { a = 1 }); let a`, does not keep
+    /// the error that the write could throw. A write whose value is used, as
+    /// in `return a = b` or `(a = b).c`, keeps its binding: `collapse_vars`
+    /// moves writes into such positions, and a repeated pass would remove the
+    /// bindings that it leaves. Removing a write changes which value an
+    /// anonymous function or class takes its name from, so `keep_fn_names`
+    /// and `keep_class_names` keep the writes.
     pub(super) fn collect_write_only(
         &mut self,
         context: &Context<'_, '_>,
-        var_statements: &IdSet<SymbolId>,
+        write_only_candidates: &IdSet<SymbolId>,
         writes: &[(NodeId, Write)],
     ) {
-        if var_statements.is_known_empty() {
+        if write_only_candidates.is_known_empty() {
             return;
         }
         let semantic = context.semantic;
@@ -302,7 +304,7 @@ impl Reduction {
             let Some(symbol) = semantic.reference(id).symbol else {
                 continue;
             };
-            if !var_statements.contains(symbol) {
+            if !write_only_candidates.contains(symbol) {
                 continue;
             }
             if write.unused {
@@ -346,7 +348,7 @@ impl Reduction {
             }
         }
         for symbol in candidates.iter() {
-            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             let Some(initialized) = declarations.function_init_end(ast, semantic, declaration)
             else {
                 continue;
@@ -402,7 +404,7 @@ impl Reduction {
         let Some(symbol) = reference.symbol else {
             return false;
         };
-        let flags = semantic.symbol(symbol).flags;
+        let flags = semantic.symbol_flags(symbol);
         reference.flags.is_read_only()
         && context.in_function.contains(symbol)
         && flags.intersects(
@@ -553,14 +555,14 @@ impl Reduction {
         if !options.side_effects {
             return None;
         }
-        let info = context.semantic.symbol(symbol);
-        if info
-            .flags
+        let semantic = context.semantic;
+        if semantic
+            .symbol_flags(symbol)
             .intersects(SymbolFlags::FUNCTION | SymbolFlags::CLASS)
         {
             return None;
         }
-        let declaration = context.semantic.declaration(info.declaration);
+        let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
         let declarator = declarations.statement(symbol, declaration.node)?;
         let init = declarator.init?;
         // The traversal keeps an initializer that takes its name from the
@@ -593,8 +595,8 @@ impl Reduction {
         let reference = semantic.reference(id);
         if self.live_uses.is_empty() {
             self.live_uses = semantic
-                .iter_symbols()
-                .map(|entry| semantic.uses(entry.id).len() as u32)
+                .symbol_ids()
+                .map(|id| semantic.uses(id).len() as u32)
                 .collect();
         }
         if let Some(symbol) = reference.symbol {
@@ -691,9 +693,10 @@ impl Reduction {
         declarations: &Declarations,
         symbol: SymbolId,
     ) -> Option<(Container, bool)> {
-        let info = context.semantic.symbol(symbol);
-        let declaration = context.semantic.declaration(info.declaration);
-        if info.flags.contains(SymbolFlags::FUNCTION) {
+        let semantic = context.semantic;
+        let flags = semantic.symbol_flags(symbol);
+        let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
+        if flags.contains(SymbolFlags::FUNCTION) {
             return declarations
                 .function(symbol, declaration.node)
                 .map(|function| (Container::Function(function), false));
@@ -707,7 +710,7 @@ impl Reduction {
             matches!(ast.expr_data(expr), ExprData::NewExpression(new)
                 if creates_empty_collection(ast, new, context.collections))
         };
-        if info.flags.contains(SymbolFlags::CLASS) {
+        if flags.contains(SymbolFlags::CLASS) {
             let class = declarations.class(symbol, declaration.node)?;
             let effects =
                 |expr: Expr| may_have_side_effects_with_calls(ast, expr, &replaced, &collection);
@@ -1000,8 +1003,7 @@ pub(super) fn removable_kind(
     raw: u32,
 ) -> Option<RemovableKind> {
     let semantic = context.semantic;
-    let info = semantic.symbol(symbol);
-    let flags = info.flags;
+    let flags = semantic.symbol_flags(symbol);
     if flags.intersects(
         SymbolFlags::PARAMETER
             | SymbolFlags::CATCH_VAR
@@ -1019,7 +1021,7 @@ pub(super) fn removable_kind(
     if semantic.declaration_ids(symbol).len() != 1 {
         return None;
     }
-    let declaration = semantic.declaration(info.declaration);
+    let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
     match raw & DECL_TAG_MASK {
         DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR | DECL_TAG_MAYBE_FUNC_DECLARATOR => {
             if flags.intersects(SymbolFlags::FUNCTION | SymbolFlags::CLASS) {
@@ -1033,7 +1035,7 @@ pub(super) fn removable_kind(
             let removable = match declarator.kind {
                 VariableKind::Var => true,
                 VariableKind::Let | VariableKind::Const => {
-                    !declarations.blocks_function(ast, info.name)
+                    !declarations.blocks_function(ast, semantic.symbol_name(symbol))
                 }
                 _ => false,
             };
@@ -1083,7 +1085,8 @@ pub(super) fn removable_kind(
             if binding != declaration.node {
                 return None;
             }
-            (!declarations.blocks_function(ast, info.name)).then(|| RemovableKind::Trackable {
+            let symbol_name = semantic.symbol_name(symbol);
+            (!declarations.blocks_function(ast, symbol_name)).then(|| RemovableKind::Trackable {
                 extent: context.order.extent(class.body(ast).node_id()),
             })
         }
@@ -1092,7 +1095,7 @@ pub(super) fn removable_kind(
             context,
             declarations,
             symbol,
-            info.name,
+            semantic.symbol_name(symbol),
             flags,
             declaration,
         ),

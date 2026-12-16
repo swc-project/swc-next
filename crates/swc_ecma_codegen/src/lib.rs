@@ -9,6 +9,6 @@ mod printer;
 mod sourcemap;
 mod util;
 
-pub use printer::generate;
 pub use printer::{GenerateResult, NumberFormat, Options};
+pub use printer::{generate, generate_expression};
 pub use sourcemap::SourceMap;

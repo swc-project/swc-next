@@ -19,7 +19,10 @@ export interface CompressConfig {
   booleans?: boolean
   /** Move single-use local values and assignments into their next read. */
   collapseVars?: boolean
-  /** Shorten comparisons whose operand types permit it. */
+  /**
+   * Shorten comparisons whose operand types permit it. Assumes that no
+   * value is `document.all`.
+   */
   comparisons?: boolean
   /**
    * Shorten conditional statements and expressions, including `?.`/`??`
@@ -147,8 +150,8 @@ export interface CompressConfig {
   topLevel?: boolean
   /**
    * Remove unused local declarations, unused function/class expression
-   * names, unused `catch` bindings (ES2019), and write-only `var`s,
-   * preserving initializer side effects.
+   * names, unused `catch` bindings (ES2019), and write-only `var` and
+   * `let` bindings, preserving initializer side effects.
    */
   unused?: boolean
 }

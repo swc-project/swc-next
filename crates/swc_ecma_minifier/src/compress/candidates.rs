@@ -177,8 +177,7 @@ fn collect_typeof_symbol(
 ) {
     if aliases.removed_symbols.contains(symbol_id)
         || !semantic
-            .symbol(symbol_id)
-            .flags
+            .symbol_flags(symbol_id)
             .contains(SymbolFlags::FUNCTION_SCOPED_VAR)
     {
         return;
@@ -206,7 +205,7 @@ fn collect_typeof_symbol(
     if semantic.linked_symbols(symbol_id).nth(1).is_some()
         && semantic
             .linked_symbols(symbol_id)
-            .any(|id| semantic.symbol(id).flags.contains(SymbolFlags::CATCH_VAR))
+            .any(|id| semantic.symbol_flags(id).contains(SymbolFlags::CATCH_VAR))
     {
         return;
     }
@@ -504,7 +503,7 @@ impl Candidates {
             &mut candidates.flags,
             &mut candidates.kept_heritage,
         );
-        let symbol_count = semantic.iter_symbols().len();
+        let symbol_count = semantic.symbol_count();
         let mut collapse = (options.collapse_vars || options.conditionals)
             .then(|| collapse::Builder::new(track_globals, symbol_count));
         let mut starts =
@@ -516,6 +515,7 @@ impl Candidates {
         let track_catch_params = options.unused && options.target >= 2019;
         let find_arguments = options.collapse_vars
             || options.conditionals
+            || options.reduce_vars
             || options.reduce_funcs
             || options.iife_params
             || options.side_effects
@@ -585,7 +585,7 @@ impl Candidates {
         if positions && !declarations.catch_scopes.is_empty() {
             for &scope in &declarations.catch_scopes {
                 for sym in semantic.bindings(scope) {
-                    if semantic.symbol(sym).flags.contains(SymbolFlags::CATCH_VAR) {
+                    if semantic.symbol_flags(sym).contains(SymbolFlags::CATCH_VAR) {
                         let mut linked = semantic.linked_symbols(sym);
                         let first = linked.next();
                         if let Some(second) = linked.next() {
@@ -607,22 +607,27 @@ impl Candidates {
         }
         let has_dynamic = !dynamic.is_empty();
         let mut loop_cursor = 0usize;
-        for entry in semantic.iter_symbols() {
-            let flags = entry.symbol.flags;
-            if find_arguments
-                && entry.symbol.name.len() == 9
-                && !semantic.uses(entry.id).is_empty()
-                && ast.get_wtf8(entry.symbol.name).as_bytes() == b"arguments"
-            {
-                for &id in semantic.uses(entry.id) {
-                    let reference = semantic.reference(id);
-                    if reference.symbol == Some(entry.id) {
-                        has_own_arguments |=
-                            add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+        for (sym_id, &flags) in semantic.symbol_flags_slice().iter_enumerated() {
+            if find_arguments {
+                let name = semantic.symbol_name(sym_id);
+                if name.len() == 9
+                    && !semantic.uses(sym_id).is_empty()
+                    && ast.get_wtf8(name).as_bytes() == b"arguments"
+                {
+                    for &id in semantic.uses(sym_id) {
+                        let reference = semantic.reference(id);
+                        if reference.symbol == Some(sym_id) {
+                            has_own_arguments |= add_own_arguments(
+                                ast,
+                                &semantic,
+                                reference.scope,
+                                &mut own_arguments,
+                            );
+                        }
                     }
                 }
             }
-            let mut decls = semantic.declarations(entry.id);
+            let mut decls = semantic.declarations(sym_id);
             let has_multiple_decls = decls.len() > 1;
             let first_decl = decls.next();
             if positions && flags.contains(SymbolFlags::FUNCTION) {
@@ -630,8 +635,8 @@ impl Candidates {
                     ast,
                     &semantic,
                     &scope_info,
-                    entry.id,
-                    entry.symbol,
+                    sym_id,
+                    flags,
                     first_decl,
                     has_multiple_decls,
                 );
@@ -641,7 +646,7 @@ impl Candidates {
                     dynamic.is_visible(decl.scope)
                         || (has_multiple_decls && decls.any(|d| dynamic.is_visible(d.scope)))
                 });
-            let uses = semantic.uses(entry.id);
+            let uses = semantic.uses(sym_id);
             if options.const_to_let && flags.contains(SymbolFlags::CONST_VAR) {
                 if !has_check_consts && !uses.is_empty() {
                     check_consts.grow_to(symbol_count);
@@ -649,7 +654,7 @@ impl Candidates {
                 if declarations::classify_const(
                     &semantic,
                     &scope_info,
-                    entry.id,
+                    sym_id,
                     flags,
                     is_dynamic,
                     is_module,
@@ -677,17 +682,17 @@ impl Candidates {
                 && flags.contains(SymbolFlags::CATCH_VAR)
                 && is_catch_param_decl(ast, &semantic, declaration)
             {
-                catch_params.insert(entry.id);
+                catch_params.insert(sym_id);
             }
             // In `catch (e) { var e = 1 }`, the initializer writes the catch
             // parameter, not the `var` binding, so neither binding has all
             // its writes in its references.
             let is_catch_linked = if positions {
-                let linked = has_catch_linked && catch_linked.contains(entry.id);
-                debug_assert_eq!(linked, has_linked_catch_var(&semantic, entry.id));
+                let linked = has_catch_linked && catch_linked.contains(sym_id);
+                debug_assert_eq!(linked, has_linked_catch_var(&semantic, sym_id));
                 linked
             } else {
-                has_linked_catch_var(&semantic, entry.id)
+                has_linked_catch_var(&semantic, sym_id)
             };
             if is_catch_linked {
                 continue;
@@ -701,8 +706,8 @@ impl Candidates {
                     &semantic,
                     &scope_info,
                     &mut starts,
-                    entry.id,
-                    entry.symbol.name,
+                    sym_id,
+                    semantic.symbol_name(sym_id),
                     flags,
                     declaration,
                     is_global,
@@ -715,12 +720,12 @@ impl Candidates {
                 if uses.is_empty() {
                     candidates.flags.set_unused_name(declaration.node);
                 } else {
-                    expression_names.push((entry.id, declaration.node));
+                    expression_names.push((sym_id, declaration.node));
                 }
             }
             let top_level = scope_info.top_level(declaration.scope);
             if track_stable && (!top_level || is_module) && !uses.is_empty() {
-                stable_symbols.insert(entry.id);
+                stable_symbols.insert(sym_id);
                 stable_ref_count += uses.len();
                 if track_immutable {
                     if !flags.intersects(
@@ -731,7 +736,7 @@ impl Candidates {
                             | SymbolFlags::CLASS_EXPRESSION
                             | SymbolFlags::CLASS,
                     ) {
-                        candidates.writable_bindings.insert(entry.id);
+                        candidates.writable_bindings.insert(sym_id);
                     }
                     if !flags.intersects(SymbolFlags::IMPORT | SymbolFlags::IMPORT_EQUALS)
                         && (!flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
@@ -743,11 +748,10 @@ impl Candidates {
                                         order.extent(declaration.node),
                                     ))))
                     {
-                        candidates.immutable_bindings.insert(entry.id);
+                        candidates.immutable_bindings.insert(sym_id);
                         has_immutable_candidates = true;
                         if declaration.flags.contains(SymbolFlags::PARAMETER) {
-                            immutable_params
-                                .push((entry.id, semantic.scope(declaration.scope).node));
+                            immutable_params.push((sym_id, semantic.scope(declaration.scope).node));
                         }
                     }
                 }
@@ -771,10 +775,10 @@ impl Candidates {
                         ScopeKind::Global | ScopeKind::Module
                     )
                 {
-                    exposed_consts.push(entry.id);
+                    exposed_consts.push(sym_id);
                 }
             } else {
-                in_function.insert(entry.id);
+                in_function.insert(sym_id);
                 has_in_function = true;
                 if options.conditionals
                     && flags.contains(SymbolFlags::BLOCK_SCOPED_VAR)
@@ -782,11 +786,11 @@ impl Candidates {
                     && (!scope_info.is_block(declaration.scope)
                         || ast.node_kind(semantic.scope(declaration.scope).node)
                             != NodeKind::SwitchStatement)
-                    && let Some(decl) = declarations.statement(entry.id, declaration.node)
+                    && let Some(decl) = declarations.statement(sym_id, declaration.node)
                     && let Some(collapse) = &mut collapse
                 {
                     collapse.record_block_scoped(
-                        entry.id,
+                        sym_id,
                         decl.extent.end,
                         scope_info.enclosing_boundary(declaration.scope),
                         #[cfg(debug_assertions)]
@@ -795,7 +799,7 @@ impl Candidates {
                 }
                 if options.unused && uses.is_empty() {
                     if flags.contains(SymbolFlags::BLOCK_SCOPED_VAR) {
-                        unused_lexical.push((entry.symbol.name, declaration.node));
+                        unused_lexical.push((semantic.symbol_name(sym_id), declaration.node));
                     } else {
                         candidates.flags.set_unused(declaration.node);
                     }
@@ -1205,28 +1209,27 @@ impl Candidates {
             let has_removable = !reduction.removable.is_known_empty();
             let has_catch_params = !catch_params.is_known_empty();
             let has_alias_target_reads = !reduction.alias_target_reads.is_empty();
-            for entry in semantic.iter_symbols() {
-                let flags = entry.symbol.flags;
+            for (sym_id, &flags) in semantic.symbol_flags_slice().iter_enumerated() {
                 if !is_initialized(flags)
                     // A function expression loses an unused name.
                     || (drop_fn_expr_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
                 {
                     continue;
                 }
-                let uses = semantic.uses(entry.id);
+                let uses = semantic.uses(sym_id);
                 if uses.is_empty() {
                     continue;
                 }
-                if (has_removable && reduction.removable.contains(entry.id))
+                if (has_removable && reduction.removable.contains(sym_id))
                     // An unused `catch` binding is removed.
-                    || (has_catch_params && catch_params.contains(entry.id))
+                    || (has_catch_params && catch_params.contains(sym_id))
                 {
                     continue;
                 }
-                let decl_ids = semantic.declaration_ids(entry.id);
+                let decl_ids = semantic.declaration_ids(sym_id);
                 let start = if !has_dynamic && decl_ids.len() == 1 {
                     if flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
-                        let decl = semantic.declaration(entry.symbol.declaration);
+                        let decl = semantic.declaration(semantic.symbol_declaration(sym_id));
                         if decl.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
                             && !is_module
                             && scope_info.is_global(decl.scope)
@@ -1245,7 +1248,7 @@ impl Candidates {
                             continue;
                         }
                     } else if !is_module && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
-                        let decl = semantic.declaration(entry.symbol.declaration);
+                        let decl = semantic.declaration(semantic.symbol_declaration(sym_id));
                         if decl.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
                             && scope_info.is_global(decl.scope)
                         {
@@ -1294,7 +1297,7 @@ impl Candidates {
                 if start == 0 {
                     for &ref_id in uses {
                         let reference = semantic.reference(ref_id);
-                        debug_assert_eq!(reference.symbol, Some(entry.id));
+                        debug_assert_eq!(reference.symbol, Some(sym_id));
                         if reference.flags.is_read_only() {
                             pure_slice[reference.node.index()] |= EXPR_PURE_READ;
                         }
@@ -1302,21 +1305,21 @@ impl Candidates {
                 } else {
                     for &ref_id in uses {
                         let reference = semantic.reference(ref_id);
-                        debug_assert_eq!(reference.symbol, Some(entry.id));
+                        debug_assert_eq!(reference.symbol, Some(sym_id));
                         if reference.flags.is_read_only() && order.start(reference.node) >= start {
                             pure_slice[reference.node.index()] |= EXPR_PURE_READ;
                         }
                     }
                 }
                 if has_alias_target_reads {
-                    if reduction.alias_targets.contains(entry.id)
-                        && let Some(extra) = reduction.alias_target_reads.get(&entry.id)
+                    if reduction.alias_targets.contains(sym_id)
+                        && let Some(extra) = reduction.alias_target_reads.get(&sym_id)
                     {
                         for &ref_id in extra {
                             pure_slice[semantic.reference(ref_id).node.index()] |= EXPR_PURE_READ;
                         }
                     } else {
-                        debug_assert!(!reduction.alias_target_reads.contains_key(&entry.id));
+                        debug_assert!(!reduction.alias_target_reads.contains_key(&sym_id));
                     }
                 }
             }
@@ -1324,11 +1327,11 @@ impl Candidates {
         if options.conditionals && options.reduce_funcs {
             for symbol in reduction.moved.pending_symbols() {
                 let is_alias_target = reduction.alias_targets.contains(symbol);
-                let info = semantic.symbol(symbol);
-                let own_extent = if info.flags.contains(SymbolFlags::FUNCTION)
-                    && !info.flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                let flags = semantic.symbol_flags(symbol);
+                let own_extent = if flags.contains(SymbolFlags::FUNCTION)
+                    && !flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
                 {
-                    let decl = semantic.declaration(info.declaration);
+                    let decl = semantic.declaration(semantic.symbol_declaration(symbol));
                     declarations
                         .function(symbol, decl.node)
                         .map(|function| order.extent(function.node_id()))
@@ -1519,14 +1522,14 @@ impl Candidates {
             };
             let catch_linked_ref = has_catch_linked.then_some(&catch_linked);
             if !positions {
-                for entry in semantic.iter_symbols() {
+                for sym_id in semantic.symbol_ids() {
                     collect_typeof_symbol(
                         &semantic,
                         &dynamic,
                         &not_read_only,
                         &typeof_aliases,
                         root_program,
-                        entry.id,
+                        sym_id,
                         &mut candidates.typeofs.reads,
                     );
                 }
@@ -1542,7 +1545,7 @@ impl Candidates {
                         .and_then(|parent| scope_info.enclosing_function(parent))
                         .is_none_or(|enc| semantic.scope(enc).node == root_program)
                 {
-                    let body_scope = semantic.scope(scope_id).function_body;
+                    let body_scope = semantic.scope_function_body(scope_id);
                     for &(symbol_id, binding_id) in &declarations.typeof_vars {
                         collect_typeof_var(
                             &semantic,
@@ -1575,7 +1578,7 @@ impl Candidates {
                                 if !typeof_scopes.insert(id) {
                                     break;
                                 }
-                                if let Some(body_scope) = scope.function_body {
+                                if let Some(body_scope) = semantic.scope_function_body(id) {
                                     typeof_scopes.insert(body_scope);
                                 }
                                 if let Some(target_ref) = candidates.moved.target(scope.node) {
@@ -1624,14 +1627,12 @@ fn has_linked_catch_var(semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
         return false;
     };
     semantic
-        .symbol(first)
-        .flags
+        .symbol_flags(first)
         .contains(SymbolFlags::CATCH_VAR)
         || semantic
-            .symbol(second)
-            .flags
+            .symbol_flags(second)
             .contains(SymbolFlags::CATCH_VAR)
-        || linked.any(|id| semantic.symbol(id).flags.contains(SymbolFlags::CATCH_VAR))
+        || linked.any(|id| semantic.symbol_flags(id).contains(SymbolFlags::CATCH_VAR))
 }
 
 /// Whether walking up from `scope` to `target` crosses a function, class, or
@@ -1786,7 +1787,7 @@ pub(super) fn parameters_end(
     let scope_data = semantic.scope(scope);
     let pattern = match ast.kind_data(scope_data.node) {
         NodeKindData::Function(function) => {
-            if scope_data.function_body.is_none() {
+            if semantic.scope_function_body(scope).is_none() {
                 return Some(0);
             }
             function.params(ast).node_id()
@@ -1794,7 +1795,9 @@ pub(super) fn parameters_end(
         NodeKindData::ArrowFunctionExpression(arrow) => {
             let params = arrow.params(ast);
             let has_expr = match ast.arrow_function_body_data(arrow.body(ast)) {
-                ArrowFunctionBodyData::FunctionBody(_) => scope_data.function_body.is_some(),
+                ArrowFunctionBodyData::FunctionBody(_) => {
+                    semantic.scope_function_body(scope).is_some()
+                }
                 ArrowFunctionBodyData::Expr(_) => params_have_expr(ast, params),
             };
             if !has_expr {
@@ -1818,7 +1821,7 @@ pub(super) fn parameters_end(
     Some(order.extent(pattern).end)
 }
 
-/// Per-scope metadata precomputed in one pass over `semantic.iter_scopes()`.
+/// Per-scope metadata precomputed in one pass over `semantic.scopes()`.
 pub(super) struct ScopeInfo {
     entries: Vec<ScopeEntryInfo>,
 }
@@ -1854,15 +1857,13 @@ impl ScopeInfo {
         kept_heritage: &mut IdSet<NodeId>,
     ) -> Self {
         let root_program = ast.root_program().node_id();
-        let scopes = semantic.iter_scopes();
-        let mut entries: Vec<ScopeEntryInfo> =
-            Vec::with_capacity(scopes.size_hint().1.unwrap_or(0));
+        let scopes = semantic.scopes();
+        let mut entries: Vec<ScopeEntryInfo> = Vec::with_capacity(scopes.len());
         if let Some(declarations) = scanned {
             let has_generators = track_generators && !declarations.generator_functions.is_empty();
             // Scopes are created before their descendants, in id order.
-            for entry in scopes {
-                let index = entry.id.index();
-                let scope = entry.scope;
+            for (id, &scope) in scopes.iter_enumerated() {
+                let index = id.index();
                 let parent = scope.parent.map(|id| entries[id.index()]);
                 let parent_flags = parent.map_or(SCOPE_TOP_LEVEL, |p| p.flags);
                 let parent_fn = parent.and_then(|p| p.enclosing_function);
@@ -1891,8 +1892,8 @@ impl ScopeInfo {
                             f |= SCOPE_IN_GENERATOR;
                         }
                         ScopeEntryInfo {
-                            enclosing_function: Some(entry.id),
-                            enclosing_boundary: Some(entry.id),
+                            enclosing_function: Some(id),
+                            enclosing_boundary: Some(id),
                             flags: f,
                         }
                     }
@@ -1931,7 +1932,7 @@ impl ScopeInfo {
                         }
                         ScopeEntryInfo {
                             enclosing_function: parent_fn,
-                            enclosing_boundary: Some(entry.id),
+                            enclosing_boundary: Some(id),
                             flags: (parent_flags & SCOPE_TOP_LEVEL)
                                 | if strict {
                                     SCOPE_STRICT
@@ -1941,8 +1942,8 @@ impl ScopeInfo {
                         }
                     }
                     ScopeKind::StaticBlock => ScopeEntryInfo {
-                        enclosing_function: Some(entry.id),
-                        enclosing_boundary: Some(entry.id),
+                        enclosing_function: Some(id),
+                        enclosing_boundary: Some(id),
                         flags: (parent_flags & SCOPE_TOP_LEVEL)
                             | if strict {
                                 SCOPE_STRICT
@@ -1996,9 +1997,8 @@ impl ScopeInfo {
         }
         let mut has_directives: Option<bool> = None;
         // Scopes are created before their descendants, in id order.
-        for entry in scopes {
-            let index = entry.id.index();
-            let scope = entry.scope;
+        for (id, &scope) in scopes.iter_enumerated() {
+            let index = id.index();
             let parent = scope.parent.map(|id| entries[id.index()]);
             let parent_flags = parent.map_or(SCOPE_TOP_LEVEL, |p| p.flags);
             let parent_fn = parent.and_then(|p| p.enclosing_function);
@@ -2054,8 +2054,8 @@ impl ScopeInfo {
                         }
                     }
                     ScopeEntryInfo {
-                        enclosing_function: Some(entry.id),
-                        enclosing_boundary: Some(entry.id),
+                        enclosing_function: Some(id),
+                        enclosing_boundary: Some(id),
                         flags: f,
                     }
                 }
@@ -2093,7 +2093,7 @@ impl ScopeInfo {
                     }
                     ScopeEntryInfo {
                         enclosing_function: parent_fn,
-                        enclosing_boundary: Some(entry.id),
+                        enclosing_boundary: Some(id),
                         flags: (parent_flags & SCOPE_TOP_LEVEL)
                             | if strict {
                                 SCOPE_STRICT
@@ -2103,8 +2103,8 @@ impl ScopeInfo {
                     }
                 }
                 ScopeKind::StaticBlock => ScopeEntryInfo {
-                    enclosing_function: Some(entry.id),
-                    enclosing_boundary: Some(entry.id),
+                    enclosing_function: Some(id),
+                    enclosing_boundary: Some(id),
                     flags: (parent_flags & SCOPE_TOP_LEVEL)
                         | if strict {
                             SCOPE_STRICT
@@ -2380,7 +2380,7 @@ fn redeclares_catch_param(
     let NodeKindData::CatchClause(clause) = ast.kind_data(clause) else {
         return true;
     };
-    let name = ast.get_wtf8(semantic.symbol(symbol).name);
+    let name = ast.get_wtf8(semantic.symbol_name(symbol));
     let mut finder = Redeclaration {
         ast,
         name: name.as_bytes(),

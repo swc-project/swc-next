@@ -29,7 +29,7 @@ impl NamespaceState {
         for context in self.contexts.iter().rev() {
             if semantic.ts_namespace_member(context.owner, name) == Some(symbol) {
                 let is_local_name = context.local_symbols.contains(&symbol)
-                    && ast.get_wtf8(semantic.symbol(symbol).name).as_bytes() == name;
+                    && ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes() == name;
                 return (!is_local_name).then_some(context.parameter);
             }
         }

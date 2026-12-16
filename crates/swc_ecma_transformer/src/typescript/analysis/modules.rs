@@ -46,7 +46,7 @@ impl ModuleCollector {
         let alias_targets = &self.alias_targets;
         self.alias_dependencies.retain(|&alias, dependency| {
             let terminal = resolve_import_alias_target(alias_targets, alias);
-            let name = ast.get_wtf8(semantic.symbol(alias).name).as_bytes();
+            let name = ast.get_wtf8(semantic.symbol_name(alias)).as_bytes();
             let has_value =
                 semantic.lookup(dependency.scope, name, ReferenceSpace::Value) == Some(alias);
             let erased = !has_value || terminal.is_some_and(|target| enums.is_removable(target));
@@ -178,7 +178,7 @@ impl ModuleAnalysis {
         let mut worklist: Vec<_> = analysis.propagated_runtime_usage.iter().copied().collect();
         for (&alias, dependency) in &collector.alias_dependencies {
             if dependency.global
-                || semantic.symbol(alias).flags.contains(SymbolFlags::EXPORTED)
+                || semantic.symbol_flags(alias).contains(SymbolFlags::EXPORTED)
                 || analysis.has_direct_runtime_usage(alias, semantic)
             {
                 analysis.propagated_runtime_usage.insert(alias);
