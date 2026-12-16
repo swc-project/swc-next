@@ -233,6 +233,11 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
 /// properties are data.
 pub(super) const STABLE_NAMESPACES: usize = 9;
 
+/// The bit of `console` in `Declarations::patched_globals`, set when a
+/// program reads it through a property as a value, as in
+/// `const logger = globalThis.console`.
+pub(super) const CONSOLE_PATCHED: u32 = 1 << 31;
+
 /// Whether `name` names the global object, as in `globalThis.a = b`.
 pub(super) fn is_global_object_name(name: &str) -> bool {
     matches!(name, "globalThis" | "window" | "self" | "global")
@@ -622,7 +627,7 @@ impl<'a> Builder<'a> {
             collapse.unassigned_globals.grow_to(node_count);
             // Like the standard namespaces, `console` has data properties
             // unless the program assigns or passes it.
-            let mut console_safe = self.pristine_globals;
+            let mut console_safe = self.pristine_globals && patched_globals & CONSOLE_PATCHED == 0;
             let mut console_reads = Vec::new();
             for (node, name) in self.unresolved_reads {
                 if self.written_names.contains(name) {
