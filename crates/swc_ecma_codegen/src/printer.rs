@@ -275,6 +275,9 @@ pub fn generate_expression<'a, 'id>(
     let output_len = span.end.saturating_sub(span.start) as usize;
     let mut printer = Printer::init(ast, comments, output_len, options);
     printer.print_expr(expr, Precedence::Lowest);
+    // Print the comments that no node printer consumed, as an expression
+    // statement does.
+    printer.print_comments_before(span.end, false, true);
     printer.finish(comments)
 }
 
