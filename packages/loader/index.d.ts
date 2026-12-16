@@ -1,6 +1,12 @@
 import type { Diagnostic, TransformApiOptions } from "@swc-next/core";
 
-export type SwcNextLoaderOptions = TransformApiOptions;
+export type SwcNextLoaderOptions = Omit<TransformApiOptions, "inputSourceMap"> & {
+  /**
+   * Source Map v3 JSON of the input. Defaults to the previous loader's source map when
+   * source maps are enabled. `null` keeps the map to the loader's direct input.
+   */
+  inputSourceMap?: string | null;
+};
 
 export interface RawSourceMap {
   version: number;
