@@ -1562,6 +1562,24 @@ fn function_aliases<'a>(
             }
         }
     }
+    // The object literal that `source` is or that a variable holds, as in
+    // `Object.assign(Object, override)`.
+    let object_of = |source: Expr| match ast.expr_data(skip_parentheses(ast, source)) {
+        ExprData::ObjectExpression(source) => Some(source),
+        ExprData::IdentifierReference(reference) => {
+            let symbol = semantic
+                .reference_of(reference.node_id())
+                .and_then(|id| semantic.reference(id).symbol)?;
+            let binding = semantic
+                .declaration(semantic.symbol(symbol).declaration)
+                .node;
+            objects
+                .iter()
+                .find(|&&(node, _)| node == binding)
+                .map(|&(_, source)| source)
+        }
+        _ => None,
+    };
     for (callee, call) in assigns {
         if !global_names(ast, callee.object(ast), undeclared, &aliases)
             .is_some_and(|(names, _)| names.contains(&"Object"))
@@ -1578,41 +1596,37 @@ fn function_aliases<'a>(
         let Some((targets, _)) = global_names(ast, target, undeclared, &aliases) else {
             continue;
         };
-        for argument in arguments {
-            let ArgumentData::Expr(source) = argument else {
+        let mut sources: Vec<_> = arguments
+            .filter_map(|argument| match argument {
+                ArgumentData::Expr(source) => object_of(source),
+                ArgumentData::SpreadElement(_) => None,
+            })
+            .collect();
+        // The objects whose properties are seen, so that an object that
+        // spreads itself, as `override` in `var override = { ...override }`,
+        // ends the walk.
+        let mut seen = Vec::new();
+        while let Some(source) = sources.pop() {
+            if seen.contains(&source.node_id()) {
                 continue;
-            };
-            let source = match ast.expr_data(skip_parentheses(ast, source)) {
-                ExprData::ObjectExpression(source) => source,
-                // A variable that an object literal initializes, as in
-                // `Object.assign(Object, override)`.
-                ExprData::IdentifierReference(reference) => {
-                    let Some(symbol) = semantic
-                        .reference_of(reference.node_id())
-                        .and_then(|id| semantic.reference(id).symbol)
-                    else {
-                        continue;
-                    };
-                    let binding = semantic
-                        .declaration(semantic.symbol(symbol).declaration)
-                        .node;
-                    let Some(&(_, source)) = objects.iter().find(|&&(node, _)| node == binding)
-                    else {
-                        continue;
-                    };
-                    source
-                }
-                _ => continue,
-            };
+            }
+            seen.push(source.node_id());
             for id in source.properties(ast).iter() {
-                if let ObjectPropertyKindData::ObjectProperty(property) =
-                    ast.object_property_kind_data(ast.get_node_in_sub_range(id))
-                    && let Some(function) = static_name(ast, property.key(ast))
-                {
-                    for &object in targets {
-                        if names_property(object, function) {
-                            replaced.push((object, function));
+                match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
+                    ObjectPropertyKindData::ObjectProperty(property) => {
+                        if let Some(function) = static_name(ast, property.key(ast)) {
+                            for &object in targets {
+                                if names_property(object, function) {
+                                    replaced.push((object, function));
+                                }
+                            }
                         }
+                    }
+                    // The properties that a source spreads are copied too,
+                    // as those of `override` in
+                    // `Object.assign(Object, { ...override })`.
+                    ObjectPropertyKindData::SpreadElement(spread) => {
+                        sources.extend(object_of(spread.argument(ast)));
                     }
                 }
             }

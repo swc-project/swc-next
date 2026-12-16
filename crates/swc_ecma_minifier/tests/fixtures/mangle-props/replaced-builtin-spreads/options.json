@@ -1,0 +1,10 @@
+{
+  "minify": {
+    "compress": false,
+    "mangle": {
+      "props": {
+        "regex": "^_"
+      }
+    }
+  }
+}

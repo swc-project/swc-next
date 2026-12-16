@@ -1,0 +1,1 @@
+const e=Object.hasOwn;export const checked=[];const t={hasOwn(t,c){checked.push(c);return e(t,c)}};Object.assign(Object,{...t});export const owned=Object.hasOwn({_ready:1},"_ready");export const other={h:2}.h;
