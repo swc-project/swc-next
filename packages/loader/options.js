@@ -19,7 +19,9 @@ export function withInputSourceMap(options, inputSourceMap) {
   if (options.inputSourceMap !== undefined || !options.sourceMap || !inputSourceMap) {
     return options;
   }
+  // Keep the prototype, so that options inherited from it still apply.
   return {
+    __proto__: Object.getPrototypeOf(options),
     ...options,
     inputSourceMap:
       typeof inputSourceMap === "string" ? inputSourceMap : JSON.stringify(inputSourceMap),
