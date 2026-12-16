@@ -592,8 +592,9 @@ impl MappingsEncoder {
     /// Push a segment without an original position, which ends the previous
     /// mapping.
     fn push_unmapped(&mut self, line: u32, column: u32) {
-        // Skip the segment at the line start or after another unmapped segment,
-        // where nothing is mapped.
+        // `start_segment` skips the segment where nothing is mapped before
+        // it: after another unmapped segment, or at the start of a line that
+        // follows an unmapped segment or nothing.
         if !self.start_segment(line, None) {
             return;
         }
