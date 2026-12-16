@@ -346,11 +346,12 @@ impl Reduction {
         }
     }
 
-    /// Records the reads of the lexical bindings of functions that the group
-    /// search starts from, after their initialization and outside nested
-    /// code, as reads that cannot throw. A table that holds such a function,
-    /// as in `const f = () => g(); const t = { f }`, can then go away with
-    /// the group of the function.
+    /// Records the reads of the lexical bindings of functions and the class
+    /// declarations that the group search starts from, after their
+    /// initialization and outside nested code, as reads that cannot throw. A
+    /// table that holds such a function or class, as in
+    /// `const f = () => g(); const t = { f }`, can then go away with its
+    /// group.
     pub(super) fn collect_initialized_function_reads(
         &mut self,
         ast: &Ast<'_>,
@@ -359,15 +360,27 @@ impl Reduction {
     ) {
         let semantic = context.semantic;
         for &(symbol, _, searched) in &self.group_members {
-            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
-            if !searched
-                || !declaration.flags.contains(SymbolFlags::BLOCK_SCOPED_VAR)
-                || context.not_read_only.contains(symbol)
-            {
+            if !searched || context.not_read_only.contains(symbol) {
                 continue;
             }
-            let Some(initialized) = declarations.function_init_end(ast, semantic, declaration)
-            else {
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
+            let initialized = if declaration.flags.contains(SymbolFlags::CLASS) {
+                // A class declaration binds its name after its body, unless a
+                // switch jumps past it.
+                match declarations.class(symbol, declaration.node) {
+                    Some(class)
+                        if ast.node_kind(semantic.scope(declaration.scope).node)
+                            != NodeKind::SwitchStatement =>
+                    {
+                        context.order.extent(class.node_id()).end
+                    }
+                    _ => continue,
+                }
+            } else if declaration.flags.contains(SymbolFlags::BLOCK_SCOPED_VAR)
+                && let Some(end) = declarations.function_init_end(ast, semantic, declaration)
+            {
+                end
+            } else {
                 continue;
             };
             for &id in semantic.uses(symbol) {
@@ -441,7 +454,7 @@ impl Reduction {
     }
 
     /// Whether `node` reads a local binding that is initialized whenever it
-    /// can run: a lexical function checked by
+    /// can run: a lexical function or class checked by
     /// `collect_initialized_function_reads` or `collect_property_writes`, a
     /// `var` binding, a function declaration, or a parameter or a
     /// `catch` binding read after the parameter list or the binding pattern.
