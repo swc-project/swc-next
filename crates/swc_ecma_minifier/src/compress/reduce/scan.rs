@@ -2176,13 +2176,14 @@ impl Scan<'_, '_> {
         // `Object.assign` copies the keys of each source.
         let sources = if method == "assign" { usize::MAX } else { 1 };
         for arg in args.take(sources) {
-            let ArgumentData::Expr(arg) = arg else {
-                continue;
+            let arg = match arg {
+                ArgumentData::Expr(arg) => arg,
+                ArgumentData::SpreadElement(spread) => spread.argument(ast),
             };
             let write = match ast.expr_data(unwrap_parens(ast, arg)) {
                 ExprData::StringLiteral(name) if define => GlobalWrite::Name(name),
-                ExprData::ObjectExpression(object) if !define => GlobalWrite::Keys(object),
-                _ => continue,
+                _ if define => continue,
+                _ => GlobalWrite::Keys(arg),
             };
             self.record_global_value(GlobalTarget::Write(write), target);
         }

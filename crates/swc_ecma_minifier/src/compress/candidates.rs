@@ -596,9 +596,14 @@ impl Candidates {
             }
         }
         let mut global_object_writes = FxHashSet::<&[u8]>::default();
+        // A write of keys that are not known can write any global binding.
+        let mut unknown_global_writes = false;
         for &write in &declarations.global_object_writes {
-            write.names(ast, |name| {
-                global_object_writes.insert(name.as_bytes());
+            declarations.global_write_names(ast, &semantic, write, |name| match name {
+                Some(name) => {
+                    global_object_writes.insert(name.as_bytes());
+                }
+                None => unknown_global_writes = true,
             });
         }
         let has_dynamic = !dynamic.is_empty();
@@ -759,10 +764,11 @@ impl Candidates {
                     // `globalThis.a = b` writes the global `var` or function
                     // `a` of a script.
                     && !(is_global
-                        && !global_object_writes.is_empty()
+                        && (unknown_global_writes || !global_object_writes.is_empty())
                         && flags.intersects(SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_SCOPED_VAR)
-                        && global_object_writes
-                            .contains(ast.get_wtf8(entry.symbol.name).as_bytes()));
+                        && (unknown_global_writes
+                            || global_object_writes
+                                .contains(ast.get_wtf8(entry.symbol.name).as_bytes())));
             if !local_binding {
                 // No code can assign a `const` of the program scope, so its
                 // reads can take its value even when the declaration stays.

@@ -4,9 +4,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
     CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
-    NodeKindData, ObjectExpression, ObjectPropertyKindData, PropertyKeyData, ScopeId,
-    SimpleAssignmentTargetData, Stmt, StringLiteral, SubRange, SymbolId, VariableDeclaration,
-    VariableDeclarator, VariableKind,
+    NodeKindData, ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
+    Stmt, StringLiteral, SubRange, SymbolId, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags};
 
@@ -309,34 +308,78 @@ pub(in crate::compress) enum GlobalWrite {
     /// The name that `Object.defineProperty(globalThis, "a", b)` or
     /// `Reflect.defineProperty` defines.
     Name(StringLiteral),
-    /// The object whose keys `Object.assign(globalThis, { a })` or
-    /// `Object.defineProperties(globalThis, { a: b })` writes.
-    Keys(ObjectExpression),
+    /// The source whose keys `Object.assign(globalThis, { a })` or
+    /// `Object.defineProperties(globalThis, { a: b })` writes. It can also
+    /// be a variable that an object literal initializes, as `b` in
+    /// `const b = { a }; Object.assign(globalThis, b)`.
+    Keys(Expr),
 }
 
-impl GlobalWrite {
-    /// Calls `f` with each property name that the write names statically.
-    pub(in crate::compress) fn names<'a>(self, ast: &Ast<'a>, mut f: impl FnMut(&'a str)) {
-        match self {
-            Self::Member(member) => {
+impl Declarations {
+    /// Calls `f` with each property name that `write` names statically, or
+    /// with `None` when the write copies keys that are not known, as the
+    /// keys of `b` in `Object.assign(globalThis, b())` or
+    /// `Object.assign(globalThis, { ...b })`. Such a write can write any
+    /// global binding.
+    pub(in crate::compress) fn global_write_names<'a>(
+        &self,
+        ast: &Ast<'a>,
+        semantic: &Semantic<'_>,
+        write: GlobalWrite,
+        mut f: impl FnMut(Option<&'a str>),
+    ) {
+        let source = match write {
+            GlobalWrite::Member(member) => {
                 if let Some(name) = calls::property_name(ast, member) {
-                    f(name);
+                    f(Some(name));
                 }
+                return;
             }
-            Self::Name(name) => {
+            GlobalWrite::Name(name) => {
                 if let Some(name) = ast.get_wtf8(name.value(ast)).as_str() {
-                    f(name);
+                    f(Some(name));
                 }
+                return;
             }
-            Self::Keys(object) => {
-                for id in object.properties(ast).iter() {
-                    if let ObjectPropertyKindData::ObjectProperty(property) =
-                        ast.object_property_kind_data(ast.get_node_in_sub_range(id))
-                        && let Some(name) = calls::key_name(ast, property.key(ast))
-                    {
-                        f(name);
+            GlobalWrite::Keys(source) => skip_parentheses(ast, source),
+        };
+        let object = match ast.expr_data(source) {
+            ExprData::ObjectExpression(object) => Some(object),
+            // A variable that only its declaration assigns.
+            ExprData::IdentifierReference(reference) => semantic
+                .reference_of(reference.node_id())
+                .and_then(|id| semantic.reference(id).symbol)
+                .filter(|&symbol| {
+                    semantic.declarations(symbol).len() == 1
+                        && !semantic
+                            .uses(symbol)
+                            .iter()
+                            .any(|&id| semantic.reference(id).flags.is_write())
+                })
+                .and_then(|symbol| {
+                    let binding = semantic
+                        .declaration(semantic.symbol(symbol).declaration)
+                        .node;
+                    self.declarator(symbol, binding)?.init
+                })
+                .and_then(|init| match ast.expr_data(skip_parentheses(ast, init)) {
+                    ExprData::ObjectExpression(object) => Some(object),
+                    _ => None,
+                }),
+            _ => None,
+        };
+        let Some(object) = object else {
+            f(None);
+            return;
+        };
+        for id in object.properties(ast).iter() {
+            match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
+                ObjectPropertyKindData::ObjectProperty(property) => {
+                    if let Some(name) = calls::key_name(ast, property.key(ast)) {
+                        f(Some(name));
                     }
                 }
+                ObjectPropertyKindData::SpreadElement(_) => f(None),
             }
         }
     }

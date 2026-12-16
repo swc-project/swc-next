@@ -57,3 +57,7 @@ console.log(phase);
 function relay() { console.log("default"); }
 Object["assign"](globalThis, { relay() { console.log("override"); } });
 relay();
+function forward() { console.log("default"); }
+const overrides = { forward() { console.log("override"); } };
+Object.assign(globalThis, overrides);
+forward();
