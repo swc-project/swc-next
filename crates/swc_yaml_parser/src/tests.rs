@@ -214,6 +214,28 @@ fn collection_keys() {
 
     let result = events("{*name : one}");
     assert!(result.contains(&(EventKind::Alias, "*name", true)));
+
+    let result = events("{!!str : value}");
+    assert_eq!(result[1], (EventKind::Tag, "!!str", true));
+
+    let result = events("{&key !!str : value}");
+    assert_eq!(result[1], (EventKind::Anchor, "&key", true));
+    assert_eq!(result[2], (EventKind::Tag, "!!str", false));
+
+    let result = events("{? !!str # key\n  : value}");
+    assert!(result.contains(&(EventKind::Tag, "!!str", true)));
+    assert!(result.contains(&(EventKind::Comment, "# key", false)));
+
+    let result = events("{? !!str\n  name : value}");
+    assert!(result.contains(&(EventKind::Tag, "!!str", false)));
+    assert_eq!(scalar_roles(&result), [("name", true), ("value", false)]);
+
+    let result = events("[!!str , !!str : value]");
+    assert_eq!(result[1], (EventKind::Tag, "!!str", false));
+    assert_eq!(result[3], (EventKind::Tag, "!!str", true));
+
+    let result = events("{name: !!str }");
+    assert!(result.contains(&(EventKind::Tag, "!!str", false)));
 }
 
 #[test]

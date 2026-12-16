@@ -114,8 +114,6 @@ impl<'a> Formatter<'a> {
             self.value(w, content)?;
             if trailing {
                 self.trailing_comment(w, value.last().unwrap());
-            } else if flow && content.last().is_some_and(Node::property) {
-                w.space();
             }
             return Ok(());
         }
@@ -202,7 +200,7 @@ impl<'a> Formatter<'a> {
             if inline {
                 w.space();
             } else {
-                w.hard_line();
+                self.newline(w, &key[i - 1]);
                 if self.blank_line(&key[i - 1], &key[i]) {
                     w.hard_line();
                 }
@@ -217,7 +215,7 @@ impl<'a> Formatter<'a> {
         if flow && inline {
             w.hard_line_without_break_parent();
         } else {
-            w.hard_line();
+            self.newline(w, key.last().unwrap());
         }
         w.text(": ");
         let value = &value[usize::from(leading_comment)..];

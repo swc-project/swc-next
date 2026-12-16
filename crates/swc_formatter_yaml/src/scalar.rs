@@ -183,12 +183,12 @@ impl<'a> Formatter<'a> {
                 }
             }
         };
-        // A block scalar replaces its enclosing alignment. Keep the current
-        // one when it already has the requested width.
-        if matches!(position, ValuePosition::Aligned(current) if current == width) {
-            write(w);
-        } else {
-            w.dedent(|w| w.align(width, write));
+        // At the YAML root any enclosing alignment belongs to the host.
+        // Nested scalars can replace the alignment of their YAML parent.
+        match position {
+            ValuePosition::Root => w.align(width, write),
+            ValuePosition::Aligned(current) if current == width => write(w),
+            _ => w.dedent(|w| w.align(width, write)),
         }
     }
 
@@ -197,14 +197,14 @@ impl<'a> Formatter<'a> {
             w.text(text);
             return;
         }
-        // Only single, interior spaces are soft breaks. Replacing a run of
-        // spaces by one folded newline would change the scalar's value.
+        // Only isolated interior spaces can fold. A neighboring space or
+        // tab would become continuation whitespace after a break.
         w.fill(|w| {
             let mut start = 0;
             for (i, bytes) in text.as_bytes().windows(3).enumerate() {
                 if bytes[1] == b' '
                     && !bytes[0].is_ascii_whitespace()
-                    && bytes[2] != b' '
+                    && !bytes[2].is_ascii_whitespace()
                     && !(double && ends_with_escape(&text[..i + 1]))
                 {
                     w.fill_entry(|w| w.text_copied(&text[start..i + 1]));
