@@ -1,0 +1,12 @@
+[package]
+description          = "Event-based GraphQL parser with source spans and error recovery"
+edition              = "2024"
+homepage.workspace   = true
+keywords             = ["graphql", "parser"]
+license.workspace    = true
+name                 = "swc_next_graphql_parser"
+repository.workspace = true
+version              = "0.11.0"
+
+[dependencies]
+memchr = { workspace = true }
