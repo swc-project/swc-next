@@ -15,3 +15,7 @@ export const fallback = [...defaults];
 const literalKeys = [];
 literalKeys.push(...["_role"]);
 export const literal = JSON.stringify({ _role: 9, _hash: 10 }, literalKeys);
+const titleKeys = ["_title"];
+let assigned;
+assigned = titleKeys;
+export const reassigned = JSON.stringify({ _title: 11, _age: 12 }, assigned);

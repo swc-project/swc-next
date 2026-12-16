@@ -22,11 +22,11 @@ use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
     AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
-    CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeftData, FormalParameter,
-    FormalParameterItemData, FormalParameterPatternData, Function, JsxAttributeNameData,
-    MemberExpression, NodeId, NodeKindData, ObjectPattern, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType,
-    Super, SymbolId, ThisExpression, Visit, VisitWith,
+    CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeft,
+    ForStatementLeftData, FormalParameter, FormalParameterItemData, FormalParameterPatternData,
+    Function, JsxAttributeNameData, MemberExpression, NodeId, NodeKindData, ObjectPattern,
+    ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTarget,
+    SimpleAssignmentTargetData, SourceType, Super, SymbolId, ThisExpression, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -1713,7 +1713,8 @@ impl ConstantArrays {
 
 /// The variables that only an array literal is assigned to, as `keys` in
 /// `const keys = ["a"]`, also through another such variable, as `alias` in
-/// `const alias = keys`, whose reads read the same array.
+/// `const alias = keys` and in `let alias; alias = keys`, whose reads read
+/// the same array.
 fn constant_arrays(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -1729,45 +1730,105 @@ fn constant_arrays(
         let reads: Vec<_> = semantic
             .uses(symbol)
             .iter()
+            .filter(|&&id| !semantic.reference(id).flags.is_write())
             .map(|&id| semantic.reference(id).node)
             .collect();
         (reads, external)
+    };
+    let writes = |symbol: SymbolId| {
+        semantic
+            .uses(symbol)
+            .iter()
+            .filter(|&&id| semantic.reference(id).flags.is_write())
+            .count()
+    };
+    let is_value = |value: Expr| {
+        matches!(
+            ast.expr_data(value),
+            ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_)
+        )
     };
     let mut constants = ConstantArrays::default();
     // Variables that only the value of another variable is assigned to, as
     // `alias` in `const alias = keys`, with the read of that variable.
     let mut copies = Vec::new();
+    // Adds the variable `symbol`, whose only value is `value`.
+    let mut add = |constants: &mut ConstantArrays, symbol: SymbolId, value: Expr| {
+        if let ExprData::IdentifierReference(source) = ast.expr_data(value) {
+            copies.push((source.node_id(), symbol));
+            return;
+        }
+        let (reads, external) = reads_of(symbol);
+        for &read in &reads {
+            constants.reads.insert(read, value);
+        }
+        constants.arrays.push((value, reads, external));
+    };
+    // Variables declared without a value, those that a `for`-`in` or
+    // `for`-`of` loop assigns, and the values that assignments give them.
+    let mut uninitialized = FxHashSet::default();
+    let mut loop_bindings = FxHashSet::default();
+    let mut assigned = Vec::new();
     for index in 0..ast.node_count() {
-        let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
-        else {
-            continue;
-        };
-        if let Some(init) = declarator.init(ast)
-            && matches!(
-                ast.expr_data(init),
-                ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_)
-            )
-            && let BindingPatternData::BindingIdentifier(binding) =
-                ast.binding_pattern_data(declarator.id(ast))
-            && let Some(symbol) = semantic.symbol_of(binding.node_id())
-            && semantic.declarations(symbol).len() == 1
-        {
-            let uses = semantic.uses(symbol);
-            if uses
-                .iter()
-                .all(|&id| !semantic.reference(id).flags.is_write())
-                && !uses.is_empty()
-            {
-                if let ExprData::IdentifierReference(source) = ast.expr_data(init) {
-                    copies.push((source.node_id(), symbol));
+        match ast.kind_data(NodeId::from_usize(index)) {
+            NodeKindData::VariableDeclarator(declarator) => {
+                let BindingPatternData::BindingIdentifier(binding) =
+                    ast.binding_pattern_data(declarator.id(ast))
+                else {
+                    continue;
+                };
+                let Some(symbol) = semantic.symbol_of(binding.node_id()) else {
+                    continue;
+                };
+                if semantic.declarations(symbol).len() != 1 {
                     continue;
                 }
-                let (reads, external) = reads_of(symbol);
-                for &read in &reads {
-                    constants.reads.insert(read, init);
+                match declarator.init(ast) {
+                    Some(init)
+                        if is_value(init)
+                            && writes(symbol) == 0
+                            && !semantic.uses(symbol).is_empty() =>
+                    {
+                        add(&mut constants, symbol, init);
+                    }
+                    Some(_) => {}
+                    None => {
+                        uninitialized.insert(symbol);
+                    }
                 }
-                constants.arrays.push((init, reads, external));
             }
+            NodeKindData::ForInStatement(statement) => {
+                loop_bindings.extend(loop_symbols(ast, semantic, statement.left(ast)));
+            }
+            NodeKindData::ForOfStatement(statement) => {
+                loop_bindings.extend(loop_symbols(ast, semantic, statement.left(ast)));
+            }
+            NodeKindData::AssignmentExpression(assignment)
+                if assignment.operator(ast) == AssignmentOperator::Assign
+                    && is_value(assignment.right(ast)) =>
+            {
+                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                    && let SimpleAssignmentTargetData::IdentifierReference(reference) =
+                        ast.simple_assignment_target_data(target)
+                    && let Some(symbol) = semantic
+                        .reference_of(reference.node_id())
+                        .and_then(|id| semantic.reference(id).symbol)
+                {
+                    assigned.push((symbol, assignment.right(ast)));
+                }
+            }
+            _ => {}
+        }
+    }
+    // A variable that is declared without a value and assigned once holds
+    // only the assigned value, as `alias` in `let alias; alias = keys`.
+    for (symbol, value) in assigned {
+        if uninitialized.contains(&symbol)
+            && !loop_bindings.contains(&symbol)
+            && writes(symbol) == 1
+        {
+            add(&mut constants, symbol, value);
         }
     }
     if copies.is_empty() {
@@ -1806,6 +1867,32 @@ fn constant_arrays(
         reads.retain(|read| constants.reads.contains_key(read));
     }
     constants
+}
+
+/// The variables that the head `left` of a `for`-`in` or `for`-`of` loop
+/// declares, as `a` in `for (let a of b)`.
+fn loop_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    left: ForStatementLeft,
+) -> impl Iterator<Item = SymbolId> {
+    let declarators = match ast.for_statement_left_data(left) {
+        ForStatementLeftData::VariableDeclaration(declaration) => {
+            Some(declaration.declarators(ast))
+        }
+        ForStatementLeftData::AssignmentTarget(_) => None,
+    };
+    declarators
+        .into_iter()
+        .flat_map(|declarators| declarators.iter())
+        .filter_map(|id| {
+            let BindingPatternData::BindingIdentifier(binding) =
+                ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast))
+            else {
+                return None;
+            };
+            semantic.symbol_of(binding.node_id())
+        })
 }
 
 /// Whether `key` names a method such as `hasOwnProperty`, which a call such
