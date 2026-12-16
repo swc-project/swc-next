@@ -139,14 +139,11 @@ impl Reduction {
         };
         let lost = std::mem::take(&mut self.groups_lost);
         let previous = if fresh { None } else { self.groups.take() };
-        let (mut search, queued) = match previous
-            .map(|mut search| {
+        let (mut search, queued) = match previous {
+            Some(mut search) => {
                 let queued = search.update(self, ast, context, declarations, &lost);
                 (search, queued)
-            })
-            .and_then(|(search, queued)| Some((search, queued?)))
-        {
-            Some(updated) => updated,
+            }
             None => {
                 let mut search = GroupSearch::new(self, pending_key);
                 let queued = search.run(self, ast, context, declarations);
@@ -262,8 +259,7 @@ impl GroupSearch {
     }
 
     /// Updates the search after the declarations in `lost` lost uses.
-    /// Returns the members to remove, or `None` when a member that can go
-    /// away has no container, which changes the covers of the search.
+    /// Returns the members to remove.
     ///
     /// A member that stays keeps the use that made it stay. When that use is
     /// still live, the member still stays. Otherwise the member, and the
@@ -275,7 +271,7 @@ impl GroupSearch {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         lost: &[SymbolId],
-    ) -> Option<Vec<u32>> {
+    ) -> Vec<u32> {
         self.updating = true;
         if self.index.is_empty() {
             self.index = vec![NONE; reduction.unused_states.len()];
@@ -312,7 +308,7 @@ impl GroupSearch {
             }
         }
         if self.touched.is_empty() {
-            return Some(Vec::new());
+            return Vec::new();
         }
         let changed = self.touched.clone();
         // A member whose root went away, or a variable that was not scanned,
@@ -356,26 +352,28 @@ impl GroupSearch {
                 self.queue_variables(member);
             }
         }
-        self.scan_variables(reduction, ast, context, declarations);
-        let searched = self.searched as u32;
-        let blocked = self.touched.iter().any(|&member| {
-            member < searched
-                && !self.liveness.stays[member as usize]
-                && !self.blocked[member as usize]
-                && reduction
-                    .container(ast, context, declarations, self.members[member as usize].0)
-                    .is_none()
-        });
-        if blocked {
-            return None;
+        loop {
+            self.scan_variables(reduction, ast, context, declarations);
+            let start = self.blocked_list.len();
+            if !self.block_searched(reduction, ast, context, declarations) {
+                break;
+            }
+            // A blocked member covers no use, so the uses that it covered
+            // need new covers.
+            for index in start..self.blocked_list.len() {
+                let cover = self.blocked_list[index];
+                for member in self.liveness.covered(reduction, cover).collect::<Vec<_>>() {
+                    if reduction.is_lazy(self.members[member as usize].0) {
+                        self.scan(reduction, ast, context, declarations, member);
+                    }
+                }
+            }
         }
-        Some(
-            self.touched
-                .iter()
-                .copied()
-                .filter(|&member| self.removable(reduction, member))
-                .collect(),
-        )
+        self.touched
+            .iter()
+            .copied()
+            .filter(|&member| self.removable(reduction, member))
+            .collect()
     }
 
     /// The first use of `member` from the index `start` in its uses that no
