@@ -4122,6 +4122,7 @@ containerName
 containerQuery
 containerSrc
 containerType
+containing
 contains
 containsNode
 content
@@ -7450,6 +7451,7 @@ playoutDelayHint
 playsInline
 plugins
 pluginspage
+pluralCategories
 pname
 pointer-events
 pointerBeforeReferenceNode
@@ -7902,6 +7904,7 @@ rev
 reverse
 reversed
 revocable
+revoke
 revokeObjectURL
 rex
 rgbColor
