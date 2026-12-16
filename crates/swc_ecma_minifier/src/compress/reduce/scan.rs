@@ -800,6 +800,33 @@ impl Scan<'_, '_> {
         }
     }
 
+    /// Records that each parameter of the immediately called function
+    /// `callee` gets its argument, as `root` in
+    /// `(function (root) { root.a = b })(this)`, which writes the global `a`.
+    #[inline(never)]
+    fn record_global_arguments(&mut self, callee: Expr, args: SubRange<Argument>) {
+        let ast = self.ast;
+        let params = match ast.expr_data(callee) {
+            ExprData::Function(function) => function.params(ast),
+            ExprData::ArrowFunctionExpression(arrow) => arrow.params(ast),
+            _ => return,
+        };
+        for (param, arg) in params.items(ast).iter().zip(args.iter()) {
+            // A spread can pass any number of arguments.
+            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(arg)) else {
+                break;
+            };
+            if let FormalParameterItemData::FormalParameter(param) =
+                ast.formal_parameter_item_data(ast.get_node_in_sub_range(param))
+                && let FormalParameterPatternData::BindingIdentifier(binding) =
+                    ast.formal_parameter_pattern_data(param.pattern(ast))
+                && let Some(symbol) = self.semantic.symbol_of(binding.node_id())
+            {
+                self.record_global_value(GlobalTarget::Binding(symbol), arg);
+            }
+        }
+    }
+
     /// Records the writes whose object can be the global object through
     /// bindings, as `root.a` in `const root = globalThis; root.a = b` or
     /// `b.c` in `const a = globalThis, b = a; b.c = d`. It runs after the
@@ -865,6 +892,9 @@ impl Scan<'_, '_> {
                 }
             }
             NodeKind::Function | NodeKind::ArrowFunctionExpression => {
+                if self.flag(SCAN_GLOBAL_OBJECT_WRITES) && !args.is_empty() {
+                    self.record_global_arguments(callee, args);
+                }
                 let declarations = &mut self.declarations;
                 if let Some(iife) = parameters::Iife::read(
                     ast,

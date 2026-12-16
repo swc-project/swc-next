@@ -61,3 +61,6 @@ function forward() { console.log("default"); }
 const overrides = { forward() { console.log("override"); } };
 Object.assign(globalThis, overrides);
 forward();
+function dispatch() { console.log("default"); }
+(function (context) { context.dispatch = () => console.log("override"); })(this);
+dispatch();
