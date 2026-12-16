@@ -301,6 +301,11 @@ pub(super) struct Reduction {
     dead: IdSet<NodeId>,
     /// Incremented whenever `remove_dead` marks skipped code.
     dead_revision: u32,
+    /// Incremented whenever `remove_dead` marks a skipped statement.
+    dead_statements: u32,
+    /// The skipped expressions that `remove_dead` marked, in order, so that
+    /// the group search checks only the declarations around and in them.
+    dead_expressions: Vec<NodeId>,
     /// The number of inlined reads when branches were last decided, plus
     /// one. Tests read only constants, so they change only with new ones.
     decided_with: usize,

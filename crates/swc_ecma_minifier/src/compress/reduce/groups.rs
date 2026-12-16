@@ -102,6 +102,12 @@ pub(super) struct GroupSearch {
     /// The length of `Reduction::inlined_order` when the blocked members
     /// were last checked.
     inlined_seen: usize,
+    /// The length of `Reduction::dead_expressions` when the blocked members
+    /// were last checked.
+    expressions_seen: usize,
+    /// `Reduction::dead_statements` when the blocked members were last
+    /// checked.
+    statements_seen: u32,
     /// Whether the current search updates an earlier one, after which the
     /// unused analysis can have removed members.
     updating: bool,
@@ -123,9 +129,11 @@ impl Reduction {
             return Some(true);
         };
         if search.checked != pending_key {
-            // Without new skipped code or moves, only new inlined reads can
-            // give a declaration a container, and only one around them.
-            let all = search.checked.1 != pending_key.1 || search.checked.2 != pending_key.2;
+            // Without new skipped statements or moves, only new inlined
+            // reads and skipped expressions can give a declaration a
+            // container, and only one around or in them.
+            let all =
+                search.statements_seen != self.dead_statements || search.checked.2 != pending_key.2;
             search.unblock(self, ast, context, declarations, all);
             search.checked = pending_key;
         }
@@ -252,6 +260,8 @@ impl GroupSearch {
             root_misses: vec![0; len],
             unblocked: Vec::new(),
             inlined_seen: reduction.inlined_order.len(),
+            expressions_seen: reduction.dead_expressions.len(),
+            statements_seen: reduction.dead_statements,
             updating: false,
         })
     }
@@ -274,21 +284,31 @@ impl GroupSearch {
             self.blocked_list.clone()
         } else {
             let mut candidates = Vec::new();
+            let mut add = |member: u32| {
+                if self.blocked[member as usize] {
+                    candidates.push(member);
+                }
+            };
             for &node in &reduction.inlined_order[self.inlined_seen..] {
                 let position = context.order.extent(node);
-                let mut add = |member: u32| {
-                    if self.blocked[member as usize] {
-                        candidates.push(member);
-                    }
-                };
                 self.searched_covers.each_enclosing(position, &mut add);
                 self.variable_covers.each_enclosing(position, &mut add);
+            }
+            for &node in &reduction.dead_expressions[self.expressions_seen..] {
+                let position = context.order.extent(node);
+                self.searched_covers.each_enclosing(position, &mut add);
+                self.variable_covers.each_enclosing(position, &mut add);
+                // A declarator in skipped code goes away whole.
+                self.searched_covers.each_inside(position, &mut add);
+                self.variable_covers.each_inside(position, &mut add);
             }
             candidates.sort_unstable();
             candidates.dedup();
             candidates
         };
         self.inlined_seen = reduction.inlined_order.len();
+        self.expressions_seen = reduction.dead_expressions.len();
+        self.statements_seen = reduction.dead_statements;
         for member in candidates {
             let symbol = self.members[member as usize].0;
             if reduction.is_lazy(symbol)
@@ -1094,6 +1114,17 @@ impl Covers {
             open.push(entries.len() as u32 - 1);
         }
         Self { starts, entries }
+    }
+
+    /// Calls `f` with each member whose extent is in `extent`.
+    fn each_inside(&self, extent: Extent, f: &mut impl FnMut(u32)) {
+        let start = self.starts.partition_point(|&start| start < extent.start);
+        for index in start..self.starts.len() {
+            if self.starts[index] >= extent.end {
+                break;
+            }
+            f(self.entries[index].1);
+        }
     }
 
     /// Calls `f` with each member whose extent holds `extent`, from the

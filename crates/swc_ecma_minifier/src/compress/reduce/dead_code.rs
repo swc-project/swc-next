@@ -501,8 +501,14 @@ impl Reduction {
             references: Vec::new(),
         };
         match skipped {
-            Skipped::Stmt(statement) => walker.visit_stmt(statement),
-            Skipped::Expr(expr) => walker.visit_expr(expr),
+            Skipped::Stmt(statement) => {
+                self.dead_statements = self.dead_statements.wrapping_add(1);
+                walker.visit_stmt(statement);
+            }
+            Skipped::Expr(expr) => {
+                self.dead_expressions.push(expr.node_id());
+                walker.visit_expr(expr);
+            }
         }
         let references = walker.references;
         for id in references {
