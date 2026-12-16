@@ -28,7 +28,8 @@
 use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
-    IdentifierReference, MemberExpression, NewExpression, NodeId, Span, SubRange, UnaryOperator,
+    IdentifierReference, MemberExpression, NewExpression, NodeId, SetSpan, Span, SubRange,
+    UnaryOperator,
 };
 
 use super::{
@@ -271,6 +272,7 @@ impl Compressor {
             }
         }
         let span = node.span(ast);
+        map_callee_to_new(ast, callee, span);
         let arguments = new.arguments(ast);
         let type_arguments = new.type_arguments(ast);
         Some(Expr::CallExpression(ast.call_expression(
@@ -1162,6 +1164,22 @@ impl<'a> RegExpValidator<'a> {
             _ => self.out.push(ch),
         }
         Some(ch)
+    }
+}
+
+/// Extends the span of the constructor identifier of `new Callee(...)` to the
+/// start of `new_span`, the span of the `new` expression.
+///
+/// The call that replaces the `new` expression starts at the original `new`,
+/// but the code generator maps it through its callee. Stack traces report a
+/// call with an identifier callee at the callee, so without this the source map
+/// points to the identifier after `new`. The identifier keeps its name, so the
+/// segment keeps the original name.
+fn map_callee_to_new(ast: &mut Ast<'_>, callee: Expr, new_span: Span) {
+    let callee = skip_parentheses(ast, callee);
+    let span = callee.span(ast);
+    if !new_span.is_dummy() && !span.is_dummy() && new_span.start < span.start {
+        callee.set_span(ast, Span::new(new_span.start, span.end));
     }
 }
 
