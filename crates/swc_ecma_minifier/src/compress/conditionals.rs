@@ -30,7 +30,7 @@ use super::{
         Branches, Context, LazySpan, guard, negate, negate_in, negation_cost_in, negation_shortens,
         parenthesized_in, same_read, test_parenthesized, to_boolean, value_length,
     },
-    effects::may_have_side_effects,
+    effects::{may_have_side_effects, may_have_side_effects_with},
     equiv,
     inline::pure_annotation,
     statements,
@@ -1245,7 +1245,8 @@ fn factor_call(
         }
         (ExprData::MemberExpression(lm), ExprData::MemberExpression(rm)) => {
             // Removing an annotated call also removes its receiver.
-            if (pure && !is_effect_free_test(ast, branches, test, 0))
+            if (pure
+                && may_have_side_effects_with(ast, test, &|node| branches.flags.is_pure_read(node)))
                 || lm.optional(ast)
                 || rm.optional(ast)
                 || lm.computed(ast)

@@ -5401,6 +5401,11 @@ mod tests {
         );
         assert!(output.contains("g()?") && output.contains(".m(1):"));
 
+        let output = minify_with_comments(
+            "function f(a,b,e){const k=()=>t ? /*#__PURE__*/a.m(1) : /*#__PURE__*/b.m(1);e&&k();let t=0;return k}",
+        );
+        assert!(output.contains(".m(1):"));
+
         let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
         assert!(output.contains("{/* #__PURE__ */ h()?"));
 
