@@ -145,6 +145,7 @@ process.on("unhandledRejection", () => {});
 const bootstrapScript = new vm.Script(process.env.SWC_NEXT_BOOTSTRAP, {
     filename: "<bootstrap>",
 });
+const drainScript = new vm.Script("", { filename: "<drain>" });
 const preludeCache = new Map();
 const MAX_OUTPUT = 1 << 20;
 
@@ -191,6 +192,14 @@ function errorMessage(err) {
     }
 }
 
+function canonicalizePath(filePath) {
+    try {
+        return fs.realpathSync(filePath);
+    } catch (_) {
+        return path.resolve(filePath);
+    }
+}
+
 function resolveModule(base, specifier) {
     const baseDir = path.dirname(base);
     const candidate = path.resolve(baseDir, specifier);
@@ -206,11 +215,7 @@ function resolveModule(base, specifier) {
     } else {
         throw new Error("Cannot resolve module '" + specifier + "' from '" + base + "'");
     }
-    try {
-        return fs.realpathSync(resolved);
-    } catch (_) {
-        return resolved;
-    }
+    return canonicalizePath(resolved);
 }
 
 function formatStdout(lines) {
@@ -230,6 +235,7 @@ function writeResponse(res) {
 async function handleRequest(req) {
     const { entry, prelude, source, isModule, timeoutMs } = req;
     let outputSize = 0;
+    let outputOverflow = false;
     const lines = [];
     const ctx = vm.createContext(
         {
@@ -238,6 +244,8 @@ async function handleRequest(req) {
                 outputSize += text.length + 1;
                 if (outputSize <= MAX_OUTPUT) {
                     lines.push(text);
+                } else {
+                    outputOverflow = true;
                 }
             },
             __swc_next_detach(ab) {
@@ -269,40 +277,95 @@ async function handleRequest(req) {
     }
 
     outputSize = 0;
+    outputOverflow = false;
     lines.length = 0;
 
     try {
-        if (isModule) {
-            const moduleCache = new Map();
-            const linker = (specifier, referencingModule) => {
-                const resolved = resolveModule(referencingModule.identifier, specifier);
+        const entryId = canonicalizePath(entry);
+        const moduleCache = new Map();
+        const pendingImports = new Set();
+        let hadDynamicImport = false;
+
+        const createModule = (code, identifier) =>
+            new vm.SourceTextModule(code, {
+                context: ctx,
+                identifier,
+                initializeImportMeta(meta) {
+                    meta.url = pathToFileURL(identifier).href;
+                },
+                importModuleDynamically,
+            });
+
+        const linker = (specifier, referencingModule) => {
+            const resolved = resolveModule(referencingModule.identifier, specifier);
+            let mod = moduleCache.get(resolved);
+            if (!mod) {
+                const code = fs.readFileSync(resolved, "utf8");
+                mod = createModule(code, resolved);
+                moduleCache.set(resolved, mod);
+            }
+            return mod;
+        };
+
+        function importModuleDynamically(specifier, referrer) {
+            hadDynamicImport = true;
+            const promise = (async () => {
+                const base = (referrer && referrer.identifier) || entryId;
+                const resolved = resolveModule(base, specifier);
                 let mod = moduleCache.get(resolved);
                 if (!mod) {
                     const code = fs.readFileSync(resolved, "utf8");
-                    mod = new vm.SourceTextModule(code, {
-                        context: ctx,
-                        identifier: resolved,
-                        initializeImportMeta(meta) {
-                            meta.url = pathToFileURL(resolved).href;
-                        },
-                    });
+                    mod = createModule(code, resolved);
                     moduleCache.set(resolved, mod);
                 }
+                if (mod.status === "unlinked") {
+                    await mod.link(linker);
+                }
+                if (mod.status === "linked") {
+                    await mod.evaluate({ timeout: timeoutMs });
+                }
                 return mod;
-            };
-            const mod = new vm.SourceTextModule(source, {
-                context: ctx,
-                identifier: entry,
-                initializeImportMeta(meta) {
-                    meta.url = pathToFileURL(entry).href;
-                },
-            });
+            })();
+            pendingImports.add(promise);
+            promise.finally(() => pendingImports.delete(promise));
+            return promise;
+        }
+
+        if (isModule) {
+            const mod = createModule(source, entryId);
+            moduleCache.set(entryId, mod);
             await mod.link(linker);
             await mod.evaluate({ timeout: timeoutMs });
         } else {
-            const script = new vm.Script(source, { filename: entry });
+            const script = new vm.Script(source, {
+                filename: entryId,
+                importModuleDynamically,
+            });
             script.runInContext(ctx, { timeout: timeoutMs });
         }
+
+        if (hadDynamicImport) {
+            let rounds = 0;
+            while (rounds < 64) {
+                if (pendingImports.size > 0) {
+                    await Promise.allSettled([...pendingImports]);
+                }
+                await new Promise((resolve) => setImmediate(resolve));
+                drainScript.runInContext(ctx, { timeout: timeoutMs });
+                if (pendingImports.size === 0) break;
+                rounds++;
+            }
+        }
+
+        if (outputOverflow) {
+            return {
+                kind: "exception",
+                errorType: null,
+                message: "console output exceeded limit",
+                stdout: formatStdout(lines),
+            };
+        }
+
         return { kind: "ok", stdout: formatStdout(lines) };
     } catch (err) {
         if (err && typeof err === "object" && err.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") {
