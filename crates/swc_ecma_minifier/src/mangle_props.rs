@@ -1758,7 +1758,8 @@ impl ConstantArrays {
 /// The variables that only an array literal is assigned to, as `keys` in
 /// `const keys = ["a"]`, also through another such variable, as `alias` in
 /// `const alias = keys` and in `let alias; alias = keys`, whose reads read
-/// the same array.
+/// the same array. A copy of the elements, as `keys.slice()`, holds the same
+/// names.
 fn constant_arrays(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -1787,10 +1788,8 @@ fn constant_arrays(
             .count()
     };
     let is_value = |value: Expr| {
-        matches!(
-            ast.expr_data(value),
-            ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_)
-        )
+        matches!(ast.expr_data(value), ExprData::ArrayExpression(_))
+            || copied_array(ast, value).is_some()
     };
     let mut constants = ConstantArrays::default();
     // Variables that only the value of another variable is assigned to, as
@@ -1798,8 +1797,8 @@ fn constant_arrays(
     let mut copies = Vec::new();
     // Adds the variable `symbol`, whose only value is `value`.
     let mut add = |constants: &mut ConstantArrays, symbol: SymbolId, value: Expr| {
-        if let ExprData::IdentifierReference(source) = ast.expr_data(value) {
-            copies.push((source.node_id(), symbol));
+        if let Some(source) = copied_array(ast, value) {
+            copies.push((source, symbol));
             return;
         }
         let (reads, external) = reads_of(symbol);
@@ -1917,6 +1916,28 @@ fn constant_arrays(
         reads.retain(|read| constants.reads.contains_key(read));
     }
     constants
+}
+
+/// The read of the variable whose elements `value` holds, as `keys` in
+/// `keys`, in `keys.slice()`, and in `keys.slice(1)`, whose elements are some
+/// of those of `keys`.
+fn copied_array(ast: &Ast<'_>, value: Expr) -> Option<NodeId> {
+    let value = match ast.expr_data(value) {
+        ExprData::CallExpression(call) => {
+            let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
+                return None;
+            };
+            if static_name(ast, member.property(ast)) != Some("slice") {
+                return None;
+            }
+            member.object(ast)
+        }
+        _ => value,
+    };
+    match ast.expr_data(value) {
+        ExprData::IdentifierReference(reference) => Some(reference.node_id()),
+        _ => None,
+    }
 }
 
 /// The variables that the head `left` of a `for`-`in` or `for`-`of` loop
