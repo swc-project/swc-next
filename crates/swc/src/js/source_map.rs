@@ -71,18 +71,16 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
             mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
-        let Some(token) = input.lookup_token(original.line, original.column) else {
-            continue;
-        };
-        if token.get_dst_line() != original.line {
-            continue;
-        }
-        // A segment without a source marks generated code without an original
-        // position, so it must also end the previous mapping in the output.
-        if !token.has_source() {
+        // The input position has no original position when the input map has
+        // no segment before it on its line, or when that segment has no
+        // source. The output segment must then end the previous mapping.
+        let token = input
+            .lookup_token(original.line, original.column)
+            .filter(|token| token.get_dst_line() == original.line && token.has_source());
+        let Some(token) = token else {
             mappings.push_unmapped(segment.line, segment.column);
             continue;
-        }
+        };
         let input_source = token.get_src_id();
         let source = *source_ids[input_source as usize].get_or_insert_with(|| {
             sources.push(token.get_source().unwrap_or_default().to_owned());
@@ -469,6 +467,13 @@ mod tests {
         let unmapped = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA,M,SACA"}"#;
         let output = minify("foo();helper();bar();", unmapped);
         assert_eq!(original_position(&output, "foo"), Some((0, 0)));
+        assert_eq!(original_position(&output, "helper"), None);
+        assert_eq!(original_position(&output, "bar"), Some((1, 0)));
+
+        // `helper();` is on a line without segments in the input map.
+        let unmapped_line =
+            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA;;AACA"}"#;
+        let output = minify("foo();\nhelper();\nbar();", unmapped_line);
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
 
