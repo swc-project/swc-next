@@ -38,13 +38,15 @@ use super::{
     statements,
     value::{Value, skip_parentheses},
 };
+#[cfg(debug_assertions)]
+use crate::node_flags::EXPR_LOCAL_REF;
 use crate::{
     dynamic::DynamicScopes,
     id_set::IdSet,
     node_flags::{
         BIND_COLLAPSE, BIND_COLLAPSE_PAIR, EXPR_COLLAPSE_ASSIGNABLE, EXPR_COLLAPSE_CAPTURED,
-        EXPR_COLLAPSE_STABLE, EXPR_LOCAL_REF, EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED,
-        P_COLLAPSE_STABLE, P_STABLE_BASE,
+        EXPR_COLLAPSE_STABLE, EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED, P_COLLAPSE_STABLE,
+        P_STABLE_BASE,
     },
 };
 
