@@ -64,7 +64,7 @@ Boolean options default to `true` unless noted.
 | `blocks` | `boolean` | Remove empty statements and unnecessary blocks. |
 | `booleans` | `boolean` | Shorten boolean literals. |
 | `collapseVars` | `boolean` | Move single-use local values and assignments into their next read. |
-| `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. |
+| `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. Assume that no value is `document.all`. |
 | `conditionals` | `boolean` | Shorten conditional statements and expressions. Restore optional chains and nullish coalescing from strict null and undefined checks at ES2020, and logical assignments at ES2021. |
 | `constToLet` | `boolean` | Change `const` declarations that nothing assigns to `let`. |
 | `deadCode` | `boolean` | Remove code that a constant condition never runs. |

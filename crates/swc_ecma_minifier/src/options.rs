@@ -127,7 +127,9 @@ pub struct CompressOptions {
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` for same-type operands, `!(a == b)`
     /// to `a != b`, `a === null || a === void 0` to `a == null`, and `typeof`
-    /// constant operand order (`"b" == typeof a`). Enabled by default.
+    /// constant operand order (`"b" == typeof a`). Assumes that no value is
+    /// `document.all`, which is loosely but not strictly equal to `null`.
+    /// Enabled by default.
     pub comparisons: bool,
     /// Rewrite `if` statements and conditional expressions to shorter forms
     /// (`if (a) b()` -> `a && b()`, `if (a) return b; else return c` ->
