@@ -2939,15 +2939,10 @@ impl<'a> Printer<'a> {
         let type_arguments = e.type_arguments(self.ast);
         let span = e.span(self.ast);
         match self.ast.expr_data(callee) {
-            // A call that the minifier made from `new Callee()` keeps the span
-            // of the `new` expression. Map its callee to `new`, where stack
-            // traces report the original call, with one segment per column.
-            // A parenthesized callee also starts after the call, so check the
-            // source text.
+            // Map the callee of a call made from `new Callee()` to `new`, where
+            // stack traces report the original call, with one segment per column.
             ExprData::IdentifierReference(id)
-                if !span.is_dummy()
-                    && span.start < id.span(self.ast).start
-                    && self.ast.source().as_bytes()[span.start as usize..].starts_with(b"new") =>
+                if self.is_call_from_new(span, id.span(self.ast).start) =>
             {
                 self.print_expr_leading_comments(callee);
                 self.print_identifier_reference_mapped(id, span);
@@ -2968,6 +2963,19 @@ impl<'a> Printer<'a> {
         if wrap {
             self.print(")");
         }
+    }
+
+    // The minifier makes a call from `new Callee()` with the span of the `new`
+    // expression. A parenthesized callee also starts after its call, so check
+    // the source text. A standalone AST has no source text for its spans.
+    fn is_call_from_new(&self, span: Span, callee_start: u32) -> bool {
+        if self.builder.is_none() || span.is_dummy() || span.start >= callee_start {
+            return false;
+        }
+        let source = self.ast.source().as_bytes();
+        source
+            .get(span.start as usize..)
+            .is_some_and(|text| text.starts_with(b"new"))
     }
 
     fn print_new(&mut self, e: NewExpression, level: Precedence, context: ExprContext) {

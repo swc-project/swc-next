@@ -4,7 +4,7 @@ use swc_next_allocator::{
 };
 use swc_next_ecma_ast::{
     Ast, AstUtf8, BinaryOperator, CallExpression, DUMMY_SP, ExprData, IdentifierReference, Lang,
-    ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Stmt, StmtData,
+    ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Span, Stmt, StmtData,
     StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
 };
 use swc_next_ecma_codegen::{NumberFormat, Options as GeneratorOptions, generate};
@@ -707,6 +707,34 @@ fn generate_synthesized_number_subtraction(value: f64, options: GeneratorOptions
     ast.set_root_program(program);
 
     generate(&ast.into(), options).code
+}
+
+#[test]
+fn synthesized_call_spans() {
+    let allocator = Allocator::new();
+    // SAFETY: All handles used below belong to this AST and remain valid.
+    let mut ast = unsafe { Ast::new("", &allocator) };
+    // The standalone generator has no source text for the spans of a call
+    // that starts before its callee, such as `(Error)()` without parentheses.
+    let name = ast.add_utf8("Error");
+    let callee = ast.expr_identifier_reference(Span::new(11, 16), name);
+    let call = ast.expr_call_expression(
+        Span::new(10, 19),
+        callee,
+        None,
+        SubRange::empty(),
+        false,
+        false,
+    );
+    let statement = ast.stmt_expression_statement(Span::new(10, 20), call);
+    let body = ast.add_sub_range([statement]);
+    let program = ast.program(DUMMY_SP, SubRange::empty(), body, None);
+    ast.set_root_program(program);
+
+    assert_eq!(
+        generate(&ast.into(), GeneratorOptions::default()).code,
+        "Error();\n"
+    );
 }
 
 #[test]
