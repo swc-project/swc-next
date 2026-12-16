@@ -66,13 +66,7 @@ impl RequiredFields<'_> {
                     .all(|section| section.map.as_ref().is_some_and(Self::is_valid)),
                 None => {
                     self.sources.is_some()
-                        && self.mappings.as_deref().is_some_and(|mappings| {
-                            // `sourcemap` decodes other characters as digits.
-                            mappings.bytes().all(|byte| {
-                                byte.is_ascii_alphanumeric()
-                                    || matches!(byte, b'+' | b'/' | b',' | b';')
-                            })
-                        })
+                        && self.mappings.as_deref().is_some_and(is_valid_mappings)
                 }
             }
     }
@@ -359,6 +353,39 @@ const BASE64_VALUES: [u8; 256] = {
     }
     values
 };
+
+/// Whether `mappings` has only Base64 VLQ digits, `,`, and `;`, and no VLQ
+/// value for negative zero. `sourcemap` decodes other characters as digits,
+/// and decodes negative zero, which ECMA-426 decodes as the smallest 32-bit
+/// value, as zero.
+fn is_valid_mappings(mappings: &str) -> bool {
+    let mut value = 0u64;
+    let mut shift = 0;
+    for byte in mappings.bytes() {
+        if matches!(byte, b',' | b';') {
+            value = 0;
+            shift = 0;
+            continue;
+        }
+        if !(byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/')) {
+            return false;
+        }
+        let digit = u64::from(BASE64_VALUES[byte as usize]);
+        if shift < 64 {
+            value |= (digit & 31) << shift;
+        }
+        if digit & 32 == 0 {
+            if value == 1 {
+                return false;
+            }
+            value = 0;
+            shift = 0;
+        } else {
+            shift += 5;
+        }
+    }
+    true
+}
 
 struct Segment {
     line: u32,
@@ -804,6 +831,9 @@ mod tests {
         assert_direct(minify(&compiled.code, invalid));
 
         let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAgC,MAA B"}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAB"}"#;
         assert_direct(minify(&compiled.code, invalid));
 
         let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"DAAA"}"#;
