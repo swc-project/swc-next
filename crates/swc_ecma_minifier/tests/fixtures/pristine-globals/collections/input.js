@@ -12,6 +12,11 @@ export function weak(e) {
     new WeakSet;
     return e;
 }
+export function nested(a, b) {
+    x = (new Map, b);
+    a ? new Set : new WeakSet;
+    return a;
+}
 export function entries(a, b) {
     new Map([[a, b]]);
     return a;
