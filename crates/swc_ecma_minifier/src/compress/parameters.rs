@@ -100,14 +100,21 @@ pub(super) fn trim_args(ast: &mut Ast<'_>, call: CallExpression, trimmed: Trimme
 /// No parameter: a function without a rest parameter or a function
 /// expression without a name.
 const NO_PARAM: u32 = u32::MAX;
-/// A parameter that is not a single name with a symbol and without a default.
+/// A parameter that is not a single name with a symbol and without a default,
+/// or whose value a body `var` of the same name takes.
 const OPAQUE_PARAM: u32 = u32::MAX - 1;
 
 /// The symbol of a binding in the encoding of `ParamList`.
+///
+/// In a function with parameter expressions, a body `var` with the name of a
+/// parameter is a separate, linked symbol that starts with the value of the
+/// parameter. The parameter value is then used although the parameter symbol
+/// has no reads, so the parameter is opaque.
 fn param_symbol(semantic: &Semantic<'_>, binding: NodeId) -> u32 {
-    semantic
-        .symbol_of(binding)
-        .map_or(OPAQUE_PARAM, |symbol| symbol.index() as u32)
+    match semantic.symbol_of(binding) {
+        Some(symbol) if semantic.linked_symbols(symbol).nth(1).is_none() => symbol.index() as u32,
+        _ => OPAQUE_PARAM,
+    }
 }
 
 /// The symbols of the parameters of a function, read once so that later

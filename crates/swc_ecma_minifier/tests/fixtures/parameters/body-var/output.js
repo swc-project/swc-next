@@ -1,0 +1,1 @@
+function main(){return((opts,n=function(){})=>{var opts=opts||{};return n(),opts.name})({name:"ok"})}function m(){function n(n=1,a){var a=a*3+n;return a}return n(3,2)+n(1,1)}use(((a,n=1)=>{var a=a*3+n;return a})(2,3)),use(((n=1,...a)=>{var a=a.length+n;return a})(1,2));
