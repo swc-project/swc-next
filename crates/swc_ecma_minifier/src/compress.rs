@@ -1298,7 +1298,9 @@ impl Compressor {
                                     ExprData::Function(_) | ExprData::ParenthesizedExpression(_)
                                 )
                         }
-                        ExprData::NewExpression(_) => ast.comments().is_empty(),
+                        ExprData::NewExpression(new) => {
+                            ast.comments().is_empty() && !self.creates_empty_collection(ast, new)
+                        }
                         _ => false,
                     }
                 {

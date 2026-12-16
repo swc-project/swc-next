@@ -92,6 +92,20 @@ pub(super) fn numeric_global_bit(name: &[u8]) -> u32 {
     }
 }
 
+/// Returns a bit for `name` if it names a global keyed collection
+/// constructor: `Map`, `Set`, `WeakMap`, or `WeakSet`. Without arguments,
+/// these constructors run no user code and cannot throw.
+#[inline]
+pub(super) fn collection_bit(name: &[u8]) -> Option<u8> {
+    Some(match name {
+        b"Map" => 1,
+        b"Set" => 2,
+        b"WeakMap" => 4,
+        b"WeakSet" => 8,
+        _ => return None,
+    })
+}
+
 /// Returns the index of `name` if it is a tracked global constructor or
 /// standard numeric function.
 ///
@@ -200,6 +214,17 @@ impl Compressor {
         name.len() == 6
             && self.candidates.constructors.contains(callee.node_id())
             && ast.get_utf8(name) == "Object"
+    }
+
+    /// Whether `new` creates an empty collection with an unshadowed global
+    /// constructor from [`collection_bit`], which has no side effects.
+    #[inline]
+    pub(super) fn creates_empty_collection(&self, ast: &Ast<'_>, new: NewExpression) -> bool {
+        new.arguments(ast).is_empty()
+            && self
+                .candidates
+                .collections
+                .contains(skip_parentheses(ast, new.callee(ast)).node_id())
     }
 
     /// Simplifies a `new` expression on an unshadowed global constructor from

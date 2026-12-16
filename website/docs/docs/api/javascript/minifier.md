@@ -85,7 +85,7 @@ Boolean options default to `true` unless noted.
 | `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
 | `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
 | `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
-| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes. Drop redundant `new` and allow `unused` to remove writes to named properties of unused local functions. |
+| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes. Drop redundant `new`, remove unused `new Map()`, `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments, and allow `unused` to remove writes to named properties of unused local functions. |
 | `properties` | `boolean` | Shorten property names, such as `a["b"]` to `a.b`. |
 | `pureFuncs` | `string[]` | Functions, such as `Math.floor`, whose calls have no side effects when their values are unused. Defaults to none. |
 | `reduceFuncs` | `boolean` | Move single-use local functions to their only reference. |
