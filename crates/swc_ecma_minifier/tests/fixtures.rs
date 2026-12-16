@@ -15,6 +15,7 @@ use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 #[derive(Default)]
 struct FixtureOptions {
     source_type: SourceType,
+    lang: Lang,
     minify: MinifierOptions,
 }
 
@@ -56,6 +57,13 @@ fn load_options(directory: &Path) -> FixtureOptions {
                     _ => panic!("{}: invalid source_type: {value}", path.display()),
                 };
             }
+            "lang" => {
+                options.lang = match value.as_str() {
+                    Some("js") => Lang::Js,
+                    Some("jsx") => Lang::Jsx,
+                    _ => panic!("{}: invalid lang: {value}", path.display()),
+                };
+            }
             "minify" => {
                 let config: JsMinifierConfig = serde_json::from_value(value)
                     .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -89,7 +97,7 @@ fn minify_source(id: &Path, source: &str, options: &FixtureOptions) -> String {
         source,
         ParseOptions {
             source_type: options.source_type,
-            lang: Lang::Js,
+            lang: options.lang,
             preserve_parens: false,
             comments: CommentMode::Annotations,
             ..ParseOptions::default()
@@ -150,6 +158,7 @@ fn fixtures() {
         // pass can choose different names. Only compression must be stable.
         let repeat_options = FixtureOptions {
             source_type: options.source_type,
+            lang: options.lang,
             minify: MinifierOptions {
                 mangle: None,
                 ..options.minify.clone()
