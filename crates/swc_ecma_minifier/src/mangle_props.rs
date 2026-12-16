@@ -2117,14 +2117,23 @@ impl ConstantArrays {
                 hidden |= self.hides_names(ast, semantic, value, &[], undeclared);
             }
         }
+        // An array whose reads all read names is renamed with them, unless
+        // code stores names in it, which it can do through such a read, as
+        // `"b"` in `JSON.stringify(a, keys.fill("b"))`. The names are kept
+        // then, as for other stores.
+        let mut renamed: Vec<_> = self
+            .arrays
+            .iter()
+            .map(|(_, reads, external)| !external && read_names(reads) == reads.len())
+            .collect();
+        for &(read, _, _) in stored {
+            renamed[indices[&self.reads[&read].node_id()]] = false;
+        }
         let mut kept: Vec<_> = self
             .arrays
             .iter()
-            .map(|(_, reads, external)| {
-                let count = read_names(reads);
-                let renamed = !external && count == reads.len();
-                !renamed && (count > 0 || hidden)
-            })
+            .zip(&renamed)
+            .map(|((_, reads, _), &renamed)| !renamed && (read_names(reads) > 0 || hidden))
             .collect();
         // The values whose elements code stores in each array, as
         // `defaults` in `keys.push(...defaults)`.
@@ -2169,9 +2178,8 @@ impl ConstantArrays {
                 occurrences.strings(ast, value, true, 0);
             }
         }
-        for (index, (array, reads, external)) in self.arrays.iter().enumerate() {
-            let renamed = !external && read_names(reads) == reads.len();
-            if !kept[index] && !renamed {
+        for (index, (array, _, _)) in self.arrays.iter().enumerate() {
+            if !kept[index] && !renamed[index] {
                 continue;
             }
             for_each_name(ast, *array, &empty, &mut |element, _, _| {

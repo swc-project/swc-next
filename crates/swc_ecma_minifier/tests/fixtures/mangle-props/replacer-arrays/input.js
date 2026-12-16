@@ -72,3 +72,5 @@ export const fromed = JSON.stringify({ _from: 42, _to: 43 }, Array.from(fromKeys
 const pickKeys = ["_pick"];
 const pick = (list) => list.slice();
 export const picked = JSON.stringify({ _pick: 44, _drop: 45 }, pick(pickKeys));
+const filledKeys = ["_blank"];
+export const filled = JSON.stringify({ _full: 46, _blank: 47 }, filledKeys.fill("_full"));
