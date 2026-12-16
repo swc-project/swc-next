@@ -36,6 +36,7 @@ let bytes = EMPTY_U8;
 let _i32 = EMPTY_I32;
 let source = "";
 let sourceBytes;
+let fromTransform = false;
 let sourceIsAscii = false;
 let parameterSpans;
 let pureCalls;
@@ -181,15 +182,15 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
     }
     case 3: {
       extraId = _i32[payloadI32 + 1];
-      const f_value = ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : sourceBytes === undefined && s < sourceLength ? sliceSource(start + 1, end - 1) : str(s, e));
-      const f_raw = (sourceBytes === undefined ? source.slice(start, end) : ((s = _i32[extraI32 + extraId + 2]) === (e = _i32[extraI32 + extraId + 2 + 1]) ? JSON.stringify(f_value) : str(s, e)));
+      const f_value = ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : !fromTransform && s < sourceLength ? sliceSource(start + 1, end - 1) : str(s, e));
+      const f_raw = (!fromTransform ? source.slice(start, end) : ((s = _i32[extraI32 + extraId + 2]) === (e = _i32[extraI32 + extraId + 2 + 1]) ? JSON.stringify(f_value) : str(s, e)));
       result = { type: "Literal", start, end, value: f_value, raw: f_raw };
       break;
     }
     case 4: {
       extraId = _i32[payloadI32 + 1];
       const f_value = readF64(_i32, extraI32 + extraId);
-      const f_raw = (sourceBytes === undefined ? sliceSource(start, end) : ((s = _i32[extraI32 + extraId + 2]) === NULL || s === (e = _i32[extraI32 + extraId + 2 + 1]) ? String(f_value) : str(s, e)));
+      const f_raw = (!fromTransform ? sliceSource(start, end) : ((s = _i32[extraI32 + extraId + 2]) === NULL || s === (e = _i32[extraI32 + extraId + 2 + 1]) ? String(f_value) : str(s, e)));
       result = { type: "Literal", start, end, value: f_value, raw: f_raw };
       break;
     }
@@ -220,7 +221,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
       const f_tail = (bytes[nodeFlags + index] & 1) !== 0;
       const f_isCookedUndefined = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
       let raw, cooked;
-      if (sourceBytes === undefined) {
+      if (!fromTransform) {
         const rawSlice = source.slice(start, end);
         raw = rawSlice.indexOf("\r") === -1 ? rawSlice : rawSlice.replace(/\r\n?/g, "\n");
         cooked = f_isCookedUndefined ? null : ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : s < sourceLength ? rawSlice : str(s, e));
@@ -233,7 +234,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
       break;
     }
     case 1: {
-      const f_name = (sourceBytes === undefined && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
+      const f_name = (!fromTransform && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
       result = { type: "Identifier", start, end,
         name: f_name,
       };
@@ -564,7 +565,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
       break;
     }
     case 39: {
-      const f_name = (sourceBytes === undefined && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
+      const f_name = (!fromTransform && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
       result = { type: "JSXIdentifier", start, end,
         name: f_name,
       };
@@ -590,7 +591,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
       const valueStart = _i32[payloadI32];
       const valueEnd = _i32[payloadI32 + 1];
       let raw, value;
-      if (sourceBytes === undefined) {
+      if (!fromTransform) {
         raw = source.slice(start, end);
         value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
       } else {
@@ -626,23 +627,23 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
       break;
     }
     case 5: {
-      const f_raw = (sourceBytes === undefined ? source.slice(start, end - 1) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
+      const f_raw = (!fromTransform ? source.slice(start, end - 1) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
       const value = BigInt(f_raw.replaceAll("_", ""));
-      const raw = sourceBytes === undefined ? source.slice(start, end) : f_raw + "n";
+      const raw = !fromTransform ? source.slice(start, end) : f_raw + "n";
       const bigint = value.toString();
       result = { type: "Literal", start, end, value, raw, bigint };
       break;
     }
     case 8: {
-      const separator = sourceBytes === undefined ? source.lastIndexOf("/", end - 1) : 0;
+      const separator = !fromTransform ? source.lastIndexOf("/", end - 1) : 0;
       extraId = _i32[payloadI32 + 1];
-      const f_pattern = (sourceBytes === undefined ? source.slice(start + 1, separator) : str(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]));
-      const f_flags = (sourceBytes === undefined ? source.slice(separator + 1, end) : str(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]));
+      const f_pattern = (!fromTransform ? source.slice(start + 1, separator) : str(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]));
+      const f_flags = (!fromTransform ? source.slice(separator + 1, end) : str(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]));
       let value = null;
       try {
         value = new RegExp(f_pattern, f_flags);
       } catch {}
-      const raw = sourceBytes === undefined ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags;
+      const raw = !fromTransform ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags;
       const flags = [...f_flags].sort().join("");
       const regex = { pattern: f_pattern, flags };
       result = {
@@ -653,7 +654,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
       break;
     }
     case 12: {
-      const f_name = (sourceBytes === undefined && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start + 1, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
+      const f_name = (!fromTransform && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start + 1, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
       result = { type: "PrivateIdentifier", start, end,
         name: f_name,
       };
@@ -809,7 +810,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
     case 45: {
       extraId = _i32[payloadI32 + 1];
       const f_expression = node(_i32[payloadI32]);
-      const f_value = ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : sourceBytes === undefined && s < sourceLength ? sliceSource(f_expression.start + 1, f_expression.end - 1) : str(s, e));
+      const f_value = ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : !fromTransform && s < sourceLength ? sliceSource(f_expression.start + 1, f_expression.end - 1) : str(s, e));
       result = {
         type: "ExpressionStatement", start, end,
         expression: f_expression, directive: f_value,
@@ -1045,7 +1046,7 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
       break;
     }
     case 86: {
-      const f_value = ((s = _i32[payloadI32]) === (e = _i32[payloadI32 + 1]) ? "" : sourceBytes === undefined && s < sourceLength ? sliceSource(start + 2, end) : str(s, e));
+      const f_value = ((s = _i32[payloadI32]) === (e = _i32[payloadI32 + 1]) ? "" : !fromTransform && s < sourceLength ? sliceSource(start + 2, end) : str(s, e));
       result = { type: "Hashbang", start, end,
         value: f_value,
       };
@@ -1124,6 +1125,7 @@ let unknownAstError = null;
 
 export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, src, options) {
   const srcBytes = options?.sourceBytes;
+  const transformed = Boolean(options?.transformed || srcBytes);
   const paramSpans = options?.metadata?.parameterSpans;
   const pureCallSet = options?.metadata?.pureCalls;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
@@ -1164,7 +1166,8 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
     _i32 = i32;
     source = src;
     sourceBytes = srcBytes;
-    sourceIsAscii = srcBytes !== undefined && srcBytes.byteLength === src.length;
+    fromTransform = transformed;
+    sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
     pureCalls = pureCallSet;
     sourceLength = srcLen;
@@ -1193,6 +1196,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
       _i32 = EMPTY_I32;
       source = "";
       sourceBytes = undefined;
+      fromTransform = false;
       sourceIsAscii = false;
       parameterSpans = undefined;
       pureCalls = undefined;

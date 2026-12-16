@@ -344,7 +344,7 @@ fn write_node_body(
     }
     if ast.name == "RegExpLiteral" {
         output.push_str(
-            "      const separator = sourceBytes === undefined ? source.lastIndexOf(\"/\", end - 1) : 0;\n",
+            "      const separator = !fromTransform ? source.lastIndexOf(\"/\", end - 1) : 0;\n",
         );
     }
 
@@ -431,7 +431,7 @@ fn write_node_body(
                     "start"
                 };
                 format!(
-                    "(sourceBytes === undefined && (s = {name_start}) < sourceLength ? sliceSource({span_start}, end) : str({name_start}, {name_end}))"
+                    "(!fromTransform && (s = {name_start}) < sourceLength ? sliceSource({span_start}, end) : str({name_start}, {name_end}))"
                 )
             }
             ("StringLiteral", "value")
@@ -447,21 +447,21 @@ fn write_node_body(
                     _ => ("start", "end"),
                 };
                 format!(
-                    "((s = {value_start}) === (e = {value_end}) ? \"\" : sourceBytes === undefined && s < sourceLength ? sliceSource({slice_start}, {slice_end}) : str(s, e))"
+                    "((s = {value_start}) === (e = {value_end}) ? \"\" : !fromTransform && s < sourceLength ? sliceSource({slice_start}, {slice_end}) : str(s, e))"
                 )
             }
             ("StringLiteral", "raw") => {
                 let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "(sourceBytes === undefined ? source.slice(start, end) : ((s = {raw_start}) === (e = {raw_end}) ? JSON.stringify(f_value) : str(s, e)))"
+                    "(!fromTransform ? source.slice(start, end) : ((s = {raw_start}) === (e = {raw_end}) ? JSON.stringify(f_value) : str(s, e)))"
                 )
             }
             ("NumericLiteral", "raw") => {
                 let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "(sourceBytes === undefined ? sliceSource(start, end) : ((s = {raw_start}) === NULL || s === (e = {raw_end}) ? String(f_value) : str(s, e)))"
+                    "(!fromTransform ? sliceSource(start, end) : ((s = {raw_start}) === NULL || s === (e = {raw_end}) ? String(f_value) : str(s, e)))"
                 )
             }
             ("TemplateElement", "raw") => {
@@ -472,28 +472,28 @@ fn write_node_body(
                 } else {
                     r#"source.slice(start, end).replace(/\r\n?/g, "\n")"#
                 };
-                format!("(sourceBytes === undefined ? {from_source} : str({raw_start}, {raw_end}))")
+                format!("(!fromTransform ? {from_source} : str({raw_start}, {raw_end}))")
             }
             ("JsxText", "value") => "source.slice(start, end)".into(),
             ("BigIntLiteral", "raw") => {
                 let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "(sourceBytes === undefined ? source.slice(start, end - 1) : str({raw_start}, {raw_end}))"
+                    "(!fromTransform ? source.slice(start, end - 1) : str({raw_start}, {raw_end}))"
                 )
             }
             ("RegExpLiteral", "pattern") => {
                 let p_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let p_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "(sourceBytes === undefined ? source.slice(start + 1, separator) : str({p_start}, {p_end}))"
+                    "(!fromTransform ? source.slice(start + 1, separator) : str({p_start}, {p_end}))"
                 )
             }
             ("RegExpLiteral", "flags") => {
                 let f_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let f_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "(sourceBytes === undefined ? source.slice(separator + 1, end) : str({f_start}, {f_end}))"
+                    "(!fromTransform ? source.slice(separator + 1, end) : str({f_start}, {f_end}))"
                 )
             }
             _ => read_expression(field_ty, schema, &byte_loc, i32_loc.as_deref(), child_fn),
@@ -1012,7 +1012,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
             ),
             "BigIntLiteral" => output.push_str(
                 r#"      const value = BigInt(f_raw.replaceAll("_", ""));
-      const raw = sourceBytes === undefined ? source.slice(start, end) : f_raw + "n";
+      const raw = !fromTransform ? source.slice(start, end) : f_raw + "n";
       const bigint = value.toString();
       result = { type: "Literal", start, end, value, raw, bigint };
 "#,
@@ -1032,7 +1032,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
       try {
         value = new RegExp(f_pattern, f_flags);
       } catch {}
-      const raw = sourceBytes === undefined ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags;
+      const raw = !fromTransform ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags;
       const flags = [...f_flags].sort().join("");
       const regex = { pattern: f_pattern, flags };
       result = {
@@ -1045,7 +1045,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
             "TemplateElement" => {
                 let (val_s, val_e) = field_word_pair(fields, "cooked");
                 let (raw_s, raw_e) = field_word_pair(fields, "raw");
-                output.push_str("      let raw, cooked;\n      if (sourceBytes === undefined) {\n        const rawSlice = source.slice(start, end);\n");
+                output.push_str("      let raw, cooked;\n      if (!fromTransform) {\n        const rawSlice = source.slice(start, end);\n");
                 if is_ts {
                     output.push_str("        raw = rawSlice;\n");
                 } else {
@@ -1184,7 +1184,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
                 r#"      const valueStart = _i32[payloadI32];
       const valueEnd = _i32[payloadI32 + 1];
       let raw, value;
-      if (sourceBytes === undefined) {
+      if (!fromTransform) {
         raw = source.slice(start, end);
         value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
       } else {
@@ -1458,6 +1458,7 @@ let bytes = EMPTY_U8;
 let _i32 = EMPTY_I32;
 let source = "";
 let sourceBytes;
+let fromTransform = false;
 let sourceIsAscii = false;
 let parameterSpans;
 let pureCalls;
@@ -1650,6 +1651,7 @@ const COLD_NODE_POSTAMBLE: &str = r#"    default: {
 "#;
 
 const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
+  const transformed = Boolean(options?.transformed || srcBytes);
   const paramSpans = options?.metadata?.parameterSpans;
   const pureCallSet = options?.metadata?.pureCalls;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
@@ -1690,7 +1692,8 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
     _i32 = i32;
     source = src;
     sourceBytes = srcBytes;
-    sourceIsAscii = srcBytes !== undefined && srcBytes.byteLength === src.length;
+    fromTransform = transformed;
+    sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
     pureCalls = pureCallSet;
     sourceLength = srcLen;
@@ -1719,6 +1722,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       _i32 = EMPTY_I32;
       source = "";
       sourceBytes = undefined;
+      fromTransform = false;
       sourceIsAscii = false;
       parameterSpans = undefined;
       pureCalls = undefined;
