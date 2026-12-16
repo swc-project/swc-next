@@ -402,8 +402,10 @@ impl PropertyRenames {
         let mut roots = vec![0u8; ast.node_count()];
         // Whether the properties of `expr` are kept as properties of an
         // undeclared global or an import.
-        let mut kept_object =
-            |expr: Expr| !options.undeclared && external_root(ast, expr, external, &mut roots);
+        let mut kept_object = |expr: Expr| {
+            !options.undeclared
+                && external_root(ast, expr, &mut |node| external.contains(node), &mut roots)
+        };
         // Whether the program defines a method such as `hasOwnProperty`
         // itself, and the calls such as `a.hasOwnProperty("b")`, which may
         // call it and not the method of `Object.prototype`.
@@ -2021,7 +2023,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         candidates.extend(symbols.into_iter().map(|symbol| (init, symbol)));
     };
     let ClassReceivers {
-        mut classes,
+        classes,
         top_level,
         this_classes,
     } = class_receivers(ast);
@@ -2200,9 +2202,34 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         }
         Holder::Class(_) | Holder::Private(_) => holder,
     };
-    for (_, (holder, _)) in &mut stored {
-        *holder = holder_of(*holder);
+    // What becomes external when the value of an item is: the reads of a
+    // variable, the `this` and `super` expressions of a class, or the reads
+    // of a stored property.
+    enum Effect<'a> {
+        Alias(SymbolId),
+        Receivers(Vec<NodeId>),
+        Property((Holder, &'a str)),
     }
+    // The reads of each stored property, as `holder.ns`, which one scan finds
+    // when a stored property first becomes external.
+    let mut property_reads = FxHashMap::<_, Vec<NodeId>>::default();
+    let mut indexed = false;
+    let stored = stored.into_iter().map(|(value, (holder, name))| {
+        let property = (holder_of(holder), name);
+        property_reads.insert(property, Vec::new());
+        (value, Effect::Property(property))
+    });
+    let mut items: Vec<_> = candidates
+        .into_iter()
+        .map(|(init, symbol)| (init, Effect::Alias(symbol)))
+        .chain(
+            classes
+                .into_iter()
+                .map(|(super_class, nodes)| (super_class, Effect::Receivers(nodes))),
+        )
+        .chain(stored)
+        .map(|(value, effect)| (value, Some(effect)))
+        .collect();
     // Outside a module, the top-level `this` is the global object or, in
     // CommonJS, `module.exports`.
     if ast.source_type() != SourceType::Module {
@@ -2210,56 +2237,62 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             external.insert(node);
         }
     }
-    loop {
-        // A new alias can make a chain external that was not, so the
-        // answers of the previous round are not reused.
-        let mut roots = vec![0u8; ast.node_count()];
-        let mut aliases = Vec::new();
-        candidates.retain(|&(init, symbol)| {
-            let alias = external_root(ast, init, external, &mut roots);
-            if alias {
-                aliases.push(symbol);
+    // The items that wait for each read to become external, as the store in
+    // `const b = { ns: a.ns }` waits for `a.ns`. An item is checked again only
+    // when a read that its value depends on becomes external, so a chain of
+    // stores, as in `const c = { ns: b.ns }`, takes one check per store.
+    let mut waiting = FxHashMap::<NodeId, Vec<usize>>::default();
+    let mut queue: Vec<usize> = (0..items.len()).rev().collect();
+    let mut reads = Vec::new();
+    let mut added = Vec::new();
+    while let Some(index) = queue.pop() {
+        let (value, effect) = &mut items[index];
+        reads.clear();
+        // A new alias can make a chain external that was not, so the answers
+        // are not memoized.
+        let Some(effect) = effect.take_if(|_| {
+            let mut external = |node| {
+                reads.push(node);
+                external.contains(node)
+            };
+            external_root(ast, *value, &mut external, &mut [])
+        }) else {
+            for &node in &reads {
+                waiting.entry(node).or_default().push(index);
             }
-            !alias
-        });
-        let mut receivers = Vec::new();
-        classes.retain_mut(|(super_class, nodes)| {
-            let derived = external_root(ast, *super_class, external, &mut roots);
-            if derived {
-                receivers.append(nodes);
-            }
-            !derived
-        });
-        let mut properties = FxHashSet::default();
-        stored.retain(|&(value, property)| {
-            let held = external_root(ast, value, external, &mut roots);
-            if held {
-                properties.insert(property);
-            }
-            !held
-        });
-        if aliases.is_empty() && receivers.is_empty() && properties.is_empty() {
-            break;
-        }
-        if !properties.is_empty() {
-            for index in 0..ast.node_count() {
-                if let NodeKindData::MemberExpression(member) =
-                    ast.kind_data(NodeId::from_usize(index))
-                    && held_property(ast, semantic, &this_classes, member).is_some_and(
-                        |(holder, name)| properties.contains(&(holder_of(holder), name)),
-                    )
-                {
-                    external.insert(member.node_id());
+            continue;
+        };
+        match effect {
+            Effect::Alias(symbol) => added.extend(
+                semantic
+                    .uses(symbol)
+                    .iter()
+                    .map(|&id| semantic.reference(id).node),
+            ),
+            Effect::Receivers(nodes) => added.extend(nodes),
+            Effect::Property(property) => {
+                if !indexed {
+                    indexed = true;
+                    for index in 0..ast.node_count() {
+                        if let NodeKindData::MemberExpression(member) =
+                            ast.kind_data(NodeId::from_usize(index))
+                            && let Some((holder, name)) =
+                                held_property(ast, semantic, &this_classes, member)
+                            && let Some(reads) = property_reads.get_mut(&(holder_of(holder), name))
+                        {
+                            reads.push(member.node_id());
+                        }
+                    }
                 }
+                added.extend(property_reads.remove(&property).into_iter().flatten());
             }
         }
-        for symbol in aliases {
-            for &id in semantic.uses(symbol) {
-                external.insert(semantic.reference(id).node);
+        for node in added.drain(..) {
+            if external.insert(node)
+                && let Some(indices) = waiting.remove(&node)
+            {
+                queue.extend(indices);
             }
-        }
-        for node in receivers {
-            external.insert(node);
         }
     }
 }
@@ -2640,8 +2673,15 @@ fn add_target_symbol(
 /// from `import()`. A logical or conditional expression is external when an
 /// operand that can be its value is, an assignment when its value can be
 /// external, an object literal when it spreads an external value, and a
-/// class when its base class is. `roots` memoizes the answer for each node of a chain.
-fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mut [u8]) -> bool {
+/// class when its base class is. `external` tells whether a read is
+/// external. `roots` memoizes the answer for each node of a chain, and an
+/// empty `roots` memoizes nothing.
+fn external_root(
+    ast: &Ast<'_>,
+    expr: Expr,
+    external: &mut impl FnMut(NodeId) -> bool,
+    roots: &mut [u8],
+) -> bool {
     let mut chain = Vec::new();
     let mut expr = expr;
     let answer = loop {
@@ -2654,7 +2694,7 @@ fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mu
             // A property that holds an external value, as `holder.ns` after
             // `holder.ns = await import("a")`.
             ExprData::MemberExpression(member) => {
-                if external.contains(expr.node_id()) {
+                if external(expr.node_id()) {
                     break true;
                 }
                 member.object(ast)
@@ -2703,7 +2743,7 @@ fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mu
                     };
                     match ast.simple_assignment_target_data(target) {
                         SimpleAssignmentTargetData::IdentifierReference(reference) => {
-                            break external.contains(reference.node_id());
+                            break external(reference.node_id());
                         }
                         SimpleAssignmentTargetData::MemberExpression(member) => member.object(ast),
                         _ => break false,
@@ -2721,7 +2761,7 @@ fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mu
                 });
             }
             ExprData::IdentifierReference(_) | ExprData::ThisExpression(_) | ExprData::Super(_) => {
-                break external.contains(expr.node_id());
+                break external(expr.node_id());
             }
             // A class has the static properties of its base class, and its
             // instances have the properties of the instances of the base.
