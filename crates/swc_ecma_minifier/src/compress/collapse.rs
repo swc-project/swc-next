@@ -2509,8 +2509,6 @@ impl Compressor {
     }
 }
 
-/// Whether a statement can hold a value that its later items read: a
-/// declaration of more than one name, or a block that the list merges.
 /// Turns a moved `a++` into `++a`: the read it replaces sees the updated
 /// value.
 fn prefix_update(ast: &mut Ast<'_>, value: Expr) {
@@ -2519,6 +2517,8 @@ fn prefix_update(ast: &mut Ast<'_>, value: Expr) {
     }
 }
 
+/// Whether a statement can hold a value that its later items read: a
+/// declaration of more than one name, or a block that the list merges.
 fn has_items(ast: &Ast<'_>, statement: Stmt, blocks: bool) -> bool {
     match ast.stmt_data(statement) {
         StmtData::Declaration(declaration) => matches!(ast.decl_data(declaration),
