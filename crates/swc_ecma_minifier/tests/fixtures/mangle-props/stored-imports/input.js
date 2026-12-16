@@ -33,3 +33,16 @@ export class PrivateLoader {
     return this.#ns.privateLoadedName;
   }
 }
+const early = {};
+const earlyAlias = early;
+early.ns = await import("./dep.js");
+export const beforeStore = earlyAlias.ns.earlyName;
+const late = {};
+late.ns = await import("./dep.js");
+const lateAlias = late;
+export const afterStore = lateAlias.ns.lateName;
+const assignedHolder = {};
+let assignedAlias;
+assignedAlias = assignedHolder;
+assignedAlias.ns = await import("./dep.js");
+export const throughAlias = assignedHolder.ns.assignedAliasName;

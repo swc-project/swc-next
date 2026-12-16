@@ -1820,7 +1820,11 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// and in `holder = { ns: await import("a") }`. So is a property of the
 /// instances of a class, as `this.ns` in a method that runs
 /// `this.ns = await import("a")` and in a class with the field
-/// `ns = require("a")`, and a private field, as `this.#ns`.
+/// `ns = require("a")`, and a private field, as `this.#ns`. A copy of a
+/// variable that holds such a property holds the same property, as
+/// `alias.ns` in `const alias = holder` and after a single
+/// `alias = holder`. A holder that a function gets as an argument is not
+/// found, as `o.ns` in `function f(o) { return o.ns.a } f(holder)`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
     let mut add = |symbols: Vec<SymbolId>, init: Expr| {
@@ -1834,6 +1838,28 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     // The values stored as properties of variables and of classes, with the
     // holder and the property name.
     let mut stored = Vec::new();
+    // The variables that only a copy of another variable is assigned to, as
+    // `alias` in `const alias = holder`, with the variable that they copy.
+    let mut copies = FxHashMap::default();
+    // The variable that `value` copies, when it is the only value that is
+    // assigned to `symbol`, with `writes` assignments after the declaration.
+    let copied = |symbol: SymbolId, value: Expr, writes: usize| {
+        let ExprData::IdentifierReference(source) = ast.expr_data(skip_parentheses(ast, value))
+        else {
+            return None;
+        };
+        let source = semantic
+            .reference(semantic.reference_of(source.node_id())?)
+            .symbol?;
+        (semantic.declarations(symbol).len() == 1
+            && semantic
+                .uses(symbol)
+                .iter()
+                .filter(|&&id| semantic.reference(id).flags.is_write())
+                .count()
+                == writes)
+            .then_some(source)
+    };
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
             NodeKindData::VariableDeclarator(declarator) => {
@@ -1844,6 +1870,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                         && let Some(symbol) = semantic.symbol_of(binding.node_id())
                     {
                         add_object_fields(ast, init, Holder::Variable(symbol), &mut stored);
+                        if let Some(source) = copied(symbol, init, 0) {
+                            copies.insert(symbol, source);
+                        }
                     }
                 }
             }
@@ -1893,6 +1922,12 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                                         Holder::Variable(symbol),
                                         &mut stored,
                                     );
+                                    if assignment.operator(ast) == AssignmentOperator::Assign
+                                        && let Some(source) =
+                                            copied(symbol, assignment.right(ast), 1)
+                                    {
+                                        copies.insert(symbol, source);
+                                    }
                                 }
                             }
                             SimpleAssignmentTargetData::MemberExpression(member) => {
@@ -1948,6 +1983,23 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             _ => {}
         }
     }
+    // A copy of a holder, or a copy of a copy, holds the properties of the
+    // holder. The bound stops at a cycle, as in `var a = b, b = a`.
+    let holder_of = |holder: Holder| match holder {
+        Holder::Variable(mut symbol) => {
+            for _ in 0..copies.len() {
+                let Some(&source) = copies.get(&symbol) else {
+                    break;
+                };
+                symbol = source;
+            }
+            Holder::Variable(symbol)
+        }
+        Holder::Class(_) | Holder::Private(_) => holder,
+    };
+    for (_, (holder, _)) in &mut stored {
+        *holder = holder_of(*holder);
+    }
     // Outside a module, the top-level `this` is the global object or, in
     // CommonJS, `module.exports`.
     if ast.source_type() != SourceType::Module {
@@ -1990,8 +2042,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             for index in 0..ast.node_count() {
                 if let NodeKindData::MemberExpression(member) =
                     ast.kind_data(NodeId::from_usize(index))
-                    && held_property(ast, semantic, &this_classes, member)
-                        .is_some_and(|property| properties.contains(&property))
+                    && held_property(ast, semantic, &this_classes, member).is_some_and(
+                        |(holder, name)| properties.contains(&(holder_of(holder), name)),
+                    )
                 {
                     external.insert(member.node_id());
                 }
