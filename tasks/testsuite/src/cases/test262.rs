@@ -321,10 +321,6 @@ const IGNORE: &[&str] = &[
     // whitespace from the original source, which minification intentionally
     // removes.
     "built-ins/Function/prototype/toString/",
-    // QuickJS-NG bug: `{ [key]: () => {} }` evaluates `ToPropertyKey(key)`
-    // twice (once for setting the arrow function name and once for defining
-    // the property), whereas ECMAScript 13.2.5.5 evaluates it once.
-    "language/computed-property-names/to-name-side-effects/object.js",
     // Parser/AST limitation (tracked in `estree_test262.snap`):
     // `SimpleAssignmentTarget` does not preserve parentheses around `(fn)`
     // in `(fn) = function() {}`, so `parse -> codegen` drops them before

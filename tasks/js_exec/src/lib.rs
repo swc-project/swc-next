@@ -1,31 +1,29 @@
-//! QuickJS-NG execution engine for differential testing of JavaScript output.
+//! Node.js (V8) execution engine for differential testing of JavaScript output.
 //!
-//! [`eval_js`] runs a script or module in a reused runtime with time, memory,
-//! and stack limits. The runtime defines a `console` whose methods record each
-//! call as one deterministic line, so callers can compare the output of two
-//! programs.
+//! [`eval_js`] runs a script or module in a fresh `vm.Context` hosted by a
+//! thread-local persistent Node.js worker with time and memory limits. The
+//! context defines a `console` whose methods record each call as one
+//! deterministic line, so callers can compare the output of two programs.
 
 use std::{
     cell::RefCell,
-    fs,
+    io::{BufRead, BufReader, Write},
     path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::{Duration, Instant},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
+    thread,
+    time::Duration,
 };
 
-use rquickjs::{
-    ArrayBuffer, CatchResultExt, CaughtError, Context, Ctx, Error as JsError, Function, Module,
-    Object, Result as JsResult, Runtime, Value,
-    context::EvalOptions,
-    loader::{ImportAttributes, Resolver, ScriptLoader},
-    promise::PromiseState,
-};
+use serde::{Deserialize, Serialize};
 
-const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
-const STACK_LIMIT: usize = 4 * 1024 * 1024;
+/// Recycle each worker process periodically to bound V8 heap/context memory
+/// across long conformance and fuzzing runs.
+const MAX_EVALS_PER_WORKER: usize = 2000;
+
+/// Extra grace period on the host side beyond V8's internal script timeout so
+/// V8 can report synchronous timeouts cleanly without killing the worker.
+const HOST_TIMEOUT_GRACE: Duration = Duration::from_millis(500);
 
 /// Result of one [`eval_js`] call.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +45,11 @@ pub enum ExecOutcome {
 }
 
 /// Script that defines `console` and `$262` before a program runs.
-const BOOTSTRAP_JS: &str = r#"
+///
+/// The script reads the host callbacks `__swc_next_emit(line)`,
+/// `__swc_next_detach(buffer)`, and `__swc_next_gc()` from the global object
+/// and deletes them.
+pub const BOOTSTRAP_JS: &str = r#"
 (function (emit) {
     const call = Function.prototype.call;
     const objToString = Object.prototype.toString;
@@ -131,41 +133,411 @@ delete globalThis.__swc_next_detach;
 delete globalThis.__swc_next_gc;
 "#;
 
-struct FixtureResolver;
+const WORKER_JS: &str = r#"
+const fs = require("fs");
+const path = require("path");
+const readline = require("readline");
+const { pathToFileURL } = require("url");
+const vm = require("vm");
 
-impl Resolver for FixtureResolver {
-    fn resolve<'js>(
-        &mut self,
-        _ctx: &Ctx<'js>,
-        base: &str,
-        name: &str,
-        _attributes: Option<ImportAttributes<'js>>,
-    ) -> JsResult<String> {
-        let base_dir = Path::new(base)
-            .parent()
-            .ok_or_else(|| JsError::new_resolving(base, name))?;
-        let candidate = base_dir.join(name);
-        let resolved = if candidate.is_file() {
-            candidate
-        } else if candidate.extension().is_none() && candidate.with_extension("js").is_file() {
-            candidate.with_extension("js")
+process.on("unhandledRejection", () => {});
+
+const bootstrapScript = new vm.Script(process.env.SWC_NEXT_BOOTSTRAP, {
+    filename: "<bootstrap>",
+});
+const drainScript = new vm.Script("", { filename: "<drain>" });
+const preludeCache = new Map();
+const MAX_OUTPUT = 1 << 20;
+
+function getPreludeScript(prelude) {
+    let script = preludeCache.get(prelude);
+    if (!script) {
+        if (preludeCache.size >= 128) {
+            preludeCache.clear();
+        }
+        script = new vm.Script(prelude, { filename: "<prelude>" });
+        preludeCache.set(prelude, script);
+    }
+    return script;
+}
+
+function extractErrorType(err) {
+    if (err && (typeof err === "object" || typeof err === "function")) {
+        try {
+            const ctor = err.constructor;
+            if (ctor && typeof ctor.name === "string" && ctor.name.length > 0) {
+                return ctor.name;
+            }
+        } catch (_) {}
+        try {
+            if (typeof err.name === "string" && err.name.length > 0) {
+                return err.name;
+            }
+        } catch (_) {}
+    }
+    return null;
+}
+
+function errorMessage(err) {
+    if (typeof err === "string") return err.toWellFormed();
+    if (err && typeof err === "object") {
+        try {
+            if (typeof err.message === "string") return err.message.toWellFormed();
+        } catch (_) {}
+    }
+    try {
+        return String(err).toWellFormed();
+    } catch (_) {
+        return "[Unprintable error]";
+    }
+}
+
+function canonicalizePath(filePath) {
+    try {
+        return fs.realpathSync(filePath);
+    } catch (_) {
+        return path.resolve(filePath);
+    }
+}
+
+function resolveModule(base, specifier) {
+    const baseDir = path.dirname(base);
+    const candidate = path.resolve(baseDir, specifier);
+    let resolved;
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        resolved = candidate;
+    } else if (
+        !path.extname(candidate) &&
+        fs.existsSync(candidate + ".js") &&
+        fs.statSync(candidate + ".js").isFile()
+    ) {
+        resolved = candidate + ".js";
+    } else {
+        throw new Error("Cannot resolve module '" + specifier + "' from '" + base + "'");
+    }
+    return canonicalizePath(resolved);
+}
+
+function formatStdout(lines) {
+    return lines.length === 0 ? "" : lines.map((line) => line.toWellFormed()).join("\n") + "\n";
+}
+
+function writeResponse(res) {
+    return new Promise((resolve) => {
+        if (!process.stdout.write(JSON.stringify(res) + "\n")) {
+            process.stdout.once("drain", resolve);
         } else {
-            return Err(JsError::new_resolving(base, name));
+            resolve();
+        }
+    });
+}
+
+async function handleRequest(req) {
+    const { entry, prelude, source, isModule, timeoutMs } = req;
+    let outputSize = 0;
+    let outputOverflow = false;
+    const lines = [];
+    const ctx = vm.createContext(
+        {
+            __swc_next_emit(line) {
+                const text = String(line);
+                outputSize += text.length + 1;
+                if (outputSize <= MAX_OUTPUT) {
+                    lines.push(text);
+                } else {
+                    outputOverflow = true;
+                }
+            },
+            __swc_next_detach(ab) {
+                if (ab && typeof ab.transfer === "function") {
+                    ab.transfer();
+                }
+            },
+            __swc_next_gc() {
+                if (typeof globalThis.gc === "function") {
+                    globalThis.gc();
+                }
+            },
+        },
+        { microtaskMode: "afterEvaluate" }
+    );
+
+    try {
+        bootstrapScript.runInContext(ctx, { timeout: timeoutMs });
+    } catch (err) {
+        return { kind: "prelude_error", message: errorMessage(err) };
+    }
+
+    if (prelude) {
+        try {
+            getPreludeScript(prelude).runInContext(ctx, { timeout: timeoutMs });
+        } catch (err) {
+            return { kind: "prelude_error", message: errorMessage(err) };
+        }
+    }
+
+    outputSize = 0;
+    outputOverflow = false;
+    lines.length = 0;
+
+    try {
+        const entryId = canonicalizePath(entry);
+        const moduleCache = new Map();
+        const pendingImports = new Set();
+        let hadDynamicImport = false;
+
+        const createModule = (code, identifier) =>
+            new vm.SourceTextModule(code, {
+                context: ctx,
+                identifier,
+                initializeImportMeta(meta) {
+                    meta.url = pathToFileURL(identifier).href;
+                },
+                importModuleDynamically,
+            });
+
+        const linker = (specifier, referencingModule) => {
+            const resolved = resolveModule(referencingModule.identifier, specifier);
+            let mod = moduleCache.get(resolved);
+            if (!mod) {
+                const code = fs.readFileSync(resolved, "utf8");
+                mod = createModule(code, resolved);
+                moduleCache.set(resolved, mod);
+            }
+            return mod;
         };
-        let canonical = fs::canonicalize(&resolved).unwrap_or(resolved);
-        Ok(canonical.to_string_lossy().into_owned())
+
+        function importModuleDynamically(specifier, referrer) {
+            hadDynamicImport = true;
+            const promise = (async () => {
+                const base = (referrer && referrer.identifier) || entryId;
+                const resolved = resolveModule(base, specifier);
+                let mod = moduleCache.get(resolved);
+                if (!mod) {
+                    const code = fs.readFileSync(resolved, "utf8");
+                    mod = createModule(code, resolved);
+                    moduleCache.set(resolved, mod);
+                }
+                if (mod.status === "unlinked") {
+                    await mod.link(linker);
+                }
+                if (mod.status === "linked") {
+                    await mod.evaluate({ timeout: timeoutMs });
+                }
+                return mod;
+            })();
+            pendingImports.add(promise);
+            promise.finally(() => pendingImports.delete(promise));
+            return promise;
+        }
+
+        if (isModule) {
+            const mod = createModule(source, entryId);
+            moduleCache.set(entryId, mod);
+            await mod.link(linker);
+            await mod.evaluate({ timeout: timeoutMs });
+        } else {
+            const script = new vm.Script(source, {
+                filename: entryId,
+                importModuleDynamically,
+            });
+            script.runInContext(ctx, { timeout: timeoutMs });
+        }
+
+        if (hadDynamicImport) {
+            const deadline = Date.now() + timeoutMs;
+            while (true) {
+                if (pendingImports.size > 0) {
+                    const remaining = deadline - Date.now();
+                    if (remaining <= 0) {
+                        return { kind: "timeout" };
+                    }
+                    let timer;
+                    const timedOut = await Promise.race([
+                        Promise.allSettled([...pendingImports]).then(() => false),
+                        new Promise((resolve) => {
+                            timer = setTimeout(() => resolve(true), remaining);
+                        }),
+                    ]);
+                    clearTimeout(timer);
+                    if (timedOut) {
+                        return { kind: "timeout" };
+                    }
+                }
+                const remaining = deadline - Date.now();
+                if (remaining <= 0) {
+                    return { kind: "timeout" };
+                }
+                await new Promise((resolve) => setImmediate(resolve));
+                drainScript.runInContext(ctx, { timeout: Math.max(1, deadline - Date.now()) });
+                if (pendingImports.size === 0) break;
+            }
+        }
+
+        if (outputOverflow) {
+            return {
+                kind: "exception",
+                errorType: null,
+                message: "console output exceeded limit",
+                stdout: formatStdout(lines),
+            };
+        }
+
+        return { kind: "ok", stdout: formatStdout(lines) };
+    } catch (err) {
+        if (err && typeof err === "object" && err.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") {
+            return { kind: "timeout" };
+        }
+        return {
+            kind: "exception",
+            errorType: extractErrorType(err),
+            message: errorMessage(err),
+            stdout: formatStdout(lines),
+        };
+    }
+}
+
+(async () => {
+    const rl = readline.createInterface({
+        input: process.stdin,
+        crlfDelay: Infinity,
+    });
+    for await (const line of rl) {
+        if (!line) continue;
+        const req = JSON.parse(line);
+        const res = await handleRequest(req);
+        await writeResponse(res);
+    }
+    process.exit(0);
+})();
+"#;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkerRequest<'a> {
+    entry: &'a str,
+    prelude: Option<&'a str>,
+    source: &'a str,
+    is_module: bool,
+    timeout_ms: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum WorkerResponse {
+    Ok {
+        stdout: String,
+    },
+    Exception {
+        #[serde(rename = "errorType")]
+        error_type: Option<String>,
+        message: String,
+        stdout: String,
+    },
+    Timeout,
+    PreludeError {
+        message: String,
+    },
+}
+
+struct NodeWorker {
+    child: Child,
+    stdin: ChildStdin,
+    responses: Receiver<std::io::Result<String>>,
+    evals: usize,
+}
+
+impl NodeWorker {
+    fn spawn() -> std::io::Result<Self> {
+        let mut child = Command::new("node")
+            .arg("--experimental-vm-modules")
+            .arg("--expose-gc")
+            .arg("--no-warnings")
+            .arg("--max-old-space-size=256")
+            .arg("-e")
+            .arg(WORKER_JS)
+            .env("SWC_NEXT_BOOTSTRAP", BOOTSTRAP_JS)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+
+        let stdin = child.stdin.take().expect("piped stdin");
+        let stdout = child.stdout.take().expect("piped stdout");
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        if tx.send(Ok(line)).is_err() {
+                            break;
+                        }
+                    }
+                    Err(err) => {
+                        let _ = tx.send(Err(err));
+                        break;
+                    }
+                }
+            }
+        });
+
+        Ok(Self {
+            child,
+            stdin,
+            responses: rx,
+            evals: 0,
+        })
+    }
+
+    fn eval(&mut self, request: &WorkerRequest<'_>, timeout: Duration) -> Result<ExecOutcome, ()> {
+        let mut payload = serde_json::to_string(request).map_err(|_| ())?;
+        payload.push('\n');
+        self.stdin.write_all(payload.as_bytes()).map_err(|_| ())?;
+        self.stdin.flush().map_err(|_| ())?;
+        self.evals += 1;
+
+        match self.responses.recv_timeout(timeout + HOST_TIMEOUT_GRACE) {
+            Ok(Ok(line)) => {
+                let response: WorkerResponse = serde_json::from_str(&line).map_err(|_| ())?;
+                Ok(match response {
+                    WorkerResponse::Ok { stdout } => ExecOutcome::Ok(stdout),
+                    WorkerResponse::Exception {
+                        error_type,
+                        message,
+                        stdout,
+                    } => ExecOutcome::Exception {
+                        error_type,
+                        message,
+                        stdout,
+                    },
+                    WorkerResponse::Timeout => ExecOutcome::Timeout,
+                    WorkerResponse::PreludeError { message } => ExecOutcome::PreludeError(message),
+                })
+            }
+            Err(RecvTimeoutError::Timeout) => Ok(ExecOutcome::Timeout),
+            Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => Err(()),
+        }
+    }
+}
+
+impl Drop for NodeWorker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
 thread_local! {
-    static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
-    static STDOUT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static WORKER: RefCell<Option<NodeWorker>> = const { RefCell::new(None) };
 }
 
 /// Runs `source` after the console bootstrap and the optional `prelude`.
 ///
 /// `entry_path` names the script or module, and module imports resolve
-/// relative to it. Pending jobs run before the call returns.
+/// relative to it. Pending microtasks run before the call returns.
 pub fn eval_js(
     entry_path: &Path,
     prelude: Option<&str>,
@@ -173,241 +545,46 @@ pub fn eval_js(
     is_module: bool,
     timeout: Duration,
 ) -> ExecOutcome {
-    RUNTIME.with(|cell| {
-        let mut borrow = cell.borrow_mut();
-        let runtime = borrow.get_or_insert_with(|| {
-            let rt = Runtime::new().expect("failed to create QuickJS runtime");
-            rt.set_memory_limit(MEMORY_LIMIT);
-            rt.set_max_stack_size(STACK_LIMIT);
-            rt.set_loader(
-                FixtureResolver,
-                ScriptLoader::default().with_extension("mjs"),
-            );
-            rt
-        });
-
-        let timed_out = Arc::new(AtomicBool::new(false));
-        let deadline = Instant::now() + timeout;
-        let handler_flag = Arc::clone(&timed_out);
-        runtime.set_interrupt_handler(Some(Box::new(move || {
-            if Instant::now() >= deadline {
-                handler_flag.store(true, Ordering::Relaxed);
-                true
-            } else {
-                false
-            }
-        })));
-
-        let outcome = run_in_runtime(runtime, entry_path, prelude, source, is_module, &timed_out);
-
-        runtime.set_interrupt_handler(None);
-        if runtime.is_job_pending()
-            || matches!(outcome, ExecOutcome::Timeout | ExecOutcome::PreludeError(_))
-        {
-            *borrow = None;
-        } else {
-            runtime.run_gc();
-        }
-        outcome
-    })
-}
-
-fn run_in_runtime(
-    runtime: &Runtime,
-    entry_path: &Path,
-    prelude: Option<&str>,
-    source: &str,
-    is_module: bool,
-    timed_out: &AtomicBool,
-) -> ExecOutcome {
-    let Ok(context) = Context::full(runtime) else {
-        return ExecOutcome::PreludeError("failed to create QuickJS context".into());
+    let entry_name = entry_path.to_string_lossy();
+    let request = WorkerRequest {
+        entry: &entry_name,
+        prelude: prelude.filter(|p| !p.is_empty()),
+        source,
+        is_module,
+        timeout_ms: timeout.as_millis().clamp(1, u64::MAX as u128) as u64,
     };
 
-    let entry_name = entry_path.to_string_lossy().into_owned();
-    context.with(|ctx| {
-        let globals = ctx.globals();
-        let Ok(emit_fn) = Function::new(ctx.clone(), |line: String| {
-            STDOUT.with(|buf| buf.borrow_mut().push(line));
-        }) else {
-            return ExecOutcome::PreludeError("failed to create emit callback".into());
-        };
-        let Ok(detach_fn) = Function::new(ctx.clone(), |mut ab: ArrayBuffer<'_>| {
-            ab.detach();
-        }) else {
-            return ExecOutcome::PreludeError("failed to create detach callback".into());
-        };
-        let Ok(gc_fn) = Function::new(ctx.clone(), |ctx: Ctx<'_>| {
-            ctx.run_gc();
-        }) else {
-            return ExecOutcome::PreludeError("failed to create gc callback".into());
-        };
-        if globals.set("__swc_next_emit", emit_fn).is_err()
-            || globals.set("__swc_next_detach", detach_fn).is_err()
-            || globals.set("__swc_next_gc", gc_fn).is_err()
-        {
-            return ExecOutcome::PreludeError("failed to bind host callbacks".into());
-        }
-
-        if let Err(err) = ctx.eval::<(), _>(BOOTSTRAP_JS).catch(&ctx) {
-            return ExecOutcome::PreludeError(err.to_string());
-        }
-
-        if let Some(prelude) = prelude
-            && !prelude.is_empty()
-            && let Err(err) = ctx.eval::<(), _>(prelude).catch(&ctx)
-        {
-            return ExecOutcome::PreludeError(err.to_string());
-        }
-
-        STDOUT.with(|buf| buf.borrow_mut().clear());
-
-        let exec_result = if is_module {
-            run_module_code(&ctx, &entry_name, source, timed_out)
-        } else {
-            run_script_code(&ctx, &entry_name, source, timed_out)
-        };
-
-        let stdout = STDOUT.with(|buf| {
-            let lines = buf.borrow();
-            if lines.is_empty() {
-                String::new()
-            } else {
-                let mut out = lines.join("\n");
-                out.push('\n');
-                out
+    WORKER.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        if borrow.is_none() {
+            match NodeWorker::spawn() {
+                Ok(worker) => *borrow = Some(worker),
+                Err(err) => {
+                    return ExecOutcome::PreludeError(format!(
+                        "failed to spawn Node.js worker: {err}"
+                    ));
+                }
             }
-        });
+        }
 
-        match exec_result {
-            Ok(()) => ExecOutcome::Ok(stdout),
-            Err(ExecErr::Timeout) => ExecOutcome::Timeout,
-            Err(ExecErr::Exception {
-                error_type,
-                message,
-            }) => ExecOutcome::Exception {
-                error_type,
-                message,
-                stdout,
+        let worker = borrow.as_mut().unwrap();
+        let result = worker.eval(&request, timeout);
+        let should_recycle = match &result {
+            Err(()) => true,
+            Ok(ExecOutcome::Timeout | ExecOutcome::PreludeError(_)) => true,
+            Ok(_) => worker.evals >= MAX_EVALS_PER_WORKER,
+        };
+        if should_recycle {
+            *borrow = None;
+        }
+
+        match result {
+            Ok(outcome) => outcome,
+            Err(()) => ExecOutcome::Exception {
+                error_type: None,
+                message: "out of memory: Node.js worker exited unexpectedly".into(),
+                stdout: String::new(),
             },
         }
     })
-}
-
-enum ExecErr {
-    Timeout,
-    Exception {
-        error_type: Option<String>,
-        message: String,
-    },
-}
-
-fn run_script_code<'js>(
-    ctx: &Ctx<'js>,
-    entry_name: &str,
-    source: &str,
-    timed_out: &AtomicBool,
-) -> Result<(), ExecErr> {
-    let mut options = EvalOptions::default();
-    options.filename = Some(entry_name.to_owned());
-    if let Err(err) = ctx
-        .eval_with_options::<Value<'js>, _>(source, options)
-        .catch(ctx)
-    {
-        return Err(classify_caught_error(err, timed_out));
-    }
-    drain_jobs(ctx, timed_out)
-}
-
-fn run_module_code<'js>(
-    ctx: &Ctx<'js>,
-    entry_name: &str,
-    source: &str,
-    timed_out: &AtomicBool,
-) -> Result<(), ExecErr> {
-    let promise = match Module::evaluate(ctx.clone(), entry_name, source).catch(ctx) {
-        Ok(promise) => promise,
-        Err(err) => return Err(classify_caught_error(err, timed_out)),
-    };
-    drain_jobs(ctx, timed_out)?;
-    match promise.state() {
-        PromiseState::Resolved => Ok(()),
-        PromiseState::Rejected => match promise.result::<Value<'js>>() {
-            Some(Err(err)) => Err(classify_caught_error(
-                CaughtError::from_error(ctx, err),
-                timed_out,
-            )),
-            _ => Err(ExecErr::Exception {
-                error_type: None,
-                message: "module evaluation rejected".into(),
-            }),
-        },
-        PromiseState::Pending => Err(ExecErr::Exception {
-            error_type: None,
-            message: "module evaluation did not settle".into(),
-        }),
-    }
-}
-
-fn drain_jobs<'js>(ctx: &Ctx<'js>, timed_out: &AtomicBool) -> Result<(), ExecErr> {
-    if let Err(job_err) = ctx.drain_jobs() {
-        if timed_out.load(Ordering::Relaxed) {
-            return Err(ExecErr::Timeout);
-        }
-        return Err(match job_err.into_value(ctx) {
-            Ok(val) => classify_value_error(val),
-            Err(err) => classify_caught_error(CaughtError::from_error(ctx, err), timed_out),
-        });
-    }
-    if timed_out.load(Ordering::Relaxed) {
-        return Err(ExecErr::Timeout);
-    }
-    Ok(())
-}
-
-fn classify_caught_error<'js>(err: CaughtError<'js>, timed_out: &AtomicBool) -> ExecErr {
-    if timed_out.load(Ordering::Relaxed) {
-        return ExecErr::Timeout;
-    }
-    match err {
-        CaughtError::Exception(exc) => {
-            let message = exc.message().unwrap_or_else(|| exc.to_string());
-            let error_type = extract_error_type(exc.as_object());
-            ExecErr::Exception {
-                error_type,
-                message,
-            }
-        }
-        CaughtError::Value(val) => classify_value_error(val),
-        CaughtError::Error(err) => ExecErr::Exception {
-            error_type: None,
-            message: err.to_string(),
-        },
-    }
-}
-
-fn classify_value_error<'js>(val: Value<'js>) -> ExecErr {
-    let error_type = val.as_object().and_then(extract_error_type);
-    let message = val
-        .as_string()
-        .and_then(|s| s.to_string().ok())
-        .or_else(|| {
-            val.as_object()
-                .and_then(|o| o.get::<_, String>("message").ok())
-        })
-        .unwrap_or_else(|| format!("{val:?}"));
-    ExecErr::Exception {
-        error_type,
-        message,
-    }
-}
-
-fn extract_error_type(obj: &Object<'_>) -> Option<String> {
-    if let Ok(ctor) = obj.get::<_, Object<'_>>("constructor")
-        && let Ok(name) = ctor.get::<_, String>("name")
-        && !name.is_empty()
-    {
-        return Some(name);
-    }
-    obj.get::<_, String>("name").ok().filter(|s| !s.is_empty())
 }
