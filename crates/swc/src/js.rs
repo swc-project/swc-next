@@ -29,7 +29,11 @@ pub mod generator;
 pub mod minifier;
 #[cfg(feature = "js_parser")]
 pub mod parser;
-#[cfg(any(feature = "js_minifier", feature = "js_transformer"))]
+#[cfg(any(
+    feature = "js_minifier",
+    feature = "js_transformer_v1",
+    feature = "js_transformer_v2"
+))]
 mod source_map;
 #[cfg(feature = "js_transformer")]
 pub mod transformer;
