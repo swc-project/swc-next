@@ -679,18 +679,31 @@ fn build<'a>(
                     ScopeFrame::Label => context.push(Instruction::EndLabel),
                     ScopeFrame::Group { start, outer } => {
                         let distance = offset(context.elements.len() - start)?;
-                        let Instruction::StartGroup {
-                            request,
-                            effect: stored,
-                            end_offset,
-                            ..
-                        } = &mut context.elements[start]
+                        let Instruction::StartGroup { request, id, .. } = context.elements[start]
                         else {
                             return Err(DocumentBufferError::InvalidDocument);
                         };
-                        let inner = context.facts.end_group(*request, outer);
-                        *stored = inner.effect();
-                        *end_offset = distance;
+                        let inner = context.facts.end_group(request, outer);
+                        let effect = inner.effect();
+                        // The wire format omits flat widths. Completed children
+                        // already have their summaries, or stop this scan.
+                        context.elements[start] = if id.is_none()
+                            && !effect.preferred_breaks()
+                            && let Some(summary) =
+                                super::flat_summary(&context.elements[start + 1..])
+                        {
+                            Instruction::StartGroupWithFlatWidth {
+                                summary,
+                                end_offset: distance,
+                            }
+                        } else {
+                            Instruction::StartGroup {
+                                request,
+                                effect,
+                                id,
+                                end_offset: distance,
+                            }
+                        };
                         context.push(Instruction::EndGroup(inner));
                     }
                     ScopeFrame::RichIndent(kind) => {
