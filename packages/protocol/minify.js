@@ -120,6 +120,12 @@ let buffer = empty;
 let view;
 let offset = 0;
 
+function releaseLargeStorage() {
+  if (buffer.length <= maxRetainedSize) return;
+  buffer = empty;
+  view = undefined;
+}
+
 function ensure(extra) {
   const needed = offset + extra;
   if (buffer.length >= needed) return;
@@ -281,13 +287,15 @@ export function encodeMinifyApiOptions(options) {
   const generatorConfig = encodeGeneratorConfig(generator);
 
   offset = 0;
-  writeU32(1);
-  writeU32(generatorConfig);
-  writeU32(flags);
-  if (filename != null) writeString(filename);
-  if (inputSourceMap != null) writeString(inputSourceMap);
-  if (minifier != null) writeMinifierConfig(minifier);
-  const packed = buffer.subarray(0, offset);
-  if (buffer.length > maxRetainedSize) buffer = empty;
-  return packed;
+  try {
+    writeU32(1);
+    writeU32(generatorConfig);
+    writeU32(flags);
+    if (filename != null) writeString(filename);
+    if (inputSourceMap != null) writeString(inputSourceMap);
+    if (minifier != null) writeMinifierConfig(minifier);
+    return buffer.subarray(0, offset);
+  } finally {
+    releaseLargeStorage();
+  }
 }

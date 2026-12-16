@@ -158,6 +158,12 @@ let buffer = empty;
 let view;
 let offset = 0;
 
+function releaseLargeStorage() {
+  if (buffer.length <= maxRetainedSize) return;
+  buffer = empty;
+  view = undefined;
+}
+
 function ensure(extra) {
   const needed = offset + extra;
   if (buffer.length >= needed) return;
@@ -511,12 +517,14 @@ export function encodeTransformApiOptions(options, withPlugins = false) {
   view.setUint32(12, flags, true);
   offset = 16;
 
-  if (filename != null) writeString(filename);
-  if (inputSourceMap != null) writeString(inputSourceMap);
-  if (transformer != null) writeTransformerConfig(transformer);
-  const packed = buffer.subarray(0, offset);
-  if (buffer.length > maxRetainedSize) buffer = empty;
-  return packed;
+  try {
+    if (filename != null) writeString(filename);
+    if (inputSourceMap != null) writeString(inputSourceMap);
+    if (transformer != null) writeTransformerConfig(transformer);
+    return buffer.subarray(0, offset);
+  } finally {
+    releaseLargeStorage();
+  }
 }
 
 /** Return true if packed transform options enable `sourceMap: true`. */
