@@ -39,7 +39,7 @@ const { code } = minifySync("export function add(first, second) { return first +
 
 The minifier uses the same assumptions as the [SWC v1 minifier](https://swc.rs/docs/configuration/minification#assumptions):
 
-- Temporal dead zone (TDZ) violations do not occur. The minifier does not keep a `ReferenceError` that code throws when it reads or writes a `let`, `const`, or `class` binding before its declaration. For example, `unused` removes a `let` binding that is only written, together with its writes.
+- Temporal dead zone (TDZ) violations do not occur. The minifier can remove code whose only effect is a TDZ `ReferenceError`. For example, `unused` removes a `let` binding that is only written, together with its writes, even if a write could run before the declaration.
 
 ## MinifyApiOptions
 
