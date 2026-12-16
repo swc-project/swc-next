@@ -139,8 +139,12 @@ struct Scan<'a, 'b> {
     async_generator: bool,
     /// Whether `this` is the `this` of the program, outside non-arrow
     /// functions, class field initializers, and static blocks. In a script,
-    /// it is the global object.
+    /// it is the global object. It is also the global object in the function
+    /// that `global_this_function` names.
     program_this: bool,
+    /// The function expression that a call gives the global object as
+    /// `this`, as in `(function () { this.a = b }).call(this)`.
+    global_this_function: Option<NodeId>,
     enclosing_fn: Option<NodeId>,
     order: TreeOrder,
     /// Assignments whose values are unused, pushed in reverse child order on
@@ -1633,7 +1637,7 @@ impl Scan<'_, '_> {
         let saved_fn = self.enclosing_fn;
         let saved_this = self.program_this;
         self.top_level_state = TopLevelState::None;
-        self.program_this = false;
+        self.program_this = self.global_this_function == Some(function.node_id());
         let is_async = function.r#async(ast);
         let is_generator = function.generator(ast);
         self.async_generator = is_async && is_generator;
@@ -2151,6 +2155,9 @@ impl Scan<'_, '_> {
 
     #[inline(never)]
     fn walk_member_call_with_args(&mut self, member: MemberExpression, args: SubRange<Argument>) {
+        if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+            self.record_global_this_call(member, args);
+        }
         self.walk_member_expression(member, true);
         if args.len() == 1 {
             let ast = self.ast;
@@ -2166,6 +2173,25 @@ impl Scan<'_, '_> {
             if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
                 self.record_global_define(member, args);
             }
+        }
+    }
+
+    /// Records the function expression that a call such as
+    /// `(function () { this.a = b }).call(this)` or `.apply(globalThis, c)`
+    /// gives the global object as `this`, before the walk enters it.
+    #[inline(never)]
+    fn record_global_this_call(&mut self, member: MemberExpression, args: SubRange<Argument>) {
+        let ast = self.ast;
+        if let ExprData::Function(function) = ast.expr_data(unwrap_parens(ast, member.object(ast)))
+            && matches!(
+                crate::compress::calls::property_name(ast, member),
+                Some("call" | "apply")
+            )
+            && let ArgumentData::Expr(receiver) =
+                ast.argument_data(ast.get_node_in_sub_range(args.first().unwrap()))
+            && self.is_global_object(unwrap_parens(ast, receiver))
+        {
+            self.global_this_function = Some(function.node_id());
         }
     }
 
@@ -2982,6 +3008,7 @@ impl Declarations {
             top_level_state: TopLevelState::None,
             async_generator: false,
             program_this: true,
+            global_this_function: None,
             enclosing_fn: None,
             unused_assignments: Vec::new(),
             noinline_callees: Vec::new(),

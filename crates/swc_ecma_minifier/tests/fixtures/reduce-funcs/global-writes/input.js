@@ -64,3 +64,6 @@ forward();
 function dispatch() { console.log("default"); }
 (function (context) { context.dispatch = () => console.log("override"); })(this);
 dispatch();
+var tally = 1;
+(function () { this.tally = 2; }).call(this);
+console.log(tally);
