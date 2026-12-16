@@ -47,24 +47,16 @@ struct SectionFields {
 }
 
 impl RequiredFields {
-    /// Whether this is a regular map, or an index map of regular maps.
+    /// Whether this is a regular map, or an index map whose sections contain
+    /// valid maps.
     fn is_valid(&self) -> bool {
-        match &self.sections {
-            Some(sections) => {
-                self.version == 3
-                    && sections
-                        .iter()
-                        .all(|section| section.map.as_ref().is_some_and(Self::is_regular))
-            }
-            None => self.is_regular(),
-        }
-    }
-
-    fn is_regular(&self) -> bool {
         self.version == 3
-            && self.sources.is_some()
-            && self.mappings.is_some()
-            && self.sections.is_none()
+            && match &self.sections {
+                Some(sections) => sections
+                    .iter()
+                    .all(|section| section.map.as_ref().is_some_and(Self::is_valid)),
+                None => self.sources.is_some() && self.mappings.is_some(),
+            }
     }
 }
 
@@ -81,18 +73,8 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
     // by that position. Tracing through each section, instead of a flattened
     // map, keeps the start of a section unmapped up to its first segment, and
     // keeps sources of different sections apart.
-    let sections: Vec<((u32, u32), &sourcemap::SourceMap)> = match &decoded {
-        DecodedMap::Regular(map) => vec![((0, 0), map)],
-        DecodedMap::Hermes(map) => vec![((0, 0), map)],
-        DecodedMap::Index(index) => index
-            .sections()
-            .map(|section| match section.get_sourcemap() {
-                Some(DecodedMap::Regular(map)) => Ok((section.get_offset(), map)),
-                Some(DecodedMap::Hermes(map)) => Ok((section.get_offset(), &**map)),
-                _ => Err("expected a regular source map in each section".to_owned()),
-            })
-            .collect::<Result<_, _>>()?,
-    };
+    let mut sections = Vec::new();
+    collect_sections(&decoded, (0, 0), &mut sections);
 
     let mut sources = Vec::new();
     let mut sources_content = Vec::new();
@@ -166,6 +148,36 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
         mappings: mappings.mappings,
     };
     Ok((composed, sources_content))
+}
+
+/// Push the regular maps in `map` with the generated position where each one
+/// starts, the sections of nested index maps included.
+fn collect_sections<'a>(
+    map: &'a DecodedMap,
+    start: (u32, u32),
+    sections: &mut Vec<((u32, u32), &'a sourcemap::SourceMap)>,
+) {
+    match map {
+        DecodedMap::Regular(map) => sections.push((start, map)),
+        DecodedMap::Hermes(map) => sections.push((start, map)),
+        DecodedMap::Index(index) => {
+            for section in index.sections() {
+                // `RequiredFields` checked that each section has a map.
+                let Some(map) = section.get_sourcemap() else {
+                    continue;
+                };
+                // A section offset is relative to the start of the enclosing
+                // section.
+                let (line, column) = section.get_offset();
+                let start = if line == 0 {
+                    (start.0, start.1 + column)
+                } else {
+                    (start.0 + line, column)
+                };
+                collect_sections(map, start, sections);
+            }
+        }
+    }
 }
 
 /// Return the last segment of `map` at or before `column` on `line`, if it has
@@ -562,6 +574,12 @@ mod tests {
         let output = minify("foo();helper();bar();", sections);
         assert_eq!(output.map.as_ref().unwrap().sources, ["a.ts", "b.ts"]);
         assert_eq!(original_position(&output, "helper"), None);
+        assert_eq!(original_position(&output, "bar"), Some((0, 0)));
+
+        // An index map can contain index maps.
+        let nested = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}},{"offset":{"line":0,"column":6},"map":{"version":3,"sources":["b.ts"],"names":[],"mappings":"AAAA"}}]}}]}"#;
+        let output = minify("foo();bar();", nested);
+        assert_eq!(output.map.as_ref().unwrap().sources, ["a.ts", "b.ts"]);
         assert_eq!(original_position(&output, "bar"), Some((0, 0)));
 
         // Sections with the same source name keep their own contents.
