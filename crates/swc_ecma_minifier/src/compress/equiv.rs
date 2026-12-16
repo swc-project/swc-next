@@ -213,7 +213,7 @@ pub(super) fn same_purity(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
 /// Whether the call or `new` expression `expr` is marked as pure, by its
 /// node flag, which an earlier pass sets from the annotation, or by a
 /// `/* #__PURE__ */` comment right before it.
-fn is_annotated(ast: &Ast<'_>, expr: Expr) -> bool {
+pub(super) fn is_annotated(ast: &Ast<'_>, expr: Expr) -> bool {
     let marked = match ast.expr_data(expr) {
         ExprData::CallExpression(call) => call.pure(ast),
         ExprData::NewExpression(new) => new.pure(ast),

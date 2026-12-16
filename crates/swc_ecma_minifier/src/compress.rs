@@ -5381,6 +5381,21 @@ mod tests {
             minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
         assert!(output.contains(":/* #__PURE__ */ new "));
 
+        let output = minify_with_comments(
+            "function f(c,G){return c ? /*#__PURE__*/new G(1) : /*#__PURE__*/new G(2)}",
+        );
+        assert!(output.contains("return/* #__PURE__ */ new ") && output.contains("?1:2)"));
+
+        let output = minify_with_comments(
+            "function f(c,g){return c ? /*#__PURE__*/g(1) : /*#__PURE__*/g(2)}",
+        );
+        assert!(output.contains("return/* #__PURE__ */ ") && output.contains("?1:2)"));
+
+        let output = minify_with_comments(
+            "function f(c,a,b){return c ? /*#__PURE__*/a.m(1) : /*#__PURE__*/b.m(1)}",
+        );
+        assert!(output.contains("return/* #__PURE__ */ (") && output.contains(").m(1)"));
+
         let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
         assert!(output.contains("{/* #__PURE__ */ h()?"));
 

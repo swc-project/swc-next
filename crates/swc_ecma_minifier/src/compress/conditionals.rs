@@ -1187,12 +1187,15 @@ fn factor_call(
     left: CallExpression,
     right: CallExpression,
 ) -> Option<Expr> {
+    // The factored expression takes the span of the conditional, so it
+    // keeps an annotation of the branches by its node flag.
+    let pure = equiv::is_annotated(ast, Expr::CallExpression(left));
     if left.optional(ast)
         || right.optional(ast)
         || left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
         || annotated_test(ast, span)
-        || !equiv::same_purity(ast, Expr::CallExpression(left), Expr::CallExpression(right))
+        || pure != equiv::is_annotated(ast, Expr::CallExpression(right))
     {
         return None;
     }
@@ -1237,6 +1240,7 @@ fn factor_call(
             let args = ast.add_sub_range(new_args);
             left.set_arguments(ast, args);
             left.set_span(ast, span);
+            left.set_pure(ast, pure);
             Some(Expr::CallExpression(left))
         }
         (ExprData::MemberExpression(lm), ExprData::MemberExpression(rm)) => {
@@ -1291,6 +1295,7 @@ fn factor_call(
                 conditional_ref(ast, branches, span, test, left_obj, right_obj, false, false);
             lm.set_object(ast, object);
             left.set_span(ast, span);
+            left.set_pure(ast, pure);
             Some(Expr::CallExpression(left))
         }
         _ => None,
@@ -1316,10 +1321,13 @@ fn factor_new(
     left: NewExpression,
     right: NewExpression,
 ) -> Option<Expr> {
+    // The factored expression takes the span of the conditional, so it
+    // keeps an annotation of the branches by its node flag.
+    let pure = equiv::is_annotated(ast, Expr::NewExpression(left));
     if left.type_arguments(ast).is_some()
         || right.type_arguments(ast).is_some()
         || annotated_test(ast, span)
-        || !equiv::same_purity(ast, Expr::NewExpression(left), Expr::NewExpression(right))
+        || pure != equiv::is_annotated(ast, Expr::NewExpression(right))
     {
         return None;
     }
@@ -1361,6 +1369,7 @@ fn factor_new(
     let args = ast.add_sub_range(new_args);
     left.set_arguments(ast, args);
     left.set_span(ast, span);
+    left.set_pure(ast, pure);
     Some(Expr::NewExpression(left))
 }
 
