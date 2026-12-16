@@ -5828,6 +5828,7 @@ isProtocolHandlerRegistered
 isPrototypeOf
 isQuery
 isRawJSON
+isReloadNavigation
 isRenderbuffer
 isSafeInteger
 isSameEntry
@@ -8625,6 +8626,7 @@ textOrientation
 textOverflow
 textRendering
 textShadow
+textStream
 textTracks
 textTransform
 textUnderlineOffset
