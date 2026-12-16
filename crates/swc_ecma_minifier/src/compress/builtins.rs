@@ -94,8 +94,8 @@ pub(super) fn numeric_global_bit(name: &[u8]) -> u32 {
 
 /// Returns the [`collapse::stable_global_index`] of `name` if it names a
 /// global keyed collection constructor: `Map`, `Set`, `WeakMap`, or
-/// `WeakSet`. Without arguments, these constructors run no user code and
-/// cannot throw.
+/// `WeakSet`. Without arguments, these ES2015 constructors run no user code
+/// and cannot throw.
 #[inline]
 pub(super) fn collection_index(name: &[u8]) -> Option<usize> {
     match name {

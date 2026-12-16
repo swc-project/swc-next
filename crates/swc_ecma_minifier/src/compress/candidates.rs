@@ -344,7 +344,7 @@ pub(super) struct Candidates {
     pub(super) constructors: IdSet<NodeId>,
     /// Reads of the global constructors in `builtins::collection_index`
     /// that no binding, assignment, property write, `eval`, or `with`
-    /// statement can change.
+    /// statement can change, with a target of ES2015 or later.
     pub(super) collections: IdSet<NodeId>,
     /// Number of AST nodes present when `Declarations::scan` ran, or `0` if
     /// the scan did not run.
@@ -816,7 +816,8 @@ impl Candidates {
         // Collection constructors that the program assigns, by
         // `collapse::stable_global_index`. A direct `eval` or a `with`
         // statement can assign any global; `track_globals` excludes both.
-        let track_collections = track_globals;
+        // The collection constructors are not in ES5 runtimes.
+        let track_collections = track_globals && options.target >= 2015;
         let mut written_collections = 0u32;
         let mut collection_reads: Vec<(NodeId, u8)> = Vec::new();
         let mut math_written = false;
