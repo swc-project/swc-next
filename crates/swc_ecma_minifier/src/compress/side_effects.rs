@@ -1,5 +1,6 @@
 //! Strips unused side-effect-free expressions and `/* #__PURE__ */` calls
-//! (`side_effects`).
+//! (`side_effects`), and with `pristine_globals`, empty `Map`, `Set`,
+//! `WeakMap`, and `WeakSet` constructions.
 //!
 //! Keeps only observable sub-expressions in statement expressions, `void`
 //! operands, `for` headers, and non-final sequence items.
@@ -9,6 +10,7 @@
 //! 1;
 //! (a, b());
 //! /* #__PURE__ */ wrap(effect());
+//! new Map();
 //!
 //! // After
 //! b();
@@ -66,6 +68,7 @@ impl Compressor {
             {
                 Some(Some(expr))
             }
+            ExprData::NewExpression(new) if self.creates_empty_collection(ast, new) => Some(None),
             ExprData::NewExpression(_)
                 if ast.comments().is_empty() || effects::pure_arguments(ast, expr).is_none() =>
             {
@@ -473,6 +476,7 @@ impl Compressor {
                     self.collect_effects(ast, property.value(ast), effects);
                 }
             }
+            ExprData::NewExpression(new) if self.creates_empty_collection(ast, new) => {}
             ExprData::CallExpression(_) | ExprData::NewExpression(_)
                 if let Some(arguments) = effects::pure_arguments(ast, expr) =>
             {

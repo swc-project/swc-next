@@ -12,6 +12,29 @@ pub(super) enum ValuePosition {
     AfterOpeningComment,
 }
 
+enum FlowEnd {
+    Value,
+    Property,
+    EmptyPair,
+}
+
+impl FlowEnd {
+    fn of(parts: &[Node], verbatim: bool) -> Self {
+        // A flow pair with an empty value drops its colon. Determine the
+        // separator from what will actually precede the comma or bracket.
+        let printed = match parts {
+            [key @ .., last] if !verbatim && last.kind == Kind::MappingValue => key,
+            _ => parts,
+        };
+        match printed {
+            [] => Self::EmptyPair,
+            [key] if key.kind == Kind::MappingKey => Self::EmptyPair,
+            [.., last] if last.property() => Self::Property,
+            _ => Self::Value,
+        }
+    }
+}
+
 impl<'a> Formatter<'a> {
     /// A value consists of tags and anchors, one content node, and the
     /// comments between them. Keep properties in their original order.
@@ -231,27 +254,29 @@ impl<'a> Formatter<'a> {
         };
         w.group(false, |w| {
             w.text(open);
-            let empty_pair = w.align(self.width, |w| {
+            let end = w.align(self.width, |w| {
                 bracket(w);
                 self.flow_entries(w, nodes, kind)
             })?;
-            if !empty_pair {
-                bracket(w);
+            match end {
+                FlowEnd::Value => bracket(w),
+                FlowEnd::Property => w.line(),
+                // An empty pair already contributes a space after its ':'.
+                FlowEnd::EmptyPair => {}
             }
             w.text(close);
             Ok(())
         })
     }
 
-    // An empty last pair already contributes a space after its ':'.
     fn flow_entries(
         &self,
         w: &mut Writer<'a>,
         nodes: &[Node],
         kind: CollectionKind,
-    ) -> Result<bool, crate::Error> {
+    ) -> Result<FlowEnd, crate::Error> {
         let mapping = kind == CollectionKind::Mapping;
-        let mut empty_pair = false;
+        let mut last = FlowEnd::Value;
         let mut i = 0;
         let mut ignore = false;
         while let Some(node) = nodes.get(i) {
@@ -289,8 +314,7 @@ impl<'a> Formatter<'a> {
             if parts.is_empty() {
                 return Err(node.error("Missing flow collection entry"));
             }
-            empty_pair = matches!(parts, [n] if matches!(n.kind, Kind::MappingKey | Kind::MappingValue))
-                || matches!(parts, [key, colon] if key.kind == Kind::MappingKey && colon.kind == Kind::MappingValue);
+            last = FlowEnd::of(parts, ignore);
             if ignore {
                 self.verbatim(w, parts);
                 ignore = false;
@@ -306,10 +330,15 @@ impl<'a> Formatter<'a> {
             let more = nodes
                 .get(i + 1..)
                 .is_some_and(|rest| rest.iter().any(|n| n.kind != Kind::Comment));
+            let comma = if matches!(last, FlowEnd::Property) {
+                " ,"
+            } else {
+                ","
+            };
             if more {
-                w.text(",");
+                w.text(comma);
             } else if self.options.trailing_commas {
-                w.if_break(",");
+                w.if_break(comma);
             }
             for j in end..i {
                 w.break_parent();
@@ -322,6 +351,6 @@ impl<'a> Formatter<'a> {
             }
             i += 1;
         }
-        Ok(empty_pair)
+        Ok(last)
     }
 }

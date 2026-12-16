@@ -90,7 +90,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             else {
                 continue;
             };
-            let flags = semantic.symbol(symbol).flags;
+            let flags = semantic.symbol_flags(symbol);
             if flags.intersects(SymbolFlags::VALUE_MODULE | SymbolFlags::NAMESPACE_MODULE) {
                 scope.insert(symbol);
             }

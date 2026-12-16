@@ -43,14 +43,14 @@ use crate::{
     ReferenceFlags, ReferenceSpace, Semantic, SymbolFlags, SyntaxChecks,
     binder::{Excludes, ExportState, PreparedDeclaration, SymbolTracker},
     ecmascript,
-    scope::{Scope, ScopeFlags, ScopeKind, ScopeTree},
+    scope::{Scope, ScopeFlags, ScopeKind, ScopeTable},
 };
 
 pub struct SemanticBuilder<'traverse, 'a> {
     pub(crate) exported_names: FxHashMap<&'traverse [u8], NodeId>,
     pub(crate) export_specifiers: Vec<ExportSpecifier>,
     pub(crate) diagnostics: Vec<Diagnostic>,
-    pub(crate) scope: ScopeTree<'a>,
+    pub(crate) scope: ScopeTable<'a>,
     pub(crate) symbols: SymbolTracker<'a>,
     current_scope: ScopeId,
     // Type syntax and erased value expressions save and restore this default.
@@ -73,10 +73,10 @@ pub struct SemanticBuilder<'traverse, 'a> {
 
 impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     pub fn new(ast: &'traverse Ast<'a>, check_syntax: SyntaxChecks) -> Self {
-        let scope = ScopeTree::init(ast);
-        let current_scope = ScopeId::from_usize(scope.list.len() - 1);
+        let scope = ScopeTable::init(ast);
+        let current_scope = ScopeId::from_usize(scope.len() - 1);
         let mut symbols = SymbolTracker::init(ast);
-        for (id, scope) in scope.list.iter_enumerated() {
+        for (id, scope) in scope.data_slice().iter_enumerated() {
             symbols.record_scope(scope.node, id);
         }
         let has_checks = !check_syntax.is_empty();
@@ -408,12 +408,13 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     fn push_block_scope(&mut self, node: NodeId) -> ScopeId {
         let saved = self.current_scope;
         let parent = self.scope.get(saved);
+        let hoist_target = *self.scope.hoist_target(saved);
         let id = self.scope.push_scope_with_hoist(
             saved,
             ScopeKind::Block,
             node,
             parent.flags & (ScopeFlags::STRICT | ScopeFlags::IN_TS_LOOKUP_VIEW),
-            parent.hoist_target,
+            hoist_target,
         );
         self.current_scope = id;
         self.symbols.record_scope(node, id);
@@ -473,7 +474,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     #[inline]
     // Mutable view used while collecting strict-mode flags.
     fn current_scope_mut(&mut self) -> &mut Scope {
-        &mut self.scope.list[self.current_scope]
+        self.scope.data_mut(self.current_scope)
     }
 
     #[inline]
@@ -609,7 +610,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             let flags = self.inherit_strict_flag();
             self.push_scope(ScopeKind::FunctionBody, node.node_id(), flags);
             let body_scope = self.current_scope;
-            self.scope.list[function].function_body = Some(body_scope);
+            *self.scope.function_body_mut(function) = Some(body_scope);
         }
         self.enter_node(node.node_id());
         if !self.has_checks {
@@ -1830,7 +1831,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
             let export_state = self.symbols.export_state;
             let (base_flags, excludes, target, is_hoisting) = match node.kind(tree) {
                 VariableKind::Var => {
-                    let target = self.scope.get(current_scope).hoist_target;
+                    let target = *self.scope.hoist_target(current_scope);
                     let mut excludes = Excludes::FUNCTION_SCOPED_VAR;
                     if self.scope.get(target).kind != ScopeKind::Module {
                         excludes.remove(SymbolFlags::FUNCTION);

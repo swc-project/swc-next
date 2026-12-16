@@ -7,7 +7,7 @@ use serde_json::Value;
 use swc_next::js::minifier::JsMinifierConfig;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Lang, Severity, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Options as GeneratorOptions, generate, generate_expression};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParseOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
@@ -15,6 +15,7 @@ use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 #[derive(Default)]
 struct FixtureOptions {
     source_type: SourceType,
+    lang: Lang,
     minify: MinifierOptions,
 }
 
@@ -56,6 +57,13 @@ fn load_options(directory: &Path) -> FixtureOptions {
                     _ => panic!("{}: invalid source_type: {value}", path.display()),
                 };
             }
+            "lang" => {
+                options.lang = match value.as_str() {
+                    Some("js") => Lang::Js,
+                    Some("jsx") => Lang::Jsx,
+                    _ => panic!("{}: invalid lang: {value}", path.display()),
+                };
+            }
             "minify" => {
                 let config: JsMinifierConfig = serde_json::from_value(value)
                     .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -89,7 +97,7 @@ fn minify_source(id: &Path, source: &str, options: &FixtureOptions) -> String {
         source,
         ParseOptions {
             source_type: options.source_type,
-            lang: Lang::Js,
+            lang: options.lang,
             preserve_parens: false,
             comments: CommentMode::Annotations,
             ..ParseOptions::default()
@@ -150,6 +158,7 @@ fn fixtures() {
         // pass can choose different names. Only compression must be stable.
         let repeat_options = FixtureOptions {
             source_type: options.source_type,
+            lang: options.lang,
             minify: MinifierOptions {
                 mangle: None,
                 ..options.minify.clone()
@@ -177,4 +186,42 @@ fn fixtures() {
             );
         }
     }
+}
+
+/// Minifies a wrapper program and prints only the wrapped expression, as a
+/// bundler does for each module factory.
+fn minify_wrapped_expression(source: &str) -> String {
+    let allocator = Allocator::new();
+    let parse_options = ParseOptions {
+        source_type: SourceType::Script,
+        preserve_parens: false,
+        ..ParseOptions::default()
+    };
+    let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+    assert!(parsed.diagnostics.is_empty());
+    let mut ast = parsed.ast;
+    Minifier::minify(&mut ast, MinifierOptions::default());
+
+    let options = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+    ast.with(|ast| {
+        let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+        let expression = statement
+            .as_expression_statement(ast)
+            .unwrap()
+            .expression(ast);
+        let right = expression.as_assignment_expression(ast).unwrap().right(ast);
+        generate_expression(ast, right, options).code
+    })
+}
+
+#[test]
+fn wrapped_expression() {
+    let code = minify_wrapped_expression("x = (function (e) { e.v(1) })");
+    assert_eq!(code, "function(n){n.v(1)}");
+
+    let code = minify_wrapped_expression("x = /*! a */ /*#__PURE__*/ f()");
+    assert_eq!(code, "/*! a */ /* #__PURE__ */ f()");
 }

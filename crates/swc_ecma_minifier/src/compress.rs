@@ -1298,7 +1298,9 @@ impl Compressor {
                                     ExprData::Function(_) | ExprData::ParenthesizedExpression(_)
                                 )
                         }
-                        ExprData::NewExpression(_) => ast.comments().is_empty(),
+                        ExprData::NewExpression(new) => {
+                            ast.comments().is_empty() && !self.creates_empty_collection(ast, new)
+                        }
                         _ => false,
                     }
                 {
@@ -5351,6 +5353,18 @@ mod tests {
         let output =
             minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
         assert!(!output.contains("PURE"));
+
+        let output = minify_with_comments("function f(g){/*#__PURE__*/h() ? g(1) : g(2)}");
+        assert!(output.contains("{/* #__PURE__ */ h()?"));
+
+        let output = minify_with_comments("function f(G){/*#__PURE__*/h() ? new G(1) : new G(2)}");
+        assert!(output.contains("{/* #__PURE__ */ h()?new "));
+
+        let output = minify_with_comments("function f(a,b){/*#__PURE__*/h() ? a.m(1) : b.m(1)}");
+        assert!(output.contains("{/* #__PURE__ */ h()?") && output.contains(".m(1):"));
+
+        let output = minify_with_comments("function f(g){return /*#__PURE__*/h() ? g(1) : g(2)}");
+        assert!(output.contains("return/* #__PURE__ */ h()?"));
 
         let output = minify_with_comments("function f(o){return /*#__PURE__*/o?.m().n}");
         assert!(output.contains("?.m().n"));

@@ -15,9 +15,10 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, CallExpression, Expr, ExprData, FormalParameterItemData,
-    FormalParameterKind, FormalParameterPatternData, FormalParameters, FunctionType, NodeId,
-    NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
+    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BindingPatternData,
+    CallExpression, Expr, ExprData, FormalParameterItemData, FormalParameterKind,
+    FormalParameterPatternData, FormalParameters, FunctionBody, FunctionType, IdentifierReference,
+    JsxIdentifier, NodeId, NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic};
 
@@ -100,14 +101,126 @@ pub(super) fn trim_args(ast: &mut Ast<'_>, call: CallExpression, trimmed: Trimme
 /// No parameter: a function without a rest parameter or a function
 /// expression without a name.
 const NO_PARAM: u32 = u32::MAX;
-/// A parameter that is not a single name with a symbol and without a default.
+/// A parameter that is not a single name with a symbol and without a default,
+/// or whose value a body `var` of the same name can read.
 const OPAQUE_PARAM: u32 = u32::MAX - 1;
 
-/// The symbol of a binding in the encoding of `ParamList`.
-fn param_symbol(semantic: &Semantic<'_>, binding: NodeId) -> u32 {
-    semantic
-        .symbol_of(binding)
-        .map_or(OPAQUE_PARAM, |symbol| symbol.index() as u32)
+/// The symbol of a binding in the encoding of `ParamList`. `body` is the body
+/// of the function, if it has one.
+///
+/// In a function with parameter expressions, a body `var` with the name of a
+/// parameter is a separate, linked symbol that starts with the value of the
+/// parameter. The parameter value is then used although the parameter symbol
+/// has no reads, so the parameter is opaque, unless the body gives the `var`
+/// a new value before any read (see `overwritten_first`).
+fn param_symbol(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    body: Option<FunctionBody>,
+    binding: NodeId,
+) -> u32 {
+    let Some(symbol) = semantic.symbol_of(binding) else {
+        return OPAQUE_PARAM;
+    };
+    // The linked symbols start with `symbol`.
+    let mut linked = semantic.linked_symbols(symbol).skip(1);
+    match (linked.next(), linked.next()) {
+        (None, _) => symbol.index() as u32,
+        (Some(var), None)
+            if body.is_some_and(|body| overwritten_first(ast, semantic, body, var)) =>
+        {
+            symbol.index() as u32
+        }
+        _ => OPAQUE_PARAM,
+    }
+}
+
+/// Whether `body` gives its `var` symbol `var` a new value before code can
+/// read the value that it takes from its parameter, as in
+/// `function (a, c = 1) { var a = 5; return a + c; }`: a `var` statement of
+/// `body` initializes it, and no code before the initializer refers to it.
+/// The statements of `body` run in order. A function can run before the
+/// initializer through hoisting, so a read in a nested function keeps the
+/// value.
+#[cold]
+#[inline(never)]
+fn overwritten_first(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    body: FunctionBody,
+    var: SymbolId,
+) -> bool {
+    let scope = semantic.scope_of_symbol(var);
+    if semantic
+        .uses(var)
+        .iter()
+        .any(|&id| semantic.scope_hoist_target(semantic.reference(id).scope) != scope)
+    {
+        return false;
+    }
+    let mut refers = Refers {
+        ast,
+        semantic,
+        symbol: var,
+        found: false,
+    };
+    for id in body.body(ast).iter() {
+        let statement = ast.get_node_in_sub_range(id);
+        let NodeKindData::VariableDeclaration(declaration) = ast.kind_data(statement.node_id())
+        else {
+            statement.visit_with(&mut refers);
+            if refers.found {
+                return false;
+            }
+            continue;
+        };
+        for id in declaration.declarators(ast).iter() {
+            let declarator = ast.get_node_in_sub_range(id);
+            if let BindingPatternData::BindingIdentifier(binding) =
+                ast.binding_pattern_data(declarator.id(ast))
+                && semantic.symbol_of(binding.node_id()) == Some(var)
+                && let Some(init) = declarator.init(ast)
+            {
+                init.visit_with(&mut refers);
+                return !refers.found;
+            }
+            declarator.visit_with(&mut refers);
+            if refers.found {
+                return false;
+            }
+        }
+    }
+    false
+}
+
+/// Finds a reference to `symbol`.
+struct Refers<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    symbol: SymbolId,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for Refers<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn visit_identifier_reference(&mut self, reference: IdentifierReference) {
+        self.found |= self
+            .semantic
+            .reference_of(reference.node_id())
+            .is_some_and(|id| self.semantic.reference(id).symbol == Some(self.symbol));
+    }
+
+    fn visit_jsx_identifier(&mut self, reference: JsxIdentifier) {
+        self.found |= self
+            .semantic
+            .reference_of(reference.node_id())
+            .is_some_and(|id| self.semantic.reference(id).symbol == Some(self.symbol));
+    }
 }
 
 /// The symbols of the parameters of a function, read once so that later
@@ -124,11 +237,13 @@ pub(super) struct ParamList {
 }
 
 impl ParamList {
-    /// Appends the parameters of `params` to `symbols`.
+    /// Appends the parameters of `params` to `symbols`. `body` is the body of
+    /// the function, if it has one.
     pub(super) fn read(
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
         params: FormalParameters,
+        body: Option<FunctionBody>,
         symbols: &mut Vec<u32>,
     ) -> Self {
         let start = symbols.len() as u32;
@@ -141,7 +256,7 @@ impl ParamList {
                 {
                     match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
                         FormalParameterPatternData::BindingIdentifier(binding) => {
-                            param_symbol(semantic, binding.node_id())
+                            param_symbol(ast, semantic, body, binding.node_id())
                         }
                         _ => OPAQUE_PARAM,
                     }
@@ -153,7 +268,7 @@ impl ParamList {
         let rest = match params.rest(ast) {
             Some(rest) => match ast.formal_parameter_pattern_data(rest.argument(ast)) {
                 FormalParameterPatternData::BindingIdentifier(binding) => {
-                    param_symbol(semantic, binding.node_id())
+                    param_symbol(ast, semantic, body, binding.node_id())
                 }
                 _ => OPAQUE_PARAM,
             },
@@ -249,6 +364,14 @@ impl ParamList {
     }
 }
 
+/// The body of `arrow` when it is a block.
+fn arrow_body(ast: &Ast<'_>, arrow: ArrowFunctionExpression) -> Option<FunctionBody> {
+    match ast.arrow_function_body_data(arrow.body(ast)) {
+        ArrowFunctionBodyData::FunctionBody(body) => Some(body),
+        ArrowFunctionBodyData::Expr(_) => None,
+    }
+}
+
 /// A call of a function expression or of an arrow function, with what
 /// `trailing_parameters` and argument trimming read of the call and of the
 /// function.
@@ -313,22 +436,27 @@ impl Iife {
         callee: Expr,
         symbols: &mut Vec<u32>,
     ) -> Option<Self> {
-        let (params, name, arrow) = match ast.expr_data(callee) {
+        let (params, body, name, arrow) = match ast.expr_data(callee) {
             ExprData::Function(function) => (
                 function.params(ast),
+                Some(function.body(ast)),
                 function
                     .id(ast)
                     .filter(|_| function.function_type(ast) != FunctionType::FunctionDeclaration)
-                    .map_or(NO_PARAM, |name| param_symbol(semantic, name.node_id())),
+                    .map_or(NO_PARAM, |name| {
+                        param_symbol(ast, semantic, None, name.node_id())
+                    }),
                 false,
             ),
-            ExprData::ArrowFunctionExpression(arrow) => (arrow.params(ast), NO_PARAM, true),
+            ExprData::ArrowFunctionExpression(arrow) => {
+                (arrow.params(ast), arrow_body(ast, arrow), NO_PARAM, true)
+            }
             _ => return None,
         };
         Some(Self {
             call,
             function: callee.node_id(),
-            list: ParamList::read(ast, semantic, params, symbols),
+            list: ParamList::read(ast, semantic, params, body, symbols),
             name,
             arguments: call.arguments(ast).len() as u32,
             arrow,
@@ -506,10 +634,16 @@ impl Context<'_, '_> {
                 }
             }
             NodeKindData::Function(function) if !self.options.keep_fargs => {
-                self.function(node, function.params(ast), &mut symbols);
+                let body = Some(function.body(ast));
+                self.function(node, function.params(ast), body, &mut symbols);
             }
             NodeKindData::ArrowFunctionExpression(arrow) if !self.options.keep_fargs => {
-                self.function(node, arrow.params(ast), &mut symbols);
+                self.function(
+                    node,
+                    arrow.params(ast),
+                    arrow_body(ast, arrow),
+                    &mut symbols,
+                );
             }
             _ => {}
         }
@@ -517,12 +651,18 @@ impl Context<'_, '_> {
     }
 
     /// Decides a function without a call.
-    fn function(&mut self, function: NodeId, params: FormalParameters, symbols: &mut Vec<u32>) {
+    fn function(
+        &mut self,
+        function: NodeId,
+        params: FormalParameters,
+        body: Option<FunctionBody>,
+        symbols: &mut Vec<u32>,
+    ) {
         // A setter needs its parameter, and a method can be exposed.
         if params.kind(self.ast) == FormalParameterKind::UniqueFormalParameters {
             return;
         }
-        let list = ParamList::read(self.ast, self.semantic, params, symbols);
+        let list = ParamList::read(self.ast, self.semantic, params, body, symbols);
         if let Some((kept, _)) = self.decide(function, list, symbols, None) {
             self.decisions.insert(function, kept);
         }

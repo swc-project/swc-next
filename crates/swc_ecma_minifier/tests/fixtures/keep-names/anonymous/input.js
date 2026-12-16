@@ -37,3 +37,7 @@ export function collapsed(register) {
   const handler = DEBUG ? register : () => {};
   return handler.name;
 }
+export function assigned() {
+  let handler;
+  handler = function () {};
+}

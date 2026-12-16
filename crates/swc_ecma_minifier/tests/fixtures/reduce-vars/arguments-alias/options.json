@@ -1,0 +1,13 @@
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "collapseVars": false,
+      "conditionals": false,
+      "reduceFuncs": false,
+      "iifeParams": false,
+      "sideEffects": false
+    },
+    "mangle": false
+  }
+}

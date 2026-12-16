@@ -1,9 +1,9 @@
-use std::path::PathBuf;
+use std::{borrow::Cow, path::PathBuf};
 
 use arrayvec::ArrayVec;
 use memchr::{memchr, memchr3};
 use swc_next_allocator::wtf8::Wtf8;
-use swc_next_ecma_ast::*;
+use swc_next_ecma_ast::{brand::Brand, *};
 
 use crate::operator::{BinaryFrame, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
 use crate::util::{
@@ -124,11 +124,11 @@ fn parse_small_int(bytes: &[u8]) -> i32 {
     if was_negative { -n } else { n }
 }
 
-struct Printer<'a> {
-    ast: &'a Ast<'a>,
+struct Printer<'ast, 'a> {
+    ast: &'ast Ast<'a>,
     options: Options,
     js: Vec<u8>,
-    comments: &'a [Comment],
+    comments: &'ast [Comment],
     binary_stack: Vec<BinaryFrame>,
     builder: Option<Box<ChunkBuilder<'a>>>,
     next_comment: usize,
@@ -202,30 +202,149 @@ impl TsTypeContext {
 /// Prints an AST without exposing its unbranded handles.
 pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a> {
     // SAFETY: The printer only reads handles obtained from this AST.
-    Printer::init(unsafe { tree.ast() }, options).generate()
+    let ast = unsafe { tree.ast() };
+    let comments = ast.comments();
+    let mut printer = Printer::init(ast, comments, ast.source().len(), options);
+    printer.print_program(ast.root_program());
+    printer.finish(comments)
 }
 
-impl<'a> Printer<'a> {
-    fn init(ast: &'a Ast<'a>, options: Options) -> Self {
-        let source_len = ast.source().len();
+/// Prints one expression of an AST.
+///
+/// The code contains only `expr`, printed at the lowest precedence, so the
+/// printer adds no outer parentheses. A parenthesized expression node keeps its
+/// parentheses; parse with `preserve_parens: false` to remove them. The source
+/// map contains only the mappings of `expr`, and its generated positions start
+/// at the start of the code. To build the source map, each call scans the whole
+/// source of `ast`, as [`generate`] does.
+///
+/// Only the comments inside `expr` and the leading comments attached to it are
+/// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
+/// Comments after `expr` are left out, also inside removed parentheses. The
+/// comments are selected by the span of `expr`, so a synthesized `expr` with a
+/// dummy span gets no source comments. Annotations stored on nodes, such as the
+/// pure flag of a call, are still printed. To find the leading comments, each
+/// call scans the comments before `expr`.
+///
+/// Get `ast` and `expr` from the same branded scope, for example from
+/// [`AstCtx::with`]:
+///
+/// ```
+/// use swc_next_allocator::Allocator;
+/// use swc_next_ecma_codegen::{Options, generate_expression};
+/// use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
+///
+/// let allocator = Allocator::new();
+/// let source = "x = a + b;";
+/// let parse_options = ParseOptions::default();
+/// let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+/// let options = Options {
+///     source_map_path: Some("input.js".into()),
+///     ..Options::default()
+/// };
+/// let generated = parsed.ast.with(|ast| {
+///     let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+///     let expression = statement.as_expression_statement(ast).unwrap().expression(ast);
+///     let right = expression.as_assignment_expression(ast).unwrap().right(ast);
+///     generate_expression(ast, right, options)
+/// });
+/// assert_eq!(generated.code, "a + b");
+/// assert_eq!(generated.map.unwrap().names, ["a", "b"]);
+/// ```
+///
+/// A handle from another AST does not compile:
+///
+/// ```compile_fail,E0521
+/// use swc_next_allocator::Allocator;
+/// use swc_next_ecma_ast::AstCtx;
+/// use swc_next_ecma_codegen::{Options, generate_expression};
+///
+/// let allocator = Allocator::new();
+/// let a = AstCtx::new("", &allocator);
+/// let b = AstCtx::new("", &allocator);
+/// a.with(|ast_a| {
+///     let expr = ast_a.root_expression();
+///     b.with(|ast_b| {
+///         generate_expression(ast_b, expr, Options::default());
+///     });
+/// });
+/// ```
+pub fn generate_expression<'a, 'id>(
+    ast: &Ast<'a, Brand<'id>>,
+    expr: Expr<Brand<'id>>,
+    options: Options,
+) -> GenerateResult<'a> {
+    // SAFETY: Both types differ from `Ast<'a>` and `Expr` only in the brand.
+    // The shared brand `'id` proves that `expr` belongs to `ast`, and the
+    // printer only reads handles obtained from this AST.
+    let (ast, expr) = unsafe {
+        (
+            &*std::ptr::from_ref(ast).cast::<Ast<'a>>(),
+            Expr::from_node_id_unchecked(expr.node_id().into_raw()),
+        )
+    };
+    let span = expr.span(ast);
+    let comments = expression_comments(ast.comments(), span);
+    let output_len = span.end.saturating_sub(span.start) as usize;
+    let mut printer = Printer::init(ast, &comments, output_len, options);
+    printer.print_expr(expr, Precedence::Lowest);
+    // Print the comments that no node printer consumed, as an expression
+    // statement does.
+    printer.print_comments_before(span.end, false, true);
+    // Nothing follows the expression, so drop the space after a block comment.
+    if printer.js.last() == Some(&b' ') {
+        printer.js.pop();
+        printer.needs_column_scan = true;
+    }
+    printer.finish(&comments)
+}
+
+/// Returns the comments inside `span` and the leading comments before it that
+/// are attached to a token inside it.
+fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
+    let end = comments.partition_point(|comment| comment.span.end <= span.end);
+    let inner_start = comments[..end].partition_point(|comment| comment.span.end <= span.start);
+    // Select the leading comments by attachment. The parser and transforms
+    // attach a leading comment to the expression across removed parentheses
+    // and erased syntax, which can hold other comments.
+    let is_attached = |comment: &Comment| {
+        comment.position == CommentPosition::Leading
+            && (span.start..span.end).contains(&comment.attached_to)
+    };
+    let leading = &comments[..inner_start];
+    let start = leading.iter().position(is_attached).unwrap_or(inner_start);
+    if leading[start..].iter().all(is_attached) {
+        return Cow::Borrowed(&comments[start..end]);
+    }
+    leading[start..]
+        .iter()
+        .filter(|comment| is_attached(comment))
+        .chain(&comments[inner_start..end])
+        .copied()
+        .collect()
+}
+
+impl<'ast, 'a> Printer<'ast, 'a> {
+    fn init(
+        ast: &'ast Ast<'a>,
+        comments: &'ast [Comment],
+        output_len: usize,
+        options: Options,
+    ) -> Self {
         let has_source_map = options.source_map_path.is_some();
         let check_ident_ascii = options.ascii_only || has_source_map;
         let builder = if has_source_map {
             let line_offset_tables = generate_line_offset_tables(ast.source().as_bytes());
-            Some(Box::new(make_chunk_builder(line_offset_tables, source_len)))
+            Some(Box::new(make_chunk_builder(line_offset_tables, output_len)))
         } else {
             None
         };
         let js_capacity = if options.minify {
-            source_len
+            output_len
         } else {
-            source_len.saturating_add(source_len >> 3)
+            output_len.saturating_add(output_len >> 3)
         };
-        let comments = if options.comments {
-            ast.comments()
-        } else {
-            &[]
-        };
+        let comments = if options.comments { comments } else { &[] };
         debug_assert!(
             comments
                 .windows(2)
@@ -264,8 +383,9 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn generate(mut self) -> GenerateResult<'a> {
-        self.print_program(self.ast.root_program());
+    /// Returns the printed code and source map, and collects the legal
+    /// comments among `comments`.
+    fn finish(self, comments: &[Comment]) -> GenerateResult<'a> {
         let Self {
             ast,
             options,
@@ -291,7 +411,7 @@ impl<'a> Printer<'a> {
         // slices split only at ASCII or U+2028/U+2029 boundaries), and every
         // removal pops or removes an ASCII byte (`b' '` or `b'`'`).
         let code = unsafe { String::from_utf8_unchecked(js) };
-        let legal_comments = collect_legal_comments(ast);
+        let legal_comments = collect_legal_comments(ast, comments);
 
         GenerateResult {
             code,
@@ -5818,7 +5938,7 @@ impl<'a> Printer<'a> {
     }
 }
 
-impl Printer<'_> {
+impl Printer<'_, '_> {
     fn binding_pattern_identifier_name(&self, binding: BindingPattern) -> Option<&str> {
         match self.ast.binding_pattern_data(binding) {
             BindingPatternData::BindingIdentifier(identifier) => {
@@ -5864,8 +5984,7 @@ impl Printer<'_> {
     }
 }
 
-fn collect_legal_comments(ast: &Ast) -> Vec<Comment> {
-    let comments = ast.comments();
+fn collect_legal_comments(ast: &Ast, comments: &[Comment]) -> Vec<Comment> {
     if comments.is_empty() {
         return Vec::new();
     }
@@ -5930,6 +6049,24 @@ mod tests {
 
     use super::*;
 
+    fn leading_comment(start: u32, end: u32, attached_to: u32) -> Comment {
+        Comment {
+            span: Span::new(start, end),
+            attached_to,
+            kind: CommentKind::Block,
+            position: CommentPosition::Leading,
+        }
+    }
+
+    #[test]
+    fn expression_comments_across_erased_syntax() {
+        // `x = /*!a*/ < /*b*/ T> f();`: TypeScript erasure attaches `/*!a*/` to
+        // `f`, and `/*b*/` stays attached to the erased `T`.
+        let comments = [leading_comment(4, 10, 22), leading_comment(13, 18, 19)];
+        let selected = expression_comments(&comments, Span::new(22, 25));
+        assert_eq!(&*selected, &comments[..1]);
+    }
+
     fn format_fast_and_slow(value: f64, minify: bool) -> ((String, bool), (String, bool)) {
         let allocator = Allocator::new();
         // SAFETY: Empty AST used only to satisfy `Printer::init` for isolated number formatting.
@@ -5939,12 +6076,12 @@ mod tests {
             ..Options::default()
         };
 
-        let mut fast = Printer::init(&ast, options.clone());
+        let mut fast = Printer::init(&ast, &[], 0, options.clone());
         fast.print_non_negative_float(value);
         let fast_need_dot = fast.need_space_before_dot == fast.js.len();
         let fast_out = String::from_utf8(fast.js).unwrap();
 
-        let mut slow = Printer::init(&ast, options);
+        let mut slow = Printer::init(&ast, &[], 0, options);
         slow.print_non_negative_float_slow(value);
         let slow_need_dot = slow.need_space_before_dot == slow.js.len();
         let slow_out = String::from_utf8(slow.js).unwrap();
@@ -5958,6 +6095,8 @@ mod tests {
         let ast = unsafe { Ast::new("", &allocator) };
         let mut printer = Printer::init(
             &ast,
+            &[],
+            0,
             Options {
                 minify,
                 ..Options::default()

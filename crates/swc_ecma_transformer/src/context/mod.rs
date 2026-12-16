@@ -137,9 +137,9 @@ impl TransformCtx<'_, '_> {
     /// Register a fresh var binding in the hoist target and queue its declaration.
     /// `base` is the complete identifier stem, including any leading underscore.
     pub fn generate_var(&mut self, scope: ScopeId, base: &str) -> BoundIdentifier {
-        let scope = self.semantic().scope(scope).hoist_target;
+        let scope = self.semantic().scope_hoist_target(scope);
         // Parameter expressions can give the function body its own var scope.
-        let scope = self.semantic().scope(scope).function_body.unwrap_or(scope);
+        let scope = self.semantic().scope_function_body(scope).unwrap_or(scope);
         let owner = self.semantic().scope(scope).node;
         let container = match self.ast.kind_data(owner) {
             NodeKindData::Function(function) => function.body(self.ast).node_id(),

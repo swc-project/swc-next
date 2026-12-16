@@ -35,6 +35,14 @@ const { code } = minifySync("export function add(first, second) { return first +
 // export function add(n,r){return n+r}
 ```
 
+## Assumptions
+
+The minifier uses the same assumptions as the [SWC v1 minifier](https://swc.rs/docs/configuration/minification#assumptions):
+
+- Temporal dead zone (TDZ) violations do not occur. The minifier can remove code whose only effect is a TDZ `ReferenceError`. For example, `unused` removes a `let` binding that is only written, together with its writes, even if a write could run before the declaration.
+- A read of a global variable has no side effects. For example, `collapseVars` moves a value past a read of `console`. Do not define a variable on `globalThis` with a getter that has side effects.
+- Code does not change globals or their properties through the global object, as in `globalThis.x = value`, `globalThis.console.log = f`, or `Object.assign(globalThis, values)`. The minifier does not keep the evaluation order of such a change and a read of the same global or property, such as `x` or `console.log`.
+
 ## MinifyApiOptions
 
 | Option | Type | Default | Behavior |
@@ -64,7 +72,7 @@ Boolean options default to `true` unless noted.
 | `blocks` | `boolean` | Remove empty statements and unnecessary blocks. |
 | `booleans` | `boolean` | Shorten boolean literals. |
 | `collapseVars` | `boolean` | Move single-use local values and assignments into their next read. |
-| `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. |
+| `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. Assume that no value is `document.all`. |
 | `conditionals` | `boolean` | Shorten conditional statements and expressions. Restore optional chains and nullish coalescing from strict null and undefined checks at ES2020, and logical assignments at ES2021. |
 | `constToLet` | `boolean` | Change `const` declarations that nothing assigns to `let`. |
 | `deadCode` | `boolean` | Remove code that a constant condition never runs. |
@@ -85,7 +93,7 @@ Boolean options default to `true` unless noted.
 | `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
 | `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
 | `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
-| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes, and `console` methods that the program does not assign directly. Drop redundant `new`, allow `collapseVars` to move values past property reads such as `console.error`, and allow `unused` to remove writes to named properties of unused local functions. |
+| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes, and `console` methods that the program does not assign directly. Drop redundant `new`, remove unused `new Map()`, `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments when `target` is ES2015 or later, allow `collapseVars` to move values past property reads such as `console.error`, and allow `unused` to remove writes to named properties of unused local functions. |
 | `properties` | `boolean` | Shorten property names, such as `a["b"]` to `a.b`. |
 | `pureFuncs` | `string[]` | Functions, such as `Math.floor`, whose calls have no side effects when their values are unused. Defaults to none. |
 | `reduceFuncs` | `boolean` | Move single-use local functions to their only reference. |
@@ -94,7 +102,7 @@ Boolean options default to `true` unless noted.
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
 | `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on for a module, which is how the source is parsed. Defaults to `false`. |
-| `unused` | `boolean` | Remove unused variables whose initializers have no side effects. |
+| `unused` | `boolean` | Remove unused local declarations, unused function and class expression names, unused `catch` bindings, and write-only `var` and `let` bindings, and keep the side effects of their initializers and written values. |
 
 ```js
 import { minifySync } from "@swc-next/minifier";
@@ -107,13 +115,6 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 });
 // ""
 ```
-
-#### Assumptions
-
-Compression uses these assumptions of the SWC v1 minifier. Code that does not follow them can change behavior after minification.
-
-- A read of a global variable has no side effects. For example, `collapseVars` moves a value past a read of `console`. Do not define a variable on `globalThis` with a getter that has side effects.
-- Code does not change globals or their properties through the global object, as in `globalThis.x = value`, `globalThis.console.log = f`, or `Object.assign(globalThis, values)`. The minifier does not keep the evaluation order of such a change and a read of the same global or property, such as `x` or `console.log`.
 
 ### mangle
 

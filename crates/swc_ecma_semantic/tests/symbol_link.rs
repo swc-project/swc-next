@@ -12,9 +12,11 @@ use swc_next_ecma_semantic::{ScopeModel, Semantic, SyntaxChecks};
 fn symbol_links(source: &str, options: TestOptions, name: &str) -> Vec<Vec<usize>> {
     let inspect = |ast: &Ast<'_>, semantic: Semantic<'_>| {
         let symbols = semantic
-            .iter_symbols()
-            .filter(|entry| ast.get_wtf8(entry.symbol.name).as_bytes() == name.as_bytes())
-            .map(|entry| entry.id)
+            .symbol_names()
+            .iter_enumerated()
+            .filter_map(|(id, &symbol_name)| {
+                (ast.get_wtf8(symbol_name).as_bytes() == name.as_bytes()).then_some(id)
+            })
             .collect::<Vec<_>>();
         assert!(!symbols.is_empty());
         let mut groups = Vec::new();

@@ -128,7 +128,9 @@ pub struct CompressOptions {
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` for same-type operands, `!(a == b)`
     /// to `a != b`, `a === null || a === void 0` to `a == null`, and `typeof`
-    /// constant operand order (`"b" == typeof a`). Enabled by default.
+    /// constant operand order (`"b" == typeof a`). Assumes that no value is
+    /// `document.all`, which is loosely but not strictly equal to `null`.
+    /// Enabled by default.
     pub comparisons: bool,
     /// Rewrite `if` statements and conditional expressions to shorter forms
     /// (`if (a) b()` -> `a && b()`, `if (a) return b; else return c` ->
@@ -211,7 +213,9 @@ pub struct CompressOptions {
     pub negate_iife: bool,
     /// Assume standard global constructors, built-in namespaces (`Math`,
     /// `Number`, `String`, `RegExp`, `console`), and built-in prototypes are
-    /// unmodified to simplify builtin calls and allow `collapse_vars` to move
+    /// unmodified to simplify builtin calls, remove unused `new Map()`,
+    /// `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments
+    /// (with a `target` of ES2015 or later), and allow `collapse_vars` to move
     /// values past their property reads. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten ASCII string, canonical integer, and constant computed property
@@ -247,10 +251,11 @@ pub struct CompressOptions {
     /// default.
     pub top_level: bool,
     /// Remove unused local declarations, unused function/class expression
-    /// names, unused `catch` bindings (ES2019), and write-only `var`s,
-    /// preserving initializer side effects. With `side_effects`, a call of a
-    /// local function that only returns a value, such as a bundler's lazy
-    /// initializer helper, has no side effects of its own. Enabled by default.
+    /// names, unused `catch` bindings (ES2019), and write-only `var` and
+    /// `let` bindings, preserving initializer side effects. With
+    /// `side_effects`, a call of a local function that only returns a value,
+    /// such as a bundler's lazy initializer helper, has no side effects of its
+    /// own. Enabled by default.
     pub unused: bool,
 }
 

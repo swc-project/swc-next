@@ -1,9 +1,8 @@
 //! Side-effect analysis of expressions.
 
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Class, ClassElementData, Expr,
-    ExprData, NodeId, ObjectPropertyKindData, PropertyKey, PropertyKeyData, SubRange,
-    UnaryOperator,
+    Argument, ArgumentData, Ast, BinaryOperator, Class, ClassElementData, Expr, ExprData, NodeId,
+    ObjectPropertyKindData, PropertyKey, PropertyKeyData, SubRange, UnaryOperator,
 };
 
 use super::{
@@ -39,12 +38,13 @@ pub(super) fn may_have_side_effects_with<R: Fn(NodeId) -> bool + ?Sized>(
     may_have_side_effects_impl::<false, _, _>(ast, expr, replaced, &|_| false)
 }
 
-/// Like `may_have_side_effects_with`, and a call that `pure_call` accepts has
-/// the side effects of its arguments only, as an annotated call does; see
-/// `Reduction::is_pure_call`.
+/// Like `may_have_side_effects_with`, and a call or `new` expression that
+/// `pure_call` accepts has the side effects of its arguments only, as an
+/// annotated one does; see `Reduction::is_pure_call` and
+/// `Compressor::creates_empty_collection`.
 pub(super) fn may_have_side_effects_with_calls<
     R: Fn(NodeId) -> bool + ?Sized,
-    C: Fn(CallExpression) -> bool + ?Sized,
+    C: Fn(Expr) -> bool + ?Sized,
 >(
     ast: &Ast<'_>,
     expr: Expr,
@@ -57,7 +57,7 @@ pub(super) fn may_have_side_effects_with_calls<
 fn may_have_side_effects_impl<
     const CHECK_CALLS: bool,
     R: Fn(NodeId) -> bool + ?Sized,
-    C: Fn(CallExpression) -> bool + ?Sized,
+    C: Fn(Expr) -> bool + ?Sized,
 >(
     ast: &Ast<'_>,
     expr: Expr,
@@ -66,6 +66,15 @@ fn may_have_side_effects_impl<
 ) -> bool {
     let effects = |expr: Expr| {
         may_have_side_effects_impl::<CHECK_CALLS, R, C>(ast, expr, replaced, pure_call)
+    };
+    let arguments_effects = |arguments: SubRange<Argument>| {
+        arguments.iter().any(
+            |id| match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                ArgumentData::Expr(argument) => effects(argument),
+                // Spread runs the iterator protocol.
+                ArgumentData::SpreadElement(_) => true,
+            },
+        )
     };
     let data = ast.expr_data(expr);
     match data {
@@ -94,26 +103,27 @@ fn may_have_side_effects_impl<
                     };
                     effects(e)
                 })
-            } else if CHECK_CALLS && pure_call(call) {
-                call.arguments(ast).iter().any(|id| {
-                    match ast.argument_data(ast.get_node_in_sub_range(id)) {
-                        ArgumentData::Expr(argument) => effects(argument),
-                        // Spread runs the iterator protocol.
-                        ArgumentData::SpreadElement(_) => true,
-                    }
-                })
+            } else if CHECK_CALLS && pure_call(expr) {
+                arguments_effects(call.arguments(ast))
             } else {
                 true
             }
         }
-        ExprData::NewExpression(_) => pure_arguments(ast, expr).is_none_or(|arguments| {
-            arguments.iter().any(|id| {
-                let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
-                    unreachable!();
-                };
-                effects(e)
-            })
-        }),
+        ExprData::NewExpression(new) => {
+            if let Some(arguments) = pure_arguments(ast, expr) {
+                arguments.iter().any(|id| {
+                    let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id))
+                    else {
+                        unreachable!();
+                    };
+                    effects(e)
+                })
+            } else if CHECK_CALLS && pure_call(expr) {
+                arguments_effects(new.arguments(ast))
+            } else {
+                true
+            }
+        }
         ExprData::ParenthesizedExpression(parenthesized) => effects(parenthesized.expression(ast)),
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)

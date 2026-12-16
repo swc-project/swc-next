@@ -155,7 +155,8 @@ pub struct JsCompressConfig {
     /// Move single-use local values and assignments into their next read.
     /// Assumes that reads of global variables have no side effects.
     pub collapse_vars: Option<bool>,
-    /// Shorten comparisons whose operand types permit it.
+    /// Shorten comparisons whose operand types permit it. Assumes that no
+    /// value is `document.all`.
     pub comparisons: Option<bool>,
     /// Shorten conditional statements and expressions, including `?.`/`??`
     /// (ES2020) and logical assignments (ES2021).
@@ -224,7 +225,9 @@ pub struct JsCompressConfig {
     pub negate_iife: Option<bool>,
     /// Assume standard global constructors, built-in namespaces including
     /// `console`, and built-in prototypes are unmodified to simplify builtin
-    /// calls and move values past reads of their properties.
+    /// calls, remove unused `new Map()`, `new Set()`, `new WeakMap()`, and
+    /// `new WeakSet()` without arguments (with a `target` of ES2015 or later),
+    /// and move values past reads of their properties.
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,
@@ -248,8 +251,8 @@ pub struct JsCompressConfig {
     /// source is parsed. Defaults to false.
     pub top_level: Option<bool>,
     /// Remove unused local declarations, unused function/class expression
-    /// names, unused `catch` bindings (ES2019), and write-only `var`s,
-    /// preserving initializer side effects.
+    /// names, unused `catch` bindings (ES2019), and write-only `var` and
+    /// `let` bindings, preserving initializer side effects.
     pub unused: Option<bool>,
 }
 
