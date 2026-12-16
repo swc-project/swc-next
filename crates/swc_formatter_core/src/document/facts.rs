@@ -18,7 +18,7 @@ pub(super) enum GroupBoundary {
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct ScopeFacts(u16);
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct Facts {
     pub(super) scope: ScopeFacts,
     // An observation can start or end inside an already open group.
