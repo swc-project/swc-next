@@ -82,6 +82,8 @@ pub struct Event {
     /// zero width. Whitespace between events can be read with [`span_text`].
     pub span: Span,
     /// Whether the parser recognized this node as a key when it began.
+    /// An empty key can carry its role on a tag or anchor. Otherwise,
+    /// properties leave the key role to the node they describe.
     /// Children retain their roles inside a collection key. For implicit
     /// pairs in flow sequences, a later colon can establish a key after
     /// the node was emitted. The separator is always a separate event.
