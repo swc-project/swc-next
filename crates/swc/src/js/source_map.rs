@@ -298,6 +298,9 @@ fn resolve_source_root(map: &mut sourcemap::SourceMap) {
     let Some(root) = map.get_source_root().filter(|root| !root.is_empty()) else {
         return;
     };
+    // A query or fragment of the root is not part of the source paths, as in
+    // URL resolution.
+    let root = root.split(['?', '#']).next().unwrap_or(root);
     // Remove only one slash, so that a root such as `webpack:///` keeps its
     // empty authority. A root such as `file://` has no path, so it keeps its
     // slashes, and the joining slash below starts the path.
@@ -717,6 +720,16 @@ mod tests {
             input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["webpack:///a.ts"]);
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"https://cdn.example/src/?v=42","sources":["a.ts"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(
+            rooted.map.unwrap().sources,
+            ["https://cdn.example/src/a.ts"]
+        );
 
         let rooted_map = input_map.replace(
             r#""sources":["a.ts"]"#,
