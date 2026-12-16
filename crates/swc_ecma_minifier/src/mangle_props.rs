@@ -2093,12 +2093,16 @@ impl ConstantArrays {
         undeclared: &IdSet<NodeId>,
         occurrences: &mut Occurrences<'a>,
     ) {
-        let read_names = |reads: &[NodeId]| {
-            reads
-                .iter()
-                .filter(|&&read| name_reads.contains(read))
-                .count()
-        };
+        let name_read_counts: Vec<_> = self
+            .arrays
+            .iter()
+            .map(|(_, reads, _)| {
+                reads
+                    .iter()
+                    .filter(|&&read| name_reads.contains(read))
+                    .count()
+            })
+            .collect();
         let indices: FxHashMap<_, _> = self
             .arrays
             .iter()
@@ -2106,7 +2110,7 @@ impl ConstantArrays {
             .map(|(index, (array, _, _))| (array.node_id(), index))
             .collect();
         for &(read, value, spread) in stored {
-            if hidden || read_names(&self.arrays[indices[&self.reads[&read].node_id()]].1) == 0 {
+            if hidden || name_read_counts[indices[&self.reads[&read].node_id()]] == 0 {
                 continue;
             }
             if spread {
@@ -2124,16 +2128,16 @@ impl ConstantArrays {
         let mut renamed: Vec<_> = self
             .arrays
             .iter()
-            .map(|(_, reads, external)| !external && read_names(reads) == reads.len())
+            .zip(&name_read_counts)
+            .map(|((_, reads, external), &count)| !external && count == reads.len())
             .collect();
         for &(read, _, _) in stored {
             renamed[indices[&self.reads[&read].node_id()]] = false;
         }
-        let mut kept: Vec<_> = self
-            .arrays
+        let mut kept: Vec<_> = name_read_counts
             .iter()
             .zip(&renamed)
-            .map(|((_, reads, _), &renamed)| !renamed && (read_names(reads) > 0 || hidden))
+            .map(|(&count, &renamed)| !renamed && (count > 0 || hidden))
             .collect();
         // The values whose elements code stores in each array, as
         // `defaults` in `keys.push(...defaults)`.
