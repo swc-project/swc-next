@@ -1144,7 +1144,7 @@ impl Reduction {
     }
 }
 
-fn record_trimmed_len(
+pub(super) fn record_trimmed_len(
     trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
     call_node: NodeId,
     kept_len: usize,
