@@ -29,6 +29,8 @@ export interface RawInputSourceMap {
   sourceRoot?: string | null;
   sourcesContent?: Array<string | null> | null;
   ignoreList?: number[] | null;
+  /** Deprecated form of `ignoreList`, used when `ignoreList` is absent. */
+  x_google_ignoreList?: number[] | null;
 }
 
 /** Index source map, whose sections contain source maps. */
