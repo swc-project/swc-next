@@ -234,13 +234,18 @@ impl NodeFlags {
     }
 
     #[inline(always)]
-    pub(crate) fn is_collapse_assignable(&self, id: NodeId) -> bool {
-        self.present & P_COLLAPSE_ASSIGNABLE != 0 && self.raw(id) & EXPR_COLLAPSE_ASSIGNABLE != 0
+    pub(crate) fn has_collapse_assignable(&self) -> bool {
+        self.present & P_COLLAPSE_ASSIGNABLE != 0
     }
 
     #[inline(always)]
-    pub(crate) fn has_collapse_assignable(&self) -> bool {
-        self.present & P_COLLAPSE_ASSIGNABLE != 0
+    pub(crate) fn has_collapse_binding(&self) -> bool {
+        self.present & P_COLLAPSE_BINDING != 0
+    }
+
+    #[inline(always)]
+    pub(crate) fn has_collapse_pair(&self) -> bool {
+        self.present & P_COLLAPSE_PAIR != 0
     }
 
     #[inline(always)]
@@ -298,16 +303,6 @@ impl NodeFlags {
     #[inline(always)]
     pub(crate) fn is_unused(&self, id: NodeId) -> bool {
         self.raw(id) & BIND_UNUSED != 0
-    }
-
-    #[inline(always)]
-    pub(crate) fn is_collapse_binding(&self, id: NodeId) -> bool {
-        self.present & P_COLLAPSE_BINDING != 0 && self.raw(id) & BIND_COLLAPSE != 0
-    }
-
-    #[inline(always)]
-    pub(crate) fn is_collapse_pair_binding(&self, id: NodeId) -> bool {
-        self.present & P_COLLAPSE_PAIR != 0 && self.raw(id) & BIND_COLLAPSE_PAIR != 0
     }
 
     #[inline(always)]
@@ -374,7 +369,10 @@ impl NodeFlags {
 mod tests {
     use swc_next_ecma_ast::NodeId;
 
-    use super::{EXPR_CLONE_MOVABLE, EXPR_LOCAL_REF, NodeFlags, P_LOCAL_REF};
+    use super::{
+        BIND_COLLAPSE, BIND_COLLAPSE_PAIR, EXPR_CLONE_MOVABLE, EXPR_LOCAL_REF, NodeFlags,
+        P_LOCAL_REF,
+    };
 
     #[test]
     fn flags_growth_and_copy() {
@@ -406,13 +404,18 @@ mod tests {
         let d = NodeId::from_usize(8);
         assert!(!flags.has_collapse_work());
         assert!(!flags.has_collapse_assignable());
+        assert!(!flags.has_collapse_binding());
+        assert!(!flags.has_collapse_pair());
         flags.set_collapse_pair_binding(c);
         assert!(flags.has_collapse_work());
-        assert!(flags.is_collapse_pair_binding(c));
-        assert!(!flags.is_collapse_binding(c));
+        assert!(flags.has_collapse_pair());
+        assert!(!flags.has_collapse_binding());
+        assert_ne!(flags.raw(c) & BIND_COLLAPSE_PAIR, 0);
+        assert_eq!(flags.raw(c) & BIND_COLLAPSE, 0);
         assert!(!flags.is_unused_catch_param(c));
         flags.set_collapse_binding(d);
-        assert!(flags.is_collapse_binding(d));
-        assert!(!flags.is_collapse_pair_binding(d));
+        assert!(flags.has_collapse_binding());
+        assert_ne!(flags.raw(d) & BIND_COLLAPSE, 0);
+        assert_eq!(flags.raw(d) & BIND_COLLAPSE_PAIR, 0);
     }
 }
