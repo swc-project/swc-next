@@ -69,6 +69,7 @@ mod effects;
 mod equiv;
 mod extract;
 mod fold;
+mod function_context;
 mod iife;
 mod inline;
 mod loops;
