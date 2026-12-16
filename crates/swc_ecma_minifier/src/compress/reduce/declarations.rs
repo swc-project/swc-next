@@ -2,9 +2,10 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    AssignmentExpression, Ast, AstWtf8, BinaryExpression, CallExpression, Class, Expr, ExprData,
-    Function, MemberExpression, NodeId, NodeKind, NodeKindData, PropertyKeyData, ScopeId, Stmt,
-    SubRange, SymbolId, VariableDeclaration, VariableDeclarator, VariableKind,
+    AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
+    CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
+    NodeKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
+    VariableDeclaration, VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags};
 
@@ -163,10 +164,6 @@ pub(in crate::compress) struct Declarations {
     /// Global numeric functions from `builtins::numeric_global_bit` written or
     /// deleted through a member property, as in `globalThis.isNaN = f`.
     pub(in crate::compress) patched_numeric_globals: u32,
-    /// Writes through a property of a global object, as in `globalThis.a = b`
-    /// or `window.a.b = c`: the object reference and the member that names
-    /// the global (`globalThis.a` or `window.a`).
-    pub(in crate::compress) global_object_writes: Vec<(NodeId, MemberExpression)>,
     /// Equality `BinaryExpression`s with at least one identifier (or
     /// parenthesized identifier) operand, for `Reduction::collect_compared_reads`.
     pub(super) eq_binaries: Vec<BinaryExpression>,
@@ -676,51 +673,20 @@ impl Declarations {
         }
     }
 
-    /// Records a write to `member` when it is a property of `globalThis`,
-    /// `window`, `self`, or `global`, or of `this` when `global_this` is set,
-    /// or of a property of one of them. Links that are the global object too,
-    /// as in `globalThis.window.a = b`, do not name the written global.
-    pub(super) fn record_global_object_write(
+    #[inline]
+    pub(super) fn unmark_binding_pattern_member_global(
         &mut self,
         ast: &Ast<'_>,
-        mut member: MemberExpression,
-        global_this: bool,
+        pattern: BindingPattern,
     ) {
-        // The innermost member whose property is not the global object.
-        let mut named = member;
-        loop {
-            if !crate::compress::calls::property_name(ast, member)
-                .is_some_and(crate::compress::collapse::is_global_object_alias)
-            {
-                named = member;
-            }
-            match ast.expr_data(skip_parentheses(ast, member.object(ast))) {
-                ExprData::IdentifierReference(object) => {
-                    if crate::compress::collapse::is_global_object_name(
-                        ast.get_utf8(object.name(ast)),
-                    ) {
-                        self.global_object_writes.push((object.node_id(), named));
-                    }
-                    return;
-                }
-                ExprData::ThisExpression(this) => {
-                    if global_this {
-                        self.global_object_writes.push((this.node_id(), named));
-                    }
-                    return;
-                }
-                ExprData::MemberExpression(inner) => member = inner,
-                ExprData::ChainExpression(chain) => {
-                    match ast.expr_data(skip_parentheses(ast, chain.expression(ast))) {
-                        ExprData::MemberExpression(inner) => member = inner,
-                        _ => return,
-                    }
-                }
-                _ => return,
-            }
+        if let BindingPatternData::SimpleAssignmentTarget(target) =
+            ast.binding_pattern_data(pattern)
+            && let SimpleAssignmentTargetData::MemberExpression(member) =
+                ast.simple_assignment_target_data(target)
+        {
+            self.unmark_member_global(ast, member);
         }
     }
-
     /// Records the annotated calls in the expression of an expression
     /// statement; see `unused_calls`.
     pub(super) fn unused_calls(&mut self, ast: &Ast<'_>, expr: Expr) {

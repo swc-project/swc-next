@@ -32,15 +32,7 @@ export function readWritten(m) {
   const e = g(m);
   h(x, e);
 }
-export function objectWrite(m) {
-  const e = g(m);
-  h(mode, e);
-}
-globalThis.mode = 1;
 export function accessor(f) {
   const o = f();
   return console._stdout === o;
-}
-export function listen(f) {
-  if (typeof window !== "undefined") window.addEventListener("load", f);
 }

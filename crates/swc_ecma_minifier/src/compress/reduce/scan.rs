@@ -64,7 +64,6 @@ const SCAN_EQ_BINARIES: u32 = 1 << 15;
 const SCAN_DIRECTIVES: u32 = 1 << 16;
 const SCAN_GENERATORS: u32 = 1 << 17;
 const SCAN_VAR_BLOCKS: u32 = 1 << 18;
-const SCAN_GLOBAL_WRITES: u32 = 1 << 19;
 
 /// Whether a statement can cause `always_jumps` to return `true`.
 const JUMP_NONE: u8 = 0;
@@ -136,10 +135,6 @@ struct Scan<'a, 'b> {
     top_level_state: TopLevelState,
     async_generator: bool,
     enclosing_fn: Option<NodeId>,
-    /// Whether `this` is the global object: at the top level of a script,
-    /// outside functions other than arrow functions and outside class
-    /// fields and static blocks.
-    global_this: bool,
     order: TreeOrder,
     /// Assignments whose values are unused, pushed in reverse child order on
     /// entering the enclosing expression statement or sequence so each sits on
@@ -165,33 +160,6 @@ impl Scan<'_, '_> {
     #[inline]
     fn sync_member_len_mask(&mut self) {
         self.member_len_mask = member_len_mask(self.declarations.patched_globals);
-    }
-
-    /// Records a write to the property `member`, such as an assignment, an
-    /// update, or a `delete`.
-    #[inline]
-    fn record_member_write(&mut self, member: MemberExpression) {
-        if self.flag(SCAN_TRACK_GLOBALS) {
-            self.declarations.unmark_member_global(self.ast, member);
-            self.sync_member_len_mask();
-        }
-        if self.flag(SCAN_GLOBAL_WRITES) {
-            self.declarations
-                .record_global_object_write(self.ast, member, self.global_this);
-        }
-    }
-
-    /// Records the write to the target of `pattern` when it is a property.
-    #[inline]
-    fn record_pattern_write(&mut self, pattern: BindingPattern) {
-        let ast = self.ast;
-        if let BindingPatternData::SimpleAssignmentTarget(target) =
-            ast.binding_pattern_data(pattern)
-            && let SimpleAssignmentTargetData::MemberExpression(member) =
-                ast.simple_assignment_target_data(target)
-        {
-            self.record_member_write(member);
-        }
     }
 
     /// Records the value of `parameters_end` for `function`, after the walk
@@ -495,16 +463,6 @@ impl Scan<'_, '_> {
     ) {
         let ast = self.ast;
         let prop_data = ast.expr_data(prop_expr);
-        // `globalThis[a]` read as a value can be `console`.
-        if self.flag(SCAN_TRACK_GLOBALS)
-            && !is_member_object
-            && !matches!(prop_data, ExprData::StringLiteral(_))
-            && let ExprData::IdentifierReference(object) = ast.expr_data(unwrap_parens(ast, object))
-            && crate::compress::collapse::is_global_object_name(ast.get_utf8(object.name(ast)))
-        {
-            self.declarations.patched_globals |= crate::compress::collapse::CONSOLE_PATCHED;
-            self.sync_member_len_mask();
-        }
         let mask = if is_member_object {
             self.member_len_mask & (1 << 9)
         } else {
@@ -612,7 +570,8 @@ impl Scan<'_, '_> {
         let check_prop_write = self.flag(SCAN_PROPERTY_WRITES)
             && unused
             && assignment.operator(ast) == AssignmentOperator::Assign;
-        if !check_prop_write && self.flags & (SCAN_TRACK_GLOBALS | SCAN_GLOBAL_WRITES) == 0 {
+        let track_globals = self.flag(SCAN_TRACK_GLOBALS);
+        if !check_prop_write && !track_globals {
             return;
         }
         let object = unwrap_parens(ast, member.object(ast));
@@ -635,7 +594,10 @@ impl Scan<'_, '_> {
         // `globalThis.Object = a` replaces a global,
         // `globalThis.Object.assign = a` changes one of its properties,
         // and `Object.keys = a` writes a property of the global directly.
-        self.record_member_write(member);
+        if track_globals {
+            self.declarations.unmark_member_global(ast, member);
+            self.sync_member_len_mask();
+        }
     }
 
     #[inline(never)]
@@ -1170,7 +1132,10 @@ impl Scan<'_, '_> {
                             }
                             SimpleAssignmentTargetData::MemberExpression(member) => {
                                 self.walk_member_expression(member, true);
-                                self.record_member_write(member);
+                                if self.flag(SCAN_TRACK_GLOBALS) {
+                                    self.declarations.unmark_member_global(ast, member);
+                                    self.sync_member_len_mask();
+                                }
                             }
                             _ => self.walk_binding_pattern_id(target.node_id()),
                         }
@@ -1400,8 +1365,6 @@ impl Scan<'_, '_> {
         let saved = self.top_level_state;
         let saved_async_gen = self.async_generator;
         let saved_fn = self.enclosing_fn;
-        let saved_global_this = self.global_this;
-        self.global_this = false;
         self.top_level_state = TopLevelState::None;
         let is_async = function.r#async(ast);
         let is_generator = function.generator(ast);
@@ -1437,7 +1400,6 @@ impl Scan<'_, '_> {
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
-        self.global_this = saved_global_this;
         if params_end != 0 {
             self.record_parameters_end(function.node_id(), params_end, complex_params, false);
         }
@@ -1602,17 +1564,11 @@ impl Scan<'_, '_> {
                         self.declarations.private_names.push(self.order.tick());
                     }
                     if let Some(value) = prop.value(ast) {
-                        let saved_global_this = self.global_this;
-                        self.global_this = false;
                         self.walk_expr(value);
-                        self.global_this = saved_global_this;
                     }
                 }
                 ClassElementData::StaticBlock(block) => {
-                    let saved_global_this = self.global_this;
-                    self.global_this = false;
                     self.walk_static_block(block);
-                    self.global_this = saved_global_this;
                 }
                 ClassElementData::TsMethodDefinition(method) => {
                     self.walk_ts_method_definition_fallback(method);
@@ -2147,8 +2103,11 @@ impl Scan<'_, '_> {
                                 }
                                 _ => argument,
                             };
-                            if let ExprData::MemberExpression(member) = ast.expr_data(target) {
-                                self.record_member_write(member);
+                            if self.flag(SCAN_TRACK_GLOBALS)
+                                && let ExprData::MemberExpression(member) = ast.expr_data(target)
+                            {
+                                self.declarations.unmark_member_global(ast, member);
+                                self.sync_member_len_mask();
                             }
                             return;
                         }
@@ -2175,7 +2134,10 @@ impl Scan<'_, '_> {
                         }
                         SimpleAssignmentTargetData::MemberExpression(member) => {
                             self.walk_member_expression(member, true);
-                            self.record_member_write(member);
+                            if self.flag(SCAN_TRACK_GLOBALS) {
+                                self.declarations.unmark_member_global(ast, member);
+                                self.sync_member_len_mask();
+                            }
                         }
                         _ => self.walk_expr_fallback(arg.node_id()),
                     }
@@ -2352,10 +2314,15 @@ impl Scan<'_, '_> {
     #[inline]
     fn walk_array_pattern(&mut self, array: ArrayPattern) {
         let ast = self.ast;
+        let track_globals = self.flag(SCAN_TRACK_GLOBALS);
         for id in array.elements(ast).iter() {
             if let Some(element) = ast.get_node_in_sub_range(id) {
                 self.walk_binding_pattern_id(element.node_id());
-                self.record_pattern_write(element);
+                if track_globals {
+                    self.declarations
+                        .unmark_binding_pattern_member_global(ast, element);
+                    self.sync_member_len_mask();
+                }
             }
         }
         if let Some(rest) = array.rest(ast) {
@@ -2370,8 +2337,9 @@ impl Scan<'_, '_> {
         let right = pattern.right(ast);
         self.walk_binding_pattern_id(left.node_id());
         self.walk_expr(right);
-        self.record_pattern_write(left);
         if self.flag(SCAN_TRACK_GLOBALS) {
+            self.declarations
+                .unmark_binding_pattern_member_global(ast, left);
             self.declarations.unmark_expr_member_global(ast, right);
             self.sync_member_len_mask();
         }
@@ -2382,7 +2350,11 @@ impl Scan<'_, '_> {
         let ast = self.ast;
         let arg = rest.argument(ast);
         self.walk_binding_pattern_id(arg.node_id());
-        self.record_pattern_write(arg);
+        if self.flag(SCAN_TRACK_GLOBALS) {
+            self.declarations
+                .unmark_binding_pattern_member_global(ast, arg);
+            self.sync_member_len_mask();
+        }
     }
 
     #[inline]
@@ -2395,14 +2367,14 @@ impl Scan<'_, '_> {
         }
         let value = property.value(ast);
         self.walk_binding_pattern_id(value.node_id());
-        if self.flag(SCAN_TRACK_GLOBALS)
-            && computed
-            && let PropertyKeyData::Expr(expr) = ast.property_key_data(key)
-        {
-            self.declarations.unmark_expr_member_global(ast, expr);
+        if self.flag(SCAN_TRACK_GLOBALS) {
+            if computed && let PropertyKeyData::Expr(expr) = ast.property_key_data(key) {
+                self.declarations.unmark_expr_member_global(ast, expr);
+            }
+            self.declarations
+                .unmark_binding_pattern_member_global(ast, value);
             self.sync_member_len_mask();
         }
-        self.record_pattern_write(value);
     }
 
     #[cold]
@@ -2652,9 +2624,6 @@ impl Declarations {
         if track_globals {
             flags |= SCAN_TRACK_GLOBALS;
         }
-        if options.collapse_vars {
-            flags |= SCAN_GLOBAL_WRITES;
-        }
         if options.typeofs {
             flags |= SCAN_TYPEOFS;
         }
@@ -2674,7 +2643,6 @@ impl Declarations {
             top_level_state: TopLevelState::None,
             async_generator: false,
             enclosing_fn: None,
-            global_this: ast.source_type() == swc_next_ecma_ast::SourceType::Script,
             unused_assignments: Vec::new(),
             declarations,
         };
