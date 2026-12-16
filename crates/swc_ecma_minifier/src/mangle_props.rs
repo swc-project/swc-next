@@ -512,7 +512,7 @@ impl PropertyRenames {
                     {
                         // A method can be defined by name, as in
                         // `Object.defineProperty(a, "hasOwnProperty", b)`.
-                        for_each_name(ast, prop_call.name, &constants.reads, &mut |name, _| {
+                        for_each_name(ast, prop_call.name, &constants.reads, &mut |name, _, _| {
                             defines_method |= matches!(ast.expr_data(name),
                                 ExprData::StringLiteral(literal)
                                     if ast.get_wtf8(literal.value(ast)).as_str().is_some_and(is_property_name_method));
@@ -537,8 +537,11 @@ impl PropertyRenames {
                             self.property_name_calls.insert(node, prop_call.argument);
                         }
                         let kept = options.keep_quoted || keep;
-                        for_each_name(ast, prop_call.name, &constants.reads, &mut |name, reads| {
-                            occurrences.strings(ast, name, kept, index);
+                        // A copy of the names, as `keys.slice()`, keeps them,
+                        // because the program may replace the method.
+                        let names = &constants.reads;
+                        for_each_name(ast, prop_call.name, names, &mut |name, reads, copied| {
+                            occurrences.strings(ast, name, kept || copied, index);
                             for &read in reads {
                                 name_reads.insert(read);
                             }
@@ -747,7 +750,7 @@ impl PropertyRenames {
             return;
         };
         let mut names = Vec::new();
-        for_each_name(ast, argument, &FxHashMap::default(), &mut |name, _| {
+        for_each_name(ast, argument, &FxHashMap::default(), &mut |name, _, _| {
             names.push(name);
         });
         for name in names {
@@ -1681,7 +1684,9 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 /// `constants` reads, as `b` in `const keys = ["b"]` for
 /// `JSON.stringify(a, keys)`, and of the arrays that an array spreads, as in
 /// `JSON.stringify(a, [...keys])`, also through a conditional expression, as
-/// in `JSON.stringify(a, [...(c ? ["b"] : [])])`. The second argument of `f` holds the
+/// in `JSON.stringify(a, [...(c ? ["b"] : [])])`, and of the arrays that a
+/// method copies, as in `JSON.stringify(a, keys.concat(["b"]))`, for which
+/// the third argument of `f` is `true`. The second argument of `f` holds the
 /// reads of such constants that lead to the name, outermost first, as the
 /// reads of `keys` and `base` for `"b"` in `const base = ["b"]` and
 /// `const keys = [...base]`. Such a read is given itself first, so it is
@@ -1691,18 +1696,19 @@ fn for_each_name(
     ast: &Ast<'_>,
     argument: Expr,
     constants: &FxHashMap<NodeId, Expr>,
-    f: &mut impl FnMut(Expr, &[NodeId]),
+    f: &mut impl FnMut(Expr, &[NodeId], bool),
 ) {
     /// `arrays` holds the constant arrays that are visited, which an array
-    /// can spread again, as in `var a = [...a]`, and `reads` the reads that
-    /// lead to them.
+    /// can spread again, as in `var a = [...a]`, `reads` the reads that lead
+    /// to them, and `copied` whether a method copies the elements.
     fn visit(
         ast: &Ast<'_>,
         argument: Expr,
         constants: &FxHashMap<NodeId, Expr>,
         arrays: &mut Vec<Expr>,
         reads: &mut Vec<NodeId>,
-        f: &mut impl FnMut(Expr, &[NodeId]),
+        copied: bool,
+        f: &mut impl FnMut(Expr, &[NodeId], bool),
     ) {
         match ast.expr_data(argument) {
             ExprData::ArrayExpression(array) => {
@@ -1711,10 +1717,32 @@ fn for_each_name(
                         continue;
                     };
                     match ast.argument_data(element) {
-                        ArgumentData::Expr(element) => f(element, reads),
+                        ArgumentData::Expr(element) => f(element, reads, copied),
                         ArgumentData::SpreadElement(spread) => {
                             for_each_spread_source(ast, spread.argument(ast), &mut |source| {
-                                visit(ast, source, constants, arrays, reads, f);
+                                visit(ast, source, constants, arrays, reads, copied, f);
+                            });
+                        }
+                    }
+                }
+            }
+            // The receiver and the arguments of a method that copies their
+            // elements, as `keys.slice(1)`, `keys.concat(["b"])`, and
+            // `Array.of("b")`.
+            ExprData::CallExpression(call) => {
+                let Some(receiver) = copied_receiver(ast, call) else {
+                    f(argument, reads, copied);
+                    return;
+                };
+                visit(ast, receiver, constants, arrays, reads, true, f);
+                for id in call.arguments(ast).iter() {
+                    match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                        ArgumentData::Expr(value) => {
+                            visit(ast, value, constants, arrays, reads, true, f);
+                        }
+                        ArgumentData::SpreadElement(spread) => {
+                            for_each_spread_source(ast, spread.argument(ast), &mut |source| {
+                                visit(ast, source, constants, arrays, reads, true, f);
                             });
                         }
                     }
@@ -1727,18 +1755,27 @@ fn for_each_name(
                     constants,
                     arrays,
                     reads,
+                    copied,
                     f,
                 );
-                visit(ast, conditional.alternate(ast), constants, arrays, reads, f);
+                visit(
+                    ast,
+                    conditional.alternate(ast),
+                    constants,
+                    arrays,
+                    reads,
+                    copied,
+                    f,
+                );
             }
             ExprData::LogicalExpression(logical) => {
-                visit(ast, logical.left(ast), constants, arrays, reads, f);
-                visit(ast, logical.right(ast), constants, arrays, reads, f);
+                visit(ast, logical.left(ast), constants, arrays, reads, copied, f);
+                visit(ast, logical.right(ast), constants, arrays, reads, copied, f);
             }
             ExprData::SequenceExpression(sequence) => {
                 if let Some(last) = sequence.expressions(ast).iter().next_back() {
                     let last = ast.get_node_in_sub_range(last);
-                    visit(ast, last, constants, arrays, reads, f);
+                    visit(ast, last, constants, arrays, reads, copied, f);
                 }
             }
             ExprData::ParenthesizedExpression(parenthesized) => {
@@ -1748,6 +1785,7 @@ fn for_each_name(
                     constants,
                     arrays,
                     reads,
+                    copied,
                     f,
                 );
             }
@@ -1755,14 +1793,14 @@ fn for_each_name(
                 Some(&array) if !arrays.contains(&array) => {
                     arrays.push(array);
                     reads.push(reference.node_id());
-                    f(argument, reads);
-                    visit(ast, array, constants, arrays, reads, f);
+                    f(argument, reads, copied);
+                    visit(ast, array, constants, arrays, reads, copied, f);
                     reads.pop();
                     arrays.pop();
                 }
-                _ => f(argument, reads),
+                _ => f(argument, reads, copied),
             },
-            _ => f(argument, reads),
+            _ => f(argument, reads, copied),
         }
     }
     visit(
@@ -1771,8 +1809,27 @@ fn for_each_name(
         constants,
         &mut Vec::new(),
         &mut Vec::new(),
+        false,
         f,
     );
+}
+
+/// The receiver of `call` when the call makes a new array of the elements of
+/// its receiver and of its arguments, as `keys.slice(1)`,
+/// `keys.concat(["b"])`, and `Array.of("b")` do. The program may replace
+/// such a method, which then reads the elements as strings.
+fn copied_receiver(ast: &Ast<'_>, call: CallExpression) -> Option<Expr> {
+    match ast.expr_data(call.callee(ast)) {
+        ExprData::MemberExpression(member)
+            if matches!(
+                static_name(ast, member.property(ast)),
+                Some("slice" | "concat" | "of")
+            ) =>
+        {
+            Some(member.object(ast))
+        }
+        _ => None,
+    }
 }
 
 /// Calls `f` with each array literal or variable that the spread argument
@@ -1896,7 +1953,7 @@ impl ConstantArrays {
                 continue;
             }
             if spread {
-                for_each_name(ast, value, &empty, &mut |element, _| {
+                for_each_name(ast, value, &empty, &mut |element, _, _| {
                     occurrences.strings(ast, element, true, 0);
                 });
             } else {
@@ -1908,7 +1965,7 @@ impl ConstantArrays {
             if !kept[index] && !renamed {
                 continue;
             }
-            for_each_name(ast, *array, &empty, &mut |element, _| {
+            for_each_name(ast, *array, &empty, &mut |element, _, _| {
                 if kept[index] {
                     occurrences.strings(ast, element, true, 0);
                 } else {
@@ -1924,7 +1981,8 @@ impl ConstantArrays {
 /// `const alias = keys` and in `let alias; alias = keys`, whose reads read
 /// the same array. A copy of the elements, as `keys.slice()`, holds the same
 /// names, but the receiver of `slice` stays a read of `keys`, because a
-/// replaced `Array.prototype.slice` can read the elements as strings.
+/// replaced `Array.prototype.slice` can read the elements as strings. Another
+/// copy, as `keys.concat(["b"])` and `Array.of("b")`, is an array of its own.
 fn constant_arrays(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -1952,9 +2010,10 @@ fn constant_arrays(
             .filter(|&&id| semantic.reference(id).flags.is_write())
             .count()
     };
-    let is_value = |value: Expr| {
-        matches!(ast.expr_data(value), ExprData::ArrayExpression(_))
-            || copied_array(ast, value).is_some()
+    let is_value = |value: Expr| match ast.expr_data(value) {
+        ExprData::ArrayExpression(_) => true,
+        ExprData::CallExpression(call) => copied_receiver(ast, call).is_some(),
+        _ => copied_array(ast, value).is_some(),
     };
     let mut constants = ConstantArrays::default();
     // Variables that only the value of another variable is assigned to, as
