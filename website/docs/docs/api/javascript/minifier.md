@@ -100,7 +100,7 @@ Boolean options default to `true` unless noted.
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
 | `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on for a module, which is how the source is parsed. Defaults to `false`. |
-| `unused` | `boolean` | Remove unused variables whose initializers have no side effects. |
+| `unused` | `boolean` | Remove unused local declarations, unused function and class expression names, unused `catch` bindings, and write-only `var` and `let` bindings, and keep the side effects of their initializers and written values. |
 
 ```js
 import { minifySync } from "@swc-next/minifier";
