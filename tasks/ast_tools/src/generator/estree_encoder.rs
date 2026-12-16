@@ -350,7 +350,6 @@ fn write_struct_encoder(
         };
         fields.push((
             ty,
-            &field.name,
             local,
             source,
             range_length(name, &field.name),
@@ -368,7 +367,7 @@ fn write_struct_encoder(
             .iter()
             .position(|field| field.name == name)
             .unwrap();
-        &fields[index].2
+        &fields[index].1
     };
     if name == "FormalParameter" && dispatch.is_ts {
         writeln!(
@@ -407,37 +406,14 @@ fn write_struct_encoder(
     if let Some(offset) = layout.extra_start_offset() {
         writeln!(output, "    setPayloadU32(index, {offset}, extraId);").unwrap();
     }
-    for (ty, field_name, local, source, length, location) in fields {
-        write_value(
-            output, name, field_name, ty, schema, &local, &source, length, location,
-        );
+    for (ty, local, source, length, location) in fields {
+        write_value(output, ty, schema, &local, &source, length, location);
     }
     output.push_str("    return index;\n  }\n\n");
 }
 
-fn source_string_span(struct_name: &str, field_name: &str) -> Option<(&'static str, &'static str)> {
-    match (struct_name, field_name) {
-        (
-            "IdentifierReference"
-            | "BindingIdentifier"
-            | "IdentifierName"
-            | "LabelIdentifier"
-            | "JsxIdentifier",
-            "name",
-        )
-        | ("StringLiteral" | "NumericLiteral", "raw")
-        | ("JsxText", "value") => Some(("n.start", "n.end")),
-        ("PrivateIdentifier", "name") => Some(("n.start + 1", "n.end")),
-        ("StringLiteral", "value") => Some(("n.start + 1", "n.end - 1")),
-        _ => None,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
 fn write_value(
     output: &mut String,
-    struct_name: &str,
-    field_name: &str,
     ty: &AstType,
     schema: &Schema,
     value: &str,
@@ -465,23 +441,18 @@ fn write_value(
     };
 
     if let Some((string, optional)) = string_type(ty, schema) {
+        let encoder = "encStr";
         let wtf8 = if string == "AstWtf8" { ", true" } else { "" };
         let destination = buffer_destination(location);
-        let call = match source_string_span(struct_name, field_name) {
-            Some((s, e)) => format!(
-                "if (asciiSource === undefined || !encSourceStr({value}, {s}, {e}, {destination})) encStr({value}, {destination}{wtf8});"
-            ),
-            None => format!("encStr({value}, {destination}{wtf8});"),
-        };
         if optional {
             writeln!(output, "    if ({value} == null) {{").unwrap();
             writeln!(output, "      {}", setter("U32", 0, "NULL")).unwrap();
             writeln!(output, "      {}", setter("U32", 4, "0")).unwrap();
             writeln!(output, "    }} else {{").unwrap();
-            writeln!(output, "      {call}").unwrap();
+            writeln!(output, "      {encoder}({value}, {destination}{wtf8});").unwrap();
             output.push_str("    }\n");
         } else {
-            writeln!(output, "    {call}").unwrap();
+            writeln!(output, "    {encoder}({value}, {destination}{wtf8});").unwrap();
         }
         return;
     }
@@ -1740,24 +1711,34 @@ const HELPERS: &str = r#"  function clearState() {
     view.setUint32(offset + 4, start + length, true);
   }
 
-  function encSourceStr(value, start, end, view, offset) {
-    if (
-      typeof value === "string" &&
-      end - start === value.length &&
-      start >= 0 &&
-      end <= baseOffset &&
-      (start | 0) === start &&
-      asciiSource.startsWith(value, start)
-    ) {
-      view.setUint32(offset, start, true);
-      view.setUint32(offset + 4, end, true);
-      return true;
+  function encSourceStr(value, view, offset) {
+    const spanIdx = (nodeCount - 1) * 2;
+    const s = spans[spanIdx];
+    const e = spans[spanIdx + 1];
+    if (e <= baseOffset) {
+      const diff = e - s - value.length;
+      if (diff === 0 && asciiSource.startsWith(value, s)) {
+        view.setUint32(offset, s, true);
+        view.setUint32(offset + 4, e, true);
+        return true;
+      }
+      if (diff === 2 && asciiSource.startsWith(value, s + 1)) {
+        view.setUint32(offset, s + 1, true);
+        view.setUint32(offset + 4, e - 1, true);
+        return true;
+      }
+      if (diff === 1 && asciiSource.startsWith(value, s + 1)) {
+        view.setUint32(offset, s + 1, true);
+        view.setUint32(offset + 4, e, true);
+        return true;
+      }
     }
     return false;
   }
 
   function encStr(value, view, offset, wtf8) {
     if (typeof value === "string") {
+      if (asciiSource !== undefined && encSourceStr(value, view, offset)) return;
       const length = value.length;
       const start = poolLength;
       const end = start + length;
