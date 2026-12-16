@@ -725,6 +725,17 @@ impl Reduction {
             if live.is_empty() {
                 continue;
             }
+            // A JSX element name such as `<Tag />` cannot take a value, and
+            // needs the declaration.
+            if !keep
+                && live.iter().any(|&id| {
+                    ast.node_kind(semantic.reference(id).node) != NodeKind::IdentifierReference
+                })
+            {
+                candidates[write] = candidate;
+                write += 1;
+                continue;
+            }
             debug_assert!(
                 live.iter()
                     .all(|&id| semantic.reference(id).flags.is_read_only())
