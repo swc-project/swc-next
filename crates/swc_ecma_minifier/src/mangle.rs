@@ -2682,6 +2682,38 @@ fn assign_slots<I: ScopeIdx>(
                 }
             }
         }
+        // Populate the high slots at most once per scope. Annex B can also
+        // reserve a high slot after the initial scan, even when hi_or is low.
+        let mut hi_populated = false;
+        let mut next_free_hi =
+            |mut slot: usize, slots: &[u32], freq_len: usize, blocked: &mut Vec<u32>| {
+                if hi_or >= 64 && !hi_populated {
+                    populate_blocked_hi(
+                        semantic,
+                        scope,
+                        hf,
+                        state,
+                        enc_start,
+                        enc_end,
+                        stamp,
+                        freq_len,
+                        has_mangled_var,
+                        scope_meta,
+                        own_symbols,
+                        enclosing_flat,
+                        slots,
+                        blocked,
+                    );
+                    hi_populated = true;
+                }
+                if hi_populated || has_annex_b_any {
+                    while blocked.get(slot) == Some(&stamp) {
+                        slot += 1;
+                    }
+                }
+                slot
+            };
+
         // Symbols take slots in declaration order, so the parameters of
         // different functions get the same names, which compresses better.
         debug_assert!((symbol_head as usize) < own_symbols.len());
@@ -2692,29 +2724,7 @@ fn assign_slots<I: ScopeIdx>(
             let chosen = if free_lo != 0 {
                 free_lo.trailing_zeros() as usize
             } else {
-                let mut hi_slot = 64usize;
-                if hi_or >= 64 {
-                    populate_blocked_hi(
-                        semantic,
-                        scope,
-                        hf,
-                        state,
-                        enc_start,
-                        enc_end,
-                        stamp,
-                        frequencies.len(),
-                        has_mangled_var,
-                        scope_meta,
-                        own_symbols,
-                        enclosing_flat,
-                        slots,
-                        &mut blocked,
-                    );
-                    while blocked.get(hi_slot) == Some(&stamp) {
-                        hi_slot += 1;
-                    }
-                }
-                hi_slot
+                next_free_hi(64, slots, frequencies.len(), &mut blocked)
             };
             if let Some(freq) = frequencies.get_mut(chosen) {
                 *freq += first_item.count;
@@ -2790,37 +2800,13 @@ fn assign_slots<I: ScopeIdx>(
         if !has_annex_b_any && !any_demoted {
             let mut free_lo = !blocked_lo;
             let mut hi_slot = 64usize;
-            let mut hi_populated = false;
             for &(tagged_id, count) in scope_symbols {
                 let chosen = if free_lo != 0 {
                     let s = free_lo.trailing_zeros() as usize;
                     free_lo &= free_lo - 1;
                     s
                 } else {
-                    if hi_or >= 64 && !hi_populated {
-                        populate_blocked_hi(
-                            semantic,
-                            scope,
-                            hf,
-                            state,
-                            enc_start,
-                            enc_end,
-                            stamp,
-                            frequencies.len(),
-                            has_mangled_var,
-                            scope_meta,
-                            own_symbols,
-                            enclosing_flat,
-                            slots,
-                            &mut blocked,
-                        );
-                        hi_populated = true;
-                    }
-                    if hi_populated {
-                        while blocked.get(hi_slot) == Some(&stamp) {
-                            hi_slot += 1;
-                        }
-                    }
+                    hi_slot = next_free_hi(hi_slot, slots, frequencies.len(), &mut blocked);
                     let s = hi_slot;
                     hi_slot += 1;
                     s
@@ -2838,8 +2824,6 @@ fn assign_slots<I: ScopeIdx>(
             continue;
         }
         let mut slot = 0usize;
-        let mut hi_populated = false;
-        let mut has_hi_blocked = false;
         for &(tagged_id, count) in scope_symbols {
             let id_idx = (tagged_id & ID_MASK) as usize;
             if any_demoted && slots[id_idx] == KEPT {
@@ -2854,31 +2838,7 @@ fn assign_slots<I: ScopeIdx>(
                 }
             }
             if slot >= 64 {
-                if hi_or >= 64 && !hi_populated {
-                    populate_blocked_hi(
-                        semantic,
-                        scope,
-                        hf,
-                        state,
-                        enc_start,
-                        enc_end,
-                        stamp,
-                        frequencies.len(),
-                        has_mangled_var,
-                        scope_meta,
-                        own_symbols,
-                        enclosing_flat,
-                        slots,
-                        &mut blocked,
-                    );
-                    hi_populated = true;
-                    has_hi_blocked = true;
-                }
-                if has_hi_blocked {
-                    while blocked.get(slot) == Some(&stamp) {
-                        slot += 1;
-                    }
-                }
+                slot = next_free_hi(slot, slots, frequencies.len(), &mut blocked);
             }
             let mut chosen = slot;
             // A sloppy block function that a lexical name keeps from Annex B
@@ -2919,32 +2879,13 @@ fn assign_slots<I: ScopeIdx>(
                         }
                     };
                     loop {
-                        let is_blocked = if chosen < 64 {
-                            (blocked_lo & (1u64 << chosen)) != 0
-                        } else {
-                            if hi_or >= 64 && !hi_populated {
-                                populate_blocked_hi(
-                                    semantic,
-                                    scope,
-                                    hf,
-                                    state,
-                                    enc_start,
-                                    enc_end,
-                                    stamp,
-                                    frequencies.len(),
-                                    has_mangled_var,
-                                    scope_meta,
-                                    own_symbols,
-                                    enclosing_flat,
-                                    slots,
-                                    &mut blocked,
-                                );
-                                hi_populated = true;
-                                has_hi_blocked = true;
-                            }
-                            has_hi_blocked && blocked.get(chosen) == Some(&stamp)
-                        };
-                        if !is_blocked && avoided.binary_search(&(chosen as u32)).is_err() {
+                        if chosen >= 64 {
+                            chosen = next_free_hi(chosen, slots, frequencies.len(), &mut blocked);
+                        } else if (blocked_lo & (1u64 << chosen)) != 0 {
+                            chosen += 1;
+                            continue;
+                        }
+                        if avoided.binary_search(&(chosen as u32)).is_err() {
                             break;
                         }
                         chosen += 1;
@@ -2961,30 +2902,10 @@ fn assign_slots<I: ScopeIdx>(
             } else if chosen < 64 {
                 blocked_lo |= 1u64 << chosen;
             } else {
-                if hi_or >= 64 && !hi_populated {
-                    populate_blocked_hi(
-                        semantic,
-                        scope,
-                        hf,
-                        state,
-                        enc_start,
-                        enc_end,
-                        stamp,
-                        frequencies.len(),
-                        has_mangled_var,
-                        scope_meta,
-                        own_symbols,
-                        enclosing_flat,
-                        slots,
-                        &mut blocked,
-                    );
-                    hi_populated = true;
-                }
                 if blocked.len() <= chosen {
                     blocked.resize(chosen + 1, KEPT);
                 }
                 blocked[chosen] = stamp;
-                has_hi_blocked = true;
             }
         }
     }
