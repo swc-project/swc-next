@@ -290,10 +290,19 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## YAML benchmark fixtures
+
+The fixtures in `tasks/benchmark/fixtures/yaml` include the following files.
+
+- `biome-pull-request-js.yml` comes from [Biome](https://github.com/biomejs/biome/blob/522d2c6b2754ca231033724e250a231de2c1bd87/.github/workflows/pull_request_js.yml).
+- `csi-hostpath-plugin.yaml` comes from [Kubernetes](https://github.com/kubernetes/kubernetes/blob/f1f5c455cad34a306c94bf844cc68f5feb1ee861/test/e2e/testing-manifests/storage-csi/hostpath/hostpath/csi-hostpath-plugin.yaml).
+  Copyright The Kubernetes Authors. Licensed under [Apache-2.0](LICENSE).
+- `vscode-pr.yml` comes from [Visual Studio Code](https://github.com/microsoft/vscode/blob/21c0903dad8b20a8617300fe95acf7177f085658/.github/workflows/pr.yml).
+
 ## MIT-licensed benchmark fixtures
 
-The following license covers the JSON fixtures from Biome and Visual Studio
-Code and the Markdown fixtures from Biome, Prettier, and nix.
+The following license covers the JSON and YAML fixtures from Biome and
+Visual Studio Code and the Markdown fixtures from Biome, Prettier, and nix.
 
 ```text
 MIT License

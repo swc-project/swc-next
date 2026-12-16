@@ -23,6 +23,7 @@ swc_next_formatter        = { workspace = true }
 swc_next_json_parser      = { workspace = true }
 swc_next_markdown_parser  = { workspace = true }
 swc_next_type_strip       = { workspace = true, features = ["benchmarking"] }
+swc_next_yaml_parser      = { workspace = true }
 tracy-client              = { workspace = true }
 
 criterion  = { workspace = true }
@@ -70,6 +71,10 @@ name    = "json"
 [[bench]]
 harness = false
 name    = "markdown"
+
+[[bench]]
+harness = false
+name    = "yaml"
 
 [[bench]]
 harness = false

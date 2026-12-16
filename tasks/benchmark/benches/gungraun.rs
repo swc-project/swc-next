@@ -74,6 +74,9 @@ const CHROMIUM_FLAG_METADATA: &str = include_str!("../fixtures/json/chromium-fla
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
 const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
 const NIX_CHANGELOG: &str = include_str!("../fixtures/markdown/nix-changelog.md");
+const BIOME_PULL_REQUEST_JS: &str = include_str!("../fixtures/yaml/biome-pull-request-js.yml");
+const CSI_HOSTPATH_PLUGIN: &str = include_str!("../fixtures/yaml/csi-hostpath-plugin.yaml");
+const VSCODE_PR: &str = include_str!("../fixtures/yaml/vscode-pr.yml");
 
 mod parser_benches {
     use super::*;
@@ -138,9 +141,32 @@ mod parser_benches {
         parse_markdown(black_box(source))
     }
 
+    // Callgrind toggles collection at bench_yaml. Keep the parser out of
+    // that function so its internal calls cannot toggle collection again.
+    #[inline(never)]
+    fn parse_yaml(source: &str) {
+        swc_next_yaml_parser::parse(source, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::biome_pull_request_js(BIOME_PULL_REQUEST_JS)]
+    #[bench::csi_hostpath_plugin(CSI_HOSTPATH_PLUGIN)]
+    #[bench::vscode_pr(VSCODE_PR)]
+    pub fn bench_yaml(source: &str) {
+        parse_yaml(black_box(source));
+    }
+
     library_benchmark_group!(
         name = parser,
-        benchmarks = [bench_javascript, bench_json, bench_jsonc, bench_markdown]
+        benchmarks = [
+            bench_javascript,
+            bench_json,
+            bench_jsonc,
+            bench_markdown,
+            bench_yaml
+        ]
     );
 }
 
