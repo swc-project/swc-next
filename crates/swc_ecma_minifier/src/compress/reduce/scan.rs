@@ -844,6 +844,55 @@ impl Scan<'_, '_> {
         }
     }
 
+    /// Whether the call of `callee` gives `args` only to code outside the
+    /// script, which can reach the global object itself and which
+    /// `topLevel` assumes not to write the bindings of the script: the
+    /// callee is, or is a property of, a global without a binding other
+    /// than the global object, as `$` in `$(window)` and `console.log`, and
+    /// no argument is a function of the script that the call can call
+    /// with the others, as `install` in `setTimeout(install, 0, window)`.
+    fn external_call(&self, callee: Expr, args: SubRange<Argument>) -> bool {
+        let ast = self.ast;
+        let mut root = unwrap_parens(ast, callee);
+        loop {
+            root = match ast.expr_data(root) {
+                ExprData::MemberExpression(member) => unwrap_parens(ast, member.object(ast)),
+                ExprData::CallExpression(call) => unwrap_parens(ast, call.callee(ast)),
+                _ => break,
+            };
+        }
+        let semantic = self.semantic;
+        let ExprData::IdentifierReference(reference) = ast.expr_data(root) else {
+            return false;
+        };
+        if self.is_global_object(root)
+            || semantic
+                .reference_of(reference.node_id())
+                .is_none_or(|id| semantic.reference(id).symbol.is_some())
+        {
+            return false;
+        }
+        !args.iter().any(|id| {
+            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+                return false;
+            };
+            let arg = unwrap_parens(ast, arg);
+            match ast.expr_data(arg) {
+                ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => true,
+                ExprData::IdentifierReference(reference) => semantic
+                    .reference_of(reference.node_id())
+                    .and_then(|id| semantic.reference(id).symbol)
+                    .is_some_and(|symbol| {
+                        semantic
+                            .symbol(symbol)
+                            .flags
+                            .contains(SymbolFlags::FUNCTION)
+                    }),
+                _ => false,
+            }
+        })
+    }
+
     /// Records that each parameter of the immediately called function
     /// `callee` gets its argument, as `root` in
     /// `(function (root) { root.a = b })(this)`, which writes the global `a`.
@@ -938,6 +987,7 @@ impl Scan<'_, '_> {
                 ExprData::ArrowFunctionExpression(arrow) => {
                     self.record_global_arguments(arrow.params(ast), args)
                 }
+                _ if self.external_call(callee, args) => {}
                 _ => self.record_global_argument_escapes(args, 0),
             }
         }
@@ -2291,7 +2341,9 @@ impl Scan<'_, '_> {
                 return;
             }
         }
-        self.record_global_argument_escapes(args, 0);
+        if !self.external_call(Expr::MemberExpression(member), args) {
+            self.record_global_argument_escapes(args, 0);
+        }
     }
 
     /// Records the function expression that a call such as
@@ -2391,7 +2443,10 @@ impl Scan<'_, '_> {
                 let callee_id = ident.node_id();
                 self.order.leaf(callee_id);
                 self.record_ident_call(call, callee_id, args.len());
-                if self.flag(SCAN_GLOBAL_OBJECT_WRITES) && !args.is_empty() {
+                if self.flag(SCAN_GLOBAL_OBJECT_WRITES)
+                    && !args.is_empty()
+                    && !self.external_call(callee, args)
+                {
                     self.record_global_argument_escapes(args, 0);
                 }
                 if args.len() == 1 {
@@ -2676,7 +2731,9 @@ impl Scan<'_, '_> {
                     let args = new_expr.arguments(ast);
                     if !args.is_empty() {
                         self.walk_arguments(args);
-                        if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                        if self.flag(SCAN_GLOBAL_OBJECT_WRITES)
+                            && !self.external_call(new_expr.callee(ast), args)
+                        {
                             self.record_global_argument_escapes(args, 0);
                         }
                     }
