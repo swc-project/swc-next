@@ -127,3 +127,9 @@ export const loader = {
     return this.ns.objectMethodName;
   },
 };
+const listed = { list: { ns: await import("./dep.js") } };
+const { list } = listed;
+export const fromListPattern = list.ns.listPatternName;
+let assignedList;
+({ list: assignedList } = listed);
+export const fromAssignedList = assignedList.ns.assignedListName;
