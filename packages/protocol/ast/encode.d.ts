@@ -16,6 +16,8 @@ export type EncodedAstParts = [
 ];
 
 export interface EncodeOptions {
+  /** Original source text for zero-copy ASCII string range reuse. */
+  source?: string;
   /** Byte length of an external source retained on the Rust side. */
   sourceByteLength?: number;
   /** Opaque round-trip metadata populated by a prior `decode` call. */

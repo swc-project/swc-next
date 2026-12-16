@@ -98,7 +98,7 @@ let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
-let baseOffset = 0, hasExternalSource = false, paramSpans, pureCallSet;
+let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, pureCallSet;
 
 function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
@@ -125,7 +125,7 @@ const CTX_IMPORT_TYPE = 1 << 2;
 function clearState() {
   // Uncached buffers must not remain reachable through the module state.
   spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
-  paramSpans = pureCallSet = undefined;
+  paramSpans = pureCallSet = asciiSource = undefined;
   baseOffset = 0;
   hasExternalSource = false;
 }
@@ -228,6 +228,23 @@ function writeArrayRange(start, values, view, offset) {
 function writeRange(start, length, view, offset) {
   view.setUint32(offset, start, true);
   view.setUint32(offset + 4, start + length, true);
+}
+
+function encStrSpan(value, start, end, view, offset, wtf8) {
+  if (
+    asciiSource !== undefined &&
+    typeof value === "string" &&
+    end - start === value.length &&
+    start >= 0 &&
+    end <= baseOffset &&
+    (start | 0) === start &&
+    asciiSource.startsWith(value, start)
+  ) {
+    view.setUint32(offset, start, true);
+    view.setUint32(offset + 4, end, true);
+    return;
+  }
+  encStr(value, view, offset, wtf8);
 }
 
 function encStr(value, view, offset, wtf8) {
@@ -545,8 +562,8 @@ function encStringLiteral(n) {
   const extraId = allocExtra(4);
   const index = allocNode(3, n.start, n.end);
   setPayloadU32(index, 4, extraId);
-  encStr(v_0, extra, (extraId + 0) * 4, true);
-  encStr(v_1, extra, (extraId + 2) * 4);
+  encStrSpan(v_0, n.start + 1, n.end - 1, extra, (extraId + 0) * 4, true);
+  encStrSpan(v_1, n.start, n.end, extra, (extraId + 2) * 4);
   return index;
 }
 
@@ -562,7 +579,7 @@ function encNumericLiteral(n) {
     setExtraU32(extraId + 2, 0, NULL);
     setExtraU32(extraId + 2, 4, 0);
   } else {
-    encStr(v_1, extra, (extraId + 2) * 4);
+    encStrSpan(v_1, n.start, n.end, extra, (extraId + 2) * 4);
   }
   return index;
 }
@@ -645,35 +662,35 @@ function encTemplateElement(n, delimited) {
 function encIdentifierReference(n) {
   const v_0 = n.name;
   const index = allocNode(11, n.start, n.end);
-  encStr(v_0, payload, index * 8 + 0);
+  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
   return index;
 }
 
 function encPrivateIdentifier(n) {
   const v_0 = n.name;
   const index = allocNode(12, n.start, n.end);
-  encStr(v_0, payload, index * 8 + 0);
+  encStrSpan(v_0, n.start + 1, n.end, payload, index * 8 + 0);
   return index;
 }
 
 function encBindingIdentifier(n) {
   const v_0 = n.name;
   const index = allocNode(13, n.start, n.end);
-  encStr(v_0, payload, index * 8 + 0);
+  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
   return index;
 }
 
 function encIdentifierName(n) {
   const v_0 = n.name;
   const index = allocNode(14, n.start, n.end);
-  encStr(v_0, payload, index * 8 + 0);
+  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
   return index;
 }
 
 function encLabelIdentifier(n) {
   const v_0 = n.name;
   const index = allocNode(15, n.start, n.end);
-  encStr(v_0, payload, index * 8 + 0);
+  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
   return index;
 }
 
@@ -2478,7 +2495,7 @@ function encJsxClosingFragment(n) {
 function encJsxIdentifier(n) {
   const v_0 = n.name;
   const index = allocNode(167, n.start, n.end);
-  encStr(v_0, payload, index * 8 + 0);
+  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
   return index;
 }
 
@@ -2531,7 +2548,7 @@ function encJsxEmptyExpression(n) {
 function encJsxText(n) {
   const v_0 = jsxTextValue(n);
   const index = allocNode(174, n.start, n.end);
-  encStr(v_0, payload, index * 8 + 0);
+  encStrSpan(v_0, n.start, n.end, payload, index * 8 + 0);
   return index;
 }
 
@@ -3208,6 +3225,11 @@ function _encode(program, options) {
   const sourceByteLength = options?.sourceByteLength;
   baseOffset = sourceByteLength ?? 0;
   hasExternalSource = sourceByteLength !== undefined;
+  const source = options?.source;
+  asciiSource =
+    hasExternalSource && typeof source === "string" && source.length === baseOffset
+      ? source
+      : undefined;
   const metadata = options?.metadata;
   paramSpans = metadata?.parameterSpans;
   pureCallSet = metadata?.pureCalls;

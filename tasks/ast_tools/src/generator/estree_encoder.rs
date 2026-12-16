@@ -347,6 +347,7 @@ fn write_struct_encoder(
         };
         fields.push((
             ty,
+            &field.name,
             local,
             source,
             range_length(name, &field.name),
@@ -364,7 +365,7 @@ fn write_struct_encoder(
             .iter()
             .position(|field| field.name == name)
             .unwrap();
-        &fields[index].1
+        &fields[index].2
     };
     if name == "FormalParameter" && dispatch.is_ts {
         writeln!(
@@ -403,14 +404,45 @@ fn write_struct_encoder(
     if let Some(offset) = layout.extra_start_offset() {
         writeln!(output, "    setPayloadU32(index, {offset}, extraId);").unwrap();
     }
-    for (ty, local, source, length, location) in fields {
-        write_value(output, ty, schema, &local, &source, length, location);
+    for (ty, field_name, local, source, length, location) in fields {
+        write_value(
+            output,
+            name,
+            field_name,
+            ty,
+            schema,
+            &local,
+            &source,
+            length,
+            location,
+        );
     }
     output.push_str("    return index;\n  }\n\n");
 }
 
+fn source_string_span(struct_name: &str, field_name: &str) -> Option<(&'static str, &'static str)> {
+    match (struct_name, field_name) {
+        (
+            "IdentifierReference"
+            | "BindingIdentifier"
+            | "IdentifierName"
+            | "LabelIdentifier"
+            | "JsxIdentifier",
+            "name",
+        )
+        | ("StringLiteral" | "NumericLiteral", "raw")
+        | ("JsxText", "value") => Some(("n.start", "n.end")),
+        ("PrivateIdentifier", "name") => Some(("n.start + 1", "n.end")),
+        ("StringLiteral", "value") => Some(("n.start + 1", "n.end - 1")),
+        _ => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn write_value(
     output: &mut String,
+    struct_name: &str,
+    field_name: &str,
     ty: &AstType,
     schema: &Schema,
     value: &str,
@@ -438,18 +470,21 @@ fn write_value(
     };
 
     if let Some((string, optional)) = string_type(ty, schema) {
-        let encoder = "encStr";
         let wtf8 = if string == "AstWtf8" { ", true" } else { "" };
         let destination = buffer_destination(location);
+        let call = match source_string_span(struct_name, field_name) {
+            Some((s, e)) => format!("encStrSpan({value}, {s}, {e}, {destination}{wtf8});"),
+            None => format!("encStr({value}, {destination}{wtf8});"),
+        };
         if optional {
             writeln!(output, "    if ({value} == null) {{").unwrap();
             writeln!(output, "      {}", setter("U32", 0, "NULL")).unwrap();
             writeln!(output, "      {}", setter("U32", 4, "0")).unwrap();
             writeln!(output, "    }} else {{").unwrap();
-            writeln!(output, "      {encoder}({value}, {destination}{wtf8});").unwrap();
+            writeln!(output, "      {call}").unwrap();
             output.push_str("    }\n");
         } else {
-            writeln!(output, "    {encoder}({value}, {destination}{wtf8});").unwrap();
+            writeln!(output, "    {call}").unwrap();
         }
         return;
     }
@@ -1370,7 +1405,7 @@ let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
-let baseOffset = 0, hasExternalSource = false, paramSpans, pureCallSet;
+let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, pureCallSet;
 
 function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
@@ -1396,7 +1431,7 @@ function createBuffers(sizeHint) {
 const HELPERS: &str = r#"  function clearState() {
     // Uncached buffers must not remain reachable through the module state.
     spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
-    paramSpans = pureCallSet = undefined;
+    paramSpans = pureCallSet = asciiSource = undefined;
     baseOffset = 0;
     hasExternalSource = false;
   }
@@ -1499,6 +1534,23 @@ const HELPERS: &str = r#"  function clearState() {
   function writeRange(start, length, view, offset) {
     view.setUint32(offset, start, true);
     view.setUint32(offset + 4, start + length, true);
+  }
+
+  function encStrSpan(value, start, end, view, offset, wtf8) {
+    if (
+      asciiSource !== undefined &&
+      typeof value === "string" &&
+      end - start === value.length &&
+      start >= 0 &&
+      end <= baseOffset &&
+      (start | 0) === start &&
+      asciiSource.startsWith(value, start)
+    ) {
+      view.setUint32(offset, start, true);
+      view.setUint32(offset + 4, end, true);
+      return;
+    }
+    encStr(value, view, offset, wtf8);
   }
 
   function encStr(value, view, offset, wtf8) {
@@ -1802,6 +1854,11 @@ function _encode(program, options) {
   const sourceByteLength = options?.sourceByteLength;
   baseOffset = sourceByteLength ?? 0;
   hasExternalSource = sourceByteLength !== undefined;
+  const source = options?.source;
+  asciiSource =
+    hasExternalSource && typeof source === "string" && source.length === baseOffset
+      ? source
+      : undefined;
   const metadata = options?.metadata;
   paramSpans = metadata?.parameterSpans;
   pureCallSet = metadata?.pureCalls;

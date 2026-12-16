@@ -71,6 +71,7 @@ class JsPluginRunner {
         });
         (stage === AFTER_PARSE ? this.afterParse : this.beforeCodegen).walk(program);
         const parts = encode(program, {
+          source,
           sourceByteLength: sourceBytes.byteLength,
           metadata,
         });
