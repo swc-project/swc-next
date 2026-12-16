@@ -46,7 +46,9 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
     if fields.version != 3 || (fields.mappings.is_none() && fields.sections.is_none()) {
         return Err("expected a Source Map v3 object with `mappings` or `sections`".into());
     }
-    let decoded = sourcemap::decode_slice(input.as_bytes()).map_err(|error| error.to_string())?;
+    let mut decoded =
+        sourcemap::decode_slice(input.as_bytes()).map_err(|error| error.to_string())?;
+    resolve_sources(&mut decoded);
     let flattened;
     let input: &sourcemap::SourceMap = match &decoded {
         DecodedMap::Regular(input) => input,
@@ -112,6 +114,44 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
         mappings: mappings.mappings,
     };
     Ok((composed, sources_content))
+}
+
+/// Prepend the source root to each source, so that the composed map, which
+/// has no source root, keeps the original source URLs.
+///
+/// Unlike `sourcemap`, prepend the root also to a source that starts with
+/// `/`, as browsers and `@jridgewell/trace-mapping` do.
+fn resolve_sources(map: &mut DecodedMap) {
+    match map {
+        DecodedMap::Regular(map) => resolve_source_root(map),
+        DecodedMap::Index(index) => {
+            for section in 0..index.get_section_count() {
+                if let Some(map) = index
+                    .get_section_mut(section)
+                    .and_then(sourcemap::SourceMapSection::get_sourcemap_mut)
+                {
+                    resolve_sources(map);
+                }
+            }
+        }
+        DecodedMap::Hermes(map) => resolve_source_root(map),
+    }
+}
+
+fn resolve_source_root(map: &mut sourcemap::SourceMap) {
+    let Some(root) = map.get_source_root().filter(|root| !root.is_empty()) else {
+        return;
+    };
+    let root = root.trim_end_matches('/').to_owned();
+    map.set_source_root(None::<&str>);
+    for index in 0..map.get_source_count() {
+        let source = map.get_source(index).unwrap_or_default();
+        // Keep absolute URLs.
+        if !source.contains("://") {
+            let source = format!("{root}/{}", source.trim_start_matches('/'));
+            map.set_source(index, &source);
+        }
+    }
 }
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -415,6 +455,13 @@ mod tests {
             r#"{{"version":3,"sections":[{{"offset":{{"line":0,"column":0}},"map":{input_map}}}]}}"#
         );
         assert_original(&minify(&compiled.code, &index_map));
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"https://example.com/","sources":["/a.ts"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(rooted.map.unwrap().sources, ["https://example.com/a.ts"]);
 
         // `helper();` has no original position in the input map.
         let unmapped = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA,M,SACA"}"#;
