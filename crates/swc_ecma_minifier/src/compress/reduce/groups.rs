@@ -74,6 +74,9 @@ pub(super) struct GroupSearch {
     /// The range in `forward` of the members that cover the uses of each
     /// member, with the uses. The range is empty for a member with a root.
     ranges: Vec<(u32, u32)>,
+    /// The index in `forward` from which `keep_by_other_use` looks for a use
+    /// of each member.
+    cursors: Vec<u32>,
     forward: Vec<(u32, ReferenceId)>,
     liveness: Liveness,
     /// The variables that may need a scan.
@@ -222,6 +225,7 @@ impl GroupSearch {
             scanned: Vec::new(),
             roots: Vec::new(),
             ranges: Vec::new(),
+            cursors: Vec::new(),
             forward: Vec::new(),
             liveness: Liveness::new(0),
             variables: Vec::new(),
@@ -266,6 +270,7 @@ impl GroupSearch {
             self.scanned = self.active.clone();
             self.roots = vec![None; len];
             self.ranges = vec![(0, 0); len];
+            self.cursors = vec![0; len];
             self.forward.clear();
             self.liveness = Liveness::new(len);
             self.variables.clear();
@@ -480,14 +485,18 @@ impl GroupSearch {
             start += 1;
         }
         self.ranges[member as usize].0 = start;
-        let witness = self.forward[start as usize..end as usize]
-            .iter()
-            .copied()
-            .find(|&witness| self.keeps(reduction, member, witness));
-        if let Some(witness) = witness {
-            self.liveness.witnesses[member as usize] = Some(witness);
-        }
-        witness.is_some()
+        // The search continues after the use that kept the member last time,
+        // so that later updates do not check the same uses again.
+        let cursor = self.cursors[member as usize].clamp(start, end);
+        let found = (cursor..end)
+            .chain(start..cursor)
+            .find(|&index| self.keeps(reduction, member, self.forward[index as usize]));
+        let Some(index) = found else {
+            return false;
+        };
+        self.cursors[member as usize] = index + 1;
+        self.liveness.witnesses[member as usize] = Some(self.forward[index as usize]);
+        true
     }
 
     /// Whether the live use in `witness` keeps `member` independently of
@@ -619,6 +628,7 @@ impl GroupSearch {
         let end = forward.len();
         self.roots[member as usize] = root;
         self.ranges[member as usize] = (start as u32, end as u32);
+        self.cursors[member as usize] = start as u32;
         self.liveness.renew(member);
         for index in start..end {
             let (cover, id) = self.forward[index];
