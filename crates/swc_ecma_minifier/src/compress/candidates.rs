@@ -794,9 +794,13 @@ impl Candidates {
         if has_stable_symbols {
             candidates.stable_bindings = StableBindings::with_capacity(stable_ref_count);
         }
-        let track_local_refs =
-            (options.booleans || options.conditionals || options.comparisons || options.evaluate)
-                && has_in_function;
+        // `join_vars` moves property assignments only into local objects.
+        let track_local_refs = (options.booleans
+            || options.conditionals
+            || options.comparisons
+            || options.evaluate
+            || (options.join_vars && options.sequences && options.pristine_globals))
+            && has_in_function;
         let mut stable_sorted = true;
         let mut last_stable_node = NodeId::from_usize(0);
         let mut kept_const_symbols = IdSet::default();
@@ -1398,6 +1402,7 @@ impl Candidates {
         candidates.collapse.set_reads(
             reduction.collapse_reads,
             reduction.collapse_pairs,
+            reduction.collapse_groups,
             reduction.single_writes,
             &mut candidates.flags,
         );

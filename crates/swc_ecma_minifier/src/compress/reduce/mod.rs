@@ -145,6 +145,12 @@ pub(super) struct Reduction {
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// The reads of each binding initialized with an object literal whose
+    /// declarator `collapse_vars` can move into the last remaining read once
+    /// the traversal removed the others, by binding. The removed reads are
+    /// the objects of property assignments that the statement-list rewrite
+    /// moves into the literal; see `statements::join_object_assignments`.
+    pub(super) collapse_groups: FxHashMap<NodeId, Box<[NodeId]>>,
     /// Uninitialized local `var`/`let` bindings with one live read and only
     /// plain assignments, whose final assignment and declarator can drop
     /// together once conditional hoisting merges all writes into one.

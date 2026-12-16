@@ -79,7 +79,7 @@ Boolean options default to `true` unless noted.
 | `ifReturn` | `boolean` | Shorten conditional returns and remove redundant trailing returns. |
 | `iifeParams` | `boolean` | Remove trailing parameters of immediately called function expressions that are unused or receive no argument. |
 | `inline` | `boolean` | Replace calls of functions that only return a value with the value. |
-| `joinVars` | `boolean` | Join adjacent declarations of the same kind. |
+| `joinVars` | `boolean` | Join adjacent declarations of the same kind. With `sequences` and `pristineGlobals`, also move the property assignments that follow a declaration into its object literal initializer. |
 | `keepClassNames` | `boolean` | Keep the unused names of class expressions. Defaults to `false`. |
 | `keepFargs` | `boolean` | Keep unused trailing parameters of functions that are not called immediately. |
 | `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |

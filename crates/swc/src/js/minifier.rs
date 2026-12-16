@@ -199,8 +199,10 @@ pub struct JsCompressConfig {
     /// wrapper functions.
     pub inline: Option<bool>,
     /// Join adjacent declarations of the same kind, move `var` into a
-    /// following `for` init, and hoist uninitialized `var` names to the first
-    /// `var` in a function.
+    /// following `for` init, hoist uninitialized `var` names to the first
+    /// `var` in a function, and, with `sequences` and `pristineGlobals`,
+    /// move following property assignments into an object literal
+    /// initializer.
     pub join_vars: Option<bool>,
     /// Keep the unused names of class expressions, and keep anonymous classes
     /// in the bindings that name them. Mangling still shortens these names
