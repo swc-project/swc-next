@@ -87,39 +87,26 @@ impl Reduction {
         let has_comments = !ast.comments().is_empty();
         let has_dynamic = !context.dynamic.is_empty();
         for &(name, function, param_list, returned_expr) in &declarations.wrapper_functions {
-            let returned_value = match returned_expr {
-                None => None,
-                Some(expr) => {
-                    let value = skip_parentheses(ast, expr);
-                    match ast.expr_data(value) {
-                        ExprData::IdentifierReference(_) => Some(value),
-                        ExprData::BigIntLiteral(_) => continue,
-                        _ if self.may_be_wrapper_expr::<false>(ast, context, value) => Some(value),
-                        _ => continue,
-                    }
-                }
-            };
             let Some(symbol) = semantic.symbol_of(name) else {
                 continue;
             };
             if self.removed_symbols.contains(symbol)
                 || context.not_read_only.contains(symbol)
+                || !context.in_function.contains(symbol)
                 || self.live_use_count(semantic, symbol) < 2
             {
                 continue;
             }
-            let flags = semantic.symbol(symbol).flags;
+            let info = semantic.symbol(symbol);
+            let flags = info.flags;
             if !flags.contains(SymbolFlags::FUNCTION)
                 || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
-                || !context.in_function.contains(symbol)
                 || (has_dynamic && context.dynamic.contains(semantic, symbol))
+                || semantic.declaration_ids(symbol).len() != 1
             {
                 continue;
             }
-            let mut decls = semantic.declarations(symbol);
-            let (Some(declaration), None) = (decls.next(), decls.next()) else {
-                continue;
-            };
+            let declaration = semantic.declaration(info.declaration);
             if declaration.node != name
                 || !matches!(
                     semantic.scope(declaration.scope).kind,
@@ -128,6 +115,26 @@ impl Reduction {
             {
                 continue;
             }
+            let returned_value = match returned_expr {
+                None => None,
+                Some(expr) => {
+                    let value = skip_parentheses(ast, expr);
+                    match ast.expr_data(value) {
+                        ExprData::IdentifierReference(_) => Some(value),
+                        ExprData::BigIntLiteral(_) => continue,
+                        _ if self.may_be_wrapper_expr::<false>(
+                            ast,
+                            context,
+                            declarations,
+                            value,
+                        ) =>
+                        {
+                            Some(value)
+                        }
+                        _ => continue,
+                    }
+                }
+            };
             // Without dynamic lookup, no scope is visible to it.
             let check_dynamic = if !has_dynamic {
                 None
@@ -520,13 +527,18 @@ impl Reduction {
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
+        declarations: &Declarations,
         expr: Expr,
     ) -> bool {
         let options = context.options;
         match ast.expr_data(expr) {
-            ExprData::ParenthesizedExpression(parenthesized) => {
-                self.may_be_wrapper_expr::<IN_CALL>(ast, context, parenthesized.expression(ast))
-            }
+            ExprData::ParenthesizedExpression(parenthesized) => self
+                .may_be_wrapper_expr::<IN_CALL>(
+                    ast,
+                    context,
+                    declarations,
+                    parenthesized.expression(ast),
+                ),
             ExprData::StringLiteral(_)
             | ExprData::NumericLiteral(_)
             | ExprData::BigIntLiteral(_)
@@ -550,48 +562,68 @@ impl Reduction {
             }
             ExprData::MemberExpression(member) => {
                 let node = expr.node_id();
-                self.inlined_set.contains(node)
-                    || context.globals_filter.contains(node)
+                (self.has_inlined_members && self.inlined_set.contains(node))
+                    || self.global_members.contains(node)
                     || self.has_record_candidates
                         && !member.optional(ast)
                         && self.may_inline_record_member(ast, member)
             }
             ExprData::UnaryExpression(unary) => {
                 unary.operator(ast) != UnaryOperator::Delete
-                    && self.may_be_wrapper_expr::<IN_CALL>(ast, context, unary.argument(ast))
+                    && self.may_be_wrapper_expr::<IN_CALL>(
+                        ast,
+                        context,
+                        declarations,
+                        unary.argument(ast),
+                    )
             }
             ExprData::BinaryExpression(binary) => {
                 !matches!(
                     binary.operator(ast),
                     BinaryOperator::In | BinaryOperator::Instanceof
-                ) && self.may_be_wrapper_expr::<IN_CALL>(ast, context, binary.left(ast))
-                    && self.may_be_wrapper_expr::<IN_CALL>(ast, context, binary.right(ast))
+                ) && self.may_be_wrapper_expr::<IN_CALL>(
+                    ast,
+                    context,
+                    declarations,
+                    binary.left(ast),
+                ) && self.may_be_wrapper_expr::<IN_CALL>(
+                    ast,
+                    context,
+                    declarations,
+                    binary.right(ast),
+                )
             }
             ExprData::LogicalExpression(logical) => {
                 options.dead_code
-                    && self.may_be_wrapper_expr::<IN_CALL>(ast, context, logical.left(ast))
+                    && self.may_be_wrapper_expr::<IN_CALL>(
+                        ast,
+                        context,
+                        declarations,
+                        logical.left(ast),
+                    )
             }
             ExprData::ConditionalExpression(conditional) => {
                 options.dead_code
-                    && self.may_be_wrapper_expr::<IN_CALL>(ast, context, conditional.test(ast))
+                    && self.may_be_wrapper_expr::<IN_CALL>(
+                        ast,
+                        context,
+                        declarations,
+                        conditional.test(ast),
+                    )
             }
             ExprData::CallExpression(call) => {
                 context.dropped_calls.contains(expr.node_id())
                     || options.inline
-                        && !call.optional(ast)
-                        && matches!(
-                            ast.expr_data(skip_parentheses(ast, call.callee(ast))),
-                            ExprData::IdentifierReference(_)
-                                | ExprData::Function(_)
-                                | ExprData::ArrowFunctionExpression(_)
-                        )
+                        && self
+                            .classify_potential_constant_call(ast, context, declarations, call)
+                            .is_some()
                         && call.arguments(ast).iter().all(|id| {
                             let ArgumentData::Expr(arg) =
                                 ast.argument_data(ast.get_node_in_sub_range(id))
                             else {
                                 return false;
                             };
-                            self.may_be_wrapper_expr::<true>(ast, context, arg)
+                            self.may_be_wrapper_expr::<true>(ast, context, declarations, arg)
                         })
             }
             ExprData::ChainExpression(_) => context.dropped_calls.contains(expr.node_id()),
@@ -602,6 +634,7 @@ impl Reduction {
                             self.may_be_wrapper_expr::<IN_CALL>(
                                 ast,
                                 context,
+                                declarations,
                                 ast.get_node_in_sub_range(id),
                             )
                         })
@@ -616,6 +649,7 @@ impl Reduction {
                             self.may_be_wrapper_expr::<IN_CALL>(
                                 ast,
                                 context,
+                                declarations,
                                 ast.get_node_in_sub_range(id),
                             )
                         })

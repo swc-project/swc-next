@@ -35,8 +35,9 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, AstWtf8, BinaryOperator, CallExpression, ExportSpecifier, Expr, IdentifierReference,
-    JsxIdentifier, NodeId, NodeKindData, ScopeId, SymbolId, VariableKind, Visit, VisitWith,
+    Ast, AstWtf8, BinaryOperator, CallExpression, ExportSpecifier, Expr, ExprData,
+    IdentifierReference, JsxIdentifier, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
+    VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -49,12 +50,12 @@ pub(super) use self::{
     wrappers::WrapperBody,
 };
 use self::{
-    declarations::Write,
+    declarations::{DECL_EMPTY, Write},
     eval::ConstantCallsState,
     inline::{DormantWrittenInline, InlineCandidate},
     records::RecordCandidate,
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
-    unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
+    unused::{NO_REFS_EXTENT, RemovableKind, UnusedState, dropped_parts, removable_kind},
     wrappers::WrapperCandidate,
 };
 use super::{
@@ -65,7 +66,11 @@ use super::{
     value::Value,
 };
 use crate::{
-    CompressOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames, node_flags::NodeFlags,
+    CompressOptions,
+    dynamic::DynamicScopes,
+    id_set::{IdSet, SmallNodeSet},
+    mangle::Renames,
+    node_flags::NodeFlags,
 };
 
 /// A constant that replaces the reads of an inlined binding.
@@ -133,6 +138,9 @@ pub(super) struct Reduction {
     /// Whether `inlined` contains any `MemberExpression` nodes (from constant
     /// record propagation).
     pub(super) has_inlined_members: bool,
+    /// `MemberExpression` nodes present in `context.globals`, stored compactly
+    /// to avoid probing the full-AST `NodeFlags` array on every member access.
+    global_members: SmallNodeSet,
     /// Removed bindings whose initializers are constants written with reads,
     /// such as `a + 1` for an inlined `a`, or are in skipped code. The
     /// traversal removes them before it folds the initializers.
@@ -209,6 +217,10 @@ pub(super) struct Reduction {
     /// whose containers are not ready yet (e.g. initializers that may become
     /// constant, or declarators with side effects kept for `extracted`).
     pending: Vec<SymbolId>,
+    /// Snapshot of `(inlined.len(), dead_revision, moved.candidates_len())`
+    /// when `pending` was last checked, to skip redundant re-scans when
+    /// nothing that affects `container()` / `effects_container()` changed.
+    pending_checked: Option<(usize, u32, usize)>,
     /// Symbols whose live outside uses reached zero outside `remove_unused`.
     ready: Vec<SymbolId>,
     /// Bindings that may be inlined, in tree order.
@@ -266,6 +278,8 @@ pub(super) struct Reduction {
     /// The statements and expressions in code that the decided branches
     /// skip, and the declarators in it.
     dead: IdSet<NodeId>,
+    /// Incremented whenever `remove_dead` marks skipped code.
+    dead_revision: u32,
     /// The number of inlined reads when branches were last decided, plus
     /// one. Tests read only constants, so they change only with new ones.
     decided_with: usize,
@@ -384,6 +398,13 @@ impl Reduction {
             );
             return reduction;
         }
+        if !context.globals.is_empty() {
+            for &node in context.globals.keys() {
+                if ast.node_kind(node) == NodeKind::MemberExpression {
+                    reduction.global_members.insert(node);
+                }
+            }
+        }
         if options.reduce_funcs {
             reduction.moved = MovedFunctions::collect(ast, context, declarations);
             if reduction.moved.has_pending() {
@@ -395,34 +416,53 @@ impl Reduction {
             if symbol_count >= 64 {
                 reduction.removable = IdSet::with_capacity(symbol_count);
             }
+            let trackable_cap = (declarations.declarator_list.len()
+                + declarations.function_list.len()
+                + declarations.class_list.len())
+            .min(symbol_count);
+            if trackable_cap > 0 {
+                reduction.trackable.reserve(trackable_cap);
+            }
             let check_write_only = !options.keep_fn_names
                 && !options.keep_class_names
                 && !declarations.writes.is_empty();
             let mut var_statements = IdSet::default();
-            for entry in context.semantic.iter_symbols() {
-                let Some(kind) = removable_kind(ast, context, declarations, entry.id, entry.symbol)
-                else {
+            let symbol_decls = &declarations.symbol_decls;
+            for symbol in context.in_function.iter() {
+                let raw = symbol_decls
+                    .get(symbol.index())
+                    .copied()
+                    .unwrap_or(DECL_EMPTY);
+                if raw == DECL_EMPTY {
+                    continue;
+                }
+                let Some(kind) = removable_kind(ast, context, declarations, symbol, raw) else {
                     continue;
                 };
-                reduction.removable.insert(entry.id);
+                reduction.removable.insert(symbol);
                 match kind {
                     RemovableKind::Trackable { extent } => {
-                        reduction.trackable.push((entry.id, extent));
+                        reduction.trackable.push((symbol, extent));
                     }
                     RemovableKind::TrackableVar {
                         declaration,
                         declarator,
                     } => {
-                        reduction.trackable.push((entry.id, declarator.extent));
+                        let extent = if init_has_no_references(ast, declarator.init) {
+                            NO_REFS_EXTENT
+                        } else {
+                            declarator.extent
+                        };
+                        reduction.trackable.push((symbol, extent));
                         if check_write_only && declarator.kind == VariableKind::Var {
-                            var_statements.insert(entry.id);
+                            var_statements.insert(symbol);
                         }
                         if options.reduce_vars {
                             reduction.try_push_inline_candidate(
                                 ast,
                                 context,
                                 declarations,
-                                entry.id,
+                                symbol,
                                 declaration,
                                 declarator,
                             );
@@ -741,7 +781,8 @@ impl Reduction {
                 && declarations.has_class(symbol, declaration.node)
             {
                 reduction.classes.insert(declaration.node);
-            } else if let Some((_, true)) = reduction.container(ast, context, declarations, symbol)
+            } else if !reduction.constant_bindings.contains(declaration.node)
+                && let Some((_, true)) = reduction.container(ast, context, declarations, symbol)
             {
                 reduction.constant_bindings.insert(declaration.node);
             }
@@ -1066,6 +1107,35 @@ pub(super) fn enclosing_container(semantic: &Semantic<'_>, scope: ScopeId) -> Op
         ancestor = scope.parent;
     }
     None
+}
+
+/// Whether a declarator's initializer is guaranteed to contain no identifier
+/// references, so no use of its binding can lie within its extent.
+#[inline]
+fn init_has_no_references(ast: &Ast<'_>, init: Option<Expr>) -> bool {
+    let Some(init) = init else {
+        return true;
+    };
+    match ast.expr_data(init) {
+        ExprData::NumericLiteral(_)
+        | ExprData::StringLiteral(_)
+        | ExprData::BooleanLiteral(_)
+        | ExprData::NullLiteral(_)
+        | ExprData::BigIntLiteral(_)
+        | ExprData::ThisExpression(_)
+        | ExprData::RegExpLiteral(_) => true,
+        ExprData::UnaryExpression(unary) => matches!(
+            ast.expr_data(unary.argument(ast)),
+            ExprData::NumericLiteral(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::BigIntLiteral(_)
+        ),
+        ExprData::ArrayExpression(array) => array.elements(ast).is_empty(),
+        ExprData::ObjectExpression(object) => object.properties(ast).is_empty(),
+        _ => false,
+    }
 }
 
 /// Approximate printed length of a constant, or `None` for a BigInt.

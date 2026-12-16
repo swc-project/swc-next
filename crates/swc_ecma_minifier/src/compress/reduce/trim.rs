@@ -133,7 +133,17 @@ pub(super) struct TrimState {
     /// Whether `callee_calls` and `sequence_callee_calls` have been scanned
     /// once to populate `hot_calls`.
     scanned: bool,
-    /// `Reduction::removed_count` when `limits` were last updated.
+    /// Whether `declarations.iife_calls` has been scanned once to classify
+    /// `hot_iifes` and `pending_iifes`.
+    iife_scanned: bool,
+    /// Indices into `Declarations::iife_calls` whose arguments already exceeded
+    /// their needed parameter count, paired with `check_dynamic`.
+    hot_iifes: Vec<(u32, bool)>,
+    /// Indices into `Declarations::iife_calls` that could still become trimmable
+    /// if a named parameter loses its last live use.
+    pending_iifes: Vec<u32>,
+    /// `Reduction::removed_count` when `limits` and IIFE classifications were
+    /// last updated.
     last_removed_count: usize,
 }
 
@@ -164,13 +174,17 @@ impl TrimState {
             functions,
             hot_calls: Vec::new(),
             scanned: false,
+            iife_scanned: false,
+            hot_iifes: Vec::new(),
+            pending_iifes: Vec::new(),
             last_removed_count: usize::MAX,
         }
     }
 
     /// Advances `last_removed_count` past references removed solely by
     /// `remove_dropped_arg_references` when no parameter symbol became unused,
-    /// avoiding a redundant full scan of `functions` on the next iteration.
+    /// avoiding a redundant full scan of `functions` and `pending_iifes` on
+    /// the next iteration.
     #[inline]
     pub(super) fn note_dropped_args(
         &mut self,
@@ -178,7 +192,10 @@ impl TrimState {
         after: usize,
         param_became_unused: bool,
     ) {
-        if !param_became_unused && self.scanned && self.last_removed_count == before {
+        if !param_became_unused
+            && (self.scanned || self.iife_scanned)
+            && self.last_removed_count == before
+        {
             self.last_removed_count = after;
         }
     }
@@ -220,16 +237,16 @@ impl TrimState {
             let Some(ref_id) = semantic.reference_of(call.callee) else {
                 continue;
             };
-            if has_removed && reduction.is_removed(ref_id) {
-                continue;
-            }
             let Some(symbol) = semantic.reference(ref_id).symbol else {
                 continue;
             };
             let Some(function) = declarations.function_index(symbol) else {
                 continue;
             };
-            if arg_len <= self.limits[function] || reduction.removed_symbols.contains(symbol) {
+            if arg_len <= self.limits[function]
+                || (has_removed && reduction.is_removed(ref_id))
+                || reduction.removed_symbols.contains(symbol)
+            {
                 continue;
             }
             self.hot_calls.push(TrimCall {
@@ -625,6 +642,7 @@ impl Reduction {
         let semantic = context.semantic;
         let symbols = &declarations.param_symbols;
         let is_unused = |symbol| !self.is_used(semantic, symbol);
+        let removed_changed = self.removed_count != state.last_removed_count;
         if !state.functions.is_empty() {
             if !state.scanned {
                 for (function, limit) in state.functions.iter_mut().zip(&mut state.limits) {
@@ -642,8 +660,7 @@ impl Reduction {
                 }
                 state.collect_hot_calls(context, declarations, self);
                 state.scanned = true;
-                state.last_removed_count = self.removed_count;
-            } else if self.removed_count != state.last_removed_count {
+            } else if removed_changed {
                 let mut decreased = Vec::new();
                 for (index, (function, limit)) in state
                     .functions
@@ -671,7 +688,6 @@ impl Reduction {
                         decreased.push((index, old_limit));
                     }
                 }
-                state.last_removed_count = self.removed_count;
                 if !decreased.is_empty() {
                     state.collect_decreased_calls(context, declarations, self, &decreased);
                 }
@@ -714,7 +730,18 @@ impl Reduction {
             }
         }
         // Also trim trailing pure arguments on IIFE calls (including moved ones).
-        self.trim_iife_calls(ast, context, declarations, trimmed_args, dropped_args);
+        if !declarations.iife_calls.is_empty() {
+            self.trim_iife_calls_cached(
+                ast,
+                context,
+                declarations,
+                state,
+                removed_changed,
+                trimmed_args,
+                dropped_args,
+            );
+        }
+        state.last_removed_count = self.removed_count;
         self.trim_moved_calls(
             ast,
             context,
@@ -725,55 +752,154 @@ impl Reduction {
         );
     }
 
-    /// The fewest leading arguments that a call of a function expression
-    /// with `params` needs, or `None` when the call keeps all of them.
-    fn iife_needed_args(
-        &self,
+    /// Checks whether an IIFE is eligible for trailing-argument trimming,
+    /// returning `Some(check_dynamic)` when eligible.
+    #[inline]
+    fn iife_check_dynamic(
         context: &Context<'_, '_>,
         function: NodeId,
         arrow: bool,
-        params: parameters::ParamList,
-        symbols: &[u32],
-    ) -> Option<usize> {
-        let semantic = context.semantic;
+    ) -> Option<bool> {
         if !arrow && context.own_arguments.contains(function) {
             return None;
         }
         let dynamic = context.dynamic;
-        let check_dynamic = !dynamic.is_empty()
-            && match semantic.scope_of(function) {
-                Some(scope) => {
-                    if dynamic.is_visible(scope) {
-                        return None;
-                    }
-                    false
-                }
-                None => true,
-            };
-        params.max_needed_args(symbols, |symbol| {
-            !(check_dynamic && dynamic.contains(semantic, symbol))
-                && !self.is_used(semantic, symbol)
-        })
+        if dynamic.is_empty() {
+            return Some(false);
+        }
+        match context.semantic.scope_of(function) {
+            Some(scope) => (!dynamic.is_visible(scope)).then_some(false),
+            None => Some(true),
+        }
     }
 
-    /// Drops unused trailing side-effect-free arguments of the calls of
-    /// function expressions.
-    fn trim_iife_calls(
+    /// The fewest leading arguments that a call of a function expression
+    /// with `params` needs, or `None` when the call keeps all of them.
+    fn iife_needed_args_with_dynamic(
+        &self,
+        context: &Context<'_, '_>,
+        check_dynamic: bool,
+        params: parameters::ParamList,
+        symbols: &[u32],
+    ) -> Option<usize> {
+        let semantic = context.semantic;
+        if check_dynamic {
+            let dynamic = context.dynamic;
+            params.max_needed_args(symbols, |symbol| {
+                !dynamic.contains(semantic, symbol) && !self.is_used(semantic, symbol)
+            })
+        } else {
+            params.max_needed_args(symbols, |symbol| !self.is_used(semantic, symbol))
+        }
+    }
+
+    /// Drops unused trailing side-effect-free arguments of `declarations.iife_calls`
+    /// using `state` to skip permanently ineligible and unchanged non-hot IIFEs
+    /// across iterations.
+    #[expect(clippy::too_many_arguments)]
+    fn trim_iife_calls_cached(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
+        state: &mut TrimState,
+        removed_changed: bool,
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
-        self.trim_iifes(
-            ast,
-            context,
-            &declarations.iife_calls,
-            &declarations.param_symbols,
-            trimmed_args,
-            dropped_args,
-        );
+        let semantic = context.semantic;
+        let calls = &declarations.iife_calls;
+        let symbols = &declarations.param_symbols;
+        if !state.iife_scanned {
+            for (index, iife) in calls.iter().enumerate() {
+                let arg_len = iife.arguments as usize;
+                if arg_len == 0 || iife.list.rest() == Some(None) {
+                    continue;
+                }
+                let min_needed = iife
+                    .list
+                    .max_needed_args(symbols, |symbol| !self.is_used(semantic, symbol));
+                if let Some(min_needed) = min_needed
+                    && arg_len > min_needed
+                {
+                    let Some(check_dynamic) =
+                        Self::iife_check_dynamic(context, iife.function, iife.arrow)
+                    else {
+                        continue;
+                    };
+                    let needed = if check_dynamic {
+                        self.iife_needed_args_with_dynamic(context, true, iife.list, symbols)
+                    } else {
+                        Some(min_needed)
+                    };
+                    if let Some(needed) = needed
+                        && arg_len > needed
+                    {
+                        state.hot_iifes.push((index as u32, check_dynamic));
+                        self.trim_single_call(
+                            ast,
+                            context,
+                            iife.call,
+                            needed,
+                            trimmed_args,
+                            dropped_args,
+                        );
+                    } else {
+                        state.pending_iifes.push(index as u32);
+                    }
+                } else {
+                    // Opaque parameters (destructuring/defaults) never become unused.
+                    let opaque_floor = iife.list.needed(symbols, iife.list.len(), |_| true);
+                    if arg_len > opaque_floor {
+                        state.pending_iifes.push(index as u32);
+                    }
+                }
+            }
+            state.iife_scanned = true;
+            return;
+        }
+        if removed_changed && !state.pending_iifes.is_empty() {
+            let hot_iifes = &mut state.hot_iifes;
+            state.pending_iifes.retain(|&index| {
+                let iife = &calls[index as usize];
+                let arg_len = iife.arguments as usize;
+                let min_needed = iife
+                    .list
+                    .max_needed_args(symbols, |symbol| !self.is_used(semantic, symbol));
+                let Some(min_needed) = min_needed else {
+                    return true;
+                };
+                if arg_len <= min_needed {
+                    return true;
+                }
+                let Some(check_dynamic) =
+                    Self::iife_check_dynamic(context, iife.function, iife.arrow)
+                else {
+                    return false;
+                };
+                if check_dynamic {
+                    match self.iife_needed_args_with_dynamic(context, true, iife.list, symbols) {
+                        Some(needed) if arg_len > needed => {
+                            hot_iifes.push((index, true));
+                            false
+                        }
+                        _ => true,
+                    }
+                } else {
+                    hot_iifes.push((index, false));
+                    false
+                }
+            });
+        }
+        for &(index, check_dynamic) in &state.hot_iifes {
+            let iife = &calls[index as usize];
+            if let Some(needed) =
+                self.iife_needed_args_with_dynamic(context, check_dynamic, iife.list, symbols)
+                && (iife.arguments as usize) > needed
+            {
+                self.trim_single_call(ast, context, iife.call, needed, trimmed_args, dropped_args);
+            }
+        }
     }
 
     /// Drops unused trailing side-effect-free arguments of `calls`, whose
@@ -787,13 +913,39 @@ impl Reduction {
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
+        let semantic = context.semantic;
         for iife in calls {
-            if let Some(needed) =
-                self.iife_needed_args(context, iife.function, iife.arrow, iife.list, symbols)
-                && (iife.arguments as usize) > needed
-            {
-                self.trim_single_call(ast, context, iife.call, needed, trimmed_args, dropped_args);
+            let arg_len = iife.arguments as usize;
+            if arg_len == 0 || iife.list.rest() == Some(None) {
+                continue;
             }
+            let Some(min_needed) = iife
+                .list
+                .max_needed_args(symbols, |symbol| !self.is_used(semantic, symbol))
+            else {
+                continue;
+            };
+            if arg_len <= min_needed {
+                continue;
+            }
+            let Some(check_dynamic) = Self::iife_check_dynamic(context, iife.function, iife.arrow)
+            else {
+                continue;
+            };
+            let needed = if check_dynamic {
+                let Some(needed) =
+                    self.iife_needed_args_with_dynamic(context, true, iife.list, symbols)
+                else {
+                    continue;
+                };
+                if arg_len <= needed {
+                    continue;
+                }
+                needed
+            } else {
+                min_needed
+            };
+            self.trim_single_call(ast, context, iife.call, needed, trimmed_args, dropped_args);
         }
     }
 
@@ -933,10 +1085,10 @@ impl Reduction {
         context: &Context<'_, '_>,
         node: NodeId,
     ) -> bool {
-        if context.globals_filter.contains(node) || self.inlined_set.contains(node) {
-            return true;
-        }
-        if self.pure_local_read(ast, context, node) {
+        if context.globals_filter.contains(node)
+            || self.inlined_set.contains(node)
+            || self.initialized_function_reads.contains(node)
+        {
             return true;
         }
         let semantic = context.semantic;
@@ -950,12 +1102,36 @@ impl Reduction {
         let Some(symbol) = reference.symbol else {
             return false;
         };
-        if !reference.flags.is_read_only() || context.dynamic.contains(semantic, symbol) {
+        if !reference.flags.is_read_only() {
             return false;
         }
         let flags = semantic.symbol(symbol).flags;
+        if flags.contains(SymbolFlags::FUNCTION_EXPRESSION) {
+            return false;
+        }
+        let has_param_or_catch = flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR);
+        if context.in_function.contains(symbol)
+            && flags.intersects(
+                SymbolFlags::FUNCTION_SCOPED_VAR
+                    | SymbolFlags::PARAMETER
+                    | SymbolFlags::FUNCTION
+                    | SymbolFlags::CATCH_VAR,
+            )
+            && (!has_param_or_catch
+                || semantic.declarations(symbol).all(|declaration| {
+                    !declaration
+                        .flags
+                        .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                        || parameters_end(ast, semantic, context.order, declaration.scope)
+                            .is_some_and(|end| end == 0 || context.order.start(node) >= end)
+                }))
+        {
+            return true;
+        }
+        if !context.dynamic.is_empty() && context.dynamic.contains(semantic, symbol) {
+            return false;
+        }
         is_initialized(flags)
-            && !flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
             && !semantic.declarations(symbol).any(|declaration| {
                 crate::compress::is_global_var(
                     semantic.scope(declaration.scope).kind,
