@@ -792,8 +792,11 @@ impl Reduction {
         };
         if flags.contains(SymbolFlags::CLASS) {
             let class = declarations.class(symbol, declaration.node)?;
+            // The traversal removes the body of a removed class whole, with
+            // the side effects in code that a decided branch skips.
+            let skipped = |node: NodeId| replaced(node) || self.dead.contains(node);
             let effects =
-                |expr: Expr| may_have_side_effects_with_calls(ast, expr, &replaced, &collection);
+                |expr: Expr| may_have_side_effects_with_calls(ast, expr, &skipped, &collection);
             return (!class_members(ast, class, &effects)
                 && !keeps_heritage(ast, context.semantic, class))
             .then_some((Container::Class(class), false));

@@ -37,3 +37,4 @@ export function expression(e) { const Job = class { next() { return new t.Job() 
 export function record(e) { const defaults = { priority: 1 }; function retry() { return job.retry() + job.retry() } const job = { retry, fallback: retry, priority: defaults.priority }; return e }
 export function guarded(e) { const DEBUG = false; function retry() { return job.retry() + job.retry() } const job = { retry, fallback: retry, debug: DEBUG && e() }; return e }
 export function pending(e) { const DEBUG = false; const Job = class { static trace = DEBUG && e(); next() { return new Job() } }; class A { a() { return new B(Job) } } class B { b() { return new A() } } return 1 }
+export function skipped(e) { const DEBUG = false; class A { static debug = DEBUG && e(); a() { return new B() } } class B { b() { return new A() } } return 1 }
