@@ -264,7 +264,12 @@ impl Compressor {
 /// Merges adjacent `if (a) return X; if (b) return X;` statements whose
 /// return values are the same pure constant (or both empty) into
 /// `if (a || b) return X;`.
-pub(super) fn merge_if_returns(ast: &mut Ast<'_>, previous: Stmt, statement: Stmt) -> Option<Stmt> {
+pub(super) fn merge_if_returns(
+    ast: &mut Ast<'_>,
+    branches: &Branches<'_>,
+    previous: Stmt,
+    statement: Stmt,
+) -> Option<Stmt> {
     let (NodeKindData::IfStatement(first), NodeKindData::IfStatement(second)) = (
         ast.kind_data(previous.node_id()),
         ast.kind_data(statement.node_id()),
@@ -286,8 +291,9 @@ pub(super) fn merge_if_returns(ast: &mut Ast<'_>, previous: Stmt, statement: Stm
         _ => return None,
     }
     let span = Span::new(previous.span(ast).start, statement.span(ast).end);
-    let test = chain(
+    let test = chain_reads(
         ast,
+        branches,
         span,
         first.test(ast),
         second.test(ast),
@@ -445,6 +451,79 @@ pub(super) fn chain(
         return Expr::LogicalExpression(ast.logical_expression(span, left, last, operator));
     }
     Expr::LogicalExpression(ast.logical_expression(span, left, right, operator))
+}
+
+/// Builds `left && right` or `left || right` as `chain` does, and drops the
+/// first operand of `right` when it reads the same local binding as the last
+/// operand of `left`. Merging two tests puts such reads next to each other:
+/// `(a || b) || (b || c)` becomes `a || b || c`.
+pub(super) fn chain_reads(
+    ast: &mut Ast<'_>,
+    branches: &Branches<'_>,
+    span: Span,
+    left: Expr,
+    right: Expr,
+    operator: LogicalOperator,
+) -> Expr {
+    let last = match ast.expr_data(skip_parentheses(ast, left)) {
+        ExprData::LogicalExpression(logical) if logical.operator(ast) == operator => {
+            logical.right(ast)
+        }
+        _ => left,
+    };
+    let mut first = right;
+    while let ExprData::LogicalExpression(logical) = ast.expr_data(first)
+        && logical.operator(ast) == operator
+    {
+        first = logical.left(ast);
+    }
+    let Some(read) = repeated_read(ast, branches, last, first) else {
+        return chain(ast, span, left, right, operator);
+    };
+    branches.removed_reads.borrow_mut().push(read);
+    match drop_first_operand(ast, right, operator) {
+        Some(rest) => chain(ast, span, left, rest, operator),
+        None => left,
+    }
+}
+
+/// The read of `right` when `right` reads the same local binding as `left`,
+/// optionally both negated with `!`.
+fn repeated_read(
+    ast: &Ast<'_>,
+    branches: &Branches<'_>,
+    left: Expr,
+    right: Expr,
+) -> Option<NodeId> {
+    let (mut left, mut right) = (skip_parentheses(ast, left), skip_parentheses(ast, right));
+    if let (ExprData::UnaryExpression(a), ExprData::UnaryExpression(b)) =
+        (ast.expr_data(left), ast.expr_data(right))
+        && a.operator(ast) == UnaryOperator::LogicalNot
+        && b.operator(ast) == UnaryOperator::LogicalNot
+    {
+        left = skip_parentheses(ast, a.argument(ast));
+        right = skip_parentheses(ast, b.argument(ast));
+    }
+    (same_read(ast, branches.flags, left, right) && !branches.flags.is_two_use_func(left.node_id()))
+        .then(|| right.node_id())
+}
+
+/// Removes the first operand of `expr`, a chain of `operator`, and returns
+/// the rest, or `None` when `expr` is not such a chain.
+fn drop_first_operand(ast: &mut Ast<'_>, expr: Expr, operator: LogicalOperator) -> Option<Expr> {
+    let ExprData::LogicalExpression(logical) = ast.expr_data(expr) else {
+        return None;
+    };
+    if logical.operator(ast) != operator {
+        return None;
+    }
+    match drop_first_operand(ast, logical.left(ast), operator) {
+        Some(rest) => {
+            logical.set_left(ast, rest);
+            Some(expr)
+        }
+        None => Some(logical.right(ast)),
+    }
 }
 
 /// Builds `test ? consequent : alternate`, negating `test` and swapping the
@@ -860,7 +939,7 @@ fn merge_conditional(
         inner_test
     };
     let test_span = Span::new(test.span(ast).start, rhs.span(ast).end);
-    let new_test = chain(ast, test_span, test, rhs, operator);
+    let new_test = chain_reads(ast, branches, test_span, test, rhs, operator);
     Some(
         simplify(
             ast,
@@ -920,7 +999,14 @@ fn merge_guard(
     }
     let span = span.get(ast);
     let test_span = Span::new(test.span(ast).start, inner_test.span(ast).end);
-    let test = chain(ast, test_span, test, inner_test, LogicalOperator::Or);
+    let test = chain_reads(
+        ast,
+        branches,
+        test_span,
+        test,
+        inner_test,
+        LogicalOperator::Or,
+    );
     if unused {
         return Some(guard(ast, span, test, consequent, true));
     }
@@ -1624,6 +1710,16 @@ mod tests {
 
         let output = minify_no_mangle("function f(a,b){!a?b&&g():g()}");
         assert_eq!(output, "function f(a,b){(a||b)&&g()}");
+
+        let output = minify_no_mangle("function f(a,b,c){return a||b?g():b||c?g():h()}");
+        assert_eq!(output, "function f(a,b,c){return a||b||c?g():h()}");
+
+        let output = minify_no_mangle("function f(a,b){return!a||!b?g():!b?g():1}");
+        assert_eq!(output, "function f(a,b){return a&&b?1:g()}");
+
+        let output =
+            minify_no_mangle("function f(a,b,c){if(a||b)return 2;if(b||c)return 2;throw 1}");
+        assert_eq!(output, "function f(a,b,c){if(a||b||c)return 2;throw 1}");
 
         let output = minify_no_mangle(
             "function choose(state,gesture){if(state)return\"waiting\";if(!gesture.swipeLength)return\"waiting\";return\"ready\"}",
