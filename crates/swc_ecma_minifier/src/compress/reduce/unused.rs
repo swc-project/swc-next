@@ -359,23 +359,21 @@ impl Reduction {
             let mut scan: Vec<u32> = (0..searched as u32)
                 .filter(|&member| !blocked[member as usize])
                 .collect();
-            // Whether the uses of each member were scanned. A variable is
-            // scanned only when a use that it covers can decide a group.
+            // Whether the uses of each member were scanned or are queued. A
+            // variable is scanned only when it covers a use of a member that
+            // can go away.
             let mut scanned = vec![false; members.len()];
             scanned[..searched].fill(true);
-            // The extents of the variables that joined the search, sorted by
-            // start, with their members.
-            let mut joined: Vec<(Extent, u32)> = Vec::new();
-            // `(cover, member)` for each use of `member` that `cover` covers.
-            let mut edges: Vec<(u32, u32)> = Vec::new();
-            // The members with a use that no declaration covers.
-            let mut roots = Vec::new();
-            let mut stays;
+            // The variables that may need a scan after the queued members.
+            let mut variables = Vec::new();
+            let mut liveness = Liveness::new(members.len());
+            let mut covers = Vec::new();
             loop {
                 while let Some(member) = scan.pop() {
                     let (symbol, extent) = members[member as usize];
                     let write_only = self.write_only.contains(symbol);
-                    let first_edge = edges.len();
+                    covers.clear();
+                    let mut root = false;
                     for &id in semantic.uses(symbol) {
                         if self.is_removed(id) {
                             continue;
@@ -389,20 +387,6 @@ impl Reduction {
                         }
                         let mut cover =
                             searched_covers.enclosing(position, |cover| !blocked[cover as usize]);
-                        // A variable in the search covers the uses in it. Only
-                        // the last variable that starts before the use is
-                        // checked, which is enough unless variables nest.
-                        if let Some(&(variable_extent, variable)) = joined
-                            .partition_point(|&(extent, _)| extent.start <= position.start)
-                            .checked_sub(1)
-                            .map(|index| &joined[index])
-                            && variable_extent.contains(position)
-                            && cover.is_none_or(|cover| {
-                                members[cover as usize].1.start < variable_extent.start
-                            })
-                        {
-                            cover = Some(variable);
-                        }
                         // The removal of a declaration in the search removes the
                         // variables in it too. A variable outside them joins the
                         // search when the traversal can remove it.
@@ -410,44 +394,53 @@ impl Reduction {
                             && let Some(variable) = variable_covers
                                 .enclosing(position, |cover| !blocked[cover as usize])
                         {
-                            if active[variable as usize] {
-                                cover = Some(variable);
-                            } else if self
-                                .container(ast, context, declarations, members[variable as usize].0)
-                                .is_some()
+                            if active[variable as usize]
+                                || self
+                                    .container(
+                                        ast,
+                                        context,
+                                        declarations,
+                                        members[variable as usize].0,
+                                    )
+                                    .is_some()
                             {
                                 active[variable as usize] = true;
-                                let variable_extent = members[variable as usize].1;
-                                let index = joined.partition_point(|&(extent, _)| {
-                                    extent.start < variable_extent.start
-                                });
-                                joined.insert(index, (variable_extent, variable));
                                 cover = Some(variable);
                             } else {
                                 blocked[variable as usize] = true;
                             }
                         }
                         let Some(cover) = cover else {
-                            roots.push(member);
-                            edges.truncate(first_edge);
+                            root = true;
                             break;
                         };
-                        edges.push((cover, member));
+                        covers.push(cover);
+                    }
+                    if root {
+                        liveness.keep(member);
+                        continue;
+                    }
+                    for &cover in &covers {
+                        liveness.add(cover, member);
+                        if !scanned[cover as usize] && !liveness.stays[member as usize] {
+                            scanned[cover as usize] = true;
+                            variables.push(cover);
+                        }
                     }
                 }
-                stays = stays_with(members.len(), &edges, &roots);
-                // A variable is scanned when it covers a use of a member that
-                // can go away.
-                for &(cover, member) in &edges {
-                    if !scanned[cover as usize] && !stays[member as usize] {
-                        scanned[cover as usize] = true;
-                        scan.push(cover);
+                while let Some(variable) = variables.pop() {
+                    if liveness.covers_removable(variable) {
+                        scan.push(variable);
+                        break;
                     }
+                    // A later use that it covers can queue it again.
+                    scanned[variable as usize] = false;
                 }
                 if scan.is_empty() {
                     break;
                 }
             }
+            let mut stays = liveness.stays;
             // A variable whose uses were not scanned stays. It covers only
             // members that stay.
             for member in searched..members.len() {
@@ -968,39 +961,69 @@ impl Reduction {
     }
 }
 
-/// Whether each of `len` members stays: the `roots` stay, and so do the
-/// members whose uses are covered by a member that stays, by `edges` of
-/// `(cover, member)`.
-fn stays_with(len: usize, edges: &[(u32, u32)], roots: &[u32]) -> Vec<bool> {
-    // The members whose uses each member covers, grouped by cover.
-    let mut offsets = vec![0u32; len + 1];
-    for &(cover, _) in edges {
-        offsets[cover as usize + 1] += 1;
+/// Which members of `Reduction::queue_unused_groups` stay, kept up to date as
+/// the search finds uses: a member stays when one of its uses is not covered,
+/// or is covered by a member that stays.
+struct Liveness {
+    stays: Vec<bool>,
+    /// The last edge of each cover in `edges`, or `u32::MAX`.
+    last: Vec<u32>,
+    /// The member whose use the cover of each edge covers, and the previous
+    /// edge of the same cover.
+    edges: Vec<(u32, u32)>,
+    stack: Vec<u32>,
+}
+
+impl Liveness {
+    fn new(len: usize) -> Self {
+        Self {
+            stays: vec![false; len],
+            last: vec![u32::MAX; len],
+            edges: Vec::new(),
+            stack: Vec::new(),
+        }
     }
-    for index in 1..offsets.len() {
-        offsets[index] += offsets[index - 1];
+
+    /// Records that `cover` covers a use of `member`.
+    fn add(&mut self, cover: u32, member: u32) {
+        if self.stays[cover as usize] {
+            self.keep(member);
+        } else {
+            self.edges.push((member, self.last[cover as usize]));
+            self.last[cover as usize] = self.edges.len() as u32 - 1;
+        }
     }
-    let mut covered = vec![0u32; edges.len()];
-    let mut next = offsets.clone();
-    for &(cover, member) in edges {
-        covered[next[cover as usize] as usize] = member;
-        next[cover as usize] += 1;
-    }
-    let mut stays = vec![false; len];
-    let mut queue = roots.to_vec();
-    for &root in roots {
-        stays[root as usize] = true;
-    }
-    while let Some(cover) = queue.pop() {
-        let range = offsets[cover as usize]..offsets[cover as usize + 1];
-        for &member in &covered[range.start as usize..range.end as usize] {
-            if !stays[member as usize] {
-                stays[member as usize] = true;
-                queue.push(member);
+
+    /// Marks `member` and the members whose uses it covers as staying.
+    fn keep(&mut self, member: u32) {
+        if self.stays[member as usize] {
+            return;
+        }
+        self.stays[member as usize] = true;
+        self.stack.push(member);
+        while let Some(cover) = self.stack.pop() {
+            let mut edge = self.last[cover as usize];
+            while let Some(&(member, previous)) = self.edges.get(edge as usize) {
+                if !self.stays[member as usize] {
+                    self.stays[member as usize] = true;
+                    self.stack.push(member);
+                }
+                edge = previous;
             }
         }
     }
-    stays
+
+    /// Whether `cover` covers a use of a member that does not stay yet.
+    fn covers_removable(&self, cover: u32) -> bool {
+        let mut edge = self.last[cover as usize];
+        while let Some(&(member, previous)) = self.edges.get(edge as usize) {
+            if !self.stays[member as usize] {
+                return true;
+            }
+            edge = previous;
+        }
+        false
+    }
 }
 
 /// The extents of the declarations that `Reduction::queue_unused_groups`
