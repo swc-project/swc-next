@@ -1082,8 +1082,9 @@ fn classify(
 /// `var` bindings and bindings in dynamic scopes (`eval`/`with`) are uncertain
 /// too, because external or dynamic code may assign them. So are the
 /// functions that the program replaces, as `Object.defineProperty` in
-/// `Object.defineProperty = wrapper`, and the variables that hold them. A
-/// variable that is assigned such a function, as `has` in
+/// `Object.defineProperty = wrapper`, also through a variable that holds the
+/// object, as in `O.defineProperty = wrapper`, and the variables that hold
+/// them. A variable that is assigned such a function, as `has` in
 /// `has = Object.hasOwn`, is an uncertain alias too.
 fn function_aliases<'a>(
     ast: &Ast<'a>,
@@ -1147,6 +1148,9 @@ fn function_aliases<'a>(
     // to them, which can depend on other aliases, as `read` in
     // `const read = get` and `get` in `const { get } = reflect`.
     let mut candidates = Vec::new();
+    // The properties that the program assigns, which may replace a function
+    // of a global object, as in `Object.defineProperty = wrapper`.
+    let mut writes = Vec::new();
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
             NodeKindData::VariableDeclarator(declarator) => {
@@ -1170,17 +1174,7 @@ fn function_aliases<'a>(
                     continue;
                 };
                 match ast.simple_assignment_target_data(target) {
-                    // A function of a global object that the program
-                    // replaces, as in `Object.defineProperty = wrapper`.
-                    SimpleAssignmentTargetData::MemberExpression(member) => {
-                        if let Some(function) = static_name(ast, member.property(ast))
-                            && let Some((object, _)) =
-                                global_name(ast, member.object(ast), undeclared, &aliases)
-                            && names_property(object, function)
-                        {
-                            aliases.replaced.push((object, function));
-                        }
-                    }
+                    SimpleAssignmentTargetData::MemberExpression(member) => writes.push(member),
                     SimpleAssignmentTargetData::IdentifierReference(reference)
                         if matches!(
                             assignment.operator(ast),
@@ -1200,12 +1194,16 @@ fn function_aliases<'a>(
         }
     }
     // A copy of a copy is an alias too, so the candidates are checked again
-    // until no new alias is found.
-    loop {
+    // until no new alias is found. With `objects`, only the variables that
+    // hold a global object are found.
+    let resolve = |aliases: &mut FunctionAliases<'a>,
+                   candidates: &mut Vec<(Target, Expr)>,
+                   objects: bool| loop {
         let count = candidates.len();
         candidates.retain(|&(target, init)| match target {
+            Target::Pattern(_) if objects => true,
             Target::Pattern(pattern) => {
-                let object = global_name(ast, init, undeclared, &aliases);
+                let object = global_name(ast, init, undeclared, aliases);
                 let prototype = is_prototype(ast, init, "Object", undeclared);
                 if object.is_none() && !prototype {
                     return true;
@@ -1222,28 +1220,45 @@ fn function_aliases<'a>(
                         && names_property(object, name)
                     {
                         let uncertain = uncertain || aliases.replaced(object, name);
-                        add(&mut aliases, binding.node_id(), Alias::Function, uncertain);
+                        add(aliases, binding.node_id(), Alias::Function, uncertain);
                     } else if prototype && is_property_name_method(name) {
-                        add(&mut aliases, binding.node_id(), Alias::Method, false);
+                        add(aliases, binding.node_id(), Alias::Method, false);
                     }
                 }
                 false
             }
             Target::Variable(variable) => {
                 let kind = match ast.expr_data(init) {
-                    ExprData::CallExpression(call) => bound_alias(ast, call, &aliases, undeclared),
-                    _ => classify(ast, init, &aliases, undeclared),
+                    ExprData::CallExpression(call) => bound_alias(ast, call, aliases, undeclared),
+                    _ => classify(ast, init, aliases, undeclared),
                 };
-                if let Some((kind, uncertain)) = kind {
-                    add(&mut aliases, variable, kind, uncertain);
+                match kind {
+                    Some((alias, uncertain)) if !objects || matches!(alias, Alias::Object(_)) => {
+                        add(aliases, variable, alias, uncertain);
+                        false
+                    }
+                    _ => true,
                 }
-                kind.is_none()
             }
         });
         if candidates.len() == count {
             break;
         }
+    };
+    // The objects are found first, so that the functions that the program
+    // replaces through them are known before the variables that hold the
+    // functions, as with `O.defineProperty = wrapper` and
+    // `const define = O.defineProperty`.
+    resolve(&mut aliases, &mut candidates, true);
+    for member in writes {
+        if let Some(function) = static_name(ast, member.property(ast))
+            && let Some((object, _)) = global_name(ast, member.object(ast), undeclared, &aliases)
+            && names_property(object, function)
+        {
+            aliases.replaced.push((object, function));
+        }
     }
+    resolve(&mut aliases, &mut candidates, false);
     aliases
 }
 
