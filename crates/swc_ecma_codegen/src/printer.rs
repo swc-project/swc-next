@@ -286,6 +286,11 @@ pub fn generate_expression<'a, 'id>(
     // Print the comments that no node printer consumed, as an expression
     // statement does.
     printer.print_comments_before(span.end, false, true);
+    // Nothing follows the expression, so drop the space after a block comment.
+    if printer.js.last() == Some(&b' ') {
+        printer.js.pop();
+        printer.needs_column_scan = true;
+    }
     printer.finish(&comments)
 }
 

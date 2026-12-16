@@ -264,6 +264,9 @@ fn test_generate_expression() {
 
     let output = generate_right_side("x = a /*!b*/ .c;", &minified);
     assert_eq!(output.code, "a.c/*!b*/");
+
+    let output = generate_right_side("x = a /*!b*/ .c;", &pretty);
+    assert_eq!(output.code, "a.c /*!b*/");
 }
 
 #[test]
