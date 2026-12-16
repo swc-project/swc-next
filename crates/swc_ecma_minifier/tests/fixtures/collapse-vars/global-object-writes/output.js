@@ -1,0 +1,1 @@
+self.a=1,[window.b]=list;for(global.c of list);delete window.d;export function readA(o){let t=g(o);h(a,t)}export function readB(o){let t=g(o);h(b,t)}export function readC(o){let t=g(o);h(c,t)}export function readD(o){let t=g(o);h(d,t)}export function readZ(o){h(z,g(o))}
