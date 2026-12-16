@@ -10207,9 +10207,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if let Some(error) = result.flag_error {
             self.report(
                 result.flags,
-                lexical_error_message(error),
+                error.message(),
                 ReportOptions {
-                    help: Some(Cow::Borrowed(lexical_error_help(error))),
+                    help: Some(Cow::Borrowed(error.help())),
                     ..ReportOptions::default()
                 },
             );
@@ -15519,6 +15519,9 @@ mod tests {
 
             let errors = error_spans("/a/é;", options);
             assert_eq!(errors, ["é"]);
+
+            let errors = error_spans(r"/a/\uZZZZ;", options);
+            assert_eq!(errors, ["/"]);
         }
 
         let allocator = Allocator::new();
