@@ -274,22 +274,24 @@ impl Reduction {
         self.pending_checked = Some(pending_key);
     }
 
-    /// Collects the removable bindings that `write_only` holds: `var`
-    /// bindings declared by a declaration statement and written by plain
-    /// writes whose values are unused. A write to a `let` binding can throw
-    /// in its temporal dead zone, as in `f(() => { a = 1 }); let a`. A write
-    /// whose value is used, as in `return a = b` or `(a = b).c`, keeps its
-    /// binding: `collapse_vars` moves writes into such positions, and a
-    /// repeated pass would remove the bindings that it leaves. Removing a
-    /// write changes which value an anonymous function or class takes its
-    /// name from, so `keep_fn_names` and `keep_class_names` keep the writes.
+    /// Collects the removable bindings that `write_only` holds: `var` and
+    /// `let` bindings declared by a declaration statement and written by
+    /// plain writes whose values are unused. Like SWC v1, the minifier
+    /// assumes that no temporal dead zone violation occurs, so a removed write
+    /// to a `let` binding, as in `f(() => { a = 1 }); let a`, does not keep
+    /// the error that the write could throw. A write whose value is used, as
+    /// in `return a = b` or `(a = b).c`, keeps its binding: `collapse_vars`
+    /// moves writes into such positions, and a repeated pass would remove the
+    /// bindings that it leaves. Removing a write changes which value an
+    /// anonymous function or class takes its name from, so `keep_fn_names`
+    /// and `keep_class_names` keep the writes.
     pub(super) fn collect_write_only(
         &mut self,
         context: &Context<'_, '_>,
-        var_statements: &IdSet<SymbolId>,
+        write_only_candidates: &IdSet<SymbolId>,
         writes: &[(NodeId, Write)],
     ) {
-        if var_statements.is_known_empty() {
+        if write_only_candidates.is_known_empty() {
             return;
         }
         let semantic = context.semantic;
@@ -301,7 +303,7 @@ impl Reduction {
             let Some(symbol) = semantic.reference(id).symbol else {
                 continue;
             };
-            if !var_statements.contains(symbol) {
+            if !write_only_candidates.contains(symbol) {
                 continue;
             }
             if write.unused {

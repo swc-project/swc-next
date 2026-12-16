@@ -248,10 +248,11 @@ pub struct CompressOptions {
     /// default.
     pub top_level: bool,
     /// Remove unused local declarations, unused function/class expression
-    /// names, unused `catch` bindings (ES2019), and write-only `var`s,
-    /// preserving initializer side effects. With `side_effects`, a call of a
-    /// local function that only returns a value, such as a bundler's lazy
-    /// initializer helper, has no side effects of its own. Enabled by default.
+    /// names, unused `catch` bindings (ES2019), and write-only `var` and
+    /// `let` bindings, preserving initializer side effects. With
+    /// `side_effects`, a call of a local function that only returns a value,
+    /// such as a bundler's lazy initializer helper, has no side effects of its
+    /// own. Enabled by default.
     pub unused: bool,
 }
 

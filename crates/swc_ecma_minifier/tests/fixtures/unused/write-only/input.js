@@ -11,3 +11,5 @@ function o(d) { var v = d(), a; a = class { static x = v; }; return 1; }
 function p(d) { var a, b = [d]; a = class extends d.C { m() { return b; } }; return 1; }
 function q(d) { var a; return function (x = (a = y, 1), y) { return x; }; }
 function r(d) { var b = d.x, c = d.y, a; a = b === c; return 1; }
+function s(e) { let l = false; e.on("close", function () { l = false; }); return e; }
+function w(b) { let a; return a = b; }

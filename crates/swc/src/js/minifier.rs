@@ -248,8 +248,8 @@ pub struct JsCompressConfig {
     /// source is parsed. Defaults to false.
     pub top_level: Option<bool>,
     /// Remove unused local declarations, unused function/class expression
-    /// names, unused `catch` bindings (ES2019), and write-only `var`s,
-    /// preserving initializer side effects.
+    /// names, unused `catch` bindings (ES2019), and write-only `var` and
+    /// `let` bindings, preserving initializer side effects.
     pub unused: Option<bool>,
 }
 

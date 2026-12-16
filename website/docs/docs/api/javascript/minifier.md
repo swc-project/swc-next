@@ -35,6 +35,12 @@ const { code } = minifySync("export function add(first, second) { return first +
 // export function add(n,r){return n+r}
 ```
 
+## Assumptions
+
+The minifier uses the same assumptions as the [SWC v1 minifier](https://swc.rs/docs/configuration/minification#assumptions):
+
+- Temporal dead zone (TDZ) violations do not occur. The minifier can remove code whose only effect is a TDZ `ReferenceError`. For example, `unused` removes a `let` binding that is only written, together with its writes, even if a write could run before the declaration.
+
 ## MinifyApiOptions
 
 | Option | Type | Default | Behavior |
@@ -94,7 +100,7 @@ Boolean options default to `true` unless noted.
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
 | `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on for a module, which is how the source is parsed. Defaults to `false`. |
-| `unused` | `boolean` | Remove unused variables whose initializers have no side effects. |
+| `unused` | `boolean` | Remove unused local declarations, unused function and class expression names, unused `catch` bindings, and write-only `var` and `let` bindings, and keep the side effects of their initializers and written values. |
 
 ```js
 import { minifySync } from "@swc-next/minifier";

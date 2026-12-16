@@ -148,8 +148,8 @@ export interface CompressConfig {
   topLevel?: boolean
   /**
    * Remove unused local declarations, unused function/class expression
-   * names, unused `catch` bindings (ES2019), and write-only `var`s,
-   * preserving initializer side effects.
+   * names, unused `catch` bindings (ES2019), and write-only `var` and
+   * `let` bindings, preserving initializer side effects.
    */
   unused?: boolean
 }
