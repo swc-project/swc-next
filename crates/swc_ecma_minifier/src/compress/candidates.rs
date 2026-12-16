@@ -1040,7 +1040,12 @@ impl Candidates {
                 candidates.math_reads.insert(node);
             }
         }
-        if let Some(collapse) = collapse {
+        if let Some(mut collapse) = collapse {
+            collapse.record_global_object_writes(
+                ast,
+                &semantic,
+                &declarations.global_object_writes,
+            );
             collapse.finish(
                 &semantic,
                 &order,

@@ -20,9 +20,10 @@ use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
     AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
     ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, IdentifierReference,
-    LogicalOperator, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, ScopeId, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
+    LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, ScopeId, SequenceExpression, Stmt, SubRange, SymbolId,
+    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    YieldExpression,
 };
 use swc_next_ecma_semantic::{Declaration, Reference, Semantic, SymbolFlags};
 
@@ -451,6 +452,34 @@ impl<'a> Builder<'a> {
             self.written_names.insert(name);
         } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference {
             self.unresolved_reads.push((reference.node, name));
+        }
+    }
+
+    /// Records the globals that writes through a global object assign, such
+    /// as `a` in `globalThis.a = b`. A write with a computed key can assign
+    /// any global.
+    pub(super) fn record_global_object_writes(
+        &mut self,
+        ast: &Ast<'a>,
+        semantic: &Semantic<'_>,
+        writes: &[(NodeId, MemberExpression)],
+    ) {
+        for &(object, member) in writes {
+            if semantic
+                .reference_of(object)
+                .is_some_and(|id| semantic.reference(id).symbol.is_some())
+            {
+                continue;
+            }
+            match super::calls::property_name(ast, member) {
+                Some(name) => {
+                    self.written_names.insert(name);
+                }
+                None => {
+                    self.unresolved_reads.clear();
+                    return;
+                }
+            }
         }
     }
 

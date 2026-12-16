@@ -32,3 +32,8 @@ export function readWritten(m) {
   const e = g(m);
   h(x, e);
 }
+export function objectWrite(m) {
+  const e = g(m);
+  h(mode, e);
+}
+globalThis.mode = 1;

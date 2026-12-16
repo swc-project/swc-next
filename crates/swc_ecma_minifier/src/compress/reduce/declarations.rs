@@ -2,10 +2,9 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
-    CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
-    NodeKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
-    VariableDeclaration, VariableDeclarator, VariableKind,
+    AssignmentExpression, Ast, AstWtf8, BinaryExpression, CallExpression, Class, Expr, ExprData,
+    Function, MemberExpression, NodeId, NodeKind, NodeKindData, PropertyKeyData, ScopeId, Stmt,
+    SubRange, SymbolId, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags};
 
@@ -162,6 +161,10 @@ pub(in crate::compress) struct Declarations {
     /// Global numeric functions from `builtins::numeric_global_bit` written or
     /// deleted through a member property, as in `globalThis.isNaN = f`.
     pub(in crate::compress) patched_numeric_globals: u32,
+    /// Writes through a property of a global object, as in `globalThis.a = b`
+    /// or `window.a.b = c`: the object reference and the member that names
+    /// the global (`globalThis.a` or `window.a`).
+    pub(in crate::compress) global_object_writes: Vec<(NodeId, MemberExpression)>,
     /// Equality `BinaryExpression`s with at least one identifier (or
     /// parenthesized identifier) operand, for `Reduction::collect_compared_reads`.
     pub(super) eq_binaries: Vec<BinaryExpression>,
@@ -671,18 +674,27 @@ impl Declarations {
         }
     }
 
-    #[inline]
-    pub(super) fn unmark_binding_pattern_member_global(
+    /// Records a write to `member` when it is a property of `globalThis`,
+    /// `window`, `self`, or `global`, or of a property of one of them.
+    pub(super) fn record_global_object_write(
         &mut self,
         ast: &Ast<'_>,
-        pattern: BindingPattern,
+        mut member: MemberExpression,
     ) {
-        if let BindingPatternData::SimpleAssignmentTarget(target) =
-            ast.binding_pattern_data(pattern)
-            && let SimpleAssignmentTargetData::MemberExpression(member) =
-                ast.simple_assignment_target_data(target)
-        {
-            self.unmark_member_global(ast, member);
+        loop {
+            match ast.expr_data(skip_parentheses(ast, member.object(ast))) {
+                ExprData::IdentifierReference(object) => {
+                    if matches!(
+                        ast.get_utf8(object.name(ast)),
+                        "globalThis" | "window" | "self" | "global"
+                    ) {
+                        self.global_object_writes.push((object.node_id(), member));
+                    }
+                    return;
+                }
+                ExprData::MemberExpression(inner) => member = inner,
+                _ => return,
+            }
         }
     }
     /// Records the annotated calls in the expression of an expression
