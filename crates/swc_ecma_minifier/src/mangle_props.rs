@@ -2,8 +2,8 @@
 //!
 //! Renames statically referenced property keys while keeping builtins,
 //! `with`-object lookups, reserved names, JSX attribute and member names, and
-//! (unless `undeclared` is set) properties of undeclared globals and imports. Computed keys like `a[k]` are
-//! not renamed.
+//! (unless `undeclared` is set) properties of undeclared globals and imports.
+//! Computed keys like `a[k]` are not renamed.
 //!
 //! ```js
 //! // Before
