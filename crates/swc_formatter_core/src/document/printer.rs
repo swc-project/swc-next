@@ -1139,9 +1139,14 @@ fn print_impl<
                             group_modes,
                         )
                     };
-                let group_mode = if flat { Mode::Flat } else { Mode::Break };
+                if flat {
+                    let (group, rest) = cursor.current.remaining.split_at(end_offset as usize);
+                    cursor.current.remaining = rest;
+                    output.write_flat_group(group, options);
+                    continue;
+                }
                 modes.push(GroupState { restore_mode: mode });
-                mode = group_mode;
+                mode = Mode::Break;
             }
             Instruction::EndGroup(_) => {
                 mode = modes
@@ -1300,6 +1305,22 @@ fn fill_leaf<'a>(
 }
 
 impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLOTS> {
+    // flat_summary admits only anonymous measured groups and balanced layout
+    // scopes. Once flat, none of their nested scopes can change the output.
+    #[inline(never)]
+    fn write_flat_group(&mut self, group: &[Instruction<'_>], options: PrintOptions) {
+        for element in group {
+            let text = match *element {
+                Instruction::Text { source, width } | Instruction::TextIfFlat { source, width } => {
+                    Text::from_parts(source, width)
+                }
+                Instruction::NormalLine => Text::new(" "),
+                _ => continue,
+            };
+            self.write(text, options);
+        }
+    }
+
     // A text entry prints identically in either mode. Its separator can be
     // decided from the resulting column and the next text's cached width.
     // Consume only complete pairs, leaving the last word and any nontrivial
