@@ -1881,7 +1881,7 @@ impl Compressor {
         found: &mut bool,
     ) -> Walk {
         if let Some(value) = self.found(ast, search, expr) {
-            prefix_update(ast, value);
+            prefix_update(ast, search, value);
             let value = self.move_unnamed(ast, value, flags);
             return Walk::Found(Some(self.compress_moved(ast, value, flags)));
         }
@@ -2418,7 +2418,7 @@ impl Compressor {
         });
         self.collapse_depth -= 1;
         if let Some((value, detach)) = matched {
-            prefix_update(ast, value);
+            prefix_update(ast, search, value);
             let value = self.move_unnamed(ast, value, flags);
             let value = self.compress_moved(ast, value, flags);
             let replacement = if detach {
@@ -2509,10 +2509,14 @@ impl Compressor {
     }
 }
 
-/// Turns a moved `a++` into `++a`: the read it replaces sees the updated
-/// value.
-fn prefix_update(ast: &mut Ast<'_>, value: Expr) {
-    if let ExprData::UpdateExpression(update) = ast.expr_data(skip_parentheses(ast, value)) {
+/// Turns a moved pending `a++` into `++a`: the read it replaces sees the
+/// updated value. Only a pending assignment (`Target::Name`) is an item whose
+/// own value is unused; a moved initializer or assigned value keeps its
+/// update as written, because its value is what the read sees.
+fn prefix_update(ast: &mut Ast<'_>, search: &Search, value: Expr) {
+    if matches!(search.target, Some(Target::Name(_)))
+        && let ExprData::UpdateExpression(update) = ast.expr_data(skip_parentheses(ast, value))
+    {
         update.set_prefix(ast, true);
     }
 }
@@ -2831,6 +2835,12 @@ mod tests {
             &no_mangle,
         );
         assert_eq!(output, "function f(s){for(var n=0;++n!==s.t;)g()}");
+
+        let output = minify_stable("function f(a){var b=a++;return[b,a]}", &no_mangle);
+        assert_eq!(output, "function f(a){return[a++,a]}");
+
+        let output = minify_stable("function f(s,x){var i=s.n++;s[i]=x}", &no_mangle);
+        assert_eq!(output, "function f(s,x){s[s.n++]=x}");
     }
 
     #[test]
