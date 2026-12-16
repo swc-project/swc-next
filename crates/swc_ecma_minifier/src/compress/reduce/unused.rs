@@ -441,7 +441,8 @@ impl Reduction {
     }
 
     /// Whether `node` reads a local binding that is initialized whenever it
-    /// can run: a lexical function checked by `collect_property_writes`, a
+    /// can run: a lexical function checked by
+    /// `collect_initialized_function_reads` or `collect_property_writes`, a
     /// `var` binding, a function declaration, or a parameter or a
     /// `catch` binding read after the parameter list or the binding pattern.
     pub(super) fn pure_local_read(
