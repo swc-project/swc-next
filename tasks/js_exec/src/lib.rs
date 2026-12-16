@@ -345,15 +345,32 @@ async function handleRequest(req) {
         }
 
         if (hadDynamicImport) {
-            let rounds = 0;
-            while (rounds < 64) {
+            const deadline = Date.now() + timeoutMs;
+            while (true) {
                 if (pendingImports.size > 0) {
-                    await Promise.allSettled([...pendingImports]);
+                    const remaining = deadline - Date.now();
+                    if (remaining <= 0) {
+                        return { kind: "timeout" };
+                    }
+                    let timer;
+                    const timedOut = await Promise.race([
+                        Promise.allSettled([...pendingImports]).then(() => false),
+                        new Promise((resolve) => {
+                            timer = setTimeout(() => resolve(true), remaining);
+                        }),
+                    ]);
+                    clearTimeout(timer);
+                    if (timedOut) {
+                        return { kind: "timeout" };
+                    }
+                }
+                const remaining = deadline - Date.now();
+                if (remaining <= 0) {
+                    return { kind: "timeout" };
                 }
                 await new Promise((resolve) => setImmediate(resolve));
-                drainScript.runInContext(ctx, { timeout: timeoutMs });
+                drainScript.runInContext(ctx, { timeout: Math.max(1, deadline - Date.now()) });
                 if (pendingImports.size === 0) break;
-                rounds++;
             }
         }
 
