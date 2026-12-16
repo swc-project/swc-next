@@ -1,4 +1,7 @@
-use std::{fs, process::ExitCode};
+use std::{
+    fs,
+    process::{Command, ExitCode},
+};
 
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use testsuite::{
@@ -22,7 +25,31 @@ use testsuite::{
     util::crate_root,
 };
 
+const EXPECTED_NODE_VERSION: &str = include_str!("../../../../.node-version");
+
+fn check_node_version() -> Result<(), String> {
+    let expected = format!("v{}", EXPECTED_NODE_VERSION.trim());
+    let output = Command::new("node")
+        .arg("--version")
+        .output()
+        .map_err(|err| format!("Failed to run `node --version`: {err}"))?;
+    if !output.status.success() {
+        return Err(format!("`node --version` exited with {}", output.status));
+    }
+    let actual = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if actual != expected {
+        return Err(format!(
+            "Conformance requires Node.js {expected} (pinned in .node-version), found {actual}"
+        ));
+    }
+    Ok(())
+}
+
 pub fn main() -> ExitCode {
+    if let Err(err) = check_node_version() {
+        eprintln!("{err}");
+        return ExitCode::FAILURE;
+    }
     rayon::ThreadPoolBuilder::new()
         .stack_size(32 * 1024 * 1024)
         .build_global()
