@@ -386,13 +386,15 @@ impl PropertyRenames {
         // `JSON.stringify(a, keys)` read the names of.
         let mut name_reads = IdSet::default();
         // The values that code stores in constant arrays, as `"b"` in
-        // `keys[0] = "b"` and `keys.push("b")`, with the reads of the arrays.
+        // `keys[0] = "b"` and `keys.push("b")`, with the reads of the arrays
+        // and whether the elements of the value are stored, as those of
+        // `defaults` in `keys.push(...defaults)`.
         let mut stored = Vec::new();
-        let mut store = |array: Expr, value: Expr| {
+        let mut store = |array: Expr, value: Expr, spread: bool| {
             if let ExprData::IdentifierReference(array) = ast.expr_data(array)
                 && constants.reads.contains_key(&array.node_id())
             {
-                stored.push((array.node_id(), value));
+                stored.push((array.node_id(), value, spread));
             }
         };
         // Whether the root of each property chain is external: 0 unknown, 1
@@ -470,10 +472,19 @@ impl PropertyRenames {
                         )
                     {
                         for id in call.arguments(ast).iter() {
-                            if let ArgumentData::Expr(value) =
-                                ast.argument_data(ast.get_node_in_sub_range(id))
-                            {
-                                store(member.object(ast), value);
+                            match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                                ArgumentData::Expr(value) => {
+                                    store(member.object(ast), value, false)
+                                }
+                                ArgumentData::SpreadElement(spread) => {
+                                    for_each_spread_source(
+                                        ast,
+                                        spread.argument(ast),
+                                        &mut |source| {
+                                            store(member.object(ast), source, true);
+                                        },
+                                    );
+                                }
                             }
                         }
                     }
@@ -578,7 +589,7 @@ impl PropertyRenames {
                                 ast.simple_assignment_target_data(target)
                             {
                                 defines_method |= is_method_key(ast, member.property(ast));
-                                store(member.object(ast), assignment.right(ast));
+                                store(member.object(ast), assignment.right(ast), false);
                             }
                         }
                     }
@@ -1499,13 +1510,14 @@ impl ConstantArrays {
     /// `keys.includes("b")`, reads the elements as strings, so their names
     /// are kept then, and so are the names of the arrays that such an array
     /// spreads and the names that such code stores in them, as `"b"` in
-    /// `keys.push("b")`, which `stored` holds with the reads of the arrays.
-    /// An array that no call reads names from holds only strings.
+    /// `keys.push("b")` and the elements of `defaults` in
+    /// `keys.push(...defaults)`, which `stored` holds with the reads of the
+    /// arrays. An array that no call reads names from holds only strings.
     fn add_names<'a>(
         &self,
         ast: &Ast<'a>,
         name_reads: &IdSet<NodeId>,
-        stored: &[(NodeId, Expr)],
+        stored: &[(NodeId, Expr, bool)],
         occurrences: &mut Occurrences<'a>,
     ) {
         let read_names = |reads: &[NodeId]| {
@@ -1543,9 +1555,18 @@ impl ConstantArrays {
                 }
             }
         }
+        // The values whose elements code stores in each array, as
+        // `defaults` in `keys.push(...defaults)`.
+        let mut spreads: FxHashMap<usize, Vec<Expr>> = FxHashMap::default();
+        for &(read, value, spread) in stored {
+            if spread {
+                let index = indices[&self.reads[&read].node_id()];
+                spreads.entry(index).or_default().push(value);
+            }
+        }
         let mut pending: Vec<_> = (0..kept.len()).filter(|&index| kept[index]).collect();
         while let Some(index) = pending.pop() {
-            visit_spread_arrays(ast, self.arrays[index].0, &mut |source| {
+            let mut keep = |source: Expr| {
                 if let Some(array) = self.reads.get(&source.node_id())
                     && let Some(&spread) = indices.get(&array.node_id())
                     && !kept[spread]
@@ -1553,14 +1574,26 @@ impl ConstantArrays {
                     kept[spread] = true;
                     pending.push(spread);
                 }
-            });
-        }
-        for &(read, value) in stored {
-            if kept[indices[&self.reads[&read].node_id()]] {
-                occurrences.strings(ast, value, true, 0);
+            };
+            visit_spread_arrays(ast, self.arrays[index].0, &mut keep);
+            for &source in spreads.get(&index).into_iter().flatten() {
+                keep(source);
+                visit_spread_arrays(ast, source, &mut keep);
             }
         }
         let empty = FxHashMap::default();
+        for &(read, value, spread) in stored {
+            if !kept[indices[&self.reads[&read].node_id()]] {
+                continue;
+            }
+            if spread {
+                for_each_name(ast, value, &empty, &mut |element, _| {
+                    occurrences.strings(ast, element, true, 0);
+                });
+            } else {
+                occurrences.strings(ast, value, true, 0);
+            }
+        }
         for (index, (array, reads, external)) in self.arrays.iter().enumerate() {
             let renamed = !external && read_names(reads) == reads.len();
             if !kept[index] && !renamed {
