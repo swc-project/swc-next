@@ -217,31 +217,34 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
 }
 
 /// The extension fields that [`normalize_extensions`] removes.
-const REMOVED_FIELDS: [&str; 5] = [
+const REMOVED_FIELDS: [&str; 6] = [
     "debugId",
     "debug_id",
+    "rangeMappings",
     "x_facebook_offsets",
     "x_facebook_sources",
     "x_metro_module_paths",
 ];
 
 /// The extension fields that [`normalize_extensions`] rewrites.
-const EXTENSION_FIELDS: [&str; 6] = [
+const EXTENSION_FIELDS: [&str; 7] = [
     REMOVED_FIELDS[0],
     REMOVED_FIELDS[1],
     REMOVED_FIELDS[2],
     REMOVED_FIELDS[3],
     REMOVED_FIELDS[4],
+    REMOVED_FIELDS[5],
     "x_google_ignoreList",
 ];
 
 /// Rewrite the extension fields of `map` and of the maps of its sections:
 ///
-/// - Remove the debug ID fields `debugId` and `debug_id`, and the Metro fields
-///   `x_facebook_offsets`, `x_facebook_sources`, and `x_metro_module_paths`.
-///   Composition does not use them, and `sourcemap` rejects forms of them that
-///   other consumers accept, such as a debug ID that is not a UUID or `null`
-///   entries. ECMA-426 lets consumers ignore extension fields.
+/// - Remove the debug ID fields `debugId` and `debug_id`, `rangeMappings`, and
+///   the Metro fields `x_facebook_offsets`, `x_facebook_sources`, and
+///   `x_metro_module_paths`. Composition does not use them, and `sourcemap`
+///   rejects forms of them that other consumers accept, such as a debug ID
+///   that is not a UUID, decoded range mappings, or `null` entries. ECMA-426
+///   lets consumers ignore extension fields.
 /// - Use the deprecated `x_google_ignoreList` as `ignoreList` when the map has
 ///   no `ignoreList` or a `null` one, as ECMA-426 and browsers do. MagicString
 ///   still emits only `x_google_ignoreList`, and `sourcemap` does not decode
@@ -323,10 +326,10 @@ fn collect_sections<'a>(
 /// Return the last segment of `map` at or before `column` on `line`, if it has
 /// a source.
 ///
-/// Unlike `SourceMap::lookup_token`, look only at `line`, and do not apply the
-/// offset of a range mapping: `sourcemap` decodes `rangeMappings` in an older
-/// encoding than tools such as Babel emit, and `@jridgewell/trace-mapping`
-/// ignores the field.
+/// Unlike `SourceMap::lookup_token`, look only at `line`. Range mappings do not
+/// apply: [`normalize_extensions`] removes `rangeMappings`, which `sourcemap`
+/// decodes in an older encoding than tools such as Babel emit, and
+/// `@jridgewell/trace-mapping` ignores the field too.
 fn lookup(map: &sourcemap::SourceMap, line: u32, column: u32) -> Option<Token<'_>> {
     // Segments are sorted by generated position. Find the first segment at or
     // after the position.
@@ -978,6 +981,10 @@ mod tests {
             r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"EAAA;","rangeMappings":"B"}"#;
         let output = transform("  foo();\nhelper();", range);
         assert_eq!(original_position(&output, "helper"), None);
+
+        // Decoded range mappings do not block composition.
+        let range = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA","rangeMappings":[[0]]}"#;
+        assert_eq!(minify("foo();", range).map.unwrap().sources, ["a.ts"]);
 
         // The unmapped `helper();` starts a line of the output.
         let unmapped_start =
