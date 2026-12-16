@@ -3,9 +3,10 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
-    CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
-    NodeKindData, ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
-    Stmt, StringLiteral, SubRange, SymbolId, VariableDeclaration, VariableDeclarator, VariableKind,
+    CallExpression, Class, Expr, ExprData, Function, IdentifierReference, MemberExpression, NodeId,
+    NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    SimpleAssignmentTargetData, Stmt, SubRange, SymbolId, VariableDeclaration, VariableDeclarator,
+    VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags};
 
@@ -305,22 +306,23 @@ pub(super) struct Write {
 pub(in crate::compress) enum GlobalWrite {
     /// An assignment, as `globalThis.a` in `globalThis.a = b`.
     Member(MemberExpression),
-    /// The name that `Object.defineProperty(globalThis, "a", b)` or
-    /// `Reflect.defineProperty` defines.
-    Name(StringLiteral),
+    /// The key that `Object.defineProperty(globalThis, "a", b)`,
+    /// `Reflect.defineProperty`, or `Reflect.set(globalThis, "a", b)`
+    /// writes.
+    Key(Expr),
     /// The source whose keys `Object.assign(globalThis, { a })` or
     /// `Object.defineProperties(globalThis, { a: b })` writes. It can also
-    /// be a variable that an object literal initializes, as `b` in
-    /// `const b = { a }; Object.assign(globalThis, b)`.
+    /// be a variable that an object literal initializes and that no other
+    /// code reads, as `b` in `const b = { a }; Object.assign(globalThis, b)`.
     Keys(Expr),
 }
 
 impl Declarations {
     /// Calls `f` with each property name that `write` names statically, or
-    /// with `None` when the write copies keys that are not known, as the
-    /// keys of `b` in `Object.assign(globalThis, b())` or
-    /// `Object.assign(globalThis, { ...b })`. Such a write can write any
-    /// global binding.
+    /// with `None` when the write has keys that are not known, as the keys
+    /// of `b` in `Object.assign(globalThis, b())` or
+    /// `Object.assign(globalThis, { ...b })`, or `b` in `globalThis[b] = c`.
+    /// Such a write can write any global binding.
     pub(in crate::compress) fn global_write_names<'a>(
         &self,
         ast: &Ast<'a>,
@@ -330,42 +332,28 @@ impl Declarations {
     ) {
         let source = match write {
             GlobalWrite::Member(member) => {
-                if let Some(name) = calls::property_name(ast, member) {
-                    f(Some(name));
-                }
+                self.global_key_name(ast, semantic, member.property(ast), &mut f);
                 return;
             }
-            GlobalWrite::Name(name) => {
-                if let Some(name) = ast.get_wtf8(name.value(ast)).as_str() {
-                    f(Some(name));
-                }
+            GlobalWrite::Key(key) => {
+                self.global_key_expr_name(ast, semantic, key, &mut f);
                 return;
             }
             GlobalWrite::Keys(source) => skip_parentheses(ast, source),
         };
         let object = match ast.expr_data(source) {
             ExprData::ObjectExpression(object) => Some(object),
-            // A variable that only its declaration assigns.
-            ExprData::IdentifierReference(reference) => semantic
-                .reference_of(reference.node_id())
-                .and_then(|id| semantic.reference(id).symbol)
-                .filter(|&symbol| {
-                    semantic.declarations(symbol).len() == 1
-                        && !semantic
-                            .uses(symbol)
-                            .iter()
-                            .any(|&id| semantic.reference(id).flags.is_write())
-                })
-                .and_then(|symbol| {
-                    let binding = semantic
-                        .declaration(semantic.symbol(symbol).declaration)
-                        .node;
-                    self.declarator(symbol, binding)?.init
-                })
-                .and_then(|init| match ast.expr_data(skip_parentheses(ast, init)) {
-                    ExprData::ObjectExpression(object) => Some(object),
-                    _ => None,
-                }),
+            // A variable that no other code reads, so that no code can add
+            // keys to its object, as `b.c = d` can.
+            ExprData::IdentifierReference(reference) => self
+                .constant_init(semantic, reference)
+                .filter(|&(symbol, _)| semantic.uses(symbol).len() == 1)
+                .and_then(
+                    |(_, init)| match ast.expr_data(skip_parentheses(ast, init)) {
+                        ExprData::ObjectExpression(object) => Some(object),
+                        _ => None,
+                    },
+                ),
             _ => None,
         };
         let Some(object) = object else {
@@ -375,13 +363,107 @@ impl Declarations {
         for id in object.properties(ast).iter() {
             match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
                 ObjectPropertyKindData::ObjectProperty(property) => {
-                    if let Some(name) = calls::key_name(ast, property.key(ast)) {
-                        f(Some(name));
-                    }
+                    self.global_key_name(ast, semantic, property.key(ast), &mut f);
                 }
                 ObjectPropertyKindData::SpreadElement(_) => f(None),
             }
         }
+    }
+
+    /// Calls `f` with the name of `key`, or with `None` when the name is
+    /// not known.
+    fn global_key_name<'a>(
+        &self,
+        ast: &Ast<'a>,
+        semantic: &Semantic<'_>,
+        key: PropertyKey,
+        f: &mut impl FnMut(Option<&'a str>),
+    ) {
+        match ast.property_key_data(key) {
+            PropertyKeyData::IdentifierName(name) => f(Some(ast.get_utf8(name.name(ast)))),
+            PropertyKeyData::Expr(key) => self.global_key_expr_name(ast, semantic, key, f),
+        }
+    }
+
+    /// Calls `f` with the name that the key expression `key` gives, or with
+    /// `None` when the name is not known. A variable that only its
+    /// declaration assigns gives the name of its initializer, as `b` in
+    /// `const b = "a"; globalThis[b] = c`. A number or a symbol, as in
+    /// `globalThis[Symbol.for("a")] = b`, names no binding.
+    fn global_key_expr_name<'a>(
+        &self,
+        ast: &Ast<'a>,
+        semantic: &Semantic<'_>,
+        key: Expr,
+        f: &mut impl FnMut(Option<&'a str>),
+    ) {
+        let mut key = skip_parentheses(ast, key);
+        if let ExprData::IdentifierReference(reference) = ast.expr_data(key)
+            && let Some((_, init)) = self.constant_init(semantic, reference)
+        {
+            key = skip_parentheses(ast, init);
+        }
+        match ast.expr_data(key) {
+            ExprData::StringLiteral(name) => {
+                if let Some(name) = ast.get_wtf8(name.value(ast)).as_str() {
+                    f(Some(name));
+                }
+            }
+            ExprData::NumericLiteral(_) | ExprData::BigIntLiteral(_) => {}
+            _ if is_symbol(ast, semantic, key) => {}
+            _ => f(None),
+        }
+    }
+
+    /// The binding and initializer of the variable that `reference` reads
+    /// when only its declaration assigns the variable.
+    fn constant_init(
+        &self,
+        semantic: &Semantic<'_>,
+        reference: IdentifierReference,
+    ) -> Option<(SymbolId, Expr)> {
+        let symbol = semantic
+            .reference_of(reference.node_id())
+            .and_then(|id| semantic.reference(id).symbol)?;
+        if semantic.declarations(symbol).len() != 1
+            || semantic
+                .uses(symbol)
+                .iter()
+                .any(|&id| semantic.reference(id).flags.is_write())
+        {
+            return None;
+        }
+        let binding = semantic
+            .declaration(semantic.symbol(symbol).declaration)
+            .node;
+        Some((symbol, self.declarator(symbol, binding)?.init?))
+    }
+}
+
+/// Whether `expr` is a symbol: `Symbol(a)`, `Symbol.for(a)`, or a
+/// well-known symbol, as `Symbol.iterator`.
+fn is_symbol(ast: &Ast<'_>, semantic: &Semantic<'_>, expr: Expr) -> bool {
+    let is_global_symbol = |expr: Expr| {
+        matches!(ast.expr_data(skip_parentheses(ast, expr)),
+            ExprData::IdentifierReference(reference)
+                if ast.get_utf8(reference.name(ast)) == "Symbol"
+                    && semantic
+                        .reference_of(reference.node_id())
+                        .is_some_and(|id| semantic.reference(id).symbol.is_none()))
+    };
+    match ast.expr_data(expr) {
+        ExprData::CallExpression(call) => {
+            let callee = skip_parentheses(ast, call.callee(ast));
+            match ast.expr_data(callee) {
+                ExprData::MemberExpression(member) => {
+                    calls::property_name(ast, member) == Some("for")
+                        && is_global_symbol(member.object(ast))
+                }
+                _ => is_global_symbol(callee),
+            }
+        }
+        ExprData::MemberExpression(member) => is_global_symbol(member.object(ast)),
+        _ => false,
     }
 }
 

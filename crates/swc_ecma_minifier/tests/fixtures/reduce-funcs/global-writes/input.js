@@ -67,3 +67,15 @@ dispatch();
 var tally = 1;
 (function () { this.tally = 2; }).call(this);
 console.log(tally);
+var limit = 1;
+Reflect.set(globalThis, "limit", 2);
+console.log(limit);
+var depth = 1;
+const depthKey = "depth";
+globalThis[depthKey] = 2;
+console.log(depth);
+function refresh() { globalThis[Symbol.for("app.cache")] = {}; }
+refresh();
+const marker = Symbol("marker");
+function mark() { globalThis[marker] = true; }
+mark();

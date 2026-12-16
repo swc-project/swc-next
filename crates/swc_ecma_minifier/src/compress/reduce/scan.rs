@@ -2198,8 +2198,9 @@ impl Scan<'_, '_> {
     /// Records the properties that a call to the global `Object` or
     /// `Reflect` defines on its first argument, which can be the global
     /// object of a script: `a` in `Object.assign(globalThis, { a })`,
-    /// `Object.defineProperty(globalThis, "a", b)`, or
-    /// `Object.defineProperties(globalThis, { a: b })`. The method name can
+    /// `Object.defineProperty(globalThis, "a", b)`,
+    /// `Object.defineProperties(globalThis, { a: b })`, or
+    /// `Reflect.set(globalThis, "a", b)`. The method name can
     /// be a string, as in `Object["assign"]`.
     #[inline(never)]
     fn record_global_define(&mut self, member: MemberExpression, args: SubRange<Argument>) {
@@ -2210,12 +2211,13 @@ impl Scan<'_, '_> {
         ) else {
             return;
         };
-        let define = method == "defineProperty";
-        if !(define || method == "assign" || method == "defineProperties") {
-            return;
-        }
         let object_name = ast.get_utf8(object.name(ast));
-        if !(object_name == "Object" || define && object_name == "Reflect")
+        let valid = match object_name {
+            "Object" => matches!(method, "assign" | "defineProperty" | "defineProperties"),
+            "Reflect" => matches!(method, "defineProperty" | "set"),
+            _ => false,
+        };
+        if !valid
             || self
                 .semantic
                 .reference_of(object.node_id())
@@ -2229,6 +2231,9 @@ impl Scan<'_, '_> {
         let Some(ArgumentData::Expr(target)) = args.next() else {
             return;
         };
+        // `defineProperty` and `set` write the key that their second
+        // argument names.
+        let key = matches!(method, "defineProperty" | "set");
         // `Object.assign` copies the keys of each source.
         let sources = if method == "assign" { usize::MAX } else { 1 };
         for arg in args.take(sources) {
@@ -2236,10 +2241,10 @@ impl Scan<'_, '_> {
                 ArgumentData::Expr(arg) => arg,
                 ArgumentData::SpreadElement(spread) => spread.argument(ast),
             };
-            let write = match ast.expr_data(unwrap_parens(ast, arg)) {
-                ExprData::StringLiteral(name) if define => GlobalWrite::Name(name),
-                _ if define => continue,
-                _ => GlobalWrite::Keys(arg),
+            let write = if key {
+                GlobalWrite::Key(arg)
+            } else {
+                GlobalWrite::Keys(arg)
             };
             self.record_global_value(GlobalTarget::Write(write), target);
         }
