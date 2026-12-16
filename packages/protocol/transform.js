@@ -150,6 +150,10 @@ function boolOrObject(value, name) {
   throw new TypeError(`${name} must be a boolean or an object`);
 }
 
+// Scratch storage larger than this, which an `inputSourceMap` needs, is
+// released after each call instead of being kept for the next one.
+const maxRetainedSize = 1 << 20;
+
 let buffer = empty;
 let view;
 let offset = 0;
@@ -510,7 +514,9 @@ export function encodeTransformApiOptions(options, withPlugins = false) {
   if (filename != null) writeString(filename);
   if (inputSourceMap != null) writeString(inputSourceMap);
   if (transformer != null) writeTransformerConfig(transformer);
-  return buffer.subarray(0, offset);
+  const packed = buffer.subarray(0, offset);
+  if (buffer.length > maxRetainedSize) buffer = empty;
+  return packed;
 }
 
 /** Return true if packed transform options enable `sourceMap: true`. */
