@@ -1298,6 +1298,7 @@ fn arm_kinds(
 /// `Object.hasOwn` in `Object.defineProperty(Object, "hasOwn", descriptor)`,
 /// also through a variable that is initialized with `Object.defineProperty`
 /// or destructures it, as `define` in `const { defineProperty: define } = Object`,
+/// or that copies such a variable, as `install` in `const install = define`,
 /// and in `Object.defineProperties(Object, { hasOwn: descriptor })`, or set
 /// it by name, as in `Reflect.set(Object, "hasOwn", wrapper)`. A variable that
 /// is assigned such a function, as `has` in `has = Object.hasOwn`, is an
@@ -1575,17 +1576,42 @@ fn function_aliases<'a>(
             }
             // A variable that is initialized with the function, as `define`
             // in `const define = Object.defineProperty`, or that destructures
-            // it, as in `const { defineProperty: define } = Object`.
+            // it, as in `const { defineProperty: define } = Object`, also
+            // through a copy of such a variable, as `install` in
+            // `const install = define`. The walk stops at a cycle, as in
+            // `var a = b, b = a`.
             ExprData::IdentifierReference(reference) => {
-                let Some(symbol) = semantic
-                    .reference_of(reference.node_id())
-                    .and_then(|id| semantic.reference(id).symbol)
-                else {
+                let binding_of = |reference: NodeId| {
+                    let symbol = semantic
+                        .reference(semantic.reference_of(reference)?)
+                        .symbol?;
+                    Some(
+                        semantic
+                            .declaration(semantic.symbol(symbol).declaration)
+                            .node,
+                    )
+                };
+                let Some(mut binding) = binding_of(reference.node_id()) else {
                     continue;
                 };
-                let binding = semantic
-                    .declaration(semantic.symbol(symbol).declaration)
-                    .node;
+                let mut seen = Vec::new();
+                while let Some(source) =
+                    candidates.iter().find_map(|&(target, init)| match target {
+                        Target::Variable(node) if node == binding => {
+                            match ast.expr_data(skip_parentheses(ast, init)) {
+                                ExprData::IdentifierReference(source) => {
+                                    binding_of(source.node_id())
+                                }
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    })
+                    && !seen.contains(&source)
+                {
+                    seen.push(binding);
+                    binding = source;
+                }
                 let Some(helper) = candidates.iter().find_map(|&(target, init)| match target {
                     Target::Variable(node) if node == binding => {
                         match ast.expr_data(skip_parentheses(ast, init)) {

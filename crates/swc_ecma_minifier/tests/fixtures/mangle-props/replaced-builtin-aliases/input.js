@@ -25,3 +25,7 @@ Reflect.set(Object, "hasOwn", (object, key) => {
   return hasOwnBefore(object, key);
 });
 export const ready = Object.hasOwn({ _ready: true }, "_ready");
+const defineNative = Object.defineProperty;
+const install = defineNative;
+install(Reflect, "has", { value: (object, key) => key === "_installed" });
+export const installed = Reflect.has({ _installed: true }, "_installed");
