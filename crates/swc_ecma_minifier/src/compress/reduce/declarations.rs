@@ -693,10 +693,17 @@ impl Declarations {
                     return;
                 }
                 ExprData::MemberExpression(inner) => member = inner,
+                ExprData::ChainExpression(chain) => {
+                    match ast.expr_data(skip_parentheses(ast, chain.expression(ast))) {
+                        ExprData::MemberExpression(inner) => member = inner,
+                        _ => return,
+                    }
+                }
                 _ => return,
             }
         }
     }
+
     /// Records the annotated calls in the expression of an expression
     /// statement; see `unused_calls`.
     pub(super) fn unused_calls(&mut self, ast: &Ast<'_>, expr: Expr) {

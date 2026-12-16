@@ -2110,7 +2110,14 @@ impl Scan<'_, '_> {
                             if self.flag(SCAN_REDUCE_FUNCS) {
                                 self.declarations.deleted.insert(argument.node_id());
                             }
-                            if let ExprData::MemberExpression(member) = ast.expr_data(argument) {
+                            // `delete a?.b` deletes `a.b` when `a` is not nullish.
+                            let target = match ast.expr_data(argument) {
+                                ExprData::ChainExpression(chain) => {
+                                    unwrap_parens(ast, chain.expression(ast))
+                                }
+                                _ => argument,
+                            };
+                            if let ExprData::MemberExpression(member) = ast.expr_data(target) {
                                 self.record_member_write(member);
                             }
                             return;
