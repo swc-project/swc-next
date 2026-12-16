@@ -1,0 +1,1 @@
+const e=Object.defineProperty;let t=0;Object.defineProperty=function(r,n,o){if(n==="_ready")t++;return e(r,n,o)};export const state={};Object.defineProperty(state,"_ready",{value:true});Object.defineProperty=e;export const result=[t,state._ready,Reflect.get({h:2},"h")];

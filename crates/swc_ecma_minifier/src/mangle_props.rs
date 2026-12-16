@@ -823,7 +823,7 @@ fn property_name_arguments(
         name: argument(1)?,
         argument: 1,
         method: false,
-        uncertain,
+        uncertain: uncertain || aliases.replaced(object, function),
     })
 }
 
@@ -877,7 +877,7 @@ fn names_property(object: &str, function: &str) -> bool {
 
 /// The reads of the variables that hold a function that names a property.
 #[derive(Default)]
-struct FunctionAliases {
+struct FunctionAliases<'a> {
     /// Functions that take an object and then a property name, as `get` in
     /// `const get = Reflect.get` and `has` in
     /// `const has = Function.call.bind(Object.prototype.hasOwnProperty)`.
@@ -897,6 +897,20 @@ struct FunctionAliases {
     /// may reassign, so property names passed through them must be kept
     /// unmangled rather than renamed or ignored.
     uncertain: IdSet<NodeId>,
+    /// Functions of global objects that the program assigns another value
+    /// to, as `defineProperty` in `Object.defineProperty = wrapper`, with the
+    /// names of their objects.
+    replaced: Vec<(&'static str, &'a str)>,
+}
+
+impl FunctionAliases<'_> {
+    /// Whether the program assigns another value to the function `function`
+    /// of the global `object`, so a call of it may call that value.
+    fn replaced(&self, object: &str, function: &str) -> bool {
+        self.replaced
+            .iter()
+            .any(|&(replaced, name)| replaced == object && name == function)
+    }
 }
 
 /// What a variable in `FunctionAliases` holds.
@@ -967,7 +981,7 @@ fn classify(
                 global_name(ast, member.object(ast), undeclared, aliases)
                 && names_property(object, name)
             {
-                Some((Alias::Function, uncertain))
+                Some((Alias::Function, uncertain || aliases.replaced(object, name)))
             } else if is_property_name_method(name)
                 && is_prototype(ast, member.object(ast), "Object", undeclared)
             {
@@ -1016,13 +1030,15 @@ fn classify(
 /// as in `if (!has) has = hasOwn`, or is declared again, as
 /// `var get = (a, b) => b` is with `var get = Reflect.get`. Global script
 /// `var` bindings and bindings in dynamic scopes (`eval`/`with`) are uncertain
-/// too, because external or dynamic code may assign them.
-fn function_aliases(
-    ast: &Ast<'_>,
+/// too, because external or dynamic code may assign them. So are the
+/// functions that the program replaces, as `Object.defineProperty` in
+/// `Object.defineProperty = wrapper`, and the variables that hold them.
+fn function_aliases<'a>(
+    ast: &Ast<'a>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     undeclared: &IdSet<NodeId>,
-) -> FunctionAliases {
+) -> FunctionAliases<'a> {
     let mut aliases = FunctionAliases::default();
     let add =
         |aliases: &mut FunctionAliases, binding: NodeId, alias: Alias, mut uncertain: bool| {
@@ -1056,9 +1072,25 @@ fn function_aliases(
     // `get` in `const { get } = reflect`.
     let mut candidates = Vec::new();
     for index in 0..ast.node_count() {
-        let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
-        else {
-            continue;
+        let declarator = match ast.kind_data(NodeId::from_usize(index)) {
+            NodeKindData::VariableDeclarator(declarator) => declarator,
+            // A function of a global object that the program replaces, as
+            // in `Object.defineProperty = wrapper`.
+            NodeKindData::AssignmentExpression(assignment) => {
+                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                    && let SimpleAssignmentTargetData::MemberExpression(member) =
+                        ast.simple_assignment_target_data(target)
+                    && let Some(function) = static_name(ast, member.property(ast))
+                    && let Some((object, _)) =
+                        global_name(ast, member.object(ast), undeclared, &aliases)
+                    && names_property(object, function)
+                {
+                    aliases.replaced.push((object, function));
+                }
+                continue;
+            }
+            _ => continue,
         };
         let Some(init) = declarator.init(ast) else {
             continue;
@@ -1102,6 +1134,7 @@ fn function_aliases(
                     if let Some((object, uncertain)) = object
                         && names_property(object, name)
                     {
+                        let uncertain = uncertain || aliases.replaced(object, name);
                         add(&mut aliases, binding.node_id(), Alias::Function, uncertain);
                     } else if prototype && is_property_name_method(name) {
                         add(&mut aliases, binding.node_id(), Alias::Method, false);
