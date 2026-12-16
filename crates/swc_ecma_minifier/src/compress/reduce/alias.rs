@@ -1029,7 +1029,9 @@ fn in_derived_constructor(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: Sco
             {
                 break;
             }
-            ScopeKind::Function | ScopeKind::Block | ScopeKind::FunctionBody => {
+            // The heritage and computed keys of a nested class also take
+            // `this` from the enclosing function.
+            ScopeKind::Function | ScopeKind::Block | ScopeKind::FunctionBody | ScopeKind::Class => {
                 let Some(parent) = info.parent else {
                     return false;
                 };
@@ -1467,6 +1469,14 @@ mod tests {
         assert_eq!(
             out,
             "class B extends A{constructor(){(()=>{var self=this;super(),self.x=1})()}}"
+        );
+
+        let out = compress(
+            "class B extends A{constructor(){class C{[(()=>{var self=this;super();return self.x})()](){}}}}",
+        );
+        assert_eq!(
+            out,
+            "class B extends A{constructor(){class C{[(()=>{var self=this;return super(),self.x})()](){}}}}"
         );
     }
 }
