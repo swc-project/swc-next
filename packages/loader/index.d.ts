@@ -23,7 +23,7 @@ export interface RawSourceMap {
 export interface RawInputSourceMap {
   version: number;
   sources: Array<string | null>;
-  names?: string[];
+  names?: string[] | null;
   mappings: string;
   file?: string | null;
   sourceRoot?: string | null;
