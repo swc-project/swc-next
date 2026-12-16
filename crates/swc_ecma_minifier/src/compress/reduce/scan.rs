@@ -135,6 +135,10 @@ struct Scan<'a, 'b> {
     member_len_mask: u16,
     top_level_state: TopLevelState,
     async_generator: bool,
+    /// Whether `this` is the `this` of the program, outside non-arrow
+    /// functions, class field initializers, and static blocks. In a script,
+    /// it is the global object.
+    program_this: bool,
     enclosing_fn: Option<NodeId>,
     order: TreeOrder,
     /// Assignments whose values are unused, pushed in reverse child order on
@@ -699,25 +703,26 @@ impl Scan<'_, '_> {
     }
 
     /// Records a write to `member` such as `globalThis.a = b`, `window.a++`,
-    /// or `[self.a] = b`, which writes the global `var` or function `a` of a
-    /// script.
+    /// `[self.a] = b`, or `this.a = b` at the top level, which writes the
+    /// global `var` or function `a` of a script.
     #[inline]
     fn record_global_object_write(&mut self, member: MemberExpression) {
         let ast = self.ast;
-        let ExprData::IdentifierReference(object) =
-            ast.expr_data(unwrap_parens(ast, member.object(ast)))
-        else {
-            return;
+        let global = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
+            ExprData::ThisExpression(_) => self.program_this,
+            // A binding of that name is not the global object.
+            ExprData::IdentifierReference(object) => {
+                matches!(
+                    ast.get_utf8(object.name(ast)).as_bytes(),
+                    b"globalThis" | b"window" | b"self"
+                ) && self
+                    .semantic
+                    .reference_of(object.node_id())
+                    .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
+            }
+            _ => false,
         };
-        // A binding of that name is not the global object.
-        if matches!(
-            ast.get_utf8(object.name(ast)).as_bytes(),
-            b"globalThis" | b"window" | b"self"
-        ) && self
-            .semantic
-            .reference_of(object.node_id())
-            .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
-        {
+        if global {
             self.declarations.global_object_writes.push(member);
         }
     }
@@ -1490,7 +1495,9 @@ impl Scan<'_, '_> {
         let saved = self.top_level_state;
         let saved_async_gen = self.async_generator;
         let saved_fn = self.enclosing_fn;
+        let saved_this = self.program_this;
         self.top_level_state = TopLevelState::None;
+        self.program_this = false;
         let is_async = function.r#async(ast);
         let is_generator = function.generator(ast);
         self.async_generator = is_async && is_generator;
@@ -1525,6 +1532,7 @@ impl Scan<'_, '_> {
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
+        self.program_this = saved_this;
         if params_end != 0 {
             self.record_parameters_end(function.node_id(), params_end, complex_params, false);
         }
@@ -1689,11 +1697,17 @@ impl Scan<'_, '_> {
                         self.declarations.private_names.push(self.order.tick());
                     }
                     if let Some(value) = prop.value(ast) {
+                        let saved_this = self.program_this;
+                        self.program_this = false;
                         self.walk_expr(value);
+                        self.program_this = saved_this;
                     }
                 }
                 ClassElementData::StaticBlock(block) => {
+                    let saved_this = self.program_this;
+                    self.program_this = false;
                     self.walk_static_block(block);
+                    self.program_this = saved_this;
                 }
                 ClassElementData::TsMethodDefinition(method) => {
                     self.walk_ts_method_definition_fallback(method);
@@ -2771,6 +2785,7 @@ impl Declarations {
             member_len_mask: if track_globals { member_len_mask(0) } else { 0 },
             top_level_state: TopLevelState::None,
             async_generator: false,
+            program_this: true,
             enclosing_fn: None,
             unused_assignments: Vec::new(),
             noinline_callees: Vec::new(),

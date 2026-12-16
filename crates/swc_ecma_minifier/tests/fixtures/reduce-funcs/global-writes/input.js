@@ -13,3 +13,9 @@ console.log(first);
 var second = 1;
 ({ second: self.second } = { second: 3 });
 console.log(second);
+function notify() { console.log("default"); }
+this.notify = () => console.log("override");
+notify();
+var total = 1;
+this.total = 2;
+console.log(total);
