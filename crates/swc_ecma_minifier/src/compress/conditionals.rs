@@ -905,6 +905,9 @@ fn merge_conditional(
             return None;
         };
 
+    if dup_val.is_none() && equiv::reads_two_use_func(ast, dropped, branches.flags) {
+        return None;
+    }
     let dup_length = match dup_val {
         Some(value) => value_length(Some(value), branches.booleans),
         None => min_printed_length(ast, dup),
@@ -980,7 +983,9 @@ fn merge_guard(
     }
     let (inner_test, dropped) = (guarded.left(ast), guarded.right(ast));
     let mut budget = equiv::MAX_NODES;
-    if !equiv::expr_eq_budget(ast, consequent, dropped, &mut budget) {
+    if !equiv::expr_eq_budget(ast, consequent, dropped, &mut budget)
+        || equiv::reads_two_use_func(ast, dropped, branches.flags)
+    {
         return None;
     }
     // `?` and `:` and one copy of `X` are removed; `||` and the parentheses
@@ -1789,6 +1794,16 @@ mod tests {
 
         let output = minify_no_mangle("function f(a,b){return a?x:b&&x}");
         assert_eq!(output, "function f(a,b){return a?x:b&&x}");
+
+        let output =
+            minify_no_mangle("function f(a,b){function g(){return h(1)}return a?g():b?g():3}");
+        assert_eq!(
+            output,
+            "function f(a,b){function g(){return h(1)}return a?g():b?g():3}"
+        );
+
+        let output = minify_no_mangle("function f(a,b){function g(){h(1)}if(a)g();else if(b)g()}");
+        assert_eq!(output, "function f(a,b){function g(){h(1)}a?g():b&&g()}");
     }
 
     #[test]

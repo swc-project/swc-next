@@ -410,3 +410,33 @@ impl<'a> Visit<'a> for ReadCollector<'a, '_> {
         }
     }
 }
+
+/// Whether `expr` reads a function binding with two uses, which moves to the
+/// remaining use only on the next pass when a rewrite removes one.
+pub(super) fn reads_two_use_func(ast: &Ast<'_>, expr: Expr, flags: &NodeFlags) -> bool {
+    struct Finder<'a, 'b> {
+        ast: &'b Ast<'a>,
+        flags: &'b NodeFlags,
+        found: bool,
+    }
+    impl<'a> Visit<'a> for Finder<'a, '_> {
+        const VISIT_TS_TYPES: bool = false;
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+        fn enter_node(&mut self, node: NodeKindData) {
+            if let NodeKindData::IdentifierReference(reference) = node
+                && self.flags.is_two_use_func(reference.node_id())
+            {
+                self.found = true;
+            }
+        }
+    }
+    let mut finder = Finder {
+        ast,
+        flags,
+        found: false,
+    };
+    expr.visit_with(&mut finder);
+    finder.found
+}
