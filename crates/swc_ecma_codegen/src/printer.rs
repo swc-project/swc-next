@@ -124,11 +124,11 @@ fn parse_small_int(bytes: &[u8]) -> i32 {
     if was_negative { -n } else { n }
 }
 
-struct Printer<'a> {
-    ast: &'a Ast<'a>,
+struct Printer<'ast, 'a> {
+    ast: &'ast Ast<'a>,
     options: Options,
     js: Vec<u8>,
-    comments: &'a [Comment],
+    comments: &'ast [Comment],
     binary_stack: Vec<BinaryFrame>,
     builder: Option<Box<ChunkBuilder<'a>>>,
     next_comment: usize,
@@ -230,15 +230,20 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 ///
 /// let allocator = Allocator::new();
 /// let source = "x = a + b;";
-/// let options = ParseOptions::default();
-/// let parsed = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
-/// let code = parsed.ast.with(|ast| {
+/// let parse_options = ParseOptions::default();
+/// let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+/// let options = Options {
+///     source_map_path: Some("input.js".into()),
+///     ..Options::default()
+/// };
+/// let generated = parsed.ast.with(|ast| {
 ///     let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
 ///     let expression = statement.as_expression_statement(ast).unwrap().expression(ast);
 ///     let right = expression.as_assignment_expression(ast).unwrap().right(ast);
-///     generate_expression(ast, right, Options::default()).code
+///     generate_expression(ast, right, options)
 /// });
-/// assert_eq!(code, "a + b");
+/// assert_eq!(generated.code, "a + b");
+/// assert_eq!(generated.map.unwrap().names, ["a", "b"]);
 /// ```
 ///
 /// A handle from another AST does not compile:
@@ -259,7 +264,7 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 /// });
 /// ```
 pub fn generate_expression<'a, 'id>(
-    ast: &'a Ast<'a, Brand<'id>>,
+    ast: &Ast<'a, Brand<'id>>,
     expr: Expr<Brand<'id>>,
     options: Options,
 ) -> GenerateResult<'a> {
@@ -309,10 +314,10 @@ fn expression_comments(comments: &[Comment], span: Span) -> &[Comment] {
     &comments[start..end]
 }
 
-impl<'a> Printer<'a> {
+impl<'ast, 'a> Printer<'ast, 'a> {
     fn init(
-        ast: &'a Ast<'a>,
-        comments: &'a [Comment],
+        ast: &'ast Ast<'a>,
+        comments: &'ast [Comment],
         output_len: usize,
         options: Options,
     ) -> Self {
@@ -5923,7 +5928,7 @@ impl<'a> Printer<'a> {
     }
 }
 
-impl Printer<'_> {
+impl Printer<'_, '_> {
     fn binding_pattern_identifier_name(&self, binding: BindingPattern) -> Option<&str> {
         match self.ast.binding_pattern_data(binding) {
             BindingPatternData::BindingIdentifier(identifier) => {
