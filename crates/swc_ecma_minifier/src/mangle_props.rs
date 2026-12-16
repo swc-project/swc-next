@@ -2659,8 +2659,10 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// `class Derived extends App {}`. A copy of a variable that holds such a
 /// property holds the same property, as `alias.ns` in `const alias = holder`
 /// and after a single `alias = holder`, and so does a copy of a property
-/// value, as `state.ns` in `const state = holder.state`. A holder that a
-/// function gets as an argument is not found, as `o.ns` in
+/// value, as `state.ns` in `const state = holder.state`, and a property
+/// value that copies a holder, as `wrapper.holder.ns` in
+/// `const wrapper = { holder }`. A holder that a function gets as an
+/// argument is not found, as `o.ns` in
 /// `function f(o) { return o.ns.a } f(holder)`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
@@ -3180,7 +3182,8 @@ impl<'a> Stores<'a, '_> {
     /// Adds `value` as the value of `property`, and the fields of `value`
     /// when it is an object literal, as `ns` in
     /// `{ state: { ns: await import("a") } }` for `state`, as properties of
-    /// that value.
+    /// that value. A value that copies a holder holds its properties, as
+    /// `holder` in `{ holder }`.
     fn add_property(&mut self, value: Expr, property: (Holder, &'a str)) {
         self.stored.push((value, property));
         if matches!(
@@ -3189,6 +3192,9 @@ impl<'a> Stores<'a, '_> {
         ) {
             let holder = self.paths.add(property);
             self.add_object_fields(value, holder);
+        } else if let Some(source) = self.source(value) {
+            let holder = self.paths.add(property);
+            self.copies.push((holder, source));
         }
     }
 

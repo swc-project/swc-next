@@ -110,3 +110,8 @@ storedState.state.ns = await import("./dep.js");
 let laterState;
 laterState = storedState.state;
 export const fromAssignedState = laterState.ns.assignedStateName;
+const inside = { ns: await import("./dep.js") };
+const wrapper = { inside };
+export const fromShorthand = wrapper.inside.ns.shorthandName;
+const keyed = { held: inside };
+export const fromKeyed = keyed.held.ns.keyedName;
