@@ -545,7 +545,7 @@ impl PropertyRenames {
                                 if static_name(ast, member.property(ast)) == Some("stringify"));
                         for_each_name(ast, prop_call.name, names, &mut |name, reads, copied| {
                             occurrences.strings(ast, name, kept || copied, index);
-                            for &read in reads {
+                            if let Some(&read) = reads.last() {
                                 name_reads.insert(read);
                             }
                             hidden |= replacer && hides_names(ast, name, reads, undeclared);
@@ -1764,6 +1764,20 @@ fn for_each_name(
     constants: &FxHashMap<NodeId, Expr>,
     f: &mut impl FnMut(Expr, &[NodeId], bool),
 ) {
+    visit_names(ast, argument, constants, true, f);
+}
+
+/// Like [`for_each_name`], but when `follow_constants` is false, a read of a
+/// constant array is given to `f` without visiting the array's elements. A
+/// worklist that visits each array by itself uses this to see only the
+/// arrays that an array reads directly.
+fn visit_names(
+    ast: &Ast<'_>,
+    argument: Expr,
+    constants: &FxHashMap<NodeId, Expr>,
+    follow_constants: bool,
+    f: &mut impl FnMut(Expr, &[NodeId], bool),
+) {
     /// `arrays` holds the constant arrays whose elements are visited, with
     /// whether a method copies them. Each read of such an array is given to
     /// `f`, but the elements are visited only once, so arrays that reuse
@@ -1771,6 +1785,7 @@ fn for_each_name(
     /// time, and an array that spreads itself, as in `var a = [...a]`, ends
     /// the walk. `reads` holds the reads that lead to the array, and `copied`
     /// tells whether a method copies the elements.
+    #[expect(clippy::too_many_arguments)]
     fn visit(
         ast: &Ast<'_>,
         argument: Expr,
@@ -1778,6 +1793,7 @@ fn for_each_name(
         arrays: &mut FxHashSet<(NodeId, bool)>,
         reads: &mut Vec<NodeId>,
         copied: bool,
+        follow_constants: bool,
         f: &mut impl FnMut(Expr, &[NodeId], bool),
     ) {
         match ast.expr_data(argument) {
@@ -1790,7 +1806,16 @@ fn for_each_name(
                         ArgumentData::Expr(element) => f(element, reads, copied),
                         ArgumentData::SpreadElement(spread) => {
                             for_each_spread_source(ast, spread.argument(ast), &mut |source| {
-                                visit(ast, source, constants, arrays, reads, copied, f);
+                                visit(
+                                    ast,
+                                    source,
+                                    constants,
+                                    arrays,
+                                    reads,
+                                    copied,
+                                    follow_constants,
+                                    f,
+                                );
                             });
                         }
                     }
@@ -1800,7 +1825,16 @@ fn for_each_name(
                 let mut sources = false;
                 for_each_copied_source(ast, call, constants, &mut |source| {
                     sources = true;
-                    visit(ast, source, constants, arrays, reads, true, f);
+                    visit(
+                        ast,
+                        source,
+                        constants,
+                        arrays,
+                        reads,
+                        true,
+                        follow_constants,
+                        f,
+                    );
                 });
                 if !sources {
                     f(argument, reads, copied);
@@ -1814,6 +1848,7 @@ fn for_each_name(
                     arrays,
                     reads,
                     copied,
+                    follow_constants,
                     f,
                 );
                 visit(
@@ -1823,17 +1858,45 @@ fn for_each_name(
                     arrays,
                     reads,
                     copied,
+                    follow_constants,
                     f,
                 );
             }
             ExprData::LogicalExpression(logical) => {
-                visit(ast, logical.left(ast), constants, arrays, reads, copied, f);
-                visit(ast, logical.right(ast), constants, arrays, reads, copied, f);
+                visit(
+                    ast,
+                    logical.left(ast),
+                    constants,
+                    arrays,
+                    reads,
+                    copied,
+                    follow_constants,
+                    f,
+                );
+                visit(
+                    ast,
+                    logical.right(ast),
+                    constants,
+                    arrays,
+                    reads,
+                    copied,
+                    follow_constants,
+                    f,
+                );
             }
             ExprData::SequenceExpression(sequence) => {
                 if let Some(last) = sequence.expressions(ast).iter().next_back() {
                     let last = ast.get_node_in_sub_range(last);
-                    visit(ast, last, constants, arrays, reads, copied, f);
+                    visit(
+                        ast,
+                        last,
+                        constants,
+                        arrays,
+                        reads,
+                        copied,
+                        follow_constants,
+                        f,
+                    );
                 }
             }
             ExprData::ParenthesizedExpression(parenthesized) => {
@@ -1844,6 +1907,7 @@ fn for_each_name(
                     arrays,
                     reads,
                     copied,
+                    follow_constants,
                     f,
                 );
             }
@@ -1851,8 +1915,17 @@ fn for_each_name(
                 Some(&array) => {
                     reads.push(reference.node_id());
                     f(argument, reads, copied);
-                    if arrays.insert((array.node_id(), copied)) {
-                        visit(ast, array, constants, arrays, reads, copied, f);
+                    if follow_constants && arrays.insert((array.node_id(), copied)) {
+                        visit(
+                            ast,
+                            array,
+                            constants,
+                            arrays,
+                            reads,
+                            copied,
+                            follow_constants,
+                            f,
+                        );
                     }
                     reads.pop();
                 }
@@ -1868,6 +1941,7 @@ fn for_each_name(
         &mut FxHashSet::default(),
         &mut Vec::new(),
         false,
+        follow_constants,
         f,
     );
 }
@@ -2057,8 +2131,8 @@ impl ConstantArrays {
         // those that code stores in it.
         while let Some(index) = pending.pop() {
             let mut keep = |source: Expr| {
-                for_each_name(ast, source, &self.reads, &mut |_, reads, _| {
-                    for read in reads {
+                visit_names(ast, source, &self.reads, false, &mut |_, reads, _| {
+                    if let Some(read) = reads.last() {
                         let spread = indices[&self.reads[read].node_id()];
                         if !kept[spread] {
                             kept[spread] = true;
