@@ -42,3 +42,15 @@ var host = typeof window !== "undefined" ? window : this;
 function emit() { console.log("default"); }
 host.emit = () => console.log("override");
 emit();
+function deliver() { console.log("default"); }
+Object.assign(globalThis, { deliver() { console.log("override"); } });
+deliver();
+var ready = 1;
+Object.defineProperty(globalThis, "ready", { value: 2 });
+console.log(ready);
+var state = 1;
+Reflect.defineProperty(root, "state", { value: 2 });
+console.log(state);
+var phase = 1;
+Object.defineProperties(globalThis, { phase: { value: 2 } });
+console.log(phase);

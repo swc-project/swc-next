@@ -4,13 +4,16 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
     CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
-    NodeKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
-    VariableDeclaration, VariableDeclarator, VariableKind,
+    NodeKindData, ObjectExpression, ObjectPropertyKindData, PropertyKeyData, ScopeId,
+    SimpleAssignmentTargetData, Stmt, StringLiteral, SubRange, SymbolId, VariableDeclaration,
+    VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags};
 
 use crate::{
-    compress::{effects::pure_arguments, order::Extent, parameters, value::skip_parentheses},
+    compress::{
+        calls, effects::pure_arguments, order::Extent, parameters, value::skip_parentheses,
+    },
     id_set::IdSet,
 };
 
@@ -203,10 +206,10 @@ pub(in crate::compress) struct Declarations {
     pub(in crate::compress) noinline: IdSet<NodeId>,
     /// Operands of `delete`.
     pub(in crate::compress) deleted: IdSet<NodeId>,
-    /// Assignments to a property of the global object, as in
-    /// `globalThis.a = b`, in a script with `top_level`. They write the
-    /// global `var` or function of that name.
-    pub(in crate::compress) global_object_writes: Vec<MemberExpression>,
+    /// Writes to a property of the global object, as in `globalThis.a = b`
+    /// or `Object.assign(globalThis, { a })`, in a script with `top_level`.
+    /// They write the global `var` or function of that name.
+    pub(in crate::compress) global_object_writes: Vec<GlobalWrite>,
     /// Extents of loop statements.
     pub(in crate::compress) loops: Vec<Extent>,
     /// Tree positions of private names, such as `#a` in `b.#a`, sorted.
@@ -296,6 +299,47 @@ pub(super) struct Write {
     /// of an expression statement or an item of a sequence whose value is
     /// unused, other than the last.
     pub(super) unused: bool,
+}
+
+/// A write to properties of the global object of a script.
+#[derive(Clone, Copy)]
+pub(in crate::compress) enum GlobalWrite {
+    /// An assignment, as `globalThis.a` in `globalThis.a = b`.
+    Member(MemberExpression),
+    /// The name that `Object.defineProperty(globalThis, "a", b)` or
+    /// `Reflect.defineProperty` defines.
+    Name(StringLiteral),
+    /// The object whose keys `Object.assign(globalThis, { a })` or
+    /// `Object.defineProperties(globalThis, { a: b })` writes.
+    Keys(ObjectExpression),
+}
+
+impl GlobalWrite {
+    /// Calls `f` with each property name that the write names statically.
+    pub(in crate::compress) fn names<'a>(self, ast: &Ast<'a>, mut f: impl FnMut(&'a str)) {
+        match self {
+            Self::Member(member) => {
+                if let Some(name) = calls::property_name(ast, member) {
+                    f(name);
+                }
+            }
+            Self::Name(name) => {
+                if let Some(name) = ast.get_wtf8(name.value(ast)).as_str() {
+                    f(name);
+                }
+            }
+            Self::Keys(object) => {
+                for id in object.properties(ast).iter() {
+                    if let ObjectPropertyKindData::ObjectProperty(property) =
+                        ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+                        && let Some(name) = calls::key_name(ast, property.key(ast))
+                    {
+                        f(name);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The declarator of a binding, with the parts that the analysis reads,

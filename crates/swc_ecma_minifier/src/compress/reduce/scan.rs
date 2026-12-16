@@ -20,7 +20,8 @@ use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 use super::declarations::{
     CalleeCall, DECL_EMPTY, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
-    DECL_TAG_MAYBE_FUNC_DECLARATOR, Declarations, Declarator, StatementListInfo, Write,
+    DECL_TAG_MAYBE_FUNC_DECLARATOR, Declarations, Declarator, GlobalWrite, StatementListInfo,
+    Write,
 };
 use crate::{
     CompressOptions,
@@ -166,7 +167,7 @@ enum GlobalTarget {
     Binding(SymbolId),
     /// A property write to the value, as `globalThis.a` in
     /// `globalThis.a = b`.
-    Write(MemberExpression),
+    Write(GlobalWrite),
 }
 
 #[inline]
@@ -741,7 +742,10 @@ impl Scan<'_, '_> {
     /// declaration of the binding can come later.
     #[inline]
     fn record_global_object_write(&mut self, member: MemberExpression) {
-        self.record_global_value(GlobalTarget::Write(member), member.object(self.ast));
+        self.record_global_value(
+            GlobalTarget::Write(GlobalWrite::Member(member)),
+            member.object(self.ast),
+        );
     }
 
     /// Whether `expr` is the global object of a script: `this` at the top
@@ -790,7 +794,7 @@ impl Scan<'_, '_> {
             }
             _ if self.is_global_object(value) => match target {
                 GlobalTarget::Binding(symbol) => self.global_aliases.push(symbol),
-                GlobalTarget::Write(member) => self.declarations.global_object_writes.push(member),
+                GlobalTarget::Write(write) => self.declarations.global_object_writes.push(write),
             },
             _ => {}
         }
@@ -821,8 +825,8 @@ impl Scan<'_, '_> {
                             pending.push(symbol);
                         }
                     }
-                    GlobalTarget::Write(member) => {
-                        self.declarations.global_object_writes.push(member);
+                    GlobalTarget::Write(write) => {
+                        self.declarations.global_object_writes.push(write);
                     }
                 }
             }
@@ -2128,6 +2132,59 @@ impl Scan<'_, '_> {
             self.walk_expr(expr);
         } else {
             self.walk_arguments(args);
+            // Each call that defines a property has two arguments or more.
+            if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                self.record_global_define(member, args);
+            }
+        }
+    }
+
+    /// Records the properties that a call to the global `Object` or
+    /// `Reflect` defines on its first argument, which can be the global
+    /// object of a script: `a` in `Object.assign(globalThis, { a })`,
+    /// `Object.defineProperty(globalThis, "a", b)`, or
+    /// `Object.defineProperties(globalThis, { a: b })`.
+    #[inline(never)]
+    fn record_global_define(&mut self, member: MemberExpression, args: SubRange<Argument>) {
+        let ast = self.ast;
+        let (PropertyKeyData::IdentifierName(method), ExprData::IdentifierReference(object)) = (
+            ast.property_key_data(member.property(ast)),
+            ast.expr_data(unwrap_parens(ast, member.object(ast))),
+        ) else {
+            return;
+        };
+        let method = ast.get_utf8(method.name(ast));
+        let define = method == "defineProperty";
+        if !(define || method == "assign" || method == "defineProperties") {
+            return;
+        }
+        let object_name = ast.get_utf8(object.name(ast));
+        if !(object_name == "Object" || define && object_name == "Reflect")
+            || self
+                .semantic
+                .reference_of(object.node_id())
+                .is_none_or(|id| self.semantic.reference(id).symbol.is_some())
+        {
+            return;
+        }
+        let mut args = args
+            .iter()
+            .map(|id| ast.argument_data(ast.get_node_in_sub_range(id)));
+        let Some(ArgumentData::Expr(target)) = args.next() else {
+            return;
+        };
+        // `Object.assign` copies the keys of each source.
+        let sources = if method == "assign" { usize::MAX } else { 1 };
+        for arg in args.take(sources) {
+            let ArgumentData::Expr(arg) = arg else {
+                continue;
+            };
+            let write = match ast.expr_data(unwrap_parens(ast, arg)) {
+                ExprData::StringLiteral(name) if define => GlobalWrite::Name(name),
+                ExprData::ObjectExpression(object) if !define => GlobalWrite::Keys(object),
+                _ => continue,
+            };
+            self.record_global_value(GlobalTarget::Write(write), target);
         }
     }
 

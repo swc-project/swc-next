@@ -15,7 +15,7 @@
 
 use swc_next_ecma_ast::{
     Ast, CallExpression, Expr, ExprData, IdentifierReference, MemberExpression, NodeId,
-    NodeKindData, PropertyKeyData,
+    NodeKindData, PropertyKey, PropertyKeyData,
 };
 
 use super::value::skip_parentheses;
@@ -54,7 +54,13 @@ pub(super) fn member_path<'a>(ast: &Ast<'a>, expr: Expr) -> Option<MemberPath<'a
 
 /// The name of a property read written as `a.b` or `a["b"]`.
 pub(super) fn property_name<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option<&'a str> {
-    match ast.property_key_data(member.property(ast)) {
+    key_name(ast, member.property(ast))
+}
+
+/// The name of a property key written as `b` or `"b"`, as in `a.b`,
+/// `a["b"]`, or `{ b: c }`.
+pub(super) fn key_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
+    match ast.property_key_data(key) {
         PropertyKeyData::IdentifierName(name) => Some(ast.get_utf8(name.name(ast))),
         PropertyKeyData::Expr(key) => match ast.expr_data(key) {
             ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str(),

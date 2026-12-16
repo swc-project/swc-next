@@ -595,12 +595,12 @@ impl Candidates {
                 }
             }
         }
-        let global_object_writes: FxHashSet<&[u8]> = declarations
-            .global_object_writes
-            .iter()
-            .filter_map(|&member| calls::property_name(ast, member))
-            .map(str::as_bytes)
-            .collect();
+        let mut global_object_writes = FxHashSet::<&[u8]>::default();
+        for &write in &declarations.global_object_writes {
+            write.names(ast, |name| {
+                global_object_writes.insert(name.as_bytes());
+            });
+        }
         let has_dynamic = !dynamic.is_empty();
         let mut loop_cursor = 0usize;
         for entry in semantic.iter_symbols() {
