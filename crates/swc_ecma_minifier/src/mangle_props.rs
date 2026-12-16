@@ -2081,7 +2081,7 @@ impl ConstantArrays {
     /// tells, or a value that such code stores can, as `key` in
     /// `keys.push(key)`. Any array can then reach the replacer, as `keys`
     /// does through `const [a, b] = keys` for `JSON.stringify(c, [a, b])`,
-    /// so the names of every array are kept.
+    /// so the names of every array and of every call argument are kept.
     #[expect(clippy::too_many_arguments)]
     fn add_names<'a>(
         &self,
@@ -2194,18 +2194,32 @@ impl ConstantArrays {
                 }
             });
         }
+        // The arguments of a call can reach a replacer as elements too, as
+        // `"b"` does through the rest parameter `keys` of
+        // `function pick(a, ...keys) { return JSON.stringify(a, keys); }`
+        // in `pick(c, "b")`.
         if hidden {
             for index in 0..ast.node_count() {
-                if let NodeKindData::ArrayExpression(array) =
-                    ast.kind_data(NodeId::from_usize(index))
-                {
-                    for id in array.elements(ast).iter() {
-                        if let Some(element) = ast.get_node_in_sub_range(id)
-                            && let ArgumentData::Expr(element) = ast.argument_data(element)
-                        {
-                            occurrences.strings(ast, element, true, 0);
+                match ast.kind_data(NodeId::from_usize(index)) {
+                    NodeKindData::ArrayExpression(array) => {
+                        for id in array.elements(ast).iter() {
+                            if let Some(element) = ast.get_node_in_sub_range(id)
+                                && let ArgumentData::Expr(element) = ast.argument_data(element)
+                            {
+                                occurrences.strings(ast, element, true, 0);
+                            }
                         }
                     }
+                    NodeKindData::CallExpression(call) => {
+                        for id in call.arguments(ast).iter() {
+                            if let ArgumentData::Expr(argument) =
+                                ast.argument_data(ast.get_node_in_sub_range(id))
+                            {
+                                occurrences.strings(ast, argument, true, 0);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -3872,6 +3886,13 @@ mod tests {
             false,
         );
         assert!(pushed.contains("myProp:1"));
+
+        let rest = mangle_props(
+            "function pick(value, ...keys) { return JSON.stringify(value, keys); } console.log(pick({ myProp: 1 }, 'myProp'));",
+            SourceType::Module,
+            false,
+        );
+        assert!(rest.contains("myProp:1"));
 
         let function = mangle_props(
             "const keys = ['myProp']; console.log(keys.length, JSON.stringify({ myProp: 1 }, (key, value) => value));",
