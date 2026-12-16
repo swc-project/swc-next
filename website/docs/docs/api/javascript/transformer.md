@@ -76,7 +76,7 @@ const { code, map } = transformSync("const answer: number = 42;", {
 
 Type: `string`
 
-The Source Map v3 JSON of the input source, for example from an earlier compilation step. When `sourceMap` is `true`, `output.map` is composed with this map and points to its original sources: `sources`, `sourcesContent`, and the original names come from the input source map. An index map is flattened first. Generated code whose input position has no mapping in the input source map has no mapping in `output.map`.
+The Source Map v3 JSON of the input source, for example from an earlier compilation step. When `sourceMap` is `true`, `output.map` is composed with this map and points to its original sources: `sources`, `sourcesContent`, and the original names come from the input source map. Index maps with `sections` are supported. Generated code whose input position has no mapping in the input source map has no mapping in `output.map`.
 
 When the value is not a valid Source Map v3 object, `output.diagnostics` contains a warning and `output.map` points to the input source.
 

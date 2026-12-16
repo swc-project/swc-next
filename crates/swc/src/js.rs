@@ -58,7 +58,7 @@ pub struct JsTransformApiOptions {
     /// @default false
     pub source_map: Option<bool>,
     /// Source Map v3 JSON of the input source, for example from an earlier
-    /// compilation step. An index map is flattened first.
+    /// compilation step. Index maps with `sections` are supported.
     ///
     /// When `source_map` is enabled, the output map is composed with this map
     /// and points to its original sources. Output positions without a mapping
@@ -95,7 +95,7 @@ pub struct JsMinifyApiOptions {
     /// @default false
     pub source_map: Option<bool>,
     /// Source Map v3 JSON of the input source, for example from an earlier
-    /// compilation step. An index map is flattened first.
+    /// compilation step. Index maps with `sections` are supported.
     ///
     /// When `source_map` is enabled, the output map is composed with this map
     /// and points to its original sources. Output positions without a mapping

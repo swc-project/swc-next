@@ -49,20 +49,30 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
     let mut decoded =
         sourcemap::decode_slice(input.as_bytes()).map_err(|error| error.to_string())?;
     resolve_sources(&mut decoded);
-    let flattened;
-    let input: &sourcemap::SourceMap = match &decoded {
-        DecodedMap::Regular(input) => input,
-        DecodedMap::Index(index) => {
-            flattened = index.flatten().map_err(|error| error.to_string())?;
-            &flattened
-        }
-        DecodedMap::Hermes(input) => input,
+    // Regular maps with the generated position where each one starts, sorted
+    // by that position. Tracing through each section, instead of a flattened
+    // map, keeps the start of a section unmapped up to its first segment, and
+    // keeps sources of different sections apart.
+    let sections: Vec<((u32, u32), &sourcemap::SourceMap)> = match &decoded {
+        DecodedMap::Regular(map) => vec![((0, 0), map)],
+        DecodedMap::Hermes(map) => vec![((0, 0), map)],
+        DecodedMap::Index(index) => index
+            .sections()
+            .map(|section| match section.get_sourcemap() {
+                Some(DecodedMap::Regular(map)) => Ok((section.get_offset(), map)),
+                Some(DecodedMap::Hermes(map)) => Ok((section.get_offset(), &**map)),
+                _ => Err("expected a regular source map in each section".to_owned()),
+            })
+            .collect::<Result<_, _>>()?,
     };
 
     let mut sources = Vec::new();
     let mut sources_content = Vec::new();
     // Output source index of each input source, assigned on first use.
-    let mut source_ids = vec![None; input.get_source_count() as usize];
+    let mut source_ids: Vec<Vec<Option<u32>>> = sections
+        .iter()
+        .map(|(_, map)| vec![None; map.get_source_count() as usize])
+        .collect();
     let mut names = Vec::new();
     let mut name_ids = HashMap::new();
     let mut mappings = MappingsEncoder::default();
@@ -71,18 +81,33 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
             mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
-        // The input position has no original position when the input map has
-        // no segment before it on its line, or when that segment has no
-        // source. The output segment must then end the previous mapping.
-        let token = input
-            .lookup_token(original.line, original.column)
-            .filter(|token| token.get_dst_line() == original.line && token.has_source());
-        let Some(token) = token else {
+        // The input position has no original position when no section or no
+        // segment of the section starts before it on its line, or when that
+        // segment has no source. The output segment must then end the
+        // previous mapping.
+        let position = (original.line, original.column);
+        let section = sections
+            .partition_point(|(offset, _)| *offset <= position)
+            .checked_sub(1);
+        let token = section.and_then(|section| {
+            let ((line, column), input) = sections[section];
+            let line = original.line - line;
+            let column = if line == 0 {
+                original.column - column
+            } else {
+                original.column
+            };
+            input
+                .lookup_token(line, column)
+                .filter(|token| token.get_dst_line() == line && token.has_source())
+                .map(|token| (section, input, token))
+        });
+        let Some((section, input, token)) = token else {
             mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
         let input_source = token.get_src_id();
-        let source = *source_ids[input_source as usize].get_or_insert_with(|| {
+        let source = *source_ids[section][input_source as usize].get_or_insert_with(|| {
             sources.push(token.get_source().unwrap_or_default().to_owned());
             sources_content.push(input.get_source_contents(input_source).map(str::to_owned));
             sources.len() as u32 - 1
@@ -469,6 +494,29 @@ mod tests {
             input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["webpack:///a.ts"]);
+
+        // The second section starts at `helper();`, but its first segment is
+        // at `bar();`.
+        let sections = r#"{"version":3,"sections":[
+            {"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}},
+            {"offset":{"line":0,"column":6},"map":{"version":3,"sources":["b.ts"],"names":[],"mappings":"SAAA"}}
+        ]}"#;
+        let output = minify("foo();helper();bar();", sections);
+        assert_eq!(output.map.as_ref().unwrap().sources, ["a.ts", "b.ts"]);
+        assert_eq!(original_position(&output, "helper"), None);
+        assert_eq!(original_position(&output, "bar"), Some((0, 0)));
+
+        // Sections with the same source name keep their own contents.
+        let sections = r#"{"version":3,"sections":[
+            {"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["foo();"],"names":[],"mappings":"AAAA"}},
+            {"offset":{"line":0,"column":6},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["bar();"],"names":[],"mappings":"AAAA"}}
+        ]}"#;
+        let output = minify("foo();bar();", sections);
+        assert_eq!(output.map.unwrap().sources, ["a.ts", "a.ts"]);
+        assert_eq!(
+            output.sources_content,
+            Some(vec![Some("foo();".into()), Some("bar();".into())])
+        );
 
         // `helper();` has no original position in the input map.
         let unmapped = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA,M,SACA"}"#;
