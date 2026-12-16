@@ -332,7 +332,10 @@ impl GroupSearch {
         let mut next = 0;
         while let Some(&cover) = self.touched.get(next) {
             next += 1;
-            for member in self.liveness.covered(reduction, cover).collect::<Vec<_>>() {
+            let mut covered = self.liveness.covered(reduction, cover).collect::<Vec<_>>();
+            covered.sort_unstable();
+            covered.dedup();
+            for member in covered {
                 if self.marks[member as usize] != self.epoch
                     && reduction.is_lazy(self.members[member as usize].0)
                     && !self.keep_by_other_use(reduction, member)
@@ -460,6 +463,12 @@ impl GroupSearch {
         if !self.liveness.stays[member as usize] || self.roots[member as usize].is_some() {
             return false;
         }
+        // The use that kept the member before is checked first.
+        if self.liveness.witnesses[member as usize]
+            .is_some_and(|witness| witness.0 != NONE && self.keeps(reduction, member, witness))
+        {
+            return true;
+        }
         let (mut start, end) = self.ranges[member as usize];
         while start < end && reduction.is_removed(self.forward[start as usize].1) {
             start += 1;
@@ -468,17 +477,21 @@ impl GroupSearch {
         let witness = self.forward[start as usize..end as usize]
             .iter()
             .copied()
-            .find(|&(cover, id)| {
-                !reduction.is_removed(id)
-                    && self.marks[cover as usize] != self.epoch
-                    && (!reduction.is_lazy(self.members[cover as usize].0)
-                        || self.liveness.stays[cover as usize]
-                            && self.stays_independently(reduction, cover, member))
-            });
+            .find(|&witness| self.keeps(reduction, member, witness));
         if let Some(witness) = witness {
             self.liveness.witnesses[member as usize] = Some(witness);
         }
         witness.is_some()
+    }
+
+    /// Whether the live use in `witness` keeps `member` independently of
+    /// this update; see `keep_by_other_use`.
+    fn keeps(&self, reduction: &Reduction, member: u32, (cover, id): (u32, ReferenceId)) -> bool {
+        !reduction.is_removed(id)
+            && self.marks[cover as usize] != self.epoch
+            && (!reduction.is_lazy(self.members[cover as usize].0)
+                || self.liveness.stays[cover as usize]
+                    && self.stays_independently(reduction, cover, member))
     }
 
     /// Whether `cover` stays by a chain of uses to a live root that does not
