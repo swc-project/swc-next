@@ -607,6 +607,22 @@ mod tests {
             output.mappings,
             "AAAA,OAAO,SAASA,CAAC,CAACC,EAAG,CAAE,OAAOA,EAAE,IAAI,CAAC,CAAE"
         );
+
+        let source = "function logError() {\n  const error = new Error('ssr-error-log')\n  console.error(error)\n}\n\nexport default function Page() {\n  logError()\n  return null\n}";
+        let output = minify_mapped(source, None);
+        assert_eq!(
+            output.code,
+            "export default function Page(){return(()=>{let r=Error(\"ssr-error-log\");console.error(r)})(),null}"
+        );
+        assert_eq!(output.segment_at("(),null"), ((6, 2), None));
+        assert_eq!(output.segment_at("),null"), ((6, 11), None));
+
+        let output = minify_mapped("(function () { this.a() })()", None);
+        assert_eq!(output.code, "!function(){this.a()}();");
+        assert_eq!(
+            output.mappings,
+            "AAAA,CAAC,QAAS,EAAG,CAAE,KAAK,EAAE,CAAE,EAAG"
+        );
     }
 
     #[test]

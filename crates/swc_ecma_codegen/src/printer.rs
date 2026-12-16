@@ -3060,10 +3060,18 @@ impl<'ast, 'a> Printer<'ast, 'a> {
         if let Some(args) = type_arguments {
             self.print_ts_type_args(args);
         }
-        self.print_arguments(
-            e.arguments(self.ast),
-            e.span(self.ast).end.saturating_sub(1),
-        );
+        // The minifier can move a function from elsewhere into the callee
+        // position. Map `(`, where stack traces report such a call, back to
+        // the call site instead of the end of the callee.
+        let span = e.span(self.ast);
+        let callee_span = callee.span(self.ast);
+        if !span.is_dummy()
+            && !callee_span.is_dummy()
+            && (callee_span.start < span.start || callee_span.end > span.end)
+        {
+            self.add_source_mapping(span.start);
+        }
+        self.print_arguments(e.arguments(self.ast), span.end.saturating_sub(1));
         if wrap {
             self.print(")");
         }
