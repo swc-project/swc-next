@@ -506,6 +506,7 @@ impl Candidates {
         let track_catch_params = options.unused && options.target >= 2019;
         let find_arguments = options.collapse_vars
             || options.conditionals
+            || options.reduce_vars
             || options.reduce_funcs
             || options.iife_params
             || options.side_effects
