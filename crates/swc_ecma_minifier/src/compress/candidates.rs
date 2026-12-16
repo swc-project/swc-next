@@ -341,9 +341,11 @@ pub(super) struct Candidates {
     /// Reads of the global constructors in `builtins::constructor_index` that
     /// no binding, assignment, `eval`, or `with` statement can change.
     pub(super) constructors: IdSet<NodeId>,
-    /// Reads of the global constructors in `builtins::collection_index`
-    /// that no binding, assignment, property write, `eval`, or `with`
-    /// statement can change, with a target of ES2015 or later.
+    /// Unresolved reads of the global constructors that
+    /// `builtins::is_collection` accepts, with a target of ES2015 or later,
+    /// and without a direct `eval`, a `with` statement, or a define of the
+    /// name. `pristine_globals` assumes that the program does not modify
+    /// these constructors.
     pub(super) collections: IdSet<NodeId>,
     /// Number of AST nodes present when `Declarations::scan` ran, or `0` if
     /// the scan did not run.
@@ -464,10 +466,9 @@ impl Candidates {
         let track_math = options.pristine_globals && (options.evaluate || options.target >= 2016);
         let track_globals =
             (options.collapse_vars || track_math) && options.pristine_globals && dynamic.is_empty();
-        // Removing empty collections needs the same tracking; see
-        // `builtins::collection_index`. A direct `eval` or a `with`
-        // statement can assign any global, and ES5 runtimes can lack these
-        // ES2015 constructors.
+        // Removing empty collections; see `builtins::is_collection`. A
+        // direct `eval` or a `with` statement can bind any name, and ES5
+        // runtimes can lack these ES2015 constructors.
         let track_collections =
             options.pristine_globals && options.target >= 2015 && dynamic.is_empty();
         // The analyses that compare positions in the tree take them from the
@@ -486,7 +487,7 @@ impl Candidates {
         let node_count = ast.node_count();
         candidates.flags = NodeFlags::with_initial_len(node_count);
         let (mut declarations, order) = if positions {
-            Declarations::scan(ast, &semantic, options, track_globals || track_collections)
+            Declarations::scan(ast, &semantic, options, track_globals)
         } else {
             Default::default()
         };
@@ -823,10 +824,6 @@ impl Candidates {
         // Constructor names that the program assigns.
         let mut written_constructors = 0u32;
         let mut constructor_reads: Vec<(NodeId, u8)> = Vec::new();
-        // Collection constructors that the program assigns or deletes, by
-        // `collapse::stable_global_index`.
-        let mut written_collections = 0u32;
-        let mut collection_reads: Vec<(NodeId, u8)> = Vec::new();
         let mut math_written = false;
         let mut math_candidates = Vec::new();
         let defines = Defines::new(ast, &options.defines);
@@ -947,18 +944,14 @@ impl Candidates {
                         }
                     }
                     if track_collections
+                        && read_only
                         && matches!(name_len, 3 | 7)
-                        && let Some(index) = builtins::collection_index(name.as_bytes())
+                        && builtins::is_collection(name.as_bytes())
+                        && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                        // A define replaces the constructor.
+                        && !(has_define_names && defines.names.contains_key(name))
                     {
-                        // `delete Map` neither reads nor writes the name.
-                        if !read_only {
-                            written_collections |= 1 << index;
-                        } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference
-                            // A define replaces the constructor.
-                            && !(has_define_names && defines.names.contains_key(name))
-                        {
-                            collection_reads.push((reference.node, index as u8));
-                        }
+                        candidates.collections.insert(reference.node);
                     }
                     if track_math && !has_dynamic && name_len == 4 && name == "Math" {
                         if reference.flags.is_write() {
@@ -1043,13 +1036,6 @@ impl Candidates {
                 {
                     string_static_safe = false;
                 }
-            }
-        }
-        // `globalThis.Map = a` replaces a global too.
-        written_collections |= declarations.patched_globals;
-        for (node, index) in collection_reads {
-            if written_collections & (1 << index) == 0 {
-                candidates.collections.insert(node);
             }
         }
         candidates.number_static_safe = number_static_safe;
