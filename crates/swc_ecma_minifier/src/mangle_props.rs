@@ -488,6 +488,18 @@ impl PropertyRenames {
                             }
                         }
                     }
+                    // An alias whose arms take the name second and first, as
+                    // `has` in `const has = c ? Reflect.has : Reflect.has.bind(null, a)`,
+                    // may read the first argument as a name too.
+                    if let ExprData::IdentifierReference(callee) = ast.expr_data(call.callee(ast))
+                        && functions.functions.contains(callee.node_id())
+                        && functions.bound.contains_key(&callee.node_id())
+                        && let Some(id) = call.arguments(ast).iter().next()
+                        && let ArgumentData::Expr(name) =
+                            ast.argument_data(ast.get_node_in_sub_range(id))
+                    {
+                        occurrences.strings(ast, name, true, index);
+                    }
                     if let Some(prop_call) =
                         property_name_arguments(ast, call, undeclared, functions)
                     {
@@ -1080,6 +1092,40 @@ fn classify(
     }
 }
 
+/// What `expr` is among the values that `FunctionAliases` tracks, as with
+/// `classify`, also when a call to `bind` makes it, as
+/// `Object.prototype.hasOwnProperty.bind(a)`.
+fn classify_value(
+    ast: &Ast<'_>,
+    expr: Expr,
+    aliases: &FunctionAliases,
+    undeclared: &IdSet<NodeId>,
+) -> Option<(Alias, bool)> {
+    match ast.expr_data(expr) {
+        ExprData::CallExpression(call) => bound_alias(ast, call, aliases, undeclared),
+        _ => classify(ast, expr, aliases, undeclared),
+    }
+}
+
+/// Calls `f` with each value that `expr` can evaluate to through a logical or
+/// conditional expression, as `a` and `b` in `c ? a : b`, or with `expr`.
+fn for_each_arm(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
+    match ast.expr_data(expr) {
+        ExprData::LogicalExpression(logical) => {
+            for_each_arm(ast, logical.left(ast), f);
+            for_each_arm(ast, logical.right(ast), f);
+        }
+        ExprData::ConditionalExpression(conditional) => {
+            for_each_arm(ast, conditional.consequent(ast), f);
+            for_each_arm(ast, conditional.alternate(ast), f);
+        }
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            for_each_arm(ast, parenthesized.expression(ast), f);
+        }
+        _ => f(expr),
+    }
+}
+
 /// Finds the variables that hold a function that names a property, as `get`
 /// in `const get = Reflect.get` and `const { get } = Reflect`, and
 /// `hasOwnProperty` in `const { hasOwnProperty } = Object.prototype`, also
@@ -1250,18 +1296,26 @@ fn function_aliases<'a>(
                 }
                 false
             }
+            // Each arm of a value with a fallback, as `Object.hasOwn` and
+            // `hasOwn` in `Object.hasOwn || hasOwn`, gives an uncertain alias,
+            // so the names passed where either arm takes them are kept, as
+            // for `c ? Reflect.has : Reflect.has.bind(null, a)`.
             Target::Variable(variable) => {
-                let kind = match ast.expr_data(init) {
-                    ExprData::CallExpression(call) => bound_alias(ast, call, aliases, undeclared),
-                    _ => classify(ast, init, aliases, undeclared),
-                };
-                match kind {
-                    Some((alias, uncertain)) if !objects || matches!(alias, Alias::Object(_)) => {
-                        add(aliases, variable, alias, uncertain);
-                        false
-                    }
-                    _ => true,
+                let fallback = matches!(
+                    ast.expr_data(init),
+                    ExprData::LogicalExpression(_) | ExprData::ConditionalExpression(_)
+                );
+                let mut kinds = Vec::new();
+                for_each_arm(ast, init, &mut |arm| {
+                    kinds.extend(
+                        classify_value(ast, arm, aliases, undeclared)
+                            .filter(|&(alias, _)| !objects || matches!(alias, Alias::Object(_))),
+                    );
+                });
+                for &(alias, uncertain) in &kinds {
+                    add(aliases, variable, alias, uncertain || fallback);
                 }
+                kinds.is_empty()
             }
         });
         if candidates.len() == count {
