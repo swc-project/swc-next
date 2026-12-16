@@ -20,9 +20,9 @@ use swc_next_ecma_ast::{
 };
 
 use crate::{
-    DeclarationId, HoistingVariables, NodeSemanticId, Redeclarations, ScopeMap, ScopeMaps, Scopes,
+    DeclarationId, HoistingVariables, NodeSemanticId, Redeclarations, ScopeMap, ScopeMaps,
     Semantic,
-    scope::{Scope, ScopeFlags, ScopeKind, ScopeTree},
+    scope::{Scope, ScopeFlags, ScopeKind, ScopeTable},
     scope_table::NameQuery,
 };
 
@@ -1096,14 +1096,14 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         declaration: VariableDeclaration,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> SavedContext {
         let saved = self.save_context();
         let kind = declaration.kind(tree);
         self.pending = match kind {
             VariableKind::Var => {
-                let target = scope.get(current_scope).hoist_target;
+                let target = *scope.hoist_target(current_scope);
                 let mut excludes = Excludes::FUNCTION_SCOPED_VAR;
                 // JS permits var/function merges in hoist scopes, except modules.
                 if !tree.is_ts() && scope.get(target).kind != ScopeKind::Module {
@@ -1145,7 +1145,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         function: Function,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
         annex_b_if_body: bool,
     ) -> SavedContext {
@@ -1214,7 +1214,7 @@ impl<'a> SymbolTracker<'a> {
 
     pub fn enter_ts_function(
         &mut self,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> SavedContext {
         let saved = self.save_context();
@@ -1234,7 +1234,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         class: Class,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> SavedContext {
         let saved = self.save_context();
@@ -1450,7 +1450,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         declaration: TsInterfaceDeclaration,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> SavedContext {
         // The id binds in the surrounding scope. Type-parameter and
@@ -1474,7 +1474,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         declaration: TsTypeAliasDeclaration,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> SavedContext {
         let saved = self.save_context();
@@ -1615,7 +1615,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         in_infer_type: bool,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> SavedContext {
         // `TsTypeParameter` wraps `<T>` and `infer U`.
@@ -1661,7 +1661,7 @@ impl<'a> SymbolTracker<'a> {
     pub fn enter_ts_mapped_type(
         &mut self,
         in_infer_type: bool,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> SavedContext {
         // Mapped type keys `[K in T]` are bare binding identifiers, so the
@@ -1813,7 +1813,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         identifier: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         let Some((node, name)) = self.binding_identifier_declaration(tree, identifier, scope)
@@ -1879,11 +1879,11 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         identifier: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         debug_assert!(!tree.is_ts());
-        debug_assert_eq!(self.scope_maps.len(), scope.list.len());
+        debug_assert_eq!(self.scope_maps.len(), scope.len());
         if self.pending.flags.is_empty() {
             return;
         }
@@ -1899,7 +1899,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         identifier: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
         prepared: PreparedDeclaration,
     ) {
@@ -1917,7 +1917,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         member: TsEnumMember,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> Option<PreparedDeclaration> {
         self.sync_scope_maps_from(scope);
@@ -2186,7 +2186,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         name: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         self.sync_scope_maps_from(scope);
@@ -2201,7 +2201,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         identifier: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
     ) -> Option<(NodeId, AstUtf8)> {
         self.sync_scope_maps_from(scope);
         // The declaration role comes from the enclosing syntax, independently
@@ -2218,7 +2218,7 @@ impl<'a> SymbolTracker<'a> {
         tree: &Ast<'a>,
         name: AstUtf8,
         declaration_id: DeclarationId,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         // Register a hoisting var in every block it passes through so
@@ -2236,7 +2236,7 @@ impl<'a> SymbolTracker<'a> {
         tree: &Ast<'a>,
         name: AstUtf8,
         declaration_id: DeclarationId,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         let declaration = self.declarations[declaration_id];
@@ -2259,7 +2259,7 @@ impl<'a> SymbolTracker<'a> {
         }
     }
 
-    pub(crate) fn link_parameter_vars(&mut self, scopes: &ScopeTree<'a>, body: ScopeId) {
+    pub(crate) fn link_parameter_vars(&mut self, scopes: &ScopeTable<'a>, body: ScopeId) {
         self.sync_scope_maps_from(scopes);
         let parameters = scopes.get(body).parent.expect("function body has a parent");
         // Inspect the completed body so a function implementation suppresses
@@ -2525,9 +2525,9 @@ impl<'a> SymbolTracker<'a> {
         self.scope_maps[scope].insert(name, id);
     }
 
-    fn sync_scope_maps_from(&mut self, scope: &ScopeTree<'a>) {
-        if self.scope_maps.len() < scope.list.len() {
-            self.sync_scope_maps(scope.list.len());
+    fn sync_scope_maps_from(&mut self, scope: &ScopeTable<'a>) {
+        if self.scope_maps.len() < scope.len() {
+            self.sync_scope_maps(scope.len());
         }
     }
 
@@ -2646,7 +2646,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         specifier: ExportSpecifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
         flags: ReferenceFlags,
     ) {
@@ -2682,7 +2682,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         predicate: TsTypePredicate,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         self.sync_scope_maps_from(scope);
@@ -3031,16 +3031,17 @@ impl<'a> SymbolTracker<'a> {
     /// declaration, use, and node indexes and resolves every reference
     /// to its declaring symbol. The result aliases tracker storage and
     /// remains valid for the source tree's arena lifetime.
-    pub fn finalize(mut self, tree: &Ast<'a>, mut scopes: ScopeTree<'a>) -> Semantic<'a> {
+    pub fn finalize(mut self, tree: &Ast<'a>, mut scopes: ScopeTable<'a>) -> Semantic<'a> {
         // The walk must have ended balanced.
         debug_assert_eq!(self.export_state, ExportState::None);
         debug_assert!(self.ts_container_stack.is_empty());
         debug_assert!(self.ts_enum_owner_stack.is_empty());
-        if self.scope_maps.len() < scopes.list.len() {
-            self.sync_scope_maps(scopes.list.len());
+        if self.scope_maps.len() < scopes.len() {
+            self.sync_scope_maps(scopes.len());
         }
         for &scope in self.ts_scope_containers.keys() {
-            scopes.list[scope]
+            scopes
+                .data_mut(scope)
                 .flags
                 .insert(ScopeFlags::HAS_TS_CONTAINERS);
         }
@@ -3066,7 +3067,7 @@ impl<'a> SymbolTracker<'a> {
                 &mut use_ranges,
             );
         } else if scopes
-            .list
+            .data_slice()
             .iter()
             .any(|scope| scope.kind.is_ts_lookup_view())
         {
@@ -3209,7 +3210,7 @@ impl<'a> SymbolTracker<'a> {
     fn resolve_ts_import_equals_targets(
         &mut self,
         tree: &Ast<'a>,
-        scopes: &ScopeTree<'_>,
+        scopes: &ScopeTable<'_>,
         use_ranges: &mut UseRanges,
     ) -> ArenaHashMap<'a, SymbolId, TsSpaceMask> {
         let count = self.ts_import_equals_targets.len();
@@ -3219,7 +3220,8 @@ impl<'a> SymbolTracker<'a> {
         }
 
         let lexical = LexicalLookup {
-            scopes: &scopes.list,
+            scopes: scopes.data_slice(),
+            function_bodies: scopes.function_body_slice(),
             symbols: &self.symbols,
             internal_names: &self.internal_names,
             scope_maps: &self.scope_maps,
@@ -3611,7 +3613,7 @@ impl<'a> SymbolTracker<'a> {
     fn resolve_references_with_ts_containers(
         &mut self,
         tree: &Ast<'a>,
-        scopes: &ScopeTree<'_>,
+        scopes: &ScopeTable<'_>,
         import_alias_spaces: &ArenaHashMap<'a, SymbolId, TsSpaceMask>,
         use_ranges: &mut UseRanges,
     ) {
@@ -3628,7 +3630,8 @@ impl<'a> SymbolTracker<'a> {
                 space: reference.flags.space,
             };
             let lexical = LexicalLookup {
-                scopes: &scopes.list,
+                scopes: scopes.data_slice(),
+                function_bodies: scopes.function_body_slice(),
                 symbols: &self.symbols,
                 internal_names: &self.internal_names,
                 scope_maps: &self.scope_maps,
@@ -3661,7 +3664,7 @@ impl<'a> SymbolTracker<'a> {
     fn resolve_lexical_references<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
         &mut self,
         tree: &Ast<'a>,
-        scopes: &ScopeTree<'_>,
+        scopes: &ScopeTable<'_>,
         import_alias_spaces: &ArenaHashMap<'a, SymbolId, TsSpaceMask>,
         use_ranges: &mut UseRanges,
     ) {
@@ -3682,7 +3685,8 @@ impl<'a> SymbolTracker<'a> {
                 space: reference.flags.space,
             };
             let lexical = LexicalLookup {
-                scopes: &scopes.list,
+                scopes: scopes.data_slice(),
+                function_bodies: scopes.function_body_slice(),
                 symbols: &self.symbols,
                 internal_names: &self.internal_names,
                 scope_maps: &self.scope_maps,
@@ -3712,7 +3716,7 @@ impl<'a> SymbolTracker<'a> {
     fn resolve_javascript_references(
         &mut self,
         tree: &Ast<'a>,
-        scopes: &ScopeTree<'_>,
+        scopes: &ScopeTable<'_>,
         use_ranges: &mut UseRanges,
     ) {
         #[derive(Clone, Copy)]
@@ -3730,7 +3734,7 @@ impl<'a> SymbolTracker<'a> {
         // for every scope, its nearest binding scope (`effective`) and the
         // nearest binding ancestor of `effective` (`next`). Keep the original
         // tree for public queries and `arguments` lookup.
-        let scope_count = scopes.list.len();
+        let scope_count = scopes.len();
         let mut stack_jumps = [EMPTY_JUMP; 64];
         let mut heap_jumps = Vec::new();
         let jumps: &mut [ScopeJump] = if scope_count <= stack_jumps.len() {
@@ -3739,7 +3743,7 @@ impl<'a> SymbolTracker<'a> {
             heap_jumps.resize(scope_count, EMPTY_JUMP);
             &mut heap_jumps
         };
-        for (id, scope) in scopes.list.iter_enumerated() {
+        for (id, scope) in scopes.data_slice().iter_enumerated() {
             let parent_jump = scope.parent.map(|parent| {
                 debug_assert!(parent.index() < id.index());
                 jumps[parent.index()]
@@ -3758,7 +3762,7 @@ impl<'a> SymbolTracker<'a> {
         #[cold]
         #[inline(never)]
         fn resolve_arguments(
-            scopes: &Scopes,
+            scopes: &ScopeTable<'_>,
             symbols: &SymbolTable<'_>,
             internal_names: &crate::InternalNames<'_>,
             scope_maps: &ScopeMaps<'_>,
@@ -3767,7 +3771,8 @@ impl<'a> SymbolTracker<'a> {
             space: ReferenceSpace,
         ) -> Option<SymbolId> {
             let lexical = LexicalLookup {
-                scopes,
+                scopes: scopes.data_slice(),
+                function_bodies: scopes.function_body_slice(),
                 symbols,
                 internal_names,
                 scope_maps,
@@ -3789,7 +3794,7 @@ impl<'a> SymbolTracker<'a> {
             let name = tree.get_utf8(ref_name).as_bytes();
             let resolved_symbol = if name == b"arguments" {
                 resolve_arguments(
-                    &scopes.list,
+                    scopes,
                     symbols,
                     internal_names,
                     scope_maps,
@@ -4093,7 +4098,7 @@ fn import_pending(kind: ImportOrExportKind, scope: ScopeId) -> PendingBinding {
     }
 }
 
-fn infer_owner(scope: &ScopeTree<'_>, current_scope: ScopeId) -> ScopeId {
+fn infer_owner(scope: &ScopeTable<'_>, current_scope: ScopeId) -> ScopeId {
     // Like TS7's getInferTypeContainer, select the nearest conditional whose
     // extends subtree contains the declaration, even across nested branches.
     for id in scope.ancestors(Some(current_scope)) {

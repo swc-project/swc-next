@@ -296,7 +296,7 @@ impl<'a> TransformCtx<'_, 'a> {
         from: ScopeId,
         to: ScopeId,
     ) {
-        debug_assert!(self.semantic().scope(from).active && self.semantic().scope(to).active);
+        debug_assert!(self.semantic().is_scope_active(from) && self.semantic().is_scope_active(to));
         if from == to {
             return;
         }

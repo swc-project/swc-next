@@ -13,10 +13,9 @@ use swc_next_ecma_ast::{AstUtf8, AstWtf8, NodeId, ReferenceId, ScopeId, SymbolId
 
 use crate::{
     BindingIterator, Declaration, DeclarationId, DeclarationIdIterator, DeclarationIterator,
-    NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ScopeIterator, ScopeMap,
-    Semantic, SymbolFlags,
+    NodeSemanticId, Redeclarations, Reference, ReferenceIterator, ScopeMap, Semantic, SymbolFlags,
     binder::{ReferenceTable, SymbolLinks, SymbolTable},
-    scope::{Scope, ScopeFlags, ScopeKind, ScopeTree},
+    scope::{Scope, ScopeFlags, ScopeKind, ScopeTable},
 };
 
 /// The basic semantic indexes needed by transforms.
@@ -26,7 +25,8 @@ use crate::{
 /// name-resolution queries or AST traversal.
 #[derive(Debug)]
 pub struct ScopeModel<'a> {
-    scopes: ScopeTree<'a>,
+    scopes: ScopeTable<'a>,
+    removed_scopes: ArenaVec<'a, u64>,
     symbols: SymbolTable<'a>,
     symbol_links: SymbolLinks<'a>,
     references: ReferenceTable<'a>,
@@ -59,6 +59,7 @@ impl<'a> ScopeModel<'a> {
 
         Self {
             scopes: semantic.scopes,
+            removed_scopes: ArenaVec::new_in(allocator),
             symbols: semantic.symbols,
             symbol_links: semantic.symbol_links,
             references: semantic.references,
@@ -71,10 +72,37 @@ impl<'a> ScopeModel<'a> {
         }
     }
 
+    /// Total number of scope slots allocated in this model (including retired scopes).
+    #[inline]
+    pub fn scope_count(&self) -> usize {
+        self.scopes.len()
+    }
+
     /// The scope with the given id.
     #[inline]
     pub fn scope(&self, id: ScopeId) -> Scope {
         self.scopes.get(id)
+    }
+
+    /// Nearest ancestor (or self) where `var` declarations hoist to.
+    #[inline]
+    pub fn scope_hoist_target(&self, id: ScopeId) -> ScopeId {
+        *self.scopes.hoist_target(id)
+    }
+
+    /// Separate body environment when `id` is a function with parameter expressions.
+    #[inline]
+    pub fn scope_function_body(&self, id: ScopeId) -> Option<ScopeId> {
+        *self.scopes.function_body(id)
+    }
+
+    /// Returns whether `id` has not been retired via [`Self::remove_scope`].
+    #[inline]
+    pub fn is_scope_active(&self, id: ScopeId) -> bool {
+        let index = id.index();
+        self.removed_scopes
+            .get(index >> 6)
+            .is_none_or(|&word| (word & (1u64 << (index & 63))) == 0)
     }
 
     /// Total number of symbols in this model.
@@ -254,12 +282,12 @@ impl<'a> ScopeModel<'a> {
         }
     }
 
-    /// Iterates every `(id, scope)` pair in creation order.
-    pub fn iter_scopes(&self) -> ScopeIterator<'_> {
-        ScopeIterator {
-            list: &self.scopes.list,
-            index: 0,
-        }
+    fn active_scopes(&self) -> impl Iterator<Item = (ScopeId, Scope)> + '_ {
+        self.scopes
+            .data_slice()
+            .iter_enumerated()
+            .filter(|&(id, _)| self.is_scope_active(id))
+            .map(|(id, &scope)| (id, scope))
     }
 
     /// Iterates every `(id, reference)` pair in source order.
@@ -317,7 +345,7 @@ impl<'a> ScopeModel<'a> {
         text: &'a str,
         flags: SymbolFlags,
     ) -> SymbolId {
-        debug_assert!(self.scope(scope).active);
+        debug_assert!(self.is_scope_active(scope));
         self.grow_to(node.index() + 1);
         if let Some(symbol) = self.symbol_of(node) {
             return symbol;
@@ -375,7 +403,7 @@ impl<'a> ScopeModel<'a> {
             symbol: target,
             ..
         } = reference;
-        debug_assert!(self.scope(scope).active);
+        debug_assert!(self.is_scope_active(scope));
         self.grow_to(node.index() + 1);
         debug_assert!(
             self.reference_of(node).is_none(),
@@ -412,41 +440,38 @@ impl ScopeModel<'_> {
         flags: ScopeFlags,
     ) -> ScopeId {
         let parent_scope = self.scope(parent);
-        debug_assert!(parent_scope.active);
-        debug_assert!(!self.iter_scopes().any(|entry| entry.scope.node == owner));
+        debug_assert!(self.is_scope_active(parent));
+        debug_assert!(!self.active_scopes().any(|(_, scope)| scope.node == owner));
         debug_assert!(!matches!(kind, ScopeKind::Global | ScopeKind::Module));
         if kind == ScopeKind::FunctionBody {
             debug_assert_eq!(parent_scope.kind, ScopeKind::Function);
-            debug_assert!(parent_scope.function_body.is_none());
+            debug_assert!(self.scope_function_body(parent).is_none());
         }
         self.grow_to(owner.index() + 1);
-        let id = self.scopes.list.next_idx();
+        let id = self.scopes.next_idx();
         let mut flags = flags;
         flags.set(
             ScopeFlags::IN_TS_LOOKUP_VIEW,
             kind.is_ts_lookup_view() || parent_scope.flags.contains(ScopeFlags::IN_TS_LOOKUP_VIEW),
         );
-        self.scopes.list.push(Scope {
-            active: true,
-            node: owner,
-            parent: Some(parent),
-            hoist_target: if kind.is_hoist_target() {
-                id
-            } else {
-                parent_scope.hoist_target
-            },
-            function_body: None,
-            kind,
-            flags,
-        });
+        let hoist_target = if kind.is_hoist_target() {
+            id
+        } else {
+            self.scope_hoist_target(parent)
+        };
+        self.scopes.push(
+            Scope::new(owner, Some(parent), kind, flags),
+            hoist_target,
+            None,
+        );
         self.scope_maps
-            .push(ScopeMap::new_in(self.scopes.list.bump()));
+            .push(ScopeMap::new_in(self.declarations.bump()));
         debug_assert!(
             self.node_semantic[owner].is_none() || self.node_semantic[owner].scope().is_some()
         );
         self.node_semantic[owner] = NodeSemanticId::from_scope(id);
         if kind == ScopeKind::FunctionBody {
-            self.scopes.list[parent].function_body = Some(id);
+            *self.scopes.function_body_mut(parent) = Some(id);
         }
         id
     }
@@ -473,18 +498,17 @@ impl ScopeModel<'_> {
         flags: ScopeFlags,
     ) {
         let original = self.scope(scope);
-        debug_assert!(original.active);
+        debug_assert!(self.is_scope_active(scope));
         let parent = original.parent.expect("cannot convert a root scope");
         debug_assert!(!matches!(kind, ScopeKind::Global | ScopeKind::Module));
-        debug_assert!(kind == ScopeKind::Function || original.function_body.is_none());
-        debug_assert!(!self.iter_scopes().any(|entry| {
-            entry.id != scope && (entry.scope.node == original.node || entry.scope.node == owner)
+        debug_assert!(kind == ScopeKind::Function || self.scope_function_body(scope).is_none());
+        debug_assert!(!self.active_scopes().any(|(id, existing)| {
+            id != scope && (existing.node == original.node || existing.node == owner)
         }));
         if kind == ScopeKind::FunctionBody {
             debug_assert_eq!(self.scope(parent).kind, ScopeKind::Function);
             debug_assert!(
-                self.scope(parent)
-                    .function_body
+                self.scope_function_body(parent)
                     .is_none_or(|body| body == scope)
             );
         }
@@ -498,18 +522,18 @@ impl ScopeModel<'_> {
         );
         self.node_semantic[owner] = NodeSemanticId::from_scope(scope);
         if original.kind == ScopeKind::FunctionBody && kind != ScopeKind::FunctionBody {
-            self.scopes.list[parent].function_body = None;
+            *self.scopes.function_body_mut(parent) = None;
         } else if kind == ScopeKind::FunctionBody {
-            self.scopes.list[parent].function_body = Some(scope);
+            *self.scopes.function_body_mut(parent) = Some(scope);
         }
-        let current = &mut self.scopes.list[scope];
+        let current = self.scopes.data_mut(scope);
         current.node = owner;
         current.kind = kind;
         current.flags = flags;
         let target = if kind.is_hoist_target() {
             scope
         } else {
-            self.scope(parent).hoist_target
+            self.scope_hoist_target(parent)
         };
         self.update_hoist_target(scope, target);
     }
@@ -517,7 +541,7 @@ impl ScopeModel<'_> {
     /// Move a reference between active scopes without changing its identity,
     /// target, flags, or use lists. Scope ownership and declarations are separate.
     pub fn move_reference_to_scope(&mut self, reference: ReferenceId, from: ScopeId, to: ScopeId) {
-        debug_assert!(self.scope(from).active && self.scope(to).active);
+        debug_assert!(self.is_scope_active(from) && self.is_scope_active(to));
         debug_assert_eq!(self.reference(reference).scope, from);
         self.references[reference].scope = to;
     }
@@ -536,7 +560,7 @@ impl ScopeModel<'_> {
     /// ```
     pub fn reparent_scope(&mut self, scope: ScopeId, parent: ScopeId) {
         let original = self.scope(scope);
-        debug_assert!(original.active && self.scope(parent).active);
+        debug_assert!(self.is_scope_active(scope) && self.is_scope_active(parent));
         let previous = original.parent.expect("cannot reparent a root scope");
         if previous == parent {
             return;
@@ -547,15 +571,15 @@ impl ScopeModel<'_> {
         );
         if original.kind == ScopeKind::FunctionBody {
             debug_assert_eq!(self.scope(parent).kind, ScopeKind::Function);
-            debug_assert!(self.scope(parent).function_body.is_none());
-            self.scopes.list[previous].function_body = None;
-            self.scopes.list[parent].function_body = Some(scope);
+            debug_assert!(self.scope_function_body(parent).is_none());
+            *self.scopes.function_body_mut(previous) = None;
+            *self.scopes.function_body_mut(parent) = Some(scope);
         }
-        self.scopes.list[scope].parent = Some(parent);
+        self.scopes.data_mut(scope).parent = Some(parent);
         let target = if original.kind.is_hoist_target() {
             scope
         } else {
-            self.scope(parent).hoist_target
+            self.scope_hoist_target(parent)
         };
         self.update_hoist_target(scope, target);
     }
@@ -572,8 +596,8 @@ impl ScopeModel<'_> {
     /// // Apply the flags while keeping owner, parent, kind, bindings and node/reference mappings.
     /// ```
     pub fn set_scope_flags(&mut self, scope: ScopeId, flags: ScopeFlags) {
-        debug_assert!(self.scope(scope).active);
-        self.scopes.list[scope].flags = flags;
+        debug_assert!(self.is_scope_active(scope));
+        self.scopes.data_mut(scope).flags = flags;
     }
 
     /// Retire an empty non-root scope and clear its detached owner's mapping without recycling its ID.
@@ -589,13 +613,13 @@ impl ScopeModel<'_> {
     /// ```
     pub fn remove_scope(&mut self, scope: ScopeId) {
         let original = self.scope(scope);
-        debug_assert!(original.active);
+        debug_assert!(self.is_scope_active(scope));
         let parent = original.parent.expect("cannot remove a root scope");
         debug_assert_eq!(self.scope_of(original.node), Some(scope));
         debug_assert!(
             !self
-                .iter_scopes()
-                .any(|entry| { entry.id != scope && entry.scope.node == original.node })
+                .active_scopes()
+                .any(|(id, existing)| { id != scope && existing.node == original.node })
         );
         debug_assert!(self.scope_maps[scope].is_empty());
         debug_assert!(
@@ -611,14 +635,18 @@ impl ScopeModel<'_> {
         );
         debug_assert!(
             !self
-                .iter_scopes()
-                .any(|entry| entry.scope.parent == Some(scope))
+                .active_scopes()
+                .any(|(_, existing)| existing.parent == Some(scope))
         );
-        debug_assert!(original.function_body.is_none());
+        debug_assert!(self.scope_function_body(scope).is_none());
         if original.kind == ScopeKind::FunctionBody {
-            self.scopes.list[parent].function_body = None;
+            *self.scopes.function_body_mut(parent) = None;
         }
-        self.scopes.list[scope].active = false;
+        let word = scope.index() >> 6;
+        if word >= self.removed_scopes.len() {
+            self.removed_scopes.resize(word + 1, 0);
+        }
+        self.removed_scopes[word] |= 1u64 << (scope.index() & 63);
         self.node_semantic[original.node] = NodeSemanticId::NONE;
     }
 
@@ -633,24 +661,28 @@ impl ScopeModel<'_> {
     /// // Independent function/static-block targets and binding ownership stay unchanged.
     /// ```
     fn update_hoist_target(&mut self, scope: ScopeId, target: ScopeId) {
-        let previous = self.scope(scope).hoist_target;
+        let previous = self.scope_hoist_target(scope);
         if previous == target {
             return;
         }
-        self.scopes.list[scope].hoist_target = target;
-        for index in self.scopes.list.indices() {
-            let current = self.scopes.list[index];
-            if !current.active || current.kind.is_hoist_target() || current.hoist_target != previous
+        *self.scopes.hoist_target_mut(scope) = target;
+        for index in 0..self.scopes.len() {
+            // SAFETY: `index < self.scopes.len()`, which fits in `ScopeId`.
+            let id = unsafe { ScopeId::from_usize_unchecked(index) };
+            let current = self.scope(id);
+            if !self.is_scope_active(id)
+                || current.kind.is_hoist_target()
+                || self.scope_hoist_target(id) != previous
             {
                 continue;
             }
             let mut ancestor = current.parent;
-            while let Some(id) = ancestor {
-                if id == scope {
-                    self.scopes.list[index].hoist_target = target;
+            while let Some(ancestor_id) = ancestor {
+                if ancestor_id == scope {
+                    *self.scopes.hoist_target_mut(id) = target;
                     break;
                 }
-                ancestor = self.scope(id).parent;
+                ancestor = self.scope(ancestor_id).parent;
             }
         }
     }

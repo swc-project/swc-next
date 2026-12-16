@@ -16,7 +16,7 @@ struct AnnexBScope<'a> {
 }
 
 impl<'a> SymbolTracker<'a> {
-    pub(crate) fn bind_annex_b_functions(&mut self, tree: &Ast<'a>, scopes: &ScopeTree<'a>) {
+    pub(crate) fn bind_annex_b_functions(&mut self, tree: &Ast<'a>, scopes: &ScopeTable<'a>) {
         if self.annex_b_functions.is_empty() {
             return;
         }
@@ -54,9 +54,9 @@ impl<'a> SymbolTracker<'a> {
         // Walk the completed scope tree once. Active blockers are keyed by
         // hoist target so declarations in an outer function cannot suppress
         // a companion binding in a nested function.
-        let mut children = vec![None; scopes.list.len()];
-        let mut siblings = vec![None; scopes.list.len()];
-        for (index, scope) in scopes.list.iter_enumerated().rev() {
+        let mut children = vec![None; scopes.len()];
+        let mut siblings = vec![None; scopes.len()];
+        for (index, scope) in scopes.data_slice().iter_enumerated().rev() {
             if let Some(parent) = scope.parent {
                 siblings[index.index()] = children[parent.index()];
                 children[parent.index()] = Some(index);
@@ -65,10 +65,10 @@ impl<'a> SymbolTracker<'a> {
         let mut blocked = HashMap::<_, usize, FxBuildHasher>::default();
         let mut walk = vec![(ScopeId::ROOT, true)];
         while let Some((id, enter)) = walk.pop() {
-            let scope = scopes.get(id);
+            let hoist_target = *scopes.hoist_target(id);
             let local = facts.get(&id);
             for &name in local.into_iter().flat_map(|facts| &facts.blockers) {
-                let key = (scope.hoist_target, name);
+                let key = (hoist_target, name);
                 if enter {
                     *blocked.entry(key).or_default() += 1;
                 } else {
@@ -99,10 +99,7 @@ impl<'a> SymbolTracker<'a> {
                     } else {
                         local.block_functions.get(text).copied().unwrap_or(0)
                     };
-                    let blockers = blocked
-                        .get(&(scope.hoist_target, text))
-                        .copied()
-                        .unwrap_or(0);
+                    let blockers = blocked.get(&(hoist_target, text)).copied().unwrap_or(0);
                     eligible[index] = blockers == same_block;
                 }
             }
@@ -117,7 +114,7 @@ impl<'a> SymbolTracker<'a> {
         for (index, eligible) in eligible.into_iter().enumerate() {
             if eligible {
                 let function = self.annex_b_functions[index];
-                let target = scopes.get(function.scope).hoist_target;
+                let target = *scopes.hoist_target(function.scope);
                 self.bind_annex_b_var(tree, scopes, target, function.name);
             }
         }
@@ -128,7 +125,7 @@ impl<'a> SymbolTracker<'a> {
     fn bind_annex_b_var(
         &mut self,
         tree: &Ast<'a>,
-        scopes: &ScopeTree<'a>,
+        scopes: &ScopeTable<'a>,
         target: ScopeId,
         name: BindingIdentifier,
     ) {

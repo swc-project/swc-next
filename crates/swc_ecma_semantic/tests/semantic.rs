@@ -12,10 +12,8 @@ use support::{
     options::TestOptions,
 };
 use swc_next_allocator::Idx;
-use swc_next_ecma_ast::{Ast, Lang, SourceType, SymbolId};
-use swc_next_ecma_semantic::{
-    ReferenceEntry, ScopeEntry, Semantic, SymbolFlags, scope::ScopeFlags,
-};
+use swc_next_ecma_ast::{Ast, Lang, ScopeId, SourceType, SymbolId};
+use swc_next_ecma_semantic::{ReferenceEntry, Semantic, SymbolFlags, scope::ScopeFlags};
 
 #[derive(Serialize)]
 struct Symbol {
@@ -219,9 +217,10 @@ impl Snapshot<'_, '_> {
                 })
                 .collect(),
             bindings: semantic
-                .iter_scopes()
-                .filter(|scope| semantic.binding(scope.id, name) == Some(id))
-                .map(|scope| scope.id.index())
+                .scopes()
+                .iter_enumerated()
+                .filter(|&(scope_id, _)| semantic.binding(scope_id, name) == Some(id))
+                .map(|(scope_id, _)| scope_id.index())
                 .collect(),
             uses: semantic
                 .uses(id)
@@ -291,7 +290,7 @@ impl Snapshot<'_, '_> {
         }
     }
 
-    fn scope(&self, ScopeEntry { id, scope }: ScopeEntry) -> Scope {
+    fn scope(&self, id: ScopeId, scope: swc_next_ecma_semantic::scope::Scope) -> Scope {
         let mut flags = Vec::new();
         if scope.flags.contains(ScopeFlags::STRICT) {
             flags.push("Strict");
@@ -306,9 +305,9 @@ impl Snapshot<'_, '_> {
             span: span(self.ast, scope.node),
             kind: format!("{:?}", scope.kind),
             parent: scope.parent.map(Idx::index),
-            hoist_target: scope.hoist_target.index(),
+            hoist_target: self.semantic.scope_hoist_target(id).index(),
             bindings,
-            function_body: scope.function_body.map(Idx::index),
+            function_body: self.semantic.scope_function_body(id).map(Idx::index),
             flags,
             container_owner: self
                 .nodes
@@ -343,7 +342,12 @@ fn semantic() {
             };
             let symbols = table(semantic.symbol_ids().map(|id| snapshot.symbol(id)));
             let references = table(semantic.iter_references().map(|r| snapshot.reference(r)));
-            let scopes = table(semantic.iter_scopes().map(|s| snapshot.scope(s)));
+            let scopes = table(
+                semantic
+                    .scopes()
+                    .iter_enumerated()
+                    .map(|(id, &scope)| snapshot.scope(id, scope)),
+            );
             format!(
                 "{{\n  \"symbols\": {symbols},\n  \"references\": {references},\n  \"scopes\": {scopes}\n}}"
             )

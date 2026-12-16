@@ -1,6 +1,6 @@
 //! Lexical and shared TypeScript member lookup.
 
-use swc_next_allocator::hash_map::HashMap as ArenaHashMap;
+use swc_next_allocator::{IndexSlice, hash_map::HashMap as ArenaHashMap};
 use swc_next_ecma_ast::{ScopeId, SymbolId};
 
 use super::{Range, ReferenceSpace, SymbolFlags, SymbolTable, TsContainer, TsSpaceMask};
@@ -27,6 +27,7 @@ impl NameLookupQuery<'_> {
 #[derive(Clone, Copy)]
 pub(crate) struct LexicalLookup<'lookup, 'arena> {
     pub(crate) scopes: &'lookup Scopes,
+    pub(crate) function_bodies: &'lookup IndexSlice<ScopeId, [Option<ScopeId>]>,
     pub(crate) symbols: &'lookup SymbolTable<'arena>,
     pub(crate) internal_names: &'lookup crate::InternalNames<'arena>,
     pub(crate) scope_maps: &'lookup ScopeMaps<'arena>,
@@ -175,7 +176,7 @@ fn lookup_scope_binding<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
             .contains(ScopeFlags::ARGUMENTS_BARRIER);
     if TS_LOOKUP
         && is_signature_query(child, query.space)
-        && let Some(body) = scopes[current].function_body
+        && let Some(body) = lexical.function_bodies[current]
         && let Some(symbol) = lookup_scope_name(scope_maps, body, name_query)
         && is_scope_binding_visible::<TS_LOOKUP, FILTER_BY_SPACE>(
             symbols,

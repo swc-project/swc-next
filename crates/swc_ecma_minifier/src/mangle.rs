@@ -577,7 +577,7 @@ impl Renames {
         dynamic: &DynamicScopes,
         options: &MangleOptions,
     ) -> Self {
-        let scope_cap = semantic.iter_scopes().size_hint().1.unwrap_or(0);
+        let scope_cap = semantic.scope_count();
         let sym_count = semantic.symbol_count();
         if scope_cap < 16
             && sym_count <= 16
@@ -927,16 +927,16 @@ fn annex_b_target_for(
     {
         return None;
     }
-    let home = semantic.scope(home);
+    let home_scope = semantic.scope(home);
     // The name of an `if` statement body is local to the function's own scope.
-    let block = if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
-        semantic.scope(home.parent?)
-    } else if home.kind.is_hoist_target() || home.flags.contains(ScopeFlags::STRICT) {
+    let block_id = if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
+        home_scope.parent?
+    } else if home_scope.kind.is_hoist_target() || home_scope.flags.contains(ScopeFlags::STRICT) {
         return None;
     } else {
         home
     };
-    Some(block.hoist_target)
+    Some(semantic.scope_hoist_target(block_id))
 }
 
 enum AnnexBResult {
@@ -1054,24 +1054,21 @@ fn try_build_tiny(
     let mut extra_program_scopes = false;
     let mut is_dfs_preorder = true;
     let mut open_scope = 0u16;
-    for entry in semantic.iter_scopes() {
-        let id1 = (entry.id.index() + 1) as u16;
+    for (id, scope) in semantic.scopes().iter_enumerated() {
+        let id1 = (id.index() + 1) as u16;
         if (id1 as usize) != scope_len || scope_len >= 16 {
             return None;
         }
-        if entry.scope.node == program {
+        if scope.node == program {
             if program_scope_0.is_none() {
-                program_scope_0 = Some(entry.id);
+                program_scope_0 = Some(id);
             } else if program_scope_1.is_none() {
-                program_scope_1 = Some(entry.id);
+                program_scope_1 = Some(id);
             } else {
                 extra_program_scopes = true;
             }
         }
-        let parent1 = entry
-            .scope
-            .parent
-            .map_or(0u16, |id| (id.index() + 1) as u16);
+        let parent1 = scope.parent.map_or(0u16, |id| (id.index() + 1) as u16);
         if is_dfs_preorder {
             if id1 == 1 {
                 if parent1 != 0 {
@@ -1096,7 +1093,7 @@ fn try_build_tiny(
         } else {
             assert!(parent1 < id1);
         }
-        let flags = match entry.scope.kind {
+        let flags = match scope.kind {
             ScopeKind::Global
             | ScopeKind::Module
             | ScopeKind::Function
@@ -1378,23 +1375,20 @@ fn collect_and_assign_u16(
     let mut is_dfs_preorder = true;
     let mut open_scope = 0u16;
     let mut has_fn_body_scope = false;
-    for entry in semantic.iter_scopes() {
-        let idx = entry.id.index();
+    for (id, scope) in semantic.scopes().iter_enumerated() {
+        let idx = id.index();
         let id1 = (idx + 1) as u16;
         debug_assert_eq!(scopes.len(), id1 as usize);
-        if entry.scope.node == program {
+        if scope.node == program {
             if program_scope_0.is_none() {
-                program_scope_0 = Some(entry.id);
+                program_scope_0 = Some(id);
             } else if program_scope_1.is_none() {
-                program_scope_1 = Some(entry.id);
+                program_scope_1 = Some(id);
             } else {
                 extra_program_scopes = true;
             }
         }
-        let parent1 = entry
-            .scope
-            .parent
-            .map_or(0u16, |id| (id.index() + 1) as u16);
+        let parent1 = scope.parent.map_or(0u16, |id| (id.index() + 1) as u16);
         if is_dfs_preorder {
             if id1 == 1 {
                 if parent1 != 0 {
@@ -1423,7 +1417,7 @@ fn collect_and_assign_u16(
         } else {
             assert!(parent1 < id1);
         }
-        let flags = match entry.scope.kind {
+        let flags = match scope.kind {
             ScopeKind::Global
             | ScopeKind::Module
             | ScopeKind::Function
@@ -2079,23 +2073,20 @@ fn collect_and_assign_u32(
     let mut extra_program_scopes = false;
     let mut is_dfs_preorder = true;
     let mut open_scope = 0u32;
-    for entry in semantic.iter_scopes() {
-        let idx = entry.id.index();
+    for (id, scope) in semantic.scopes().iter_enumerated() {
+        let idx = id.index();
         let id1 = (idx + 1) as u32;
         debug_assert_eq!(scopes.len(), id1 as usize);
-        if entry.scope.node == program {
+        if scope.node == program {
             if program_scope_0.is_none() {
-                program_scope_0 = Some(entry.id);
+                program_scope_0 = Some(id);
             } else if program_scope_1.is_none() {
-                program_scope_1 = Some(entry.id);
+                program_scope_1 = Some(id);
             } else {
                 extra_program_scopes = true;
             }
         }
-        let parent1 = entry
-            .scope
-            .parent
-            .map_or(0u32, |id| (id.index() + 1) as u32);
+        let parent1 = scope.parent.map_or(0u32, |id| (id.index() + 1) as u32);
         if is_dfs_preorder {
             if id1 == 1 {
                 if parent1 != 0 {
@@ -2124,7 +2115,7 @@ fn collect_and_assign_u32(
         } else {
             assert!(parent1 < id1);
         }
-        let flags = match entry.scope.kind {
+        let flags = match scope.kind {
             ScopeKind::Global
             | ScopeKind::Module
             | ScopeKind::Function
@@ -3019,10 +3010,7 @@ fn scan_references_chunked_u16(
 ) {
     assert_eq!(slots.len(), semantic.symbol_count());
     assert_eq!(raw_to_act.len() + 1, scopes.len());
-    assert_eq!(
-        raw_to_act.len(),
-        semantic.iter_scopes().size_hint().1.unwrap_or(0)
-    );
+    assert_eq!(raw_to_act.len(), semantic.scope_count());
     const CHUNK: usize = 32;
     let mut buf = [(0u32, 0u16); CHUNK];
     let mut buf_len = 0usize;

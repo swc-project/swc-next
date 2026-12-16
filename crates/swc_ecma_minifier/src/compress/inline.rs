@@ -3082,7 +3082,7 @@ impl<'a> ShadowContext<'a> {
             .collect();
         by_use.sort_unstable_by_key(|&(start, _)| start);
         let scope_count = if candidates.len() > 64 {
-            semantic.iter_scopes().size_hint().1.unwrap_or(0)
+            semantic.scope_count()
         } else {
             0
         };

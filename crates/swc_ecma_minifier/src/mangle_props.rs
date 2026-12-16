@@ -1498,20 +1498,19 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
     let mut in_with = Vec::new();
     let mut with_bodies = Vec::new();
     // Scopes are created before their descendants, in id order.
-    for entry in semantic.iter_scopes() {
-        if entry.scope.kind == ScopeKind::With
-            && let NodeKindData::WithStatement(with) = ast.kind_data(entry.scope.node)
+    for (id, scope) in semantic.scopes().iter_enumerated() {
+        if scope.kind == ScopeKind::With
+            && let NodeKindData::WithStatement(with) = ast.kind_data(scope.node)
         {
             with_bodies.push(with.body(ast));
         }
-        let inside = entry.scope.kind == ScopeKind::With
-            || entry
-                .scope
+        let inside = scope.kind == ScopeKind::With
+            || scope
                 .parent
                 .is_some_and(|parent| in_with.get(parent.index()).copied().unwrap_or(false));
         if inside {
-            in_with.resize(entry.id.index() + 1, false);
-            in_with[entry.id.index()] = true;
+            in_with.resize(id.index() + 1, false);
+            in_with[id.index()] = true;
         }
     }
     if in_with.is_empty() {

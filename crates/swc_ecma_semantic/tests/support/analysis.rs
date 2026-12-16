@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::options::TestOptions;
 use serde::Serialize;
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::Ast;
+use swc_next_ecma_ast::{Ast, ScopeId};
 use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Declaration, Reference, Semantic, check_syntax, scope::Scope,
@@ -63,24 +63,25 @@ pub(crate) fn analyze_fixture<T>(
 }
 
 fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
-    let scope_fields = |s: Scope| {
+    let scope_fields = |semantic: &Semantic<'_>, id: ScopeId, s: Scope| {
         (
-            s.active,
             s.node,
             s.kind,
             s.parent,
-            s.hoist_target,
-            s.function_body,
+            semantic.scope_hoist_target(id),
+            semantic.scope_function_body(id),
             s.flags,
         )
     };
     let checked_scopes: Vec<_> = checked
-        .iter_scopes()
-        .map(|e| (e.id, scope_fields(e.scope)))
+        .scopes()
+        .iter_enumerated()
+        .map(|(id, &scope)| (id, scope_fields(checked, id, scope)))
         .collect();
     let unchecked_scopes: Vec<_> = unchecked
-        .iter_scopes()
-        .map(|e| (e.id, scope_fields(e.scope)))
+        .scopes()
+        .iter_enumerated()
+        .map(|(id, &scope)| (id, scope_fields(unchecked, id, scope)))
         .collect();
     assert_eq!(checked_scopes, unchecked_scopes);
 
@@ -174,9 +175,9 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
         .collect();
     assert_eq!(checked_jsx, unchecked_jsx);
 
-    for entry in checked.iter_scopes() {
-        let mut checked_hoisting: Vec<_> = checked.hoisting_declarations(entry.id).collect();
-        let mut unchecked_hoisting: Vec<_> = unchecked.hoisting_declarations(entry.id).collect();
+    for (id, _) in checked.scopes().iter_enumerated() {
+        let mut checked_hoisting: Vec<_> = checked.hoisting_declarations(id).collect();
+        let mut unchecked_hoisting: Vec<_> = unchecked.hoisting_declarations(id).collect();
         checked_hoisting.sort_unstable();
         unchecked_hoisting.sort_unstable();
         assert_eq!(checked_hoisting, unchecked_hoisting);
@@ -193,22 +194,9 @@ fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
 
 // The iterators and ID-based accessors expose the same records.
 fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
-    let scope_fields = |s: Scope| {
-        (
-            s.active,
-            s.node,
-            s.kind,
-            s.parent,
-            s.hoist_target,
-            s.function_body,
-            s.flags,
-        )
-    };
-    for entry in semantic.iter_scopes() {
-        assert_eq!(
-            scope_fields(semantic.scope(entry.id)),
-            scope_fields(entry.scope)
-        );
+    let scope_fields = |s: Scope| (s.node, s.kind, s.parent, s.flags);
+    for (id, &scope) in semantic.scopes().iter_enumerated() {
+        assert_eq!(scope_fields(semantic.scope(id)), scope_fields(scope));
     }
 
     let reference_fields = |r: Reference| (r.node, r.scope, r.flags, r.symbol);

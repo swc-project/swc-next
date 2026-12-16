@@ -1509,7 +1509,7 @@ impl Candidates {
                         .and_then(|parent| scope_info.enclosing_function(parent))
                         .is_none_or(|enc| semantic.scope(enc).node == root_program)
                 {
-                    let body_scope = semantic.scope(scope_id).function_body;
+                    let body_scope = semantic.scope_function_body(scope_id);
                     for &(symbol_id, binding_id) in &declarations.typeof_vars {
                         collect_typeof_var(
                             &semantic,
@@ -1542,7 +1542,7 @@ impl Candidates {
                                 if !typeof_scopes.insert(id) {
                                     break;
                                 }
-                                if let Some(body_scope) = scope.function_body {
+                                if let Some(body_scope) = semantic.scope_function_body(id) {
                                     typeof_scopes.insert(body_scope);
                                 }
                                 if let Some(target_ref) = candidates.moved.target(scope.node) {
@@ -1751,7 +1751,7 @@ pub(super) fn parameters_end(
     let scope_data = semantic.scope(scope);
     let pattern = match ast.kind_data(scope_data.node) {
         NodeKindData::Function(function) => {
-            if scope_data.function_body.is_none() {
+            if semantic.scope_function_body(scope).is_none() {
                 return Some(0);
             }
             function.params(ast).node_id()
@@ -1759,7 +1759,9 @@ pub(super) fn parameters_end(
         NodeKindData::ArrowFunctionExpression(arrow) => {
             let params = arrow.params(ast);
             let has_expr = match ast.arrow_function_body_data(arrow.body(ast)) {
-                ArrowFunctionBodyData::FunctionBody(_) => scope_data.function_body.is_some(),
+                ArrowFunctionBodyData::FunctionBody(_) => {
+                    semantic.scope_function_body(scope).is_some()
+                }
                 ArrowFunctionBodyData::Expr(_) => params_have_expr(ast, params),
             };
             if !has_expr {
@@ -1783,7 +1785,7 @@ pub(super) fn parameters_end(
     Some(order.extent(pattern).end)
 }
 
-/// Per-scope metadata precomputed in one pass over `semantic.iter_scopes()`.
+/// Per-scope metadata precomputed in one pass over `semantic.scopes()`.
 pub(super) struct ScopeInfo {
     entries: Vec<ScopeEntryInfo>,
 }
@@ -1819,15 +1821,13 @@ impl ScopeInfo {
         kept_heritage: &mut IdSet<NodeId>,
     ) -> Self {
         let root_program = ast.root_program().node_id();
-        let scopes = semantic.iter_scopes();
-        let mut entries: Vec<ScopeEntryInfo> =
-            Vec::with_capacity(scopes.size_hint().1.unwrap_or(0));
+        let scopes = semantic.scopes();
+        let mut entries: Vec<ScopeEntryInfo> = Vec::with_capacity(scopes.len());
         if let Some(declarations) = scanned {
             let has_generators = track_generators && !declarations.generator_functions.is_empty();
             // Scopes are created before their descendants, in id order.
-            for entry in scopes {
-                let index = entry.id.index();
-                let scope = entry.scope;
+            for (id, &scope) in scopes.iter_enumerated() {
+                let index = id.index();
                 let parent = scope.parent.map(|id| entries[id.index()]);
                 let parent_flags = parent.map_or(SCOPE_TOP_LEVEL, |p| p.flags);
                 let parent_fn = parent.and_then(|p| p.enclosing_function);
@@ -1856,8 +1856,8 @@ impl ScopeInfo {
                             f |= SCOPE_IN_GENERATOR;
                         }
                         ScopeEntryInfo {
-                            enclosing_function: Some(entry.id),
-                            enclosing_boundary: Some(entry.id),
+                            enclosing_function: Some(id),
+                            enclosing_boundary: Some(id),
                             flags: f,
                         }
                     }
@@ -1896,7 +1896,7 @@ impl ScopeInfo {
                         }
                         ScopeEntryInfo {
                             enclosing_function: parent_fn,
-                            enclosing_boundary: Some(entry.id),
+                            enclosing_boundary: Some(id),
                             flags: (parent_flags & SCOPE_TOP_LEVEL)
                                 | if strict {
                                     SCOPE_STRICT
@@ -1906,8 +1906,8 @@ impl ScopeInfo {
                         }
                     }
                     ScopeKind::StaticBlock => ScopeEntryInfo {
-                        enclosing_function: Some(entry.id),
-                        enclosing_boundary: Some(entry.id),
+                        enclosing_function: Some(id),
+                        enclosing_boundary: Some(id),
                         flags: (parent_flags & SCOPE_TOP_LEVEL)
                             | if strict {
                                 SCOPE_STRICT
@@ -1961,9 +1961,8 @@ impl ScopeInfo {
         }
         let mut has_directives: Option<bool> = None;
         // Scopes are created before their descendants, in id order.
-        for entry in scopes {
-            let index = entry.id.index();
-            let scope = entry.scope;
+        for (id, &scope) in scopes.iter_enumerated() {
+            let index = id.index();
             let parent = scope.parent.map(|id| entries[id.index()]);
             let parent_flags = parent.map_or(SCOPE_TOP_LEVEL, |p| p.flags);
             let parent_fn = parent.and_then(|p| p.enclosing_function);
@@ -2019,8 +2018,8 @@ impl ScopeInfo {
                         }
                     }
                     ScopeEntryInfo {
-                        enclosing_function: Some(entry.id),
-                        enclosing_boundary: Some(entry.id),
+                        enclosing_function: Some(id),
+                        enclosing_boundary: Some(id),
                         flags: f,
                     }
                 }
@@ -2058,7 +2057,7 @@ impl ScopeInfo {
                     }
                     ScopeEntryInfo {
                         enclosing_function: parent_fn,
-                        enclosing_boundary: Some(entry.id),
+                        enclosing_boundary: Some(id),
                         flags: (parent_flags & SCOPE_TOP_LEVEL)
                             | if strict {
                                 SCOPE_STRICT
@@ -2068,8 +2067,8 @@ impl ScopeInfo {
                     }
                 }
                 ScopeKind::StaticBlock => ScopeEntryInfo {
-                    enclosing_function: Some(entry.id),
-                    enclosing_boundary: Some(entry.id),
+                    enclosing_function: Some(id),
+                    enclosing_boundary: Some(id),
                     flags: (parent_flags & SCOPE_TOP_LEVEL)
                         | if strict {
                             SCOPE_STRICT

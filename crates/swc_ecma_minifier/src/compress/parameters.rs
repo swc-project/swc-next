@@ -154,7 +154,7 @@ fn overwritten_first(
     if semantic
         .uses(var)
         .iter()
-        .any(|&id| semantic.scope(semantic.reference(id).scope).hoist_target != scope)
+        .any(|&id| semantic.scope_hoist_target(semantic.reference(id).scope) != scope)
     {
         return false;
     }

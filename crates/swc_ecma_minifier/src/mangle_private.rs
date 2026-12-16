@@ -40,10 +40,10 @@ pub(crate) fn rename(
 ) {
     // Private identifiers only occur inside class bodies; skip the AST walk
     // when no class declares a private member.
-    let has_private = semantic.iter_scopes().any(|entry| {
-        entry.scope.kind == ScopeKind::Class
+    let has_private = semantic.scopes().iter().any(|scope| {
+        scope.kind == ScopeKind::Class
             && matches!(
-                ast.kind_data(entry.scope.node),
+                ast.kind_data(scope.node),
                 NodeKindData::Class(class) if has_private_member(ast, class.body(ast))
             )
     });

@@ -183,7 +183,7 @@ impl Scan<'_, '_> {
         };
         let end = if !complex {
             0
-        } else if self.semantic.scope(scope).function_body.is_some() {
+        } else if self.semantic.scope_function_body(scope).is_some() {
             params_end
         } else if expression_body {
             return;

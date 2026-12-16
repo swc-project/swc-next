@@ -30,7 +30,7 @@ use crate::{
         },
     },
     builder::SemanticBuilder,
-    scope::ScopeTree,
+    scope::ScopeTable,
 };
 
 mod binder;
@@ -83,7 +83,7 @@ pub struct JsxUsage {
 #[derive(Debug)]
 pub struct Semantic<'a> {
     /// Every scope, indexed by [`ScopeId`].
-    scopes: ScopeTree<'a>,
+    scopes: ScopeTable<'a>,
     jsx_usages: ArenaVec<'a, JsxUsage>,
     /// Every symbol, in declaration order, indexed by [`SymbolId`].
     symbols: SymbolTable<'a>,
@@ -292,10 +292,46 @@ impl<'a> Semantic<'a> {
         self.declarations[id]
     }
 
+    /// Total number of scopes in the program.
+    #[inline]
+    pub fn scope_count(&self) -> usize {
+        self.scopes.len()
+    }
+
     /// The scope with the given id.
     #[inline]
     pub fn scope(&self, id: ScopeId) -> scope::Scope {
         self.scopes.get(id)
+    }
+
+    /// Contiguous slice of hot scope records, indexed by [`ScopeId`].
+    #[inline]
+    pub fn scopes(&self) -> &IndexSlice<ScopeId, [scope::Scope]> {
+        self.scopes.data_slice()
+    }
+
+    /// Nearest ancestor (or self) where `var` declarations hoist to.
+    #[inline]
+    pub fn scope_hoist_target(&self, id: ScopeId) -> ScopeId {
+        *self.scopes.hoist_target(id)
+    }
+
+    /// Contiguous slice of var-hoist targets, indexed by [`ScopeId`].
+    #[inline]
+    pub fn scope_hoist_targets(&self) -> &IndexSlice<ScopeId, [ScopeId]> {
+        self.scopes.hoist_target_slice()
+    }
+
+    /// Separate body environment when `id` is a function with parameter expressions.
+    #[inline]
+    pub fn scope_function_body(&self, id: ScopeId) -> Option<ScopeId> {
+        *self.scopes.function_body(id)
+    }
+
+    /// Contiguous slice of separate function-body scopes, indexed by [`ScopeId`].
+    #[inline]
+    pub fn scope_function_bodies(&self) -> &IndexSlice<ScopeId, [Option<ScopeId>]> {
+        self.scopes.function_body_slice()
     }
 
     /// The symbol declared at `node`, or `None` when the node is not a
@@ -559,7 +595,8 @@ impl<'a> Semantic<'a> {
             space,
         };
         let lexical = LexicalLookup {
-            scopes: &self.scopes.list,
+            scopes: self.scopes.data_slice(),
+            function_bodies: self.scopes.function_body_slice(),
             symbols: &self.symbols,
             internal_names: &self.internal_names,
             scope_maps: &self.scope_maps,
@@ -572,15 +609,6 @@ impl<'a> Semantic<'a> {
             import_alias_spaces: &self.ts_import_alias_spaces,
         };
         lookup_name_in_scopes(lexical, &ts, query)
-    }
-
-    /// Iterates every `(id, scope)` pair in creation order.
-    #[inline]
-    pub fn iter_scopes(&self) -> ScopeIterator<'_> {
-        ScopeIterator {
-            list: &self.scopes.list,
-            index: 0,
-        }
     }
 
     /// Iterates every `(id, reference)` pair in source order.
@@ -601,12 +629,6 @@ impl<'a> Semantic<'a> {
             index: 0,
         }
     }
-}
-
-/// A `(id, scope)` pair yielded by [`Semantic::iter_scopes`].
-pub struct ScopeEntry {
-    pub id: ScopeId,
-    pub scope: scope::Scope,
 }
 
 /// A `(id, reference)` pair yielded by [`Semantic::iter_references`].
@@ -658,38 +680,6 @@ impl ExactSizeIterator for DeclarationIdIterator<'_> {
 }
 
 impl std::iter::FusedIterator for DeclarationIdIterator<'_> {}
-
-pub struct ScopeIterator<'a> {
-    list: &'a Scopes,
-    index: u32,
-}
-
-impl Iterator for ScopeIterator<'_> {
-    type Item = ScopeEntry;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let index = self.index as usize;
-            let scope = *self.list.raw.get(index)?;
-            self.index += 1;
-            if scope.active {
-                return Some(ScopeEntry {
-                    id: ScopeId::from_usize(index),
-                    scope,
-                });
-            }
-        }
-    }
-
-    #[inline]
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        let remaining = self.list.raw.len().saturating_sub(self.index as usize);
-        (0, Some(remaining))
-    }
-}
-
-impl std::iter::FusedIterator for ScopeIterator<'_> {}
 
 pub struct BindingIterator<'a> {
     inner: ScopeMapValues<'a>,
