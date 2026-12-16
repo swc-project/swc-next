@@ -1909,6 +1909,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "minifier_fuzz"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "js_exec",
+ "serde",
+ "serde_json",
+ "swc_next",
+ "swc_next_allocator",
+ "swc_next_ecma_ast",
+ "swc_next_ecma_codegen",
+ "swc_next_ecma_minifier",
+ "swc_next_ecma_parser",
+ "swc_next_ecma_semantic",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

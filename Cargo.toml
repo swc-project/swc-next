@@ -8,6 +8,7 @@ members = [
     "tasks/benchmark/wasm-plugin",
     "tasks/bridge_cli",
     "tasks/js_exec",
+    "tasks/minifier_fuzz",
     "tasks/testsuite",
     "website/playground",
 ]
