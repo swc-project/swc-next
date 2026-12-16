@@ -220,6 +220,8 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 ///
 /// Only the comments inside `expr` and the leading comments attached to it are
 /// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
+/// The comments are selected by the span of `expr`, so a synthesized `expr`
+/// with a dummy span gets no comments.
 ///
 /// Get `ast` and `expr` from the same branded scope, for example from
 /// [`AstCtx::with`]:
