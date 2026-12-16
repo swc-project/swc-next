@@ -26,6 +26,9 @@ use crate::compress::{order::Extent, value::skip_parentheses};
 /// No member, edge, or index.
 const NONE: u32 = u32::MAX;
 
+/// An extent that holds no other extent.
+const NO_EXTENT: Extent = Extent { start: 1, end: 0 };
+
 /// The state of the group search, which later searches update.
 ///
 /// A use outside the extent of a member is covered by the innermost extent
@@ -151,8 +154,26 @@ impl Reduction {
             }
         };
         search.checked = pending_key;
-        for &member in &queued {
-            let symbol = search.members[member as usize].0;
+        let mut queued: Vec<(SymbolId, Extent)> = queued
+            .iter()
+            .map(|&member| search.members[member as usize])
+            .collect();
+        queued.sort_unstable_by_key(|&(_, extent)| extent.start);
+        // A member inside another member goes away with it, and the removal
+        // of the other member drops the references in it.
+        let mut outer = NO_EXTENT;
+        for &(symbol, extent) in &queued {
+            if extent.end != 0 && outer.contains(extent) {
+                self.unused_states[symbol.index()] = UnusedState::None;
+                self.removed_symbols.insert(symbol);
+                if self.write_only.contains(symbol) {
+                    self.drop_writes(ast, context, symbol, worklist);
+                }
+                continue;
+            }
+            if extent.end != 0 {
+                outer = extent;
+            }
             self.unused_states[symbol.index()] = UnusedState::Pending;
             worklist.push(symbol);
         }
