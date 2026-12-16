@@ -92,7 +92,7 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
     // of a flattened map, keeps the start of a section unmapped up to its first
     // segment, and keeps sources of different sections apart.
     let mut sections = Vec::new();
-    collect_sections(&decoded, (0, 0), &mut sections);
+    collect_sections(&decoded, (0, 0), None, &mut sections);
     // `sourcemap` decodes a negative position as a large `u32`.
     let is_negative = |position: u32| i32::try_from(position).is_err();
     let has_negative_position = sections.iter().filter_map(|(_, map)| *map).any(|map| {
@@ -189,9 +189,13 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
 /// starts, the sections of nested index maps included. Push `None` at the start
 /// of an index map, so that the code before its first section is unmapped and
 /// not covered by the previous section.
+///
+/// A section ends where the next section of its index map starts, also for the
+/// sections nested in it, so the pushed positions stay sorted.
 fn collect_sections<'a>(
     map: &'a DecodedMap,
     start: (u32, u32),
+    end: Option<(u32, u32)>,
     sections: &mut Vec<((u32, u32), Option<&'a sourcemap::SourceMap>)>,
 ) {
     match map {
@@ -201,20 +205,30 @@ fn collect_sections<'a>(
             // A section that starts at the same position comes later and
             // takes precedence.
             sections.push((start, None));
-            for section in index.sections() {
-                // `RequiredFields` checked that each section has a map.
-                let Some(map) = section.get_sourcemap() else {
-                    continue;
-                };
-                // A section offset is relative to the start of the enclosing
-                // section.
-                let (line, column) = section.get_offset();
-                let start = if line == 0 {
+            // A section offset is relative to the start of the enclosing
+            // section.
+            let absolute = |(line, column): (u32, u32)| {
+                if line == 0 {
                     (start.0, start.1 + column)
                 } else {
                     (start.0 + line, column)
+                }
+            };
+            let mut children = index.sections().peekable();
+            while let Some(section) = children.next() {
+                let section_start = absolute(section.get_offset());
+                if end.is_some_and(|end| section_start >= end) {
+                    break;
+                }
+                let next_start = children.peek().map(|next| absolute(next.get_offset()));
+                let section_end = match (next_start, end) {
+                    (Some(next), Some(end)) => Some(next.min(end)),
+                    (next, end) => next.or(end),
                 };
-                collect_sections(map, start, sections);
+                // `RequiredFields` checked that each section has a map.
+                if let Some(map) = section.get_sourcemap() {
+                    collect_sections(map, section_start, section_end, sections);
+                }
             }
         }
     }
@@ -680,6 +694,12 @@ mod tests {
         let output = minify("foo();helper();bar();", nested_gap);
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((0, 0)));
+
+        // The nested section at `baz();` is cut by the next outer section at
+        // `bar();`.
+        let nested_overlap = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}},{"offset":{"line":0,"column":12},"map":{"version":3,"sources":["old.ts"],"names":[],"mappings":"AAAA"}}]}},{"offset":{"line":0,"column":6},"map":{"version":3,"sources":["b.ts"],"names":[],"mappings":"AAAA,MAAA"}}]}"#;
+        let output = minify("foo();bar();baz();", nested_overlap);
+        assert_eq!(output.map.as_ref().unwrap().sources, ["a.ts", "b.ts"]);
 
         // Sections with the same source name keep their own contents.
         let sections = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["foo();"],"names":[],"mappings":"AAAA"}},{"offset":{"line":0,"column":6},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["bar();"],"names":[],"mappings":"AAAA"}}]}"#;
