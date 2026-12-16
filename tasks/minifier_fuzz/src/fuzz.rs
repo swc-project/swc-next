@@ -23,7 +23,7 @@ use crate::{
     oracle::{Finding, Skip, Subject},
     reduce::{minimize_config, reduce},
     rng::Rng,
-    store::{Recorded, Store, bucket_name},
+    store::{Recorded, Store, bucket_name, error_signature},
 };
 
 /// Where the programs come from.
@@ -216,6 +216,9 @@ fn same_defect(expected: &Finding, found: &Finding) -> bool {
         (Finding::Panic { message: a }, Finding::Panic { message: b }) => {
             a.rsplit(" at ").next() == b.rsplit(" at ").next()
         }
+        (Finding::InvalidOutput { error: a, .. }, Finding::InvalidOutput { error: b, .. }) => {
+            error_signature(a) == error_signature(b)
+        }
         _ => expected.kind() == found.kind(),
     }
 }
@@ -239,6 +242,19 @@ fn handle_finding(
 ) -> Option<PathBuf> {
     let store = context.store;
     let source_type = subject.source_type;
+    // The bucket of a panic or invalid output does not depend on the options,
+    // so a full bucket needs no minimization.
+    let early = matches!(
+        finding,
+        Finding::Panic { .. } | Finding::InvalidOutput { .. }
+    );
+    if early
+        && store
+            .skip_bucket(&bucket_name(&finding, source_type, &[]))
+            .is_some()
+    {
+        return None;
+    }
     let minimal = minimize_config(config, |candidate| {
         subject
             .check(candidate)
@@ -248,7 +264,7 @@ fn handle_finding(
     });
     let active = Explicit::from_config(&minimal).active();
     let bucket = bucket_name(&finding, source_type, &active);
-    if store.skip_bucket(&bucket).is_some() {
+    if !early && store.skip_bucket(&bucket).is_some() {
         return None;
     }
 

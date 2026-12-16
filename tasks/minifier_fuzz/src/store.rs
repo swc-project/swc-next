@@ -182,12 +182,41 @@ pub fn bucket_name(finding: &Finding, source_type: SourceType, active: &[String]
         SourceType::Module => "module",
         _ => "script",
     };
+    if let Finding::InvalidOutput { error, .. } = finding {
+        // The error identifies invalid output better than the options: a
+        // printer defect shows up with many option sets.
+        return format!(
+            "invalid_output-{source_type}-{}",
+            sanitize(&error_signature(error))
+        );
+    }
     let options = if active.is_empty() {
         "none".to_owned()
     } else {
         active.join("+")
     };
     format!("{}-{source_type}-{}", finding.kind(), sanitize(&options))
+}
+
+/// The error message without quoted names, at most 60 characters long.
+pub fn error_signature(error: &str) -> String {
+    let mut signature = String::new();
+    let mut quote = None;
+    for c in error.chars() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+            None if matches!(c, '\'' | '"' | '`') => quote = Some(c),
+            None => signature.push(c),
+        }
+    }
+    signature
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("_")
+        .chars()
+        .take(60)
+        .collect()
 }
 
 fn sanitize(text: &str) -> String {
@@ -302,7 +331,23 @@ pub fn shape_hash(source: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::shape_hash;
+    use swc_next_ecma_ast::SourceType;
+
+    use super::{bucket_name, shape_hash};
+    use crate::oracle::Finding;
+
+    #[test]
+    fn buckets() {
+        let finding = Finding::InvalidOutput {
+            error: "V8: Identifier 'a' has already been declared".to_owned(),
+            output: String::new(),
+        };
+        let bucket = bucket_name(&finding, SourceType::Script, &["mangle".to_owned()]);
+        assert_eq!(
+            bucket,
+            "invalid_output-script-V8__Identifier_has_already_been_declared"
+        );
+    }
 
     #[test]
     fn shapes() {

@@ -21,8 +21,8 @@ Node.js must be on `PATH`.
   different behavior after a second compression of the output.
 - **Reduction.** The fuzzer removes options that the failure does not need,
   then reduces the program while the same kind of failure remains.
-- **Buckets.** Cases are grouped by kind, source type, and needed options (or
-  panic location). Each bucket keeps at most `--max-shapes` cases with
+- **Buckets.** Cases are grouped by kind, source type, and needed options, by
+  the panic location, or by the error for invalid output. Each bucket keeps at most `--max-shapes` cases with
   different token shapes.
 
 ## Usage
