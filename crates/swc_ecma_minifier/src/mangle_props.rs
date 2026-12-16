@@ -24,8 +24,8 @@ use swc_next_ecma_ast::{
     AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
     CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeft,
     ForStatementLeftData, FormalParameter, FormalParameterItemData, FormalParameterPatternData,
-    Function, JsxAttributeNameData, MemberExpression, NodeId, NodeKindData, ObjectExpression,
-    ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    Function, JsxAttributeNameData, MemberExpression, NodeId, NodeKind, NodeKindData,
+    ObjectExpression, ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
     SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, Super, SymbolId,
     ThisExpression, Visit, VisitWith,
 };
@@ -1175,6 +1175,25 @@ fn classify_value(
         ExprData::CallExpression(call) => bound_alias(ast, call, aliases, undeclared),
         _ => classify(ast, expr, aliases, undeclared),
     }
+}
+
+/// The nodes of the arena that have one of `kinds`. The kind of each node is
+/// tested with a bit mask, not with a branch for each kind, which is slow
+/// because the kinds of consecutive nodes are unpredictable.
+fn nodes_of<'a, const N: usize>(
+    ast: &'a Ast<'_>,
+    kinds: [NodeKind; N],
+) -> impl Iterator<Item = NodeId> + 'a {
+    let mut mask = [0u64; 4];
+    for kind in kinds {
+        mask[kind as usize / 64] |= 1 << (kind as usize % 64);
+    }
+    ast.node_kinds()
+        .raw
+        .iter()
+        .enumerate()
+        .filter(move |&(_, &kind)| (mask[kind as usize / 64] >> (kind as usize % 64)) & 1 != 0)
+        .map(|(index, _)| NodeId::from_usize(index))
 }
 
 /// Whether `classify_value` may find what the arm `arm` of a value is, with
@@ -2395,16 +2414,34 @@ fn constant_arrays(
         constants.arrays.push((value, reads, external));
     };
     // Variables declared without a value, those that a `for`-`in` or
-    // `for`-`of` loop assigns, and the values that assignments give them.
+    // `for`-`of` loop assigns, and the values that assignments whose value is
+    // unused give them, as `keys` in `alias = keys;`.
     let mut uninitialized = FxHashSet::default();
     let mut loop_bindings = FxHashSet::default();
     let mut assigned = Vec::new();
-    // Assignments whose value is unused, as `alias = keys;`.
-    let mut unused = FxHashSet::default();
-    for index in 0..ast.node_count() {
-        match ast.kind_data(NodeId::from_usize(index)) {
+    let kinds = [
+        NodeKind::ExpressionStatement,
+        NodeKind::VariableDeclarator,
+        NodeKind::ForInStatement,
+        NodeKind::ForOfStatement,
+    ];
+    for node in nodes_of(ast, kinds) {
+        match ast.kind_data(node) {
             NodeKindData::ExpressionStatement(statement) => {
-                unused.insert(skip_parentheses(ast, statement.expression(ast)).node_id());
+                if let ExprData::AssignmentExpression(assignment) =
+                    ast.expr_data(skip_parentheses(ast, statement.expression(ast)))
+                    && assignment.operator(ast) == AssignmentOperator::Assign
+                    && is_value(assignment.right(ast))
+                    && let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                        ast.assignment_target_data(assignment.left(ast))
+                    && let SimpleAssignmentTargetData::IdentifierReference(reference) =
+                        ast.simple_assignment_target_data(target)
+                    && let Some(symbol) = semantic
+                        .reference_of(reference.node_id())
+                        .and_then(|id| semantic.reference(id).symbol)
+                {
+                    assigned.push((symbol, assignment.right(ast)));
+                }
             }
             NodeKindData::VariableDeclarator(declarator) => {
                 let BindingPatternData::BindingIdentifier(binding) =
@@ -2448,29 +2485,13 @@ fn constant_arrays(
             NodeKindData::ForOfStatement(statement) => {
                 loop_bindings.extend(loop_symbols(ast, semantic, statement.left(ast)));
             }
-            NodeKindData::AssignmentExpression(assignment)
-                if assignment.operator(ast) == AssignmentOperator::Assign
-                    && is_value(assignment.right(ast)) =>
-            {
-                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
-                    ast.assignment_target_data(assignment.left(ast))
-                    && let SimpleAssignmentTargetData::IdentifierReference(reference) =
-                        ast.simple_assignment_target_data(target)
-                    && let Some(symbol) = semantic
-                        .reference_of(reference.node_id())
-                        .and_then(|id| semantic.reference(id).symbol)
-                {
-                    assigned.push((symbol, assignment.right(ast), assignment.node_id()));
-                }
-            }
             _ => {}
         }
     }
     // A variable that is declared without a value and assigned once holds
     // only the assigned value, as `alias` in `let alias; alias = keys`.
-    for (symbol, value, assignment) in assigned {
-        if unused.contains(&assignment)
-            && uninitialized.contains(&symbol)
+    for (symbol, value) in assigned {
+        if uninitialized.contains(&symbol)
             && !loop_bindings.contains(&symbol)
             && writes(symbol) == 1
         {
