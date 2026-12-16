@@ -230,9 +230,9 @@ pub struct JsCompressConfig {
     pub pure_funcs: Option<Vec<String>>,
     /// Move single-use local functions to their only reference.
     pub reduce_funcs: Option<bool>,
-    /// Inline safe local constants when the replacement is shorter. Reads of
-    /// top-level and exported `const` bindings also take their values, and
-    /// those declarations stay.
+    /// Inline safe local constants and `this` aliases (`var self = this`)
+    /// when the replacement is shorter. Reads of top-level and exported
+    /// `const` bindings also take their values, and those declarations stay.
     pub reduce_vars: Option<bool>,
     /// Join expression statements with comma operators.
     pub sequences: Option<bool>,
