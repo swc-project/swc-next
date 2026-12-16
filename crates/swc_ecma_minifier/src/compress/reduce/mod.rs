@@ -105,6 +105,11 @@ pub(super) struct Reduction {
     /// Direct calls to trivial multi-call local wrapper functions to inline,
     /// by call node.
     pub(super) wrapper_calls: FxHashMap<NodeId, WrapperBody>,
+    /// The arguments that wrapper calls keep when trailing arguments were
+    /// dropped before the wrapper was accepted, by call node. They are
+    /// merged into `trimmed_args` at the end, because the later trimming
+    /// rounds skip wrapper calls.
+    wrapper_trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
     /// Candidate trivial local wrapper functions collected before reduction.
     wrapper_candidates: Vec<WrapperCandidate>,
     /// Lazily populated map from callee reference node to its `CallExpression`,
@@ -539,7 +544,7 @@ impl Reduction {
             let before = reduction.removed_count;
             let inlined_wrappers = options.inline
                 && !reduction.wrapper_candidates.is_empty()
-                && reduction.inline_wrappers(ast, context, declarations);
+                && reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args);
             let mut dropped_args = Vec::new();
             let mut iife_result = PrelimIife::None;
             if options.iife_params && !declarations.iife_calls.is_empty() {
@@ -765,6 +770,10 @@ impl Reduction {
             if reduction.moved.revision() != moved_before {
                 moved_calls = reduction.collect_moved_calls(ast, context, declarations);
             }
+        }
+        if !reduction.wrapper_trimmed_args.is_empty() {
+            let wrapper_trimmed_args = std::mem::take(&mut reduction.wrapper_trimmed_args);
+            merge_trimmed_args(&mut reduction.trimmed_args, wrapper_trimmed_args);
         }
         if options.reduce_vars {
             reduction.resolve_aliases(ast, context, declarations, &mut shorthand_values);

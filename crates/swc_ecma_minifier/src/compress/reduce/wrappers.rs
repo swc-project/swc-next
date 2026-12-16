@@ -28,6 +28,7 @@ use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKin
 use super::{
     Constant, Context, Declarations, Reduction, References, cost,
     eval::Eval,
+    trim::record_trimmed_len,
     unused::{Container, UnusedState, dropped_parts},
 };
 use crate::{
@@ -210,6 +211,7 @@ impl Reduction {
         ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
+        dropped_args: &IdSet<NodeId>,
     ) -> bool {
         let semantic = context.semantic;
         let has_comments = !ast.comments().is_empty();
@@ -322,7 +324,25 @@ impl Reduction {
                         all_ok = false;
                         break;
                     }
-                    let arguments = call.arguments(ast);
+                    let mut arguments = call.arguments(ast);
+                    // An earlier round may have dropped trailing pure
+                    // arguments of the call and removed their references
+                    // while the wrapper was not accepted yet. The call
+                    // keeps them dropped.
+                    let kept = arguments.len()
+                        - arguments
+                            .iter()
+                            .rev()
+                            .take_while(|&id| {
+                                matches!(
+                                    ast.argument_data(ast.get_node_in_sub_range(id)),
+                                    ArgumentData::Expr(arg) if dropped_args.contains(arg.node_id())
+                                )
+                            })
+                            .count();
+                    if kept < arguments.len() {
+                        arguments.split_off(kept);
+                    }
                     if arguments.iter().any(|id| {
                         matches!(
                             ast.argument_data(ast.get_node_in_sub_range(id)),
@@ -371,7 +391,7 @@ impl Reduction {
                             }
                         }
                     }
-                    calls.push((use_id, call, call_body));
+                    calls.push((use_id, call, call_body, arguments));
                 }
                 if !all_ok {
                     remaining.push(candidate);
@@ -420,10 +440,16 @@ impl Reduction {
                     Container::Function(candidate.function),
                     &mut ready,
                 );
-                for (use_id, call, call_body) in calls {
+                for (use_id, call, call_body, arguments) in calls {
                     self.wrapper_calls.insert(call.node_id(), call_body);
+                    if arguments.len() < call.arguments(ast).len() {
+                        record_trimmed_len(
+                            &mut self.wrapper_trimmed_args,
+                            call.node_id(),
+                            arguments.len(),
+                        );
+                    }
                     self.remove_reference(context, use_id, &mut ready);
-                    let arguments = call.arguments(ast);
                     let mut finder = References {
                         ast,
                         semantic,
