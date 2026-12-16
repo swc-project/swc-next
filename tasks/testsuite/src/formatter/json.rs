@@ -51,7 +51,7 @@ impl Results {
         let is_range = range.is_some();
         let actual = match format_selection(
             source,
-            range.clone(),
+            range,
             || json::format(source, kind, options),
             |range| json::format_range(source, range, kind, options),
         ) {
@@ -73,13 +73,17 @@ impl Results {
             .produce_range(
                 &JsonDocumentProducer::new(kind),
                 source,
-                range.unwrap_or(0..source.len()),
+                range.unwrap_or_else(|| (0..source.len() as u32).into()),
                 &options.syntax,
             )
             .map_err(|error| format!("{id}: {error}"))?;
         let mut printed = source.to_owned();
         if let Some(doc) = doc {
-            printed.replace_range(doc.source_range(), &doc.print(options.layout));
+            let range = doc.source_range();
+            printed.replace_range(
+                range.start as usize..range.end as usize,
+                &doc.print(options.layout),
+            );
         }
         if printed != actual {
             print_text_diff(&printed, &actual);

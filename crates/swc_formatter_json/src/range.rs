@@ -1,11 +1,11 @@
-use std::{fmt, ops::Range};
+use std::range::Range;
 
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     DocumentProducer, FormatContext, FormatEdit, FormatSession, RangeDocument,
-    RangeDocumentProducer,
+    RangeDocumentProducer, selected_text,
 };
-use swc_next_json_parser::{Error, EventKind, ParseOptions, parse};
+use swc_next_json_parser::{Error, EventKind, ParseOptions, parse, span_text};
 
 use crate::{
     FormatOptions, Formatter, JsonDocumentProducer, SourceKind, SyntaxOptions, format,
@@ -14,44 +14,7 @@ use crate::{
 };
 
 /// An invalid source selection or a failure to parse the JSON document.
-#[derive(Debug)]
-pub enum FormatRangeError {
-    InvalidRange {
-        requested: Range<usize>,
-        source_len: usize,
-    },
-    Format(Error),
-}
-
-impl fmt::Display for FormatRangeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidRange {
-                requested,
-                source_len,
-            } => write!(
-                f,
-                "invalid UTF-8 byte range {requested:?} for source of length {source_len}"
-            ),
-            Self::Format(error) => error.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for FormatRangeError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::InvalidRange { .. } => None,
-            Self::Format(error) => Some(error),
-        }
-    }
-}
-
-impl From<Error> for FormatRangeError {
-    fn from(error: Error) -> Self {
-        Self::Format(error)
-    }
-}
+pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<Error>;
 
 #[derive(Clone, Copy)]
 pub(super) struct Position<'a> {
@@ -60,20 +23,20 @@ pub(super) struct Position<'a> {
 }
 
 struct Selection<'a> {
-    range: Range<usize>,
+    range: Range<u32>,
     position: Option<Position<'a>>,
 }
 
 impl<'a> Selection<'a> {
     fn whole(source: &str) -> Self {
         Self {
-            range: 0..source.len(),
+            range: (0..source.len() as u32).into(),
             position: None,
         }
     }
 
-    fn value(source: &'a str, range: Range<usize>) -> Self {
-        let prefix = source[..range.start]
+    fn value(source: &'a str, range: Range<u32>) -> Self {
+        let prefix = source[..range.start as usize]
             .rsplit(['\r', '\n', '\u{2028}', '\u{2029}'])
             .next()
             .unwrap();
@@ -98,11 +61,11 @@ impl<'a> Selection<'a> {
 /// errors. A nonempty selection validates the complete document.
 pub fn format_range(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     kind: SourceKind,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
-    let Some(Selection { range, position }) = selection(source, requested, kind)? else {
+    let Some(Selection { range, position }) = selection(source, requested.into(), kind)? else {
         return Ok(None);
     };
     let replacement = match position {
@@ -111,14 +74,14 @@ pub fn format_range(
             let session = FormatSession::new(options.layout);
             JsonDocumentProducer::new(kind).print(
                 session.context(),
-                &source[range.clone()],
+                span_text(source, range),
                 options.syntax,
                 Some(position),
             )?
         }
     };
     Ok(
-        (source[range.clone()] != replacement).then_some(FormatEdit {
+        (span_text(source, range) != replacement).then_some(FormatEdit {
             source_range: range,
             replacement,
         }),
@@ -132,7 +95,7 @@ impl RangeDocumentProducer for JsonDocumentProducer {
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
-        requested: Range<usize>,
+        requested: Range<u32>,
         options: &SyntaxOptions,
     ) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
         let Some(Selection { range, position }) = selection(source, requested, self.kind)? else {
@@ -141,7 +104,7 @@ impl RangeDocumentProducer for JsonDocumentProducer {
         if let Some(position) = position {
             let doc = Formatter::write(
                 context,
-                &source[range.clone()],
+                span_text(source, range),
                 self.kind,
                 self.syntax(*options),
                 false,
@@ -166,19 +129,14 @@ impl RangeDocumentProducer for JsonDocumentProducer {
 
 fn selection(
     source: &str,
-    requested: Range<usize>,
+    requested: Range<u32>,
     kind: SourceKind,
 ) -> Result<Option<Selection<'_>>, FormatRangeError> {
-    let Some(text) = source.get(requested.clone()) else {
-        return Err(FormatRangeError::InvalidRange {
-            requested,
-            source_len: source.len(),
-        });
-    };
+    let text = selected_text(source, requested)?;
     if text.is_empty() {
         return Ok(None);
     }
-    if requested == (0..source.len())
+    if text.len() == source.len()
         || matches!(kind, SourceKind::JsonStringify | SourceKind::PackageJson)
     {
         return Ok(Some(Selection::whole(source)));
@@ -186,17 +144,17 @@ fn selection(
     Ok(select_value(source, trimmed(requested.start, text))?)
 }
 
-fn trimmed(start: usize, text: &str) -> Range<usize> {
+fn trimmed(start: u32, text: &str) -> Range<u32> {
     let content = text.trim_start_matches([' ', '\t', '\r', '\n', '\u{feff}']);
     if content.is_empty() {
         // Keep whitespace between values inside the enclosing container.
-        return start..start + text.len();
+        return (start..start + text.len() as u32).into();
     }
-    let start = start + text.len() - content.len();
-    start..start + content.trim_ascii_end().len()
+    let start = start + (text.len() - content.len()) as u32;
+    (start..start + content.trim_ascii_end().len() as u32).into()
 }
 
-fn select_value(source: &str, requested: Range<usize>) -> Result<Option<Selection<'_>>, Error> {
+fn select_value(source: &str, requested: Range<u32>) -> Result<Option<Selection<'_>>, Error> {
     use EventKind::*;
 
     // Values finish inside out. The first complete span covering both ends
@@ -213,8 +171,7 @@ fn select_value(source: &str, requested: Range<usize>) -> Result<Option<Selectio
             Action::Format => {}
             Action::Skip => return,
             Action::Verbatim(first) => {
-                ignored = first.span.start as usize <= requested.start
-                    && requested.end <= event.span.end as usize;
+                ignored = first.span.start <= requested.start && requested.end <= event.span.end;
                 return;
             }
         }
@@ -226,10 +183,10 @@ fn select_value(source: &str, requested: Range<usize>) -> Result<Option<Selectio
             ObjectEnd | ArrayEnd => starts.pop().expect("matched closing delimiter"),
             Key | String | Integer | Number | True | False | Null => event.span.start,
             Comma | Colon | LineComment | BlockComment | Invalid => return,
-        } as usize;
-        let end = event.span.end as usize;
+        };
+        let end = event.span.end;
         if start <= requested.start && requested.end <= end {
-            selected = Some(start..end);
+            selected = Some(Range { start, end });
         }
     });
     if let Err(error) = result {

@@ -1,4 +1,4 @@
-use std::ops::Range;
+use std::range::Range;
 
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_parser::Options as ParserOptions;
@@ -17,17 +17,27 @@ use crate::printed_edit;
 /// and their attached comments. A selection within a block expands to its
 /// braces if it touches either brace or covers only whitespace between
 /// statements. Selecting a brace of a class static block expands to the
-/// enclosing statement. Apply it with
-/// `source.replace_range(edit.source_range, &edit.replacement)`. Empty,
-/// unchanged, and wholly ignored selections yield `Ok(None)`. Selecting the
-/// entire source produces the same text as [`super::format`], including its
-/// final line ending.
+/// enclosing statement. Empty, unchanged, and wholly ignored selections yield
+/// `Ok(None)`. Selecting the entire source produces the same text as
+/// [`super::format`], including its final line ending.
 ///
 /// Reversed, out-of-bounds, or non-character boundaries are errors. A nonempty
 /// selection parses the complete program, including code outside the selection.
+///
+/// ```
+/// use swc_next_formatter::js;
+///
+/// let mut source = String::from("let x=1;");
+/// let options = js::FormatOptions::prettier();
+/// if let Some(edit) = js::format_range(&source, 4..5, Default::default(), options)? {
+///     edit.apply_to(&mut source);
+/// }
+/// assert_eq!(source, "let x = 1;");
+/// # Ok::<(), js::FormatRangeError>(())
+/// ```
 pub fn format_range(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     parser_options: ParserOptions,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
@@ -44,7 +54,7 @@ pub fn format_range(
 /// Format a selection and resolve its embedded languages through the supplied dispatcher.
 pub fn format_range_with_dispatcher(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     parser_options: ParserOptions,
     options: FormatOptions,
     dispatcher: &dyn EmbeddedDispatcher,
@@ -73,7 +83,7 @@ pub fn format_range_with_dispatcher(
 /// Panics if a nonempty selection is formatted from a non-program root.
 pub fn format_ast_range(
     ast: &AstCtx<'_>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
     format_ast_range_with_dispatcher(
@@ -88,7 +98,7 @@ pub fn format_ast_range(
 /// Format a selection in an existing AST under the same policy as [`format_range_with_dispatcher`].
 pub fn format_ast_range_with_dispatcher(
     ast: &AstCtx<'_>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
     dispatcher: &dyn EmbeddedDispatcher,
     embedded: EmbeddedOptions,

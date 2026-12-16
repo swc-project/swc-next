@@ -10,9 +10,9 @@ use std::{
     env,
     fmt::Write,
     fs,
-    ops::Range,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
+    range::Range,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -197,7 +197,7 @@ struct FormatCase {
     expected_parser_error: bool,
     options: OptionSet,
     options_label: String,
-    range: Option<Range<usize>>,
+    range: Option<Range<u32>>,
 }
 
 struct Discovery {
@@ -1548,7 +1548,7 @@ mod tests {
 
         let mut end_only = [("rangeEnd".into(), 1.into())].into();
         let requested = FixtureRange::take(&mut end_only).unwrap();
-        assert_eq!(requested.byte_range("😀x").unwrap(), Some(0..4));
+        assert_eq!(requested.byte_range("😀x").unwrap(), Some((0..4).into()));
 
         let mut invalid = [("rangeStart".into(), "1".into())].into();
         assert!(FixtureRange::take(&mut invalid).is_err());

@@ -7,6 +7,10 @@
 //! Use matching SWC Next JavaScript wrappers and native/Wasm bindings.
 //!
 //! Provides JavaScript, TypeScript, JSON, JSONC and Markdown formatting and configuration.
+//! Range formatting uses half-open UTF-8 byte offsets for inputs up to [`u32::MAX`]
+//! bytes. Pass a range literal such as `0..5` or a [`std::range::Range<u32>`].
+//! Apply a returned edit with [`FormatEdit::apply_to`].
+//!
 //! Enable `serde` for camelCase configuration deserialization.
 //! The `bridge` feature enables the internal binary transport helpers.
 
@@ -23,12 +27,11 @@ pub use builtins::BuiltinFormatters;
 pub use swc_next_formatter_host::FormatEdit;
 
 fn printed_edit(source: &str, doc: RangeDocument<'_>, options: PrintOptions) -> Option<FormatEdit> {
-    let source_range = doc.source_range();
-    let replacement = doc.print(options);
-    (source[source_range.clone()] != replacement).then_some(FormatEdit {
-        source_range,
-        replacement,
-    })
+    let edit = FormatEdit {
+        source_range: doc.source_range(),
+        replacement: doc.print(options),
+    };
+    (edit.original_text(source) != edit.replacement).then_some(edit)
 }
 
 fn print_source_document(source: &str, document: Doc<'_>, options: PrintOptions) -> String {
@@ -141,7 +144,7 @@ impl From<LineEnding> for swc_next_formatter_core::LineEnding {
 
 #[cfg(feature = "bridge")]
 pub mod bridge {
-    use std::ops::Range;
+    use std::range::Range;
     use swc_next_bridge::{BridgeDecodeOptional, BridgeEncode, bridge};
     use swc_next_formatter_core::{DOCUMENT_FORMAT_VERSION, Doc, PrintOptions};
     use swc_next_formatter_host::FormatSession;
@@ -182,7 +185,11 @@ pub mod bridge {
     }
 
     /// Convert a JavaScript selection to UTF-8, including any touched surrogate pair.
-    pub fn utf8_range(source: &str, range: Range<u32>) -> Result<Range<usize>, String> {
+    pub fn utf8_range(source: &str, range: impl Into<Range<u32>>) -> Result<Range<u32>, String> {
+        let range = range.into();
+        if source.len() > u32::MAX as usize {
+            return Err("source is too large for 32-bit byte offsets".into());
+        }
         if range.start > range.end {
             return Err("range start exceeds range end".into());
         }
@@ -191,14 +198,15 @@ pub mod bridge {
         // A nonempty UTF-16 selection touching either surrogate selects the scalar.
         for (byte, width) in source
             .char_indices()
-            .map(|(byte, ch)| (byte, ch.len_utf16()))
-            .chain(std::iter::once((source.len(), 0)))
+            .map(|(byte, ch)| (byte as u32, ch.len_utf16() as u32))
+            .chain(std::iter::once((source.len() as u32, 0)))
         {
-            if units <= range.start as usize {
+            if units <= range.start {
                 start = byte;
             }
-            if units >= range.end as usize {
-                return Ok(start..if range.is_empty() { start } else { byte });
+            if units >= range.end {
+                let end = if range.is_empty() { start } else { byte };
+                return Ok(Range { start, end });
             }
             units += width;
         }
@@ -206,9 +214,13 @@ pub mod bridge {
     }
 
     /// Encode the actual replacement bounds for a JavaScript range document.
-    pub fn utf16_range_record(source: &str, range: Range<usize>) -> [u8; 8] {
-        let start = source[..range.start].encode_utf16().count() as u32;
-        let end = start + source[range].encode_utf16().count() as u32;
+    pub fn utf16_range_record(source: &str, range: impl Into<Range<u32>>) -> [u8; 8] {
+        let range = range.into();
+        let start = source[..range.start as usize].encode_utf16().count() as u32;
+        let end = start
+            + source[range.start as usize..range.end as usize]
+                .encode_utf16()
+                .count() as u32;
         let mut record = [0; 8];
         record[..4].copy_from_slice(&start.to_le_bytes());
         record[4..].copy_from_slice(&end.to_le_bytes());

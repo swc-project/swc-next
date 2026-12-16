@@ -1,4 +1,4 @@
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, range::Range};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Lang, SourceType};
@@ -114,13 +114,17 @@ fn formatting_results(
     [source_result, ast_result, document_result]
 }
 
-fn range_edit(source: &str, requested: Range<usize>, options: FormatOptions) -> Option<FormatEdit> {
+fn range_edit(
+    source: &str,
+    requested: impl Into<Range<u32>>,
+    options: FormatOptions,
+) -> Option<FormatEdit> {
     range_edit_in(source, requested, options, Lang::Js)
 }
 
 fn range_edit_in(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
     lang: Lang,
 ) -> Option<FormatEdit> {
@@ -133,7 +137,8 @@ fn range_edit_in(
     let allocator = Allocator::default();
     let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
-    let edit = format_range(source, requested.clone(), parser, options).unwrap();
+    let requested = requested.into();
+    let edit = format_range(source, requested, parser, options).unwrap();
     assert_eq!(
         edit,
         format_ast_range(&parsed.ast, requested, options).unwrap()
@@ -141,9 +146,14 @@ fn range_edit_in(
     edit
 }
 
+fn text_range(source: &str, selected: &str) -> Range<u32> {
+    let start = source.find(selected).unwrap() as u32;
+    (start..start + selected.len() as u32).into()
+}
+
 fn apply_edit(source: &str, edit: FormatEdit) -> String {
     let mut result = source.to_owned();
-    result.replace_range(edit.source_range, &edit.replacement);
+    edit.apply_to(&mut result);
     result
 }
 
@@ -167,35 +177,35 @@ fn range_formatting() {
     let options = FormatOptions::prettier();
     let source = "const first=1;\nconst second=2;";
     let edit = range_edit(source, 0..14, options).unwrap();
-    assert_eq!(edit.source_range, 0..14);
+    assert_eq!(edit.source_range, (0..14).into());
     assert_eq!(
         apply_edit(source, edit),
         "const first = 1;\nconst second=2;"
     );
 
     let edit = range_edit(source, 6..11, options).unwrap();
-    assert_eq!(edit.source_range, 0..14);
+    assert_eq!(edit.source_range, (0..14).into());
     assert_eq!(edit.replacement, "const first = 1;");
 
     let source = "function f( ){\r\n    const first=1;\r\n    const second=2;\r\n}";
-    let start = source.find("second").unwrap();
-    let edit = range_edit(source, start..start + 6, options).unwrap();
+    let edit = range_edit(source, text_range(source, "second"), options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         "function f( ){\r\n    const first=1;\r\n    const second = 2;\r\n}"
     );
 
     let source = "function f( ){ before();\n// keep\nafter(); }";
-    let start = source.find("// keep").unwrap();
-    assert_eq!(range_edit(source, start..start + 7, options), None);
+    assert_eq!(
+        range_edit(source, text_range(source, "// keep"), options),
+        None
+    );
 
     let narrow = FormatOptions {
         line_width: 21,
         ..options
     };
     let source = "function f( ){\n    call(first,second);\n}";
-    let start = source.find("first").unwrap();
-    let edit = range_edit(source, start..start + 5, narrow).unwrap();
+    let edit = range_edit(source, text_range(source, "first"), narrow).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         "function f( ){\n    call(\n      first,\n      second,\n    );\n}"
@@ -209,22 +219,19 @@ fn range_formatting() {
     );
 
     let source = "// prettier-ignore\nconst x={  a:1 };\nconst y=2;";
-    let start = source.find("a:1").unwrap();
-    assert_eq!(range_edit(source, start..start + 3, options), None);
+    assert_eq!(range_edit(source, text_range(source, "a:1"), options), None);
 
     let source = "const x=/* prettier-ignore */ {   a:1 };\nconst y=2;";
-    let start = source.find("a:1").unwrap();
-    assert_eq!(range_edit(source, start..start + 3, options), None);
+    assert_eq!(range_edit(source, text_range(source, "a:1"), options), None);
 
     let source = "type T=/* prettier-ignore */ {   value:string };";
-    let start = source.find("value").unwrap();
     assert_eq!(
-        range_edit_in(source, start..start + 5, options, Lang::Ts),
+        range_edit_in(source, text_range(source, "value"), options, Lang::Ts),
         None
     );
 
     let source = "const π=1;\r\nconst x=2; // comment\r\nconst y=3;";
-    let start = source.find("x=2").unwrap();
+    let start = source.find("x=2").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
@@ -236,14 +243,14 @@ fn range_formatting() {
 fn range_blocks() {
     let options = FormatOptions::prettier();
     let source = "const f = (x) => // keep\n{\n  work( x );\n}";
-    let start = source.find('{').unwrap();
+    let start = source.find('{').unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
-    assert_eq!(edit.source_range, start..source.len());
+    assert_eq!(edit.source_range, (start..source.len() as u32).into());
     assert_eq!(
         apply_edit(source, edit),
         "const f = (x) => // keep\n{\n  work(x);\n}"
     );
-    let start = source.find("work").unwrap();
+    let start = source.find("work").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(edit.source_range.start, start);
     assert_eq!(
@@ -252,7 +259,7 @@ fn range_blocks() {
     );
 
     let source = "switch(x){ case 1: // keep\n {\n  work( x );\n } }";
-    let start = source.find("work").unwrap();
+    let start = source.find("work").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
@@ -260,21 +267,24 @@ fn range_blocks() {
     );
 
     let source = "function f() { // note\n    // about a\n    a( );\n    b( );\n}";
-    let start = source.find("a(").unwrap();
+    let start = source.find("a(").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
-    assert_eq!(edit.source_range.start, source.find("// about").unwrap());
+    assert_eq!(
+        edit.source_range.start,
+        source.find("// about").unwrap() as u32
+    );
     assert_eq!(apply_edit(source, edit), source.replace("a( )", "a()"));
 
     let source = "function outer(){ class C {  method(){call( );} } }";
-    let start = source.find("  method").unwrap();
+    let start = source.find("  method").unwrap() as u32;
     assert_eq!(range_edit(source, start..start + 2, options), None);
 
     let source = "function f(){ /* two  words */ call( ); }";
-    let start = source.find("  words").unwrap();
+    let start = source.find("  words").unwrap() as u32;
     assert_eq!(range_edit(source, start..start + 2, options), None);
 
     let source = "// prettier-ignore\nfunction f(){ a( );  b( ); }";
-    let start = source.find("  b").unwrap();
+    let start = source.find("  b").unwrap() as u32;
     assert_eq!(range_edit(source, start..start + 2, options), None);
 }
 
@@ -282,12 +292,12 @@ fn range_blocks() {
 fn range_static_blocks() {
     let options = FormatOptions::prettier();
     let source = "class C{\n  static {\n    let x=1;\n    use( x );\n  }\n  foo( ){return 2}\n}";
-    let open = source.find("static {").unwrap() + "static ".len();
-    let close = source.find("\n  }").unwrap() + "\n  ".len();
+    let open = (source.find("static {").unwrap() + "static ".len()) as u32;
+    let close = (source.find("\n  }").unwrap() + "\n  ".len()) as u32;
 
-    let start = source.find("    use").unwrap();
+    let start = source.find("    use").unwrap() as u32;
     let edit = range_edit(source, start..start + 2, options).unwrap();
-    assert_eq!(edit.source_range, open..close + 1);
+    assert_eq!(edit.source_range, (open..close + 1).into());
     assert_eq!(
         apply_edit(source, edit),
         "class C{\n  static {\n    let x = 1;\n    use(x);\n  }\n  foo( ){return 2}\n}"
@@ -295,11 +305,10 @@ fn range_static_blocks() {
 
     for brace in [open, close] {
         let edit = range_edit(source, brace..brace + 1, options).unwrap();
-        assert_eq!(edit.source_range, 0..source.len());
+        assert_eq!(edit.source_range, (0..source.len() as u32).into());
     }
 
-    let start = source.find("use").unwrap();
-    let edit = range_edit(source, start..start + 3, options).unwrap();
+    let edit = range_edit(source, text_range(source, "use"), options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         source.replace("use( x )", "use(x)")
@@ -318,7 +327,7 @@ fn range_indentation() {
         ..narrow
     };
     let source = "function f( ){\n \tcall(first,second);\n}";
-    let start = source.find("first").unwrap();
+    let start = source.find("first").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, narrow).unwrap();
     assert_eq!(
         apply_edit(source, edit),
@@ -339,25 +348,25 @@ fn range_statement_boundaries() {
         ..FormatOptions::prettier()
     };
     let source = "const x=1;\nconst y=2;";
-    let end = source.find('\n').unwrap();
+    let end = source.find('\n').unwrap() as u32;
     let edit = range_edit(source, 0..end, options).unwrap();
     assert_eq!(apply_edit(source, edit), "const x = 1\nconst y=2;");
 
     let source = "const a=1\n;[1].map(f)\nconst b=2";
     let edit = range_edit(source, 0..9, options).unwrap();
-    assert_eq!(edit.source_range, 0..9);
+    assert_eq!(edit.source_range, (0..9).into());
     let result = apply_edit(source, edit);
     assert_eq!(result, "const a = 1\n;[1].map(f)\nconst b=2");
     assert_eq!(statement_count(&result), 3);
 
     let edit = range_edit(source, 0..11, options).unwrap();
-    assert_eq!(edit.source_range, 0..11);
+    assert_eq!(edit.source_range, (0..11).into());
     let result = apply_edit(source, edit);
     assert_eq!(result, "const a = 1;[1].map(f)\nconst b=2");
     assert_eq!(statement_count(&result), 3);
 
     let source = "const xs=get();\n[0].forEach(log);";
-    let end = source.find('\n').unwrap();
+    let end = source.find('\n').unwrap() as u32;
     let edit = range_edit(source, 0..end, options).unwrap();
     let result = apply_edit(source, edit);
     assert_eq!(result, "const xs = get();\n[0].forEach(log);");
@@ -372,21 +381,26 @@ fn range_statement_boundaries() {
     }
 
     let source = "const x=get();\n[ 0 ].forEach(log);";
-    let start = source.find('[').unwrap();
-    let edit = range_edit(source, start..source.len(), options).unwrap();
+    let start = source.find('[').unwrap() as u32;
+    let edit = range_edit(source, start..source.len() as u32, options).unwrap();
     let result = apply_edit(source, edit);
     assert_eq!(result, "const x=get();\n[0].forEach(log)");
     assert_eq!(statement_count(&result), 2);
 
     let source = "foo()\nx=>x";
-    let start = source.find('x').unwrap();
-    let edit = range_edit(source, start..source.len(), FormatOptions::prettier()).unwrap();
+    let start = source.find('x').unwrap() as u32;
+    let edit = range_edit(
+        source,
+        start..source.len() as u32,
+        FormatOptions::prettier(),
+    )
+    .unwrap();
     let result = apply_edit(source, edit);
     assert_eq!(result, "foo()\n;(x) => x;");
     assert_eq!(statement_count(&result), 2);
 
     let source = "switch(x){case 0: f( 1 ); default: g();}";
-    let start = source.find("f(").unwrap();
+    let start = source.find("f(").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
@@ -401,7 +415,7 @@ fn range_statement_boundaries() {
     );
 
     let source = "function f(){ 'use strict'; ; 'ordinary string'; }";
-    let start = source.find("; ;").unwrap() + 2;
+    let start = source.find("; ;").unwrap() as u32 + 2;
     assert_eq!(range_edit(source, start..start + 1, options), None);
 }
 
@@ -415,9 +429,9 @@ fn range_statement_start() {
 
     for (options, terminator) in [(always, ";"), (as_needed, "")] {
         let select = |source: &str, marker: &str| {
-            let start = source.rfind(marker).unwrap();
-            let edit = range_edit(source, start..source.len(), options).unwrap();
-            assert_eq!(edit.source_range, start..source.len());
+            let start = source.rfind(marker).unwrap() as u32;
+            let edit = range_edit(source, start..source.len() as u32, options).unwrap();
+            assert_eq!(edit.source_range, (start..source.len() as u32).into());
             let result = apply_edit(source, edit);
             assert_eq!(statement_count(&result), statement_count(source));
             result
@@ -457,7 +471,7 @@ fn range_offsets() {
     let options = FormatOptions::prettier();
     let parser = ParserOptions::default();
     let source = "\u{feff}const π=1;\r\n";
-    let edit = range_edit(source, 0..source.len(), options).unwrap();
+    let edit = range_edit(source, 0..source.len() as u32, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         format(source, parser, options).unwrap()
@@ -475,7 +489,15 @@ fn range_offsets() {
         Err(FormatRangeError::InvalidRange { .. })
     ));
 
-    let invalid = format_range(source, 0..source.len() + 1, parser, options);
+    let reversed = Range { start: 3, end: 0 };
+    let invalid = format_range(source, reversed, parser, options);
+    assert!(matches!(
+        invalid,
+        Err(FormatRangeError::InvalidRange { requested, source_len })
+            if requested == reversed && source_len == source.len()
+    ));
+
+    let invalid = format_range(source, 0..u32::MAX, parser, options);
     assert!(matches!(
         invalid,
         Err(FormatRangeError::InvalidRange { .. })
@@ -516,7 +538,7 @@ fn edited_numeric_literal() {
     let edit = format_ast_range(&parsed.ast, 1..3, options)
         .unwrap()
         .unwrap();
-    assert_eq!(edit.source_range, 0..5);
+    assert_eq!(edit.source_range, (0..5).into());
     assert_eq!(edit.replacement, "2.5;");
 }
 
@@ -834,14 +856,14 @@ fn javascript_template_dispatch() {
     assert_eq!(output, format!("{source};\n"));
 
     let source = "const a=md`* before`;\nfunction f(){\n  return md`\n    * after\n  `;\n}\n";
-    let start = source.find("after").unwrap();
+    let start = source.find("after").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         source.replace("* after", "- after")
     );
 
-    let edit = range_edit(source, 0..source.len(), options).unwrap();
+    let edit = range_edit(source, 0..source.len() as u32, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         format(source, parser, options).unwrap()
@@ -854,7 +876,7 @@ fn javascript_template_dispatch() {
     let source = "md`\n  [link](https://example.com \"title\")\n`";
     let output = format_checked(source, parser, single);
     assert_eq!(output, "md`\n  [link](https://example.com 'title')\n`;\n");
-    let edit = range_edit(source, 0..source.len(), single).unwrap();
+    let edit = range_edit(source, 0..source.len() as u32, single).unwrap();
     assert_eq!(apply_edit(source, edit), output);
 
     let source = "css`color:${a+b};`";
@@ -935,7 +957,7 @@ fn javascript_template_host_errors() {
         format_with_dispatcher(source, parser, options, &FailingGuest, embedded).unwrap_err();
     assert_provider_error(error);
 
-    let start = source.find("query").unwrap();
+    let start = source.find("query").unwrap() as u32;
     let error = format_range_with_dispatcher(
         source,
         start..start + 1,
@@ -977,7 +999,7 @@ fn native_template_fallback() {
     let options = FormatOptions::prettier();
     let syntax = SyntaxOptions::from(options);
     let select = |source: &'static str, needle: &str| {
-        let offset = source.find(needle).unwrap();
+        let offset = source.find(needle).unwrap() as u32;
         context
             .produce_range(&producer, source, offset..offset + 1, &syntax)
             .unwrap()
@@ -2136,14 +2158,14 @@ fn json_stringify_ranges() {
     let mut options = FormatOptions::default();
     options.syntax.sort_package_json = true;
     let edit = json_edit(source, "1", SourceKind::PackageJson, options).unwrap();
-    assert_eq!(edit.source_range, 0..source.len());
+    assert_eq!(edit.source_range, (0..source.len() as u32).into());
     assert_eq!(
         edit.replacement,
         "{\n  \"name\": \"pkg\",\n  \"version\": 1\n}\n"
     );
 
     let edit = json_edit(source, "pkg", SourceKind::JsonStringify, options).unwrap();
-    assert_eq!(edit.source_range, 0..source.len());
+    assert_eq!(edit.source_range, (0..source.len() as u32).into());
     assert_eq!(
         edit.replacement,
         "{\n  \"version\": 1,\n  \"name\": \"pkg\"\n}\n"
@@ -2419,9 +2441,8 @@ fn json_edit(
 ) -> Option<FormatEdit> {
     use swc_next_formatter::json::{JsonDocumentProducer, format_range};
 
-    let start = source.find(selected).unwrap();
-    let range = start..start + selected.len();
-    let edit = format_range(source, range.clone(), kind, options).unwrap();
+    let range = text_range(source, selected);
+    let edit = format_range(source, range, kind, options).unwrap();
     let session = FormatSession::new(options.layout);
     let producer = JsonDocumentProducer::new(kind);
     let printed = session
@@ -2431,7 +2452,7 @@ fn json_edit(
             source_range: doc.source_range(),
             replacement: doc.print(options.layout),
         })
-        .filter(|edit| source[edit.source_range.clone()] != edit.replacement);
+        .filter(|edit| edit.original_text(source) != edit.replacement);
     assert_eq!(edit, printed);
     edit
 }
@@ -2444,7 +2465,7 @@ fn json_range_values() {
     let options = FormatOptions::default();
     let source = "{\"a\": [1,2]  ,\"b\":[3,4]}";
     let edit = json_edit(source, " [1,2]  ", json, options).unwrap();
-    assert_eq!(&source[edit.source_range.clone()], "[1,2]");
+    assert_eq!(edit.original_text(source), "[1,2]");
     assert_eq!(apply_edit(source, edit), "{\"a\": [1, 2]  ,\"b\":[3,4]}");
 
     let source = "// config\n{\"a\":[1,2,],}";
@@ -2494,12 +2515,12 @@ fn json_range_layout() {
     };
     let source = "{\r\n  \"longKey\": [1,2], // keep\r\n\"b\":2,\r\n}\r\n";
     let edit = json_edit(source, "[1,2]", jsonc, options).unwrap();
-    assert_eq!(&source[edit.source_range], "[1,2]");
+    assert_eq!(edit.original_text(source), "[1,2]");
     assert_eq!(edit.replacement, "[\r\n    1, 2,\r\n  ]");
 
     let source = "{\"a\":[1, // note\n2,],\"b\":3}";
     let edit = json_edit(source, "note", jsonc, options).unwrap();
-    assert_eq!(&source[edit.source_range], "[1, // note\n2,]");
+    assert_eq!(edit.original_text(source), "[1, // note\n2,]");
     assert_eq!(edit.replacement, "[\r\n  1, // note\r\n  2,\r\n]");
 
     let source = "\u{feff}// info\n{\"x\":1}  \n\n";
@@ -2510,7 +2531,7 @@ fn json_range_layout() {
     );
 
     let edit = json_edit(source, source, jsonc, options).unwrap();
-    assert_eq!(edit.source_range, 0..source.len());
+    assert_eq!(edit.source_range, (0..source.len() as u32).into());
     assert_eq!(edit.replacement, format(source, jsonc, options).unwrap());
 }
 
@@ -2526,14 +2547,14 @@ fn json_range_validation() {
     let split = format_range(source, 2..3, json, options);
     assert!(matches!(split, Err(FormatRangeError::InvalidRange { .. })));
 
-    let beyond = format_range(source, 0..source.len() + 1, json, options);
+    let beyond = format_range(source, 0..source.len() as u32 + 1, json, options);
     assert!(matches!(beyond, Err(FormatRangeError::InvalidRange { .. })));
 
     let invalid = format_range("[[1,2],,]", 1..6, json, options);
     assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
 
     let source = "[/* prettier-ignore */[1,2],,";
-    let start = source.find('1').unwrap();
+    let start = source.find('1').unwrap() as u32;
     let invalid = format_range(source, start..start + 1, SourceKind::Jsonc, options);
     assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
 }
@@ -2582,9 +2603,8 @@ fn markdown_edit(
     options: swc_next_formatter::markdown::FormatOptions,
 ) -> Option<FormatEdit> {
     use swc_next_formatter::markdown::{format_ast_range, format_range};
-    let start = source.find(selected).unwrap();
-    let requested = start..start + selected.len();
-    let edit = format_range(source, requested.clone(), options).unwrap();
+    let requested = text_range(source, selected);
+    let edit = format_range(source, requested, options).unwrap();
     let ast = swc_next_markdown_parser::parse(source);
     assert_eq!(format_ast_range(&ast, requested, options).unwrap(), edit);
     edit
@@ -2595,7 +2615,7 @@ fn markdown_range_blocks() {
     let options = swc_next_formatter::markdown::FormatOptions::default();
     let source = "#   first\n#   second\n#   third\n";
     let edit = markdown_edit(source, "eco", options).unwrap();
-    assert_eq!(&source[edit.source_range.clone()], "#   second");
+    assert_eq!(edit.original_text(source), "#   second");
     assert_eq!(apply_edit(source, edit), "#   first\n# second\n#   third\n");
 
     let edit = markdown_edit(source, "first\n#   sec", options).unwrap();
@@ -2702,12 +2722,12 @@ fn markdown_range_boundaries() {
 
     assert_eq!(markdown_edit(source, "", options), None);
     assert_eq!(markdown_edit(source, "\r\n\r\n", options), None);
-    let split = source.find('é').unwrap() + 1;
+    let split = source.find('é').unwrap() as u32 + 1;
     assert!(matches!(
         markdown::format_range(source, split..split, options),
         Err(FormatRangeError::InvalidRange { .. })
     ));
-    assert!(markdown::format_range(source, 0..source.len() + 1, options).is_err());
+    assert!(markdown::format_range(source, 0..source.len() as u32 + 1, options).is_err());
 
     let source = "#   selected\n\n<!-- prettier-ignore -->\n#   keep\n";
     assert_eq!(markdown_edit(source, "keep", options), None);
@@ -2721,7 +2741,7 @@ fn markdown_range_boundaries() {
         options,
     )
     .unwrap();
-    assert_eq!(&source[edit.source_range], "#   after");
+    assert_eq!(edit.original_text(source), "#   after");
 
     let source = "> <!-- prettier-ignore -->\n> #   keep\n>\n> #   other";
     assert_eq!(markdown_edit(source, "keep", options), None);
@@ -2746,7 +2766,7 @@ fn markdown_range_embeds() {
     limited.embedded.max_depth = 0;
     let edit = markdown_edit(source, "title", limited).unwrap();
     assert_eq!(edit.replacement, "# title");
-    let start = source.find("number").unwrap();
+    let start = source.find("number").unwrap() as u32;
     assert!(markdown::format_range(source, start..start + 1, limited).is_err());
 
     let mut ast = swc_next_markdown_parser::parse(source);
@@ -2780,7 +2800,7 @@ fn markdown_range_dispatcher() {
     }
 
     let source = "```guest\nother\n```\n\n```guest\nselected\n```";
-    let start = source.find("selected").unwrap();
+    let start = source.find("selected").unwrap() as u32;
     let options = markdown::FormatOptions::default();
     let edit = markdown::format_range_with_dispatcher(source, start..start + 1, options, &Guest)
         .unwrap()

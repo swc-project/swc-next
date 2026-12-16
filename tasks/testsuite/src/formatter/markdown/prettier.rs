@@ -399,7 +399,7 @@ mod tests {
             render_fences(fences, layout.syntax, true, |dispatcher| {
                 super::super::format_selection(
                     source,
-                    Some(0..1),
+                    Some((0..1).into()),
                     || markdown::format_with_dispatcher(source, layout, dispatcher),
                     |range| {
                         markdown::format_range_with_dispatcher(source, range, layout, dispatcher)

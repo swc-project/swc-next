@@ -124,7 +124,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     |dispatcher| {
                         format_selection(
                             &source,
-                            range.clone(),
+                            range,
                             || markdown::format_with_dispatcher(&source, layout, dispatcher),
                             |range| {
                                 markdown::format_range_with_dispatcher(
@@ -146,7 +146,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     |dispatcher| {
                         format_selection(
                             &source,
-                            range.clone(),
+                            range,
                             || markdown::format_ast_with_dispatcher(&ast, layout, dispatcher),
                             |range| {
                                 markdown::format_ast_range_with_dispatcher(

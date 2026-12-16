@@ -1,6 +1,6 @@
 //! Interpretation of flat formatting instructions and bounded fit probes.
 
-use std::{fmt, ops::Range};
+use std::{fmt, range::Range};
 
 use super::{
     AlignText, ConditionTarget, Doc, FlatSummary, Fragment, Group, GroupRequest, Instruction,
@@ -1272,7 +1272,7 @@ fn print_impl<
     let [start, end] = output.cursors;
     Ok(PrintResult {
         text: output.text,
-        cursor_range: start.zip(end).map(|(start, end)| start..end),
+        cursor_range: start.zip(end).map(|(start, end)| Range { start, end }),
     })
 }
 

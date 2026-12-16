@@ -2124,13 +2124,16 @@ fn fence_slots() {
     let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let source =
         "λ\n\n> ~~~short flags\n> α\n> ~~~\n\n<!-- prettier-ignore -->\n~~~short\nignored\n~~~\n";
-    let (fallback, slots) =
-        plugin_document(&parse(source), context, SyntaxOptions::default()).unwrap();
+    let document = parse(source);
+    let (fallback, slots) = plugin_document(&document, context, SyntaxOptions::default()).unwrap();
     assert_eq!(slots.len(), 1);
     let crate::EmbeddedBlock::Fence(slot) = &slots[0] else {
         panic!()
     };
-    assert_eq!(&source[slot.start..slot.end], "~~~short flags\n> α\n> ~~~");
+    assert_eq!(
+        document.text(slot.start..slot.end),
+        "~~~short flags\n> α\n> ~~~"
+    );
     assert_eq!(slot.language, "short");
     assert_eq!(slot.meta.as_deref(), Some("flags"));
     assert_eq!(slot.body, "α");

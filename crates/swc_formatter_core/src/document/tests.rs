@@ -5944,7 +5944,7 @@ fn document_composition_metadata() {
     let decoded = Doc::decode(&allocator, &bytes).unwrap();
     let printed = decoded.print_with_cursor(options).unwrap();
     assert_eq!(printed.text, "pa\n> b");
-    assert_eq!(printed.cursor_range, Some(1..2));
+    assert_eq!(printed.cursor_range, Some((1..2).into()));
 }
 
 fn imported_shared_group(allocator: &Allocator) -> Doc<'_> {
@@ -6080,7 +6080,7 @@ fn trim_and_cursor_output() {
         .print_with_cursor(options)
         .unwrap();
     assert_eq!(result.text, "😀\r\n中");
-    assert_eq!(result.cursor_range, Some(4..9));
+    assert_eq!(result.cursor_range, Some((4..9).into()));
 
     let result = doc(&allocator, |writer| writer.cursor())
         .print_with_cursor(options)
@@ -6097,7 +6097,7 @@ fn trim_and_cursor_output() {
     let decoded = Doc::decode(&allocator, &bytes).unwrap();
     let result = decoded.print_with_cursor(options).unwrap();
     assert_eq!(result, document.print_with_cursor(options).unwrap());
-    assert_eq!(result.cursor_range, Some(0..1));
+    assert_eq!(result.cursor_range, Some((0..1).into()));
 
     let result = doc(&allocator, |writer| {
         writer.cursor();
@@ -6197,7 +6197,7 @@ fn trimmed_indentation_columns() {
     let bytes = Doc { ..emitted }.encode();
     let result = emitted.print_with_cursor(tabs).unwrap();
     assert_eq!(result.text, expected);
-    assert_eq!(result.cursor_range, Some(2..19));
+    assert_eq!(result.cursor_range, Some((2..19).into()));
     assert_eq!(
         Doc::decode(&allocator, &bytes)
             .unwrap()

@@ -1,50 +1,15 @@
-use std::{error::Error, fmt, ops::Range};
+use std::range::Range;
 
 use swc_next_formatter_core::Writer;
-use swc_next_formatter_host::{EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer};
-use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Document, Ignore, Span, parse};
+use swc_next_formatter_host::{
+    EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer, selected_text,
+};
+use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Document, Ignore, parse};
 
 use crate::{DeferredBlock, EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
 
 /// An invalid Markdown selection or a failure formatting one of its embedded blocks.
-#[derive(Debug)]
-pub enum FormatRangeError {
-    InvalidRange {
-        requested: Range<usize>,
-        source_len: usize,
-    },
-    Format(EmbeddedError),
-}
-
-impl fmt::Display for FormatRangeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidRange {
-                requested,
-                source_len,
-            } => write!(
-                f,
-                "invalid UTF-8 byte range {requested:?} for source of length {source_len}"
-            ),
-            Self::Format(error) => error.fmt(f),
-        }
-    }
-}
-
-impl Error for FormatRangeError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::InvalidRange { .. } => None,
-            Self::Format(error) => Some(error),
-        }
-    }
-}
-
-impl From<EmbeddedError> for FormatRangeError {
-    fn from(error: EmbeddedError) -> Self {
-        Self::Format(error)
-    }
-}
+pub type FormatRangeError = swc_next_formatter_host::FormatRangeError<EmbeddedError>;
 
 impl RangeDocumentProducer for MarkdownDocumentProducer {
     type RangeError = FormatRangeError;
@@ -53,7 +18,7 @@ impl RangeDocumentProducer for MarkdownDocumentProducer {
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
-        requested: Range<usize>,
+        requested: Range<u32>,
         options: &SyntaxOptions,
     ) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
         let Some(selected) = selection(source, requested)? else {
@@ -68,11 +33,11 @@ impl RangeDocumentProducer for MarkdownDocumentProducer {
 /// Format complete top-level blocks intersecting one UTF-8 byte range of a parsed document.
 pub fn ast_range_to_doc<'a>(
     document: &Document<'a>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<Option<RangeDocument<'a>>, FormatRangeError> {
-    let Some(selected) = selection(document.source(), requested)? else {
+    let Some(selected) = selection(document.source(), requested.into())? else {
         return Ok(None);
     };
     Formatter::new(document, context, options, None)
@@ -83,7 +48,7 @@ pub fn ast_range_to_doc<'a>(
 /// Produce a range Doc and the selected embedded blocks in label order for an external printer.
 pub fn plugin_range_document<'a>(
     document: &Document<'a>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<Option<(RangeDocument<'a>, Vec<EmbeddedBlock>)>, FormatRangeError> {
@@ -94,11 +59,11 @@ pub fn plugin_range_document<'a>(
 /// Collect the selected fallback document and requests in label order.
 pub fn deferred_range_document<'a>(
     document: &Document<'a>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<Option<(RangeDocument<'a>, Vec<DeferredBlock<'a>>)>, FormatRangeError> {
-    let Some(selected) = selection(document.source(), requested)? else {
+    let Some(selected) = selection(document.source(), requested.into())? else {
         return Ok(None);
     };
     let mut slots = Vec::new();
@@ -108,38 +73,27 @@ pub fn deferred_range_document<'a>(
 
 const MARKDOWN_WHITESPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 
-fn selection(
-    source: &str,
-    requested: Range<usize>,
-) -> Result<Option<Range<usize>>, FormatRangeError> {
-    let text = source
-        .get(requested.clone())
-        .filter(|_| source.len() <= u32::MAX as usize)
-        .ok_or_else(|| FormatRangeError::InvalidRange {
-            requested: requested.clone(),
-            source_len: source.len(),
-        })?;
+fn selection(source: &str, requested: Range<u32>) -> Result<Option<Range<u32>>, FormatRangeError> {
+    let text = selected_text(source, requested)?;
     if text.is_empty() {
         return Ok(None);
     }
-    if requested == (0..source.len()) {
+    if text.len() == source.len() {
         return Ok(Some(requested));
     }
-    let content = text.trim_matches(MARKDOWN_WHITESPACE);
+    let content = text.trim_start_matches(MARKDOWN_WHITESPACE);
     if content.is_empty() {
         return Ok(None);
     }
-    let start = requested.start + text.len() - text.trim_start_matches(MARKDOWN_WHITESPACE).len();
-    Ok(Some(start..start + content.len()))
+    let start = requested.end - content.len() as u32;
+    let end = start + content.trim_end_matches(MARKDOWN_WHITESPACE).len() as u32;
+    Ok(Some(Range { start, end }))
 }
 
 impl<'a> Formatter<'a, '_, '_> {
-    fn range(
-        &mut self,
-        requested: Range<usize>,
-    ) -> Result<Option<RangeDocument<'a>>, EmbeddedError> {
+    fn range(&mut self, requested: Range<u32>) -> Result<Option<RangeDocument<'a>>, EmbeddedError> {
         let source = self.document.source();
-        if requested == (0..source.len()) {
+        if requested.start == 0 && requested.end == source.len() as u32 {
             let mut doc = self.document()?;
             if source.starts_with('\u{feff}') {
                 let mut writer = Writer::new(self.context.allocator());
@@ -150,16 +104,17 @@ impl<'a> Formatter<'a, '_, '_> {
             return Ok(Some(RangeDocument::new(requested, "", "", doc)));
         }
         let blocks = &self.document.blocks;
-        let requested = Span::from(requested.start as u32..requested.end as u32);
         let Some(window) = selected_blocks(blocks, requested) else {
             return Ok(None);
         };
-        let mut span =
-            blocks[window.start].span().start as usize..blocks[window.end - 1].span().end as usize;
+        let mut span = Range {
+            start: blocks[window.start].span().start,
+            end: blocks[window.end - 1].span().end,
+        };
         let mut writer = Writer::new(self.context.allocator());
         self.block_window(blocks, window, &mut writer)?;
         // Both hosts splice the file's trailing whitespace back from the original source.
-        let printable_end = source.trim_end_matches(MARKDOWN_WHITESPACE).len();
+        let printable_end = source.trim_end_matches(MARKDOWN_WHITESPACE).len() as u32;
         if span.end > printable_end {
             span.end = printable_end;
             writer.trim();
@@ -168,7 +123,7 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 }
 
-fn selected_blocks(blocks: &[Block], requested: Span) -> Option<Range<usize>> {
+fn selected_blocks(blocks: &[Block], requested: Range<u32>) -> Option<Range<usize>> {
     let mut siblings = blocks
         .iter()
         .enumerate()
@@ -211,13 +166,13 @@ fn selected_blocks(blocks: &[Block], requested: Span) -> Option<Range<usize>> {
                     && ignored_in_children(b, requested)
             })
         {
-            selected.get_or_insert(first..last + 1).end = last + 1;
+            selected.get_or_insert((first..last + 1).into()).end = last + 1;
         }
     }
     selected
 }
 
-fn ignored_in_children(block: &Block, requested: Span) -> bool {
+fn ignored_in_children(block: &Block, requested: Range<u32>) -> bool {
     let contains_ignore = |blocks: &[Block]| {
         let mut children = blocks
             .iter()

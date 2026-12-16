@@ -171,14 +171,14 @@ enum Order {
 
 struct Member<'a> {
     tokens: &'a [Token],
-    name: std::ops::Range<usize>,
+    name: std::range::Range<usize>,
     rank: usize,
     order: Order,
 }
 
 impl Member<'_> {
     fn name<'a>(&self, keys: &'a [u16]) -> &'a [u16] {
-        &keys[self.name.clone()]
+        &keys[self.name]
     }
 }
 
@@ -229,7 +229,7 @@ fn ordered<'a>(
             let start = keys.len();
             decode(span_text(source, tokens[0].event.span), keys);
             Member {
-                name: start..keys.len(),
+                name: (start..keys.len()).into(),
                 tokens,
                 rank: 0,
                 order: Order::Preserve,

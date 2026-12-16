@@ -50,6 +50,7 @@ pub fn format_markdown_doc_buffer_sync(
             .map_err(|error| error.to_string())?;
         return Ok(doc.encode());
     }
+    u32::try_from(source.len()).map_err(|_| "Markdown source exceeds u32::MAX bytes")?;
     let (doc, blocks) =
         deferred_document(&swc_next_markdown_parser::parse(&source), context, options)
             .map_err(|error| error.to_string())?;
@@ -205,11 +206,11 @@ fn encode_block<'a>(
     Ok(record)
 }
 
-fn block_record(kind: u32, start: usize, end: usize, fields: &[&str]) -> Result<Vec<u8>, String> {
+fn block_record(kind: u32, start: u32, end: u32, fields: &[&str]) -> Result<Vec<u8>, String> {
     let mut record = Vec::new();
     record.extend(kind.to_le_bytes());
-    write_word(&mut record, start)?;
-    write_word(&mut record, end)?;
+    record.extend(start.to_le_bytes());
+    record.extend(end.to_le_bytes());
     for field in fields {
         write_text(&mut record, field)?;
     }
