@@ -243,6 +243,12 @@ pub(super) fn is_global_object_name(name: &str) -> bool {
     matches!(name, "globalThis" | "window" | "self" | "global")
 }
 
+/// Whether the property `name` of the global object can be the global object
+/// too, as `window.top` is in a top-level window.
+pub(super) fn is_global_object_alias(name: &str) -> bool {
+    is_global_object_name(name) || matches!(name, "top" | "parent" | "frames")
+}
+
 /// Whether `name` is a method of the `console` namespace in the Console
 /// Standard.
 fn is_console_method(name: &str) -> bool {
