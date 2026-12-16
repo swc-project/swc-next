@@ -8,15 +8,20 @@ use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity};
 use super::{JsOutput, SourceMap};
 
 /// Trace the source map of `output` through `input_source_map`, so that it
-/// points to the original sources of the input source map.
+/// points to the original sources of the input source map. `source` is the
+/// processed source.
 ///
 /// When `input_source_map` is invalid, keep the map to the processed source
 /// and add a warning diagnostic.
-pub(crate) fn compose_input_source_map(output: &mut JsOutput, input_source_map: Option<&str>) {
+pub(crate) fn compose_input_source_map(
+    output: &mut JsOutput,
+    source: &str,
+    input_source_map: Option<&str>,
+) {
     let (Some(map), Some(input_source_map)) = (&mut output.map, input_source_map) else {
         return;
     };
-    match compose(map, input_source_map) {
+    match compose(map, source.starts_with('\u{feff}'), input_source_map) {
         Ok(composed) => {
             *map = composed.map;
             output.sources_content = Some(composed.sources_content);
@@ -82,7 +87,7 @@ struct Composed {
     ignore_list: Vec<u32>,
 }
 
-fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
+fn compose(map: &SourceMap, has_bom: bool, input: &str) -> Result<Composed, String> {
     // ECMA-426 lets a server prefix a source map with a `)]}'` line, which
     // consumers remove.
     let input = match input.strip_prefix(")]}'") {
@@ -146,22 +151,29 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
             mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
+        // The processed source counts a byte order mark as a column, but the
+        // tool that wrote it, such as `tsc --emitBOM`, starts its generated
+        // columns after the mark.
+        let column = if has_bom && original.line == 0 {
+            original.column.saturating_sub(1)
+        } else {
+            original.column
+        };
+        let position = (original.line, column);
         // The input position has no original position when no section or no
         // segment of the section starts before it on its line, or when that
         // segment has no source. The output segment must then end the
         // previous mapping.
-        let position = (original.line, original.column);
         let section = sections
             .partition_point(|(offset, _)| *offset <= position)
             .checked_sub(1);
         let token = section.and_then(|section| {
             let ((line, column), input) = sections[section];
             let input = input?;
-            let line = original.line - line;
-            let column = if line == 0 {
-                original.column - column
+            let (line, column) = if position.0 == line {
+                (0, position.1 - column)
             } else {
-                original.column
+                (position.0 - line, position.1)
             };
             lookup(input, line, column).map(|token| (section, input, token))
         });
@@ -957,6 +969,11 @@ mod tests {
         // The input map names the renamed `a` as `answer`.
         let named = r#"{"version":3,"sources":["a.ts"],"names":["answer"],"mappings":"AAAAA"}"#;
         assert_eq!(minify("a();", named).map.unwrap().names, ["answer"]);
+
+        // The input map starts its columns after a byte order mark.
+        let bom = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA,CAAC"}"#;
+        let mappings = minify("\u{feff}foo();", bom).map.unwrap().mappings;
+        assert!(mappings.starts_with("AAAA,"));
 
         // A `)]}'` line before the map is removed.
         let prefixed =
