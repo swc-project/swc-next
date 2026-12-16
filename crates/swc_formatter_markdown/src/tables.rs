@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use swc_next_formatter_core::{Writer, measure_text_width};
-use swc_next_markdown_parser::{Alignment, Block, Table};
+use swc_next_markdown_parser::{Alignment, Block, Table, TableCell};
 
 use crate::{Formatter, ProseWrap};
 
@@ -12,27 +12,24 @@ struct Cell<'a> {
 
 impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn table(&self, block: &Block, table: &Table, writer: &mut Writer<'a>) {
-        let mut widths = vec![3; table.header.len()];
-        let mut rows = std::iter::once(&table.header)
-            .chain(&table.rows)
-            .map(|row| {
-                if widths.len() < row.len() {
-                    widths.resize(row.len(), 3);
-                }
-                row.iter()
-                    .zip(&mut widths)
-                    .map(|(cell, widest)| {
-                        let text = self.inline_text(block, self.document.inlines(cell.children));
-                        let width = measure_text_width(&text);
-                        *widest = (*widest).max(width);
-                        Cell { text, width }
-                    })
-                    .collect::<Vec<_>>()
-            });
-        let Some(header) = rows.next() else {
-            return;
+        let header = table.header();
+        let mut widths = vec![3; header.len()];
+        let mut measure = |row: &[TableCell]| {
+            if widths.len() < row.len() {
+                widths.resize(row.len(), 3);
+            }
+            row.iter()
+                .zip(&mut widths)
+                .map(|(cell, widest)| {
+                    let text = self.inline_text(block, self.document.inlines(cell.children));
+                    let width = measure_text_width(&text);
+                    *widest = (*widest).max(width);
+                    Cell { text, width }
+                })
+                .collect::<Vec<_>>()
         };
-        let rows = rows.collect::<Vec<_>>();
+        let header = measure(header);
+        let rows = table.body().map(measure).collect::<Vec<_>>();
         let aligned_width = widths.iter().map(|width| width + 3).sum::<usize>() + 1;
         let print_width = usize::from(self.context.print_options().line_width);
         let compact = self.options.prose_wrap == ProseWrap::Never
@@ -53,9 +50,9 @@ impl<'a> Formatter<'a, '_, '_> {
                 } else {
                     widths[column] - cell.width
                 };
-                let before = match table.alignments.get(column) {
-                    Some(Alignment::Right) => extra,
-                    Some(Alignment::Center) => extra / 2,
+                let before = match table.alignment(column) {
+                    Alignment::Right => extra,
+                    Alignment::Center => extra / 2,
                     _ => 0,
                 };
                 buffer.push_str(&padding[..1 + before]);
@@ -68,7 +65,7 @@ impl<'a> Formatter<'a, '_, '_> {
         write_row(writer, &header);
         writer.hard_line();
         writer.text("|");
-        for (alignment, &width) in table.alignments.iter().zip(&widths) {
+        for (alignment, &width) in table.alignments().zip(&widths) {
             let (left, right) = match alignment {
                 Alignment::None => ('-', '-'),
                 Alignment::Left => (':', '-'),

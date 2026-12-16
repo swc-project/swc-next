@@ -86,13 +86,14 @@ impl MarkdownDocumentProducer {
     ///
     /// # Errors
     ///
-    /// Returns an error if embedded formatting fails.
+    /// Returns an error if the source exceeds [`u32::MAX`] bytes or embedded formatting fails.
     pub fn write<'a>(
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
         syntax: SyntaxOptions,
     ) -> Result<Writer<'a>, EmbeddedError> {
+        u32::try_from(source.len()).map_err(EmbeddedError::new)?;
         ast_to_writer(&parse(source), context, syntax)
     }
 }
@@ -226,8 +227,8 @@ impl<'a> Formatter<'a, '_, '_> {
         Ok(writer)
     }
 
-    fn text(&self, span: Span) -> &'a str {
-        &self.document.source[span.start..span.end]
+    fn text(&self, span: impl Into<Span>) -> &'a str {
+        self.document.text(span)
     }
 
     fn blank_line(&self, writer: &mut Writer<'_>) {

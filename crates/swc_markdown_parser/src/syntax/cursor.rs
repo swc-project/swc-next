@@ -65,7 +65,7 @@ impl Document<'_> {
             self,
             Origin::Document(&self.blocks),
             K::Document,
-            Span::new(0, self.source.len()),
+            crate::source::full_span(self.source),
             &self.lines,
         )
     }
@@ -95,7 +95,7 @@ impl<'a> SyntaxCursor<'a> {
             document,
             Origin::Block(block),
             kind,
-            block.span,
+            block.span(),
             &block.lines,
         );
         match &block.kind {
@@ -133,7 +133,8 @@ impl<'a> SyntaxCursor<'a> {
     /// For fenced code, the range may include the opening and closing fences.
     /// Use [`Self::lines`] to access just the code body's logical lines.
     /// An empty range retains its insertion offset.
-    pub fn fragments_in(&self, span: Span) -> impl Iterator<Item = Span> + 'a {
+    pub fn fragments_in(&self, span: impl Into<Span>) -> impl Iterator<Item = Span> + 'a {
+        let span = span.into();
         let lines = if span.start >= self.span.start && span.end <= self.span.end {
             self.enclosing_lines()
         } else {
@@ -167,9 +168,8 @@ impl<'a> SyntaxCursor<'a> {
             return None;
         };
         let children = self.document.inlines(h.children);
-        Some(Span::new(
-            children.first()?.span.start,
-            children.last()?.span.end,
+        Some(Span::from(
+            children.first()?.span.start..children.last()?.span.end,
         ))
     }
 
@@ -197,12 +197,12 @@ impl<'a> SyntaxCursor<'a> {
         let mut previous = self.span.start;
         self.for_each_child(|child| {
             if previous < child.span.start {
-                visit(Span::new(previous, child.span.start));
+                visit(Span::from(previous..child.span.start));
             }
             previous = previous.max(child.span.end);
         });
         if previous < self.span.end {
-            visit(Span::new(previous, self.span.end));
+            visit(Span::from(previous..self.span.end));
         }
     }
 
@@ -249,19 +249,12 @@ impl<'a> SyntaxCursor<'a> {
                     })
                 }
                 BlockKind::Table(t) => {
-                    let header = &lines[..1];
-                    visit(Self::new(
-                        document,
-                        Origin::Row(&t.header),
-                        K::Row { header: true },
-                        header[0].content,
-                        header,
-                    ));
-                    for (line, cells) in lines[2..].iter().zip(&t.rows) {
+                    let rows = lines[..1].iter().chain(&lines[2..]);
+                    for (index, (line, cells)) in rows.zip(t.rows()).enumerate() {
                         visit(Self::new(
                             document,
                             Origin::Row(cells),
-                            K::Row { header: false },
+                            K::Row { header: index == 0 },
                             line.content,
                             std::slice::from_ref(line),
                         ));

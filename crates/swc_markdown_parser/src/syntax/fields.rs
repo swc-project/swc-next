@@ -1,7 +1,7 @@
 //! Lexical kinds, source fields and the children embedded in link fields.
 use super::{
     Block, BlockExtension, BlockKind, Inline, InlineExtension, InlineKind, LinkTarget, SourceLine,
-    Span, SyntaxKind as K, SyntaxPart, SyntaxRole as R, between, covering_lines,
+    Span, SyntaxKind as K, SyntaxPart, SyntaxRole as R, between, covering_lines, span_bytes,
 };
 use crate::{Definition, Document, Link, ListItem};
 
@@ -11,7 +11,7 @@ pub(super) fn block_kind(block: &Block) -> K {
         BlockKind::Paragraph(_) => K::Paragraph,
         BlockKind::Heading(h) => K::Heading {
             level: h.level,
-            setext: h.opening.is_none(),
+            setext: h.opening().is_none(),
         },
         BlockKind::BlockQuote(_) => K::Quote,
         BlockKind::ThematicBreak => K::ThematicBreak,
@@ -63,7 +63,7 @@ pub(super) fn inline_kind(document: &Document<'_>, inline: &Inline) -> K {
     }
 }
 fn field_contents(source: &str, span: Span, role: R) -> (Span, bool) {
-    match (role, span.text(source).as_bytes().first().copied()) {
+    match (role, span_bytes(source, span).first().copied()) {
         (R::Destination, Some(b'<')) => between(source, span, b'<', b'>'),
         (R::Title, Some(b @ (b'"' | b'\''))) => between(source, span, b, b),
         (R::Title, Some(b'(')) => between(source, span, b'(', b')'),
@@ -73,51 +73,54 @@ fn field_contents(source: &str, span: Span, role: R) -> (Span, bool) {
 
 struct Fields<'a>(&'a mut Vec<SyntaxPart>);
 impl Fields<'_> {
-    fn push(&mut self, role: R, span: Span) {
-        self.0.push(SyntaxPart { role, span });
+    fn push(&mut self, role: R, span: impl Into<Span>) {
+        self.0.push(SyntaxPart {
+            role,
+            span: span.into(),
+        });
     }
     fn optional(&mut self, role: R, span: Option<Span>) {
         if let Some(s) = span {
             self.push(role, s);
         }
     }
-    fn delimiters(&mut self, s: Span, width: usize) {
-        if s.len() >= 2 * width {
-            self.push(R::Marker, Span::new(s.start, s.start + width));
-            self.push(R::Marker, Span::new(s.end - width, s.end));
+    fn delimiters(&mut self, s: Span, width: u32) {
+        if (s.end - s.start) / 2 >= width {
+            self.push(R::Marker, s.start..s.start + width);
+            self.push(R::Marker, s.end - width..s.end);
         }
     }
     fn field(&mut self, source: &str, span: Span, role: R) {
         let (content, paired) = field_contents(source, span, role);
         if paired {
-            self.push(R::Marker, Span::new(span.start, content.start));
+            self.push(R::Marker, span.start..content.start);
         }
         self.push(role, content);
         if paired {
-            self.push(R::Marker, Span::new(content.end, span.end));
+            self.push(R::Marker, content.end..span.end);
         }
     }
 }
 
 pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>) {
     let mut fields = Fields(output);
-    let s = b.span;
+    let s = b.span();
     match &b.kind {
         BlockKind::Heading(h) => {
-            fields.optional(R::Marker, h.opening);
+            fields.optional(R::Marker, h.opening());
             fields.optional(R::Marker, h.closing);
         }
         BlockKind::BlockQuote(_) | BlockKind::Extension(BlockExtension::Alert { .. }) => {
             for &line in &b.lines {
                 if let Some(marker) = crate::block::quote_marker(source, line) {
                     let start = marker.content.start;
-                    fields.push(R::Marker, Span::new(start, start + 1));
+                    fields.push(R::Marker, start..start + 1);
                 }
             }
             if let BlockKind::Extension(BlockExtension::Alert { label, .. }) = b.kind {
-                fields.push(R::Marker, Span::new(label.start - 2, label.start));
+                fields.push(R::Marker, label.start - 2..label.start);
                 fields.push(R::AlertLabel, label);
-                fields.push(R::Marker, Span::new(label.end, label.end + 1));
+                fields.push(R::Marker, label.end..label.end + 1);
                 fields.0.sort_by_key(|p| (p.span.start, p.span.end));
             }
         }
@@ -146,24 +149,24 @@ pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>)
             fields.push(R::Marker, f.opening);
             fields.push(R::Marker, f.closing);
         }
-        BlockKind::Table(t) => fields.push(R::Separator, t.delimiter),
+        BlockKind::Table(_) => fields.push(R::Separator, b.lines[1].content),
         BlockKind::Extension(BlockExtension::Liquid { opening, closing }) => {
             fields.push(R::Marker, *opening);
             fields.push(R::Marker, *closing);
         }
         BlockKind::Extension(BlockExtension::Footnote { label, .. }) => {
-            fields.push(R::Marker, Span::new(label.start - 2, label.start));
+            fields.push(R::Marker, label.start - 2..label.start);
             fields.push(R::FootnoteLabel, *label);
-            fields.push(R::Marker, Span::new(label.end, label.end + 2));
+            fields.push(R::Marker, label.end..label.end + 2);
         }
         BlockKind::Extension(BlockExtension::Math {
-            opening,
+            opening_end,
             closing,
-            meta,
             ..
         }) => {
-            fields.push(R::Marker, *opening);
-            fields.optional(R::Metadata, *meta);
+            let line = crate::block::trim(source, b.lines[0].content);
+            fields.push(R::Marker, line.start..*opening_end);
+            fields.optional(R::Metadata, b.math_meta(source));
             fields.optional(R::Marker, *closing);
         }
         _ => {}
@@ -183,12 +186,12 @@ pub(super) fn inline_parts(
         InlineKind::Escape => fields.0.push(escape_marker(s)),
         InlineKind::CodeSpan { width, .. } => fields.delimiters(s, *width),
         InlineKind::Extension(InlineExtension::Math { display }) => {
-            fields.delimiters(s, 1 + usize::from(*display));
+            fields.delimiters(s, 1 + u32::from(*display));
         }
         InlineKind::Emphasis(_) | InlineKind::Strong(_) | InlineKind::Delete(_) => {
             let width = match kind {
                 K::Strong => 2,
-                K::Delete if s.text(source).starts_with("~~") => 2,
+                K::Delete if span_bytes(source, s).starts_with(b"~~") => 2,
                 _ => 1,
             };
             fields.delimiters(s, width);
@@ -196,7 +199,7 @@ pub(super) fn inline_parts(
         InlineKind::Link(id) | InlineKind::Image(id) => {
             let l = document.link(*id);
             if matches!(i.kind, InlineKind::Image(_)) {
-                fields.push(R::Marker, Span::new(s.start, s.start + 1));
+                fields.push(R::Marker, s.start..s.start + 1);
             }
             fields.push(R::Marker, l.brackets[0]);
             fields.push(R::Label, l.label);
@@ -218,15 +221,15 @@ pub(super) fn inline_parts(
         }
         InlineKind::Extension(InlineExtension::Liquid) => fields.delimiters(s, 2),
         InlineKind::Extension(InlineExtension::WikiLink) => {
-            let content = Span::new(s.start + 2, s.end - 2);
-            fields.push(R::Marker, Span::new(s.start, content.start));
+            let content = Span::from(s.start + 2..s.end - 2);
+            fields.push(R::Marker, s.start..content.start);
             fields.push(R::Label, content);
-            fields.push(R::Marker, Span::new(content.end, s.end));
+            fields.push(R::Marker, content.end..s.end);
         }
         InlineKind::Extension(InlineExtension::Footnote { label }) => {
-            fields.push(R::Marker, Span::new(s.start, label.start));
+            fields.push(R::Marker, s.start..label.start);
             fields.push(R::FootnoteLabel, *label);
-            fields.push(R::Marker, Span::new(label.end, s.end));
+            fields.push(R::Marker, label.end..s.end);
         }
         InlineKind::Autolink => {
             fields.field(source, s, R::Destination);
@@ -247,13 +250,14 @@ pub(super) fn item_parts(i: &ListItem, output: &mut Vec<SyntaxPart>) {
 pub(super) fn row_parts(source: &str, s: Span, output: &mut Vec<SyntaxPart>) {
     let mut fields = Fields(output);
 
-    let bytes = s.text(source).as_bytes();
+    let bytes = span_bytes(source, s);
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
             b'\\' => i += 2,
             b'|' => {
-                fields.push(R::Marker, Span::new(s.start + i, s.start + i + 1));
+                let start = s.start + i as u32;
+                fields.push(R::Marker, start..start + 1);
                 i += 1;
             }
             _ => i += 1,
@@ -269,35 +273,37 @@ fn field_leaves<'a>(
     mut visit: impl FnMut(K, Span, &'a [SourceLine]),
 ) {
     let (contents, _) = field_contents(source, span, role);
-    let bytes = source.as_bytes();
     let entities = matches!(role, R::Destination | R::Title);
     for line in covering_lines(lines, contents) {
         let Some(field) = line.clipped(contents) else {
             continue;
         };
-        let mut pos = field.content.start;
+        let text = field.content_text(source);
+        let bytes = text.as_bytes();
+        let mut pos = 0;
         while let Some(offset) = if entities {
-            memchr::memchr2(b'\\', b'&', &bytes[pos..field.content.end])
+            memchr::memchr2(b'\\', b'&', &bytes[pos..])
         } else {
-            memchr::memchr(b'\\', &bytes[pos..field.content.end])
+            memchr::memchr(b'\\', &bytes[pos..])
         } {
             pos += offset;
             let (kind, width) = if bytes[pos] == b'\\'
-                && pos + 1 < field.content.end
+                && pos + 1 < bytes.len()
                 && bytes[pos + 1].is_ascii_punctuation()
             {
                 (K::Escape, 2)
             } else if bytes[pos] == b'&'
-                && let Some(len) = crate::reference::length(&source[pos..field.content.end])
+                && let Some(len) = crate::reference::length(&text[pos..])
             {
                 (K::Entity, len)
             } else {
                 pos += 1;
                 continue;
             };
+            let start = field.content.start + pos as u32;
             visit(
                 kind,
-                Span::new(pos, pos + width),
+                (start..start + width as u32).into(),
                 std::slice::from_ref(line),
             );
             pos += width;
@@ -340,6 +346,6 @@ pub(super) fn definition_leaves<'a>(
 pub(super) fn escape_marker(span: Span) -> SyntaxPart {
     SyntaxPart {
         role: R::Marker,
-        span: Span::new(span.start, span.start + 1),
+        span: Span::from(span.start..span.start + 1),
     }
 }

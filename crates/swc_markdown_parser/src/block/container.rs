@@ -2,7 +2,7 @@
 //! open-container and leaf state needed to recognize unmarked paragraph continuations.
 
 use crate::ItemBlocks;
-use std::{collections::HashMap, iter, ops::Range};
+use std::{collections::HashMap, iter, range::Range};
 
 use smallvec::SmallVec;
 
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     Block, BlockExtension, BlockKind, Dialect, List, ListItem, MAX_DEPTH, SourceLine, SourceLines,
-    Span, Task,
+    Span, Task, source::span_bytes,
 };
 
 impl Parser<'_> {
@@ -33,7 +33,7 @@ impl Parser<'_> {
         };
         // An alert removes its label before determining whether its body has an open paragraph.
         let (first, parent) = match label {
-            Some(label) => (first.marker(label.len() + 3), None),
+            Some(label) => (first.marker((label.end - label.start) as usize + 3), None),
             None => (first, parent),
         };
         let body = self.container_body(input, depth, ContainerPrefix::Quote, first, parent);
@@ -92,7 +92,7 @@ impl Parser<'_> {
             consumed,
             BlockKind::List(List {
                 ordered: first.number.is_some(),
-                start: first.number,
+                start: first.number.unwrap_or(0),
                 items,
             }),
         )
@@ -194,7 +194,6 @@ impl Parser<'_> {
         let (_, mut blocks) = self.blocks_in(lines, depth + ends.len(), BlockScope::Nested, None);
         for lines in layers.into_iter().rev() {
             blocks = smallvec::smallvec![Block {
-                span: extent(&lines),
                 lines,
                 kind: BlockKind::BlockQuote(blocks.into_vec()),
             }];
@@ -210,20 +209,20 @@ impl Parser<'_> {
         {
             return ends;
         }
-        let spelling = first.content.bytes(source);
+        let spelling = first.content_bytes(source);
         let mut line = first;
         while depth + ends.len() < self.options.max_nesting {
             let Some(inner) = quote(source, line) else {
                 break;
             };
             // A tab's width depends on the original column. An alert consumes its label.
-            if source.as_bytes()[line.content.start..inner.content.start].contains(&b'\t')
+            if span_bytes(source, line.content.start..inner.content.start).contains(&b'\t')
                 || self.options.dialect == Dialect::Extended
                     && alert_label_span(source, inner).is_some()
             {
                 break;
             }
-            ends.push(inner.content.start - first.content.start);
+            ends.push((inner.content.start - first.content.start) as usize);
             line = inner;
         }
         for &row in &lines[1..] {
@@ -232,7 +231,7 @@ impl Parser<'_> {
                 ends.clear();
                 break;
             }
-            let text = row.content.bytes(source);
+            let text = row.content_bytes(source);
             if !text.starts_with(&spelling[..end]) {
                 let common = text
                     .iter()
@@ -283,9 +282,9 @@ fn alert_label_span(source: &str, line: SourceLine) -> Option<Span> {
     if line.virtual_spaces != 0 {
         return None;
     }
-    let label = alert_label(line.content.text(source))?;
+    let label = alert_label(line.content_text(source))?;
     let start = line.content.start + 2;
-    Some(Span::new(start, start + label.len()))
+    Some(Span::from(start..start + label.len() as u32))
 }
 
 impl Marker {
@@ -300,7 +299,7 @@ pub(super) fn strip_task(source: &str, lines: &mut SourceLines) -> Option<Task> 
         return None;
     }
     line = line.strip(source, line.indent(source));
-    let bytes = line.content.text(source).as_bytes();
+    let bytes = line.content_bytes(source);
     let checked = match bytes.get(..3)? {
         b"[ ]" => false,
         b"[x]" | b"[X]" => true,
@@ -309,7 +308,7 @@ pub(super) fn strip_task(source: &str, lines: &mut SourceLines) -> Option<Task> 
     if bytes.get(3).is_some_and(|b| !matches!(b, b' ' | b'\t')) {
         return None;
     }
-    let marker = Span::new(line.content.start, line.content.start + 3);
+    let marker = line.content_prefix(3);
     let remainder = line.marker(3);
     let remainder = remainder.strip(source, remainder.indent(source));
     if remainder.blank(source) {
@@ -344,8 +343,8 @@ impl ContainerPrefix {
         // A short blank line can continue either container. In a footnote
         // strip only a complete prefix, so any literal whitespace on a line
         // without one remains part of the body.
-        let body = line.strip(source, width);
-        if body.column - line.column == width {
+        let (body, consumed) = line.strip_with_width(source, width);
+        if consumed == width {
             return Some(body);
         }
         body.content.is_empty().then_some(match self {
@@ -455,11 +454,11 @@ impl ContainerCursor<'_> {
             let line = input.lines[0];
             let record = if i == 0 {
                 scan.observe(source, scan.first, &mut input);
-                ContainerLine::Opened(0..(1 + scan.stack.len()) as u8)
+                ContainerLine::Opened(scan.levels_from(0))
             } else if let Some(child) = scan.root.strip(source, line) {
                 scan.observe(source, child, &mut input)
             } else if scan.continue_paragraph(source, line, &mut input) {
-                ContainerLine::Lazy(0..(1 + scan.stack.len()) as u8)
+                ContainerLine::Lazy(scan.levels_from(0))
             } else {
                 ContainerLine::None
             };
@@ -502,6 +501,11 @@ impl ContainerScan {
         }
     }
 
+    fn levels_from(&self, start: usize) -> Range<u8> {
+        // Level zero is the root. The stack contains only its descendants.
+        (start as u8..(1 + self.stack.len()) as u8).into()
+    }
+
     fn cursor<'a>(&'a mut self, input: ContainerInput<'a>) -> ContainerCursor<'a> {
         ContainerCursor {
             scan: self,
@@ -536,7 +540,7 @@ impl ContainerScan {
         let Some(line) = visible(source, line) else {
             return false;
         };
-        let Some(delimiter) = liquid_block_delimiter(line.content.text(source)) else {
+        let Some(delimiter) = liquid_block_delimiter(line.content_text(source)) else {
             return false;
         };
         input
@@ -560,7 +564,7 @@ impl ContainerScan {
         for i in 0..self.stack.len() {
             let Some(child) = self.stack[i].strip(source, line) else {
                 if self.continue_paragraph(source, line, input) {
-                    return ContainerLine::Lazy((1 + i) as u8..(1 + self.stack.len()) as u8);
+                    return ContainerLine::Lazy(self.levels_from(1 + i));
                 }
                 self.stack.truncate(i);
                 self.leaf = OpenLeaf::None;
@@ -578,7 +582,7 @@ impl ContainerScan {
                 return ContainerLine::None;
             }
             OpenLeaf::Fence(mark) => {
-                if fence_close(source, line, mark.byte, mark.run.len()).is_some() {
+                if fence_close(source, line, mark).is_some() {
                     self.leaf = OpenLeaf::None;
                 }
                 return ContainerLine::None;
@@ -630,7 +634,7 @@ impl ContainerScan {
         self.leaf = self.open_leaf(source, line, input);
         if self.stack.len() > matched {
             self.reached_limit |= self.stack.len() == MAX_DEPTH;
-            ContainerLine::Opened((1 + matched) as u8..(1 + self.stack.len()) as u8)
+            ContainerLine::Opened(self.levels_from(1 + matched))
         } else {
             ContainerLine::None
         }
@@ -648,7 +652,7 @@ impl ContainerScan {
         let Some(visible) = visible(source, line) else {
             return OpenLeaf::None;
         };
-        let text = visible.content.text(source);
+        let text = visible.content_text(source);
         if let Some(mode) = html_mode(text) {
             if mode.closes_on(source, line) {
                 return OpenLeaf::None;
@@ -695,7 +699,7 @@ impl ContainerScan {
         if first.lazy {
             return None;
         }
-        let text = first.content.text(source);
+        let text = first.content_text(source);
         let following = self.delimited_lines(source, &input.lines[1..]);
         if text.starts_with('$') {
             return DelimitedBlock::math(source, first, input.start, following, self.dialect);

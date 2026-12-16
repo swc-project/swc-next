@@ -2,7 +2,7 @@ use std::cell::OnceCell;
 
 use swc_next_markdown_parser::{
     BlockKind, Document, Inline, InlineKind, ParseOptions, Span, delimiter_flanking,
-    emphasis_runs_match, parse_with_options,
+    emphasis_runs_match, parse_with_options, span_text,
 };
 
 mod literals;
@@ -123,10 +123,10 @@ impl<'a> EmphasisScope<'a> {
         Self {
             document,
             nodes,
-            span: Span::new(
-                nodes.first().map_or(0, |n| n.span.start),
-                nodes.last().map_or(0, |n| n.span.end),
-            ),
+            span: Span {
+                start: nodes.first().map_or(0, |n| n.span.start),
+                end: nodes.last().map_or(0, |n| n.span.end),
+            },
             literals: OnceCell::new(),
         }
     }
@@ -156,15 +156,15 @@ impl<'a> EmphasisScope<'a> {
         // adjoins punctuation inside the enclosing delimiter scope.
         let left = before
             .map_or_else(
-                || &source[self.span.start..node.span.start],
-                |n| n.span.text(source),
+                || self.document.text(self.span.start..node.span.start),
+                |n| self.document.text(n.span),
             )
             .chars()
             .next_back();
         let right = after
             .map_or_else(
-                || &source[node.span.end..self.span.end],
-                |n| n.span.text(source),
+                || self.document.text(node.span.end..self.span.end),
+                |n| self.document.text(n.span),
             )
             .chars()
             .next();
@@ -347,7 +347,7 @@ impl<'a> EmphasisScope<'a> {
         let span = node.span;
         let opening = Delimiter {
             start: span.start,
-            width: pair.preferred.len(),
+            width: pair.preferred.len() as u32,
             marker: pair.marker(),
             opens: true,
         };
@@ -379,8 +379,8 @@ impl<'a> EmphasisScope<'a> {
 
 #[derive(Clone, Copy)]
 struct Delimiter {
-    start: usize,
-    width: usize,
+    start: u32,
+    width: u32,
     marker: char,
     opens: bool,
 }
@@ -395,8 +395,8 @@ fn nested_pairs_match(
 ) -> bool {
     struct Opening {
         marker: char,
-        width: usize,
-        remaining: usize,
+        width: u32,
+        remaining: u32,
         can_close: bool,
         previous: u8,
     }
@@ -418,12 +418,12 @@ fn nested_pairs_match(
         let before = if first.start == start {
             left
         } else {
-            source[..first.start].chars().next_back()
+            source[..first.start as usize].chars().next_back()
         };
         let after = if parts.is_empty() {
             right
         } else {
-            source[end..].chars().next()
+            source[end as usize..].chars().next()
         };
         let (can_open, can_close) = delimiter_flanking(first.marker, before, after);
         let width = end - first.start;
@@ -434,7 +434,12 @@ fn nested_pairs_match(
             };
             if !can_close
                 || open.marker != first.marker
-                || !emphasis_runs_match(open.width, open.can_close, width, can_open)
+                || !emphasis_runs_match(
+                    open.width as usize,
+                    open.can_close,
+                    width as usize,
+                    can_open,
+                )
                 || open.remaining.min(remaining).min(2) != closing.width
             {
                 return false;
@@ -480,7 +485,7 @@ fn source_marker<'a>(source: &'a str, node: &Inline) -> &'a str {
     } else {
         1
     };
-    &node.span.text(source)[..width]
+    &span_text(source, node.span)[..width]
 }
 
 fn is_marker(ch: Option<char>) -> bool {

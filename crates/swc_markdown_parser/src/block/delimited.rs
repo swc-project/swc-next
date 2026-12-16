@@ -3,7 +3,7 @@
 use std::iter;
 
 use super::{trim, visible};
-use crate::{BlockExtension, BlockKind, Dialect, SourceLine, Span};
+use crate::{BlockExtension, BlockKind, Dialect, SourceLine, Span, span_text};
 
 #[derive(Default)]
 pub(super) struct DelimitedBlocks {
@@ -73,7 +73,7 @@ impl DelimitedBlocks {
         if visible_line.lazy {
             return None;
         }
-        let text = visible_line.content.text(source);
+        let text = visible_line.content_text(source);
         if text.starts_with('$') {
             return DelimitedBlock::math(source, visible_line, row, following, dialect);
         }
@@ -105,7 +105,7 @@ impl DelimitedBlocks {
         }
         let start = visible_line.content.start;
         Some(DelimitedBlock::Liquid {
-            opening: Span::new(start, start + 2),
+            opening: Span::from(start..start + 2),
             closing,
             end,
         })
@@ -160,10 +160,10 @@ impl DelimitedBlocks {
             if line.lazy {
                 end.first_lazy.get_or_insert(row);
             }
-            if let Some((prefix, tail)) = line.content.text(source).split_once(delimiter) {
-                let start = line.content.start + prefix.len();
+            if let Some((prefix, tail)) = line.content_text(source).split_once(delimiter) {
+                let start = line.content.start + prefix.len() as u32;
                 end.closing = if tail.trim().is_empty() {
-                    LiquidClosing::Block(Span::new(start, start + delimiter.len()))
+                    LiquidClosing::Block(Span::from(start..start + delimiter.len() as u32))
                 } else {
                     LiquidClosing::Inline
                 };
@@ -186,7 +186,7 @@ impl DelimitedBlock {
         following: impl Iterator<Item = SourceLine>,
         dialect: Dialect,
     ) -> Option<Self> {
-        let fence = MathFence::open(line.content.text(source), line.content.start, dialect)?;
+        let fence = MathFence::open(line.content_text(source), line.content.start, dialect)?;
         let closing = if dialect == Dialect::Extended {
             match fence.find_end(source, row + 1, following) {
                 MathEnd::Closed(end, closing) => Some((end, closing)),
@@ -227,9 +227,7 @@ impl DelimitedBlock {
                     },
                 };
                 let opening = fence.opening;
-                let first = lines[0];
-                let meta = trim(source, Span::new(opening.end, first.content.end));
-                let indent = first.indent(source);
+                let indent = lines[0].indent(source);
                 let body_end = end - row;
                 let body = lines[1..body_end]
                     .iter()
@@ -238,9 +236,8 @@ impl DelimitedBlock {
                 (
                     body_end + usize::from(closing.is_some()),
                     BlockKind::Extension(BlockExtension::Math {
-                        opening,
+                        opening_end: opening.end,
                         closing,
-                        meta: (!meta.is_empty()).then_some(meta),
                         body,
                     }),
                 )
@@ -263,16 +260,16 @@ enum MathEnd {
 }
 
 impl MathFence {
-    fn open(text: &str, start: usize, dialect: Dialect) -> Option<Self> {
+    fn open(text: &str, start: u32, dialect: Dialect) -> Option<Self> {
         let width = math_open(text, dialect)?;
-        let opening = Span::new(start, start + width);
+        let opening = Span::from(start..start + width as u32);
         Some(Self { opening, dialect })
     }
 
     pub(super) fn closing(self, source: &str, line: SourceLine) -> Option<Span> {
         let span = trim(source, visible(source, line)?.content);
-        let text = span.text(source);
-        let width = self.opening.len();
+        let text = span_text(source, span);
+        let width = (self.opening.end - self.opening.start) as usize;
         (text.len() >= width
             && (self.dialect == Dialect::Markdown || text.len() == width)
             && text.bytes().all(|b| b == b'$'))

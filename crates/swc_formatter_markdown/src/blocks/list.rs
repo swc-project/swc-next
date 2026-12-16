@@ -12,6 +12,10 @@ use super::{
 };
 use crate::{Formatter, Prefix};
 
+pub(super) fn source_marker_len(item: &ListItem) -> usize {
+    (item.marker.end - item.marker.start) as usize
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct ListLayout {
     pub(super) alternate_marker: bool,
@@ -163,11 +167,11 @@ impl<'a> Formatter<'a, '_, '_> {
         before_marker: usize,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
-        let start = list.start.unwrap_or(1);
+        let start = list.start().unwrap_or(1);
         let item_number = |item: &ListItem| {
             self.text(item.marker)
                 .trim_end_matches(['.', ')'])
-                .parse::<u64>()
+                .parse::<u32>()
                 .ok()
         };
         let use_ones = list.ordered
@@ -177,7 +181,7 @@ impl<'a> Formatter<'a, '_, '_> {
             if use_ones && index != 0 {
                 1
             } else {
-                start.saturating_add(index as u64).min(999_999_999)
+                start.saturating_add(index as u32).min(999_999_999)
             }
         };
         let parent_aligned = self.lists_aligned;
@@ -194,7 +198,7 @@ impl<'a> Formatter<'a, '_, '_> {
         list: &List,
         block: BlockLayout,
         before_marker: usize,
-        number_at: impl Fn(usize) -> u64,
+        number_at: impl Fn(usize) -> u32,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         let layout = block.list;
@@ -202,14 +206,14 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut separated = false;
         for (index, item) in list.items.iter().enumerate() {
             let blocks = item.blocks.as_slice();
+            let marker_len = source_marker_len(item);
             let mut children = blocks
                 .iter()
                 .filter(|block| !matches!(block.kind, BlockKind::Blank));
             let first = children.next();
             let next = list.items.get(index + 1);
-            let mut loose = next.is_some_and(|next| {
-                has_blank_line(&self.document.source[item.span.end..next.span.start])
-            });
+            let mut loose =
+                next.is_some_and(|next| has_blank_line(self.text(item.span.end..next.span.start)));
             let mut adjacent_lists = false;
             let mut minimum_indent = if first.is_some() {
                 layout.minimum_indent
@@ -221,8 +225,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 for child in children {
                     adjacent_lists |= matches!(before.kind, BlockKind::List(_))
                         && matches!(child.kind, BlockKind::List(_));
-                    loose = loose
-                        || has_blank_line(&self.document.source[before.span.end..child.span.start]);
+                    loose =
+                        loose || has_blank_line(self.text(before.span().end..child.span().start));
                     if matches!(child.kind, BlockKind::Html)
                         && let Some(line) = lazy_html_opening(before, child)
                     {
@@ -261,9 +265,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 }) if self.document.dialect() == Dialect::Extended => {
                     let padding = self.math_padding(body);
                     let widest_marker = if list.ordered {
-                        item.marker
-                            .len()
-                            .max(number_at(index).checked_ilog10().unwrap_or(0) as usize + 2)
+                        marker_len.max(number_at(index).checked_ilog10().unwrap_or(0) as usize + 2)
                     } else {
                         1
                     };
@@ -297,7 +299,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 let digits = if index + 1 == list.items.len() && first.is_some() {
                     minimum_indent
                         .saturating_sub(3 + 1 + max_padding)
-                        .min(item.marker.len().saturating_sub(1))
+                        .min(marker_len.saturating_sub(1))
                 } else {
                     0
                 };
@@ -437,11 +439,11 @@ impl<'a> Formatter<'a, '_, '_> {
                 .document
                 .source
                 .as_bytes()
-                .get(item.span.start..end)
+                .get(item.span.start as usize..end as usize)
                 .is_some_and(|prefix| prefix.len() == width && !prefix.contains(&b'\t'))
     }
 
-    fn is_aligned_list(&self, list: &List, number_at: impl Fn(usize) -> u64) -> bool {
+    fn is_aligned_list(&self, list: &List, number_at: impl Fn(usize) -> u32) -> bool {
         if !list.ordered {
             return true;
         }
@@ -478,7 +480,7 @@ impl<'a> Formatter<'a, '_, '_> {
             if matches!(first.kind, BlockKind::IndentedCode(_)) {
                 continue;
             }
-            let gap = &self.document.source[item.marker.end..first.span.start];
+            let gap = self.text(item.marker.end..first.span().start);
             let padded = gap
                 .as_bytes()
                 .get(..2)

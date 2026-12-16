@@ -2,7 +2,7 @@ use std::{error::Error, fmt, ops::Range};
 
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer};
-use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Document, Ignore, parse};
+use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Document, Ignore, Span, parse};
 
 use crate::{DeferredBlock, EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
 
@@ -114,6 +114,7 @@ fn selection(
 ) -> Result<Option<Range<usize>>, FormatRangeError> {
     let text = source
         .get(requested.clone())
+        .filter(|_| source.len() <= u32::MAX as usize)
         .ok_or_else(|| FormatRangeError::InvalidRange {
             requested: requested.clone(),
             source_len: source.len(),
@@ -149,10 +150,12 @@ impl<'a> Formatter<'a, '_, '_> {
             return Ok(Some(RangeDocument::new(requested, "", "", doc)));
         }
         let blocks = &self.document.blocks;
+        let requested = Span::from(requested.start as u32..requested.end as u32);
         let Some(window) = selected_blocks(blocks, requested) else {
             return Ok(None);
         };
-        let mut span = blocks[window.start].span.start..blocks[window.end - 1].span.end;
+        let mut span =
+            blocks[window.start].span().start as usize..blocks[window.end - 1].span().end as usize;
         let mut writer = Writer::new(self.context.allocator());
         self.block_window(blocks, window, &mut writer)?;
         // Both hosts splice the file's trailing whitespace back from the original source.
@@ -165,7 +168,7 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 }
 
-fn selected_blocks(blocks: &[Block], requested: Range<usize>) -> Option<Range<usize>> {
+fn selected_blocks(blocks: &[Block], requested: Span) -> Option<Range<usize>> {
     let mut siblings = blocks
         .iter()
         .enumerate()
@@ -176,7 +179,7 @@ fn selected_blocks(blocks: &[Block], requested: Range<usize>) -> Option<Range<us
         .rposition(|b| matches!(b.kind, BlockKind::Ignore(Ignore::End)));
     let mut selected: Option<Range<usize>> = None;
     while let Some((first, block)) = siblings.next() {
-        if block.span.start >= requested.end {
+        if block.span().start >= requested.end {
             break;
         }
         let mut last = first;
@@ -201,11 +204,11 @@ fn selected_blocks(blocks: &[Block], requested: Range<usize>) -> Option<Range<us
             }
             _ => {}
         }
-        if requested.start < blocks[last].span.end
+        if requested.start < blocks[last].span().end
             && !blocks[first..=last].iter().any(|b| {
-                b.span.start <= requested.start
-                    && requested.end <= b.span.end
-                    && ignored_in_children(b, &requested)
+                b.span().start <= requested.start
+                    && requested.end <= b.span().end
+                    && ignored_in_children(b, requested)
             })
         {
             selected.get_or_insert(first..last + 1).end = last + 1;
@@ -214,7 +217,7 @@ fn selected_blocks(blocks: &[Block], requested: Range<usize>) -> Option<Range<us
     selected
 }
 
-fn ignored_in_children(block: &Block, requested: &Range<usize>) -> bool {
+fn ignored_in_children(block: &Block, requested: Span) -> bool {
     let contains_ignore = |blocks: &[Block]| {
         let mut children = blocks
             .iter()
@@ -224,17 +227,17 @@ fn ignored_in_children(block: &Block, requested: &Range<usize>) -> bool {
             let start = child
                 .lines
                 .first()
-                .map_or(child.span.start, |line| line.raw.start);
+                .map_or(child.span().start, |line| line.raw.start);
             if start > requested.start {
                 break;
             }
             if matches!(child.kind, BlockKind::Ignore(Ignore::Next)) {
                 // Treat the directive, the intervening gap and its target as one span.
                 let target = children.next().unwrap_or(child);
-                if requested.end <= target.span.end {
+                if requested.end <= target.span().end {
                     return true;
                 }
-            } else if requested.end <= child.span.end {
+            } else if requested.end <= child.span().end {
                 return matches!(child.kind, BlockKind::Ignore(_))
                     || ignored_in_children(child, requested);
             }

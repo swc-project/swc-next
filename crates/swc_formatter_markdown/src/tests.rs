@@ -38,12 +38,12 @@ fn format_ast<'a>(
 
 #[test]
 fn blocks() {
-    fn assert_list_and_code(source: &str, start: u64, value: &str) {
+    fn assert_list_and_code(source: &str, start: u32, value: &str) {
         let document = parse(source);
         let [list, blank, code] = document.blocks.as_slice() else {
             panic!("expected a list and a sibling code block");
         };
-        assert!(matches!(&list.kind, BlockKind::List(list) if list.start == Some(start)));
+        assert!(matches!(&list.kind, BlockKind::List(list) if list.start() == Some(start)));
         assert!(matches!(blank.kind, BlockKind::Blank));
         assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value == value));
     }
@@ -331,6 +331,10 @@ fn list_markers() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let source = "999999999. a\n2. b\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "999999999. a\n999999999. b\n");
+
     let source = "-\n  -\n    -\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, "- - *\n");
@@ -428,7 +432,7 @@ fn list_html() {
         panic!("expected a paragraph after the HTML");
     };
     assert!(matches!(continuation.kind, BlockKind::Paragraph(_)));
-    assert_eq!(document.text(continuation.span), "Continue");
+    assert_eq!(document.text(continuation.span()), "Continue");
 
     for layout in [layout, wider] {
         let source = "- -  Install\n\n    <div>Note</div>\n";
@@ -443,7 +447,7 @@ fn list_html() {
         assert!(matches!(paragraph.kind, BlockKind::Paragraph(_)));
         assert!(matches!(blank.kind, BlockKind::Blank));
         assert!(matches!(html.kind, BlockKind::Html));
-        assert_eq!(html.logical_text(&result, html.span), "  <div>Note</div>");
+        assert_eq!(html.logical_text(&result, html.span()), "  <div>Note</div>");
     }
 
     let source = "-  Read this\n  <span>\n     text\n     </span>\n";

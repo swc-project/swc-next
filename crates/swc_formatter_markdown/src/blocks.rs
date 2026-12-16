@@ -3,7 +3,7 @@ use std::ops::Range;
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
-    Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, SourceLine, Span,
+    Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, SourceLine,
     alert_label, front_matter_opener, html_interrupts_paragraph,
 };
 
@@ -123,7 +123,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 QuoteEnd::BeforeReflow
             }
             // Setext headings and tables start with ordinary paragraph text.
-            BlockKind::Heading(heading) if heading.opening.is_some() => QuoteEnd::None,
+            BlockKind::Heading(heading) if heading.opening().is_some() => QuoteEnd::None,
             BlockKind::Html
                 if next.lines.first().is_some_and(|line| {
                     html_interrupts_paragraph(
@@ -229,7 +229,7 @@ impl<'a> Formatter<'a, '_, '_> {
         if matches!(first.kind, BlockKind::ThematicBreak)
             && before.is_some_and(|before| {
                 matches!(before.kind, BlockKind::Paragraph(_))
-                    && !has_blank_line(&self.document.source[before.span.end..first.span.start])
+                    && !has_blank_line(self.text(before.span().end..first.span().start))
             })
         {
             // The untouched paragraph would absorb dashes as a Setext underline.
@@ -346,7 +346,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     let last = index + 1 + end;
                     write_borrowed_lines(
                         writer,
-                        &self.document.source[block.span.start..blocks[last].span.end],
+                        self.text(block.span().start..blocks[last].span().end),
                     );
                     previous = Some(&blocks[last]);
                     index = last + 1;
@@ -426,7 +426,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 let nodes = self.document.inlines(*inlines);
                 let placement = if let Some(before) = previous
                     && matches!(before.kind, BlockKind::Definition(_))
-                    && !has_blank_line(&self.document.source[before.span.end..block.span.start])
+                    && !has_blank_line(self.text(before.span().end..block.span().start))
                 {
                     // A leading inline tag may stand alone after reflow. Tight items also keep the source gap.
                     let html = nodes
@@ -481,8 +481,8 @@ impl<'a> Formatter<'a, '_, '_> {
                         writer.hard_line();
                     }
                     let per_block_indent = extended
-                        && self.text(block.span).contains('\t')
-                        && self.text(block.span).contains("$$")
+                        && self.text(block.span()).contains('\t')
+                        && self.text(block.span()).contains("$$")
                         && self.needs_variable_quote_indent(children);
                     let prefix = if per_block_indent { "" } else { "> " };
                     let quote = Container::Quote {
@@ -504,7 +504,7 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::List(list) => self.list(list, *layout, alignment.len(), writer)?,
             BlockKind::Fence(fence) => self.fence(block, fence, writer)?,
             BlockKind::IndentedCode(code) => {
-                let spelling = self.text(block.span);
+                let spelling = self.text(block.span());
                 if spelling.starts_with("    ") || spelling.starts_with('\t') {
                     self.indented_code(code, writer);
                 } else {
@@ -520,7 +520,7 @@ impl<'a> Formatter<'a, '_, '_> {
             {
                 // The item supplies the opening column. Keep all whitespace
                 // inside the tag relative to the item's content margin.
-                let span = Span::new(opening.start, block.span.end);
+                let span = opening.start..block.span().end;
                 write_source_lines(writer, &block.logical_text(self.document.source, span));
             }
             BlockKind::Extension(BlockExtension::Footnote { label, blocks }) => {
@@ -532,10 +532,10 @@ impl<'a> Formatter<'a, '_, '_> {
                     writer,
                 )?;
             }
-            BlockKind::Extension(BlockExtension::Math { meta, body, .. }) => {
+            BlockKind::Extension(BlockExtension::Math { body, .. }) => {
                 self.display_math(
                     block,
-                    *meta,
+                    block.math_meta(self.document.source),
                     body,
                     container.continuation_indent(first),
                     writer,
@@ -563,7 +563,7 @@ impl<'a> Formatter<'a, '_, '_> {
         writer: &mut Writer<'a>,
     ) {
         let children = self.document.inlines(heading.children);
-        if heading.opening.is_none() {
+        if heading.opening().is_none() {
             let placement = InlinePlacement::for_prose(at_document_start, alignment);
             self.inlines(block, children, self.options.prose_wrap, placement, writer);
             if let Some(underline) = heading.closing {
@@ -594,7 +594,7 @@ impl<'a> Formatter<'a, '_, '_> {
 
         // A final, space-separated run of literal hashes would become the closer.
         if let Some(closing) = heading.closing
-            && let Some(before_hash) = self.document.source[..last.span.end].strip_suffix('#')
+            && let Some(before_hash) = self.text(0..last.span.end).strip_suffix('#')
             && before_hash.trim_end_matches('#').ends_with([' ', '\t'])
         {
             writer.space();
@@ -610,8 +610,7 @@ impl<'a> Formatter<'a, '_, '_> {
         container: Container<'_>,
         ignored: bool,
     ) -> bool {
-        let source_blank =
-            || has_blank_line(&self.document.source[previous.span.end..next.span.start]);
+        let source_blank = || has_blank_line(self.text(previous.span().end..next.span().start));
         if ignored {
             // An ignored target keeps its source gap inside a list item.
             return matches!(container, Container::Item(_)) && source_blank();
@@ -623,7 +622,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     // An attached paragraph chooses its separator from its printed opening.
                     return source_blank();
                 }
-                BlockKind::Heading(heading) if heading.opening.is_none() => {
+                BlockKind::Heading(heading) if heading.opening().is_none() => {
                     // Adjacent definitions at the start of a Setext paragraph share
                     // its original source range. Keep a single-line definition separate.
                     let previous_definition = siblings
@@ -670,9 +669,9 @@ impl<'a> Formatter<'a, '_, '_> {
 
     fn raw_block(&self, block: &Block, container: Container<'_>, writer: &mut Writer<'a>) {
         if matches!(container, Container::Document { .. }) {
-            write_borrowed_lines(writer, self.text(block.span));
+            write_borrowed_lines(writer, self.text(block.span()));
         } else {
-            let content = block.logical_text(self.document.source, block.span);
+            let content = block.logical_text(self.document.source, block.span());
             if list::prints_verbatim(&block.kind)
                 && let Some(&line) = block.lines.first()
                 && content.trim_start_matches(' ').starts_with('\t')
@@ -680,10 +679,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 // A tab can move the opening line to code indentation at its new column.
                 let source = self.document.source;
                 let indent = line.indent(source);
-                let output = SourceLine {
-                    column: self.prefix_columns,
-                    ..line
-                };
+                let output = line.with_column(self.prefix_columns);
                 if (line.lazy || output.indent(source) != indent)
                     && let Some(spaces) = "   ".get(..indent)
                 {
@@ -728,7 +724,7 @@ impl<'a> Formatter<'a, '_, '_> {
         self.aligned(Prefix::Quote(quote_prefix), writer, |formatter, writer| {
             if replay_prefix {
                 writer.text(formatter.text(opening.raw));
-                let body = Span::new(opening.content.end, block.span.end);
+                let body = opening.content.end..block.span().end;
                 write_source_lines(writer, &block.logical_text(formatter.document.source, body));
             } else {
                 formatter.raw_block(block, container, writer);
@@ -775,7 +771,7 @@ impl<'a> Formatter<'a, '_, '_> {
     fn quote_prefix(&self, block: &Block, minimum_indent: usize) -> &'static str {
         if let BlockKind::List(list) = &block.kind
             && let Some(item) = list.items.last()
-            && minimum_indent > 3 + item.marker.len() + 1
+            && minimum_indent > 3 + list::source_marker_len(item) + 1
             && let Some(first) = item
                 .blocks
                 .iter()
@@ -786,7 +782,13 @@ impl<'a> Formatter<'a, '_, '_> {
             let padding = self.math_padding(body);
             if let Some(leading) = (0..4).find(|leading| {
                 let column = self.prefix_columns + leading + 2;
-                inline_math_width(padding, column, minimum_indent, item.marker.len()).is_some()
+                inline_math_width(
+                    padding,
+                    column,
+                    minimum_indent,
+                    list::source_marker_len(item),
+                )
+                .is_some()
             }) {
                 return &"   > "[3 - leading..];
             }
@@ -830,10 +832,10 @@ fn indentation_before_code(block: &Block) -> usize {
 // Advance the slice as we go so each source line is visited at most once.
 fn footnote_separator_is_empty(lines: &mut &[SourceLine], before: &Block, next: &Block) -> bool {
     while let Some((line, rest)) = lines.split_first()
-        && line.raw.start < next.span.start
+        && line.raw.start < next.span().start
     {
         *lines = rest;
-        if line.raw.start > before.span.end && line.raw_content().is_empty() {
+        if line.raw.start > before.span().end && line.raw_content().is_empty() {
             return true;
         }
     }

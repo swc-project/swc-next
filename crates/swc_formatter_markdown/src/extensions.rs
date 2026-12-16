@@ -84,7 +84,7 @@ impl<'a> Formatter<'a, '_, '_> {
         for (width, line, indent) in self.math_body_runs(body) {
             if width == 2 && indent < 4 {
                 for (column, pad) in padding.iter_mut().enumerate() {
-                    if (SourceLine { column, ..line }).indent(self.document.source) < 4 {
+                    if line.with_column(column).indent(self.document.source) < 4 {
                         *pad = (*pad).max(4 - indent);
                     }
                 }

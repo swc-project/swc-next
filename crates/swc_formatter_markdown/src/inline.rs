@@ -146,7 +146,7 @@ impl ReferenceSuffix {
             return;
         };
         let definition = suffix.starts_with(':');
-        let angle = destination.text(suffix).starts_with('<');
+        let angle = suffix[destination].starts_with('<');
         let destination_end = self.marker + destination.end;
         let fields_end = self.marker + title.unwrap_or(destination).end;
         for word in &mut words[self.word..] {
@@ -175,7 +175,7 @@ struct InlineSource<'a> {
     nodes: &'a [Inline],
     lines: &'a [SourceLine],
     line_index: Cell<usize>,
-    first_ticks: OnceCell<HashMap<usize, usize>>,
+    first_ticks: OnceCell<HashMap<usize, u32>>,
 }
 
 impl<'a> InlineSource<'a> {
@@ -192,15 +192,15 @@ impl<'a> InlineSource<'a> {
     // Inline nodes, including children of links and emphasis, are visited in source order.
     fn paragraph_break_prefix(
         &self,
-        end: usize,
+        end: u32,
         separation: Separation,
         following: Option<&Inline>,
     ) -> Option<LinePrefix> {
         let mut index = self.line_index.get();
         while let [previous, next, ..] = &self.lines[index..] {
-            if previous.ending.end >= end {
+            if previous.ending().end >= end {
                 self.line_index.set(index);
-                if previous.ending.end != end {
+                if previous.ending().end != end {
                     return None;
                 }
                 let source = self.document.source;
@@ -214,7 +214,7 @@ impl<'a> InlineSource<'a> {
                 if next.indent_protects_paragraph(source, *previous)
                     && !following.is_some_and(|inline| {
                         matches!(inline.kind, InlineKind::Extension(InlineExtension::Liquid))
-                            && source[inline.span.end..]
+                            && source[inline.span.end as usize..]
                                 .split(['\r', '\n'])
                                 .next()
                                 .is_some_and(|rest| !rest.trim().is_empty())
@@ -241,7 +241,7 @@ impl<'a> InlineSource<'a> {
 
     // A shorter code delimiter can pair with an earlier literal run, even across a link label.
     // Index first occurrences only when a code span would actually be shortened.
-    fn literal_tick_precedes(&self, width: usize, offset: usize) -> bool {
+    fn literal_tick_precedes(&self, width: usize, offset: u32) -> bool {
         let first = self.first_ticks.get_or_init(|| {
             let mut first = HashMap::new();
             Self::collect_ticks(self.document, self.nodes, &mut first);
@@ -250,11 +250,11 @@ impl<'a> InlineSource<'a> {
         first.get(&width).is_some_and(|&start| start < offset)
     }
 
-    fn collect_ticks(document: &Document<'_>, nodes: &[Inline], first: &mut HashMap<usize, usize>) {
+    fn collect_ticks(document: &Document<'_>, nodes: &[Inline], first: &mut HashMap<usize, u32>) {
         for node in nodes {
             match &node.kind {
                 InlineKind::Text => {
-                    let mut text = node.span.text(document.source);
+                    let mut text = document.text(node.span);
                     while let Some(start) = text.find('`') {
                         let run = &text[start..];
                         text = run.trim_start_matches('`');
@@ -343,7 +343,7 @@ impl<'a> Prose<'a> {
         if self.wrap == ProseWrap::Preserve || self.wrap == ProseWrap::Never && !multiline {
             return false;
         }
-        let suffix = &self.source.document.source[node.span.end..block.span.end];
+        let suffix = self.source.document.text(node.span.end..block.span().end);
         match suffix.as_bytes().first() {
             Some(b':') => {
                 self.buffer.is_empty()
@@ -741,7 +741,7 @@ impl<'a> Formatter<'a, '_, '_> {
             return;
         }
         let wrap = if wrap != ProseWrap::Preserve
-            && self.text(block.span).contains("]]")
+            && self.text(block.span()).contains("]]")
             && self.has_literal_wiki_opening(nodes)
         {
             // Reflow can join a literal opening to a closing pair on a
@@ -752,7 +752,7 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let source = InlineSource::new(self.document, block, nodes);
         let capacity = nodes.first().zip(nodes.last()).map_or(0, |(first, last)| {
-            last.span.end.saturating_sub(first.span.start)
+            last.span.end.saturating_sub(first.span.start) as usize
         });
         let mut prose = Prose::new(
             &source,
@@ -827,7 +827,7 @@ impl<'a> Formatter<'a, '_, '_> {
             let is_opening = || {
                 let text = self.text(node.span);
                 text.contains("[[")
-                    || text.ends_with('[') && self.document.source[node.span.end..].starts_with('[')
+                    || text.ends_with('[') && self.document.source[node.span.end as usize..].starts_with('[')
             };
             match &node.kind {
                 InlineKind::Text | InlineKind::Escape => is_opening(),
@@ -1142,7 +1142,7 @@ impl<'a> Formatter<'a, '_, '_> {
         link: &Link,
         children: &[Inline],
     ) -> Option<Cow<'a, str>> {
-        let span = Span::new(node.span.start, link.brackets[1].end);
+        let span = Span::from(node.span.start..link.brackets[1].end);
         if matches!(node.kind, InlineKind::Image(_)) {
             return Some(self.inline_source(block, span));
         }
@@ -1170,7 +1170,7 @@ impl<'a> Formatter<'a, '_, '_> {
         &self,
         label: &str,
         kind: ReferenceKind,
-        end: usize,
+        end: u32,
         prefix: &str,
     ) -> bool {
         let Some(prefix) = prefix.strip_suffix('[') else {
@@ -1185,7 +1185,7 @@ impl<'a> Formatter<'a, '_, '_> {
             Some((_, after)) => after.is_empty() || after.starts_with(']'),
             None => {
                 kind == ReferenceKind::Shortcut
-                    && self.document.source.as_bytes().get(end) == Some(&b']')
+                    && self.document.source.as_bytes().get(end as usize) == Some(&b']')
             }
         }
     }
@@ -1288,8 +1288,8 @@ fn write_separator(writer: &mut Writer<'_>, separation: Separation) {
 
 fn write_code_span(
     value: &str,
-    original_width: usize,
-    start: usize,
+    original_width: u32,
+    start: u32,
     raw: &str,
     table_cell: bool,
     prose: &mut Prose<'_>,
@@ -1308,7 +1308,7 @@ fn write_code_span(
     } else {
         1
     };
-    let original = &raw[..original_width];
+    let original = &raw[..original_width as usize];
     let marker = if width < original.len() && prose.source.literal_tick_precedes(width, start) {
         Cow::Borrowed(original)
     } else if let Some(shorter) = original.get(..width) {
@@ -1327,7 +1327,7 @@ fn write_code_span(
         Cow::Borrowed(value)
     };
     // A canonical source spelling can be emitted in one piece.
-    if width == original_width
+    if width == original.len()
         && !pad
         && raw.get(width..raw.len().saturating_sub(width)) == Some(&*spelling)
         && raw.ends_with(&*marker)
