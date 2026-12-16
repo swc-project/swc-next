@@ -38,7 +38,8 @@ pub(crate) fn compose_input_source_map(output: &mut JsOutput, input_source_map: 
 struct RequiredFields<'a> {
     version: u32,
     sources: Option<serde::de::IgnoredAny>,
-    mappings: Option<serde::de::IgnoredAny>,
+    #[serde(borrow)]
+    mappings: Option<Cow<'a, str>>,
     /// Checked for strings only: `sourcemap` decodes other values, such as
     /// `null`, as names.
     #[serde(borrow)]
@@ -63,7 +64,16 @@ impl RequiredFields<'_> {
                 Some(sections) => sections
                     .iter()
                     .all(|section| section.map.as_ref().is_some_and(Self::is_valid)),
-                None => self.sources.is_some() && self.mappings.is_some(),
+                None => {
+                    self.sources.is_some()
+                        && self.mappings.as_deref().is_some_and(|mappings| {
+                            // `sourcemap` decodes other characters as digits.
+                            mappings.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric()
+                                    || matches!(byte, b'+' | b'/' | b',' | b';')
+                            })
+                        })
+                }
             }
     }
 }
@@ -771,6 +781,9 @@ mod tests {
         assert_direct(minify(&compiled.code, invalid));
 
         let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAD"}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAgC,MAA B"}"#;
         assert_direct(minify(&compiled.code, invalid));
 
         let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"DAAA"}"#;
