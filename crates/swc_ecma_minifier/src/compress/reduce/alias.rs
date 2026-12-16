@@ -123,19 +123,17 @@ impl Reduction {
             {
                 continue;
             }
-            let sym = semantic.symbol(symbol);
-            if !sym.flags.intersects(
+            let flags = semantic.symbol_flags(symbol);
+            if !flags.intersects(
                 SymbolFlags::FUNCTION_SCOPED_VAR
                     | SymbolFlags::BLOCK_SCOPED_VAR
                     | SymbolFlags::CONST_VAR,
-            ) || sym
-                .flags
-                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+            ) || flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
             {
                 continue;
             }
             if matches!(
-                ast.get_wtf8(sym.name).as_bytes(),
+                ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes(),
                 b"arguments" | b"__proto__"
             ) {
                 continue;
@@ -151,7 +149,7 @@ impl Reduction {
                 VariableKind::Var => declarations.top_level.contains(declarator.holder.node_id()),
                 VariableKind::Let | VariableKind::Const => {
                     ast.node_kind(semantic.scope(decl.scope).node) != NodeKind::SwitchStatement
-                        && !declarations.blocks_function(ast, sym.name)
+                        && !declarations.blocks_function(ast, semantic.symbol_name(symbol))
                 }
                 _ => false,
             };
@@ -294,7 +292,7 @@ impl Reduction {
                 continue;
             };
             let b_len = b_name_str.len();
-            let b_orig = ast.get_wtf8(semantic.symbol(cand.symbol).name).as_bytes();
+            let b_orig = ast.get_wtf8(semantic.symbol_name(cand.symbol)).as_bytes();
             let b_keeps_key = b_name_str.as_bytes() == b_orig;
             let reads = surviving_uses.len();
 
@@ -451,16 +449,14 @@ impl Reduction {
             {
                 continue;
             }
-            let sym = semantic.symbol(symbol);
-            if !sym.flags.intersects(
+            let flags = semantic.symbol_flags(symbol);
+            if !flags.intersects(
                 SymbolFlags::FUNCTION_SCOPED_VAR
                     | SymbolFlags::BLOCK_SCOPED_VAR
                     | SymbolFlags::CONST_VAR,
-            ) || sym
-                .flags
-                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+            ) || flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
                 || matches!(
-                    ast.get_wtf8(sym.name).as_bytes(),
+                    ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes(),
                     b"arguments" | b"__proto__"
                 )
             {
@@ -480,7 +476,7 @@ impl Reduction {
                 VariableKind::Var => declarations.top_level.contains(declarator.holder.node_id()),
                 VariableKind::Let | VariableKind::Const => {
                     ast.node_kind(semantic.scope(decl.scope).node) != NodeKind::SwitchStatement
-                        && !declarations.blocks_function(ast, sym.name)
+                        && !declarations.blocks_function(ast, semantic.symbol_name(symbol))
                 }
                 _ => false,
             };
@@ -514,7 +510,9 @@ impl Reduction {
             };
             let name_len = name.len();
             // `{ self }` becomes `{ self: this }`.
-            let shorthand = if name.as_bytes() == ast.get_wtf8(sym.name).as_bytes() {
+            let shorthand = if name.as_bytes()
+                == ast.get_wtf8(semantic.symbol_name(symbol)).as_bytes()
+            {
                 let values = shorthand_values.get_or_insert_with(|| collect_shorthand_values(ast));
                 uses.iter()
                     .chain(&aliased)
@@ -624,8 +622,7 @@ impl Reduction {
         {
             return None;
         }
-        let target_sym = semantic.symbol(target);
-        let flags = target_sym.flags;
+        let flags = semantic.symbol_flags(target);
         if !flags.intersects(ALLOWED_TARGET_FLAGS)
             || flags.intersects(SymbolFlags::ANY_IMPORT | SymbolFlags::ANNEX_B_IF_FUNCTION)
         {
@@ -907,7 +904,7 @@ impl Reduction {
             return true;
         }
         let semantic = context.semantic;
-        let flags = semantic.symbol(symbol).flags;
+        let flags = semantic.symbol_flags(symbol);
         if context.options.unused
             && (!context.options.keep_fn_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
                 || !context.options.keep_class_names
@@ -1149,7 +1146,7 @@ fn printed_name<'a>(
     if let Some(slot) = renames.symbol_slot(symbol) {
         return Some(ast.get_utf8(renames.names[slot]));
     }
-    ast.get_wtf8(semantic.symbol(symbol).name).as_str()
+    ast.get_wtf8(semantic.symbol_name(symbol)).as_str()
 }
 
 #[inline]

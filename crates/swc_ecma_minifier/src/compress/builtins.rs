@@ -28,7 +28,8 @@
 use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
-    IdentifierReference, MemberExpression, NewExpression, SetSpan, Span, SubRange, UnaryOperator,
+    IdentifierReference, MemberExpression, NewExpression, NodeId, SetSpan, Span, SubRange,
+    UnaryOperator,
 };
 
 use super::{
@@ -39,6 +40,7 @@ use super::{
     unbound_value,
     value::{self, Value, has_spread, skip_parentheses},
 };
+use crate::id_set::IdSet;
 
 /// The index of `Object` in [`constructor_index`].
 const OBJECT: usize = 0;
@@ -90,6 +92,27 @@ pub(super) fn numeric_global_bit(name: &[u8]) -> u32 {
         b"parseFloat" => 1 << PARSE_FLOAT,
         _ => 0,
     }
+}
+
+/// Whether `name` names a global keyed collection constructor: `Map`, `Set`,
+/// `WeakMap`, or `WeakSet`. Without arguments, these ES2015 constructors run
+/// no user code and cannot throw.
+#[inline]
+pub(super) fn is_collection(name: &[u8]) -> bool {
+    matches!(name, b"Map" | b"Set" | b"WeakMap" | b"WeakSet")
+}
+
+/// Whether `new` creates an empty collection with a global constructor that
+/// [`is_collection`] accepts and whose read is in `collections`, which has no
+/// side effects; see `Candidates::collections`.
+#[inline]
+pub(super) fn creates_empty_collection(
+    ast: &Ast<'_>,
+    new: NewExpression,
+    collections: &IdSet<NodeId>,
+) -> bool {
+    new.arguments(ast).is_empty()
+        && collections.contains(skip_parentheses(ast, new.callee(ast)).node_id())
 }
 
 /// Returns the index of `name` if it is a tracked global constructor or
@@ -200,6 +223,12 @@ impl Compressor {
         name.len() == 6
             && self.candidates.constructors.contains(callee.node_id())
             && ast.get_utf8(name) == "Object"
+    }
+
+    /// See [`creates_empty_collection`].
+    #[inline]
+    pub(super) fn creates_empty_collection(&self, ast: &Ast<'_>, new: NewExpression) -> bool {
+        creates_empty_collection(ast, new, &self.candidates.collections)
     }
 
     /// Simplifies a `new` expression on an unshadowed global constructor from

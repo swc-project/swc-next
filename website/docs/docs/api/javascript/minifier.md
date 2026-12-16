@@ -35,6 +35,12 @@ const { code } = minifySync("export function add(first, second) { return first +
 // export function add(n,r){return n+r}
 ```
 
+## Assumptions
+
+The minifier uses the same assumptions as the [SWC v1 minifier](https://swc.rs/docs/configuration/minification#assumptions):
+
+- Temporal dead zone (TDZ) violations do not occur. The minifier can remove code whose only effect is a TDZ `ReferenceError`. For example, `unused` removes a `let` binding that is only written, together with its writes, even if a write could run before the declaration.
+
 ## MinifyApiOptions
 
 | Option | Type | Default | Behavior |
@@ -64,7 +70,7 @@ Boolean options default to `true` unless noted.
 | `blocks` | `boolean` | Remove empty statements and unnecessary blocks. |
 | `booleans` | `boolean` | Shorten boolean literals. |
 | `collapseVars` | `boolean` | Move single-use local values and assignments into their next read. |
-| `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. |
+| `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. Assume that no value is `document.all`. |
 | `conditionals` | `boolean` | Shorten conditional statements and expressions. Restore optional chains and nullish coalescing from strict null and undefined checks at ES2020, and logical assignments at ES2021. |
 | `constToLet` | `boolean` | Change `const` declarations that nothing assigns to `let`. |
 | `deadCode` | `boolean` | Remove code that a constant condition never runs. |
@@ -85,7 +91,7 @@ Boolean options default to `true` unless noted.
 | `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
 | `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
 | `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
-| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes. Drop redundant `new` and allow `unused` to remove writes to named properties of unused local functions. |
+| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes. Drop redundant `new`, remove unused `new Map()`, `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments when `target` is ES2015 or later, and allow `unused` to remove writes to named properties of unused local functions. |
 | `properties` | `boolean` | Shorten property names, such as `a["b"]` to `a.b`. |
 | `pureFuncs` | `string[]` | Functions, such as `Math.floor`, whose calls have no side effects when their values are unused. Defaults to none. |
 | `reduceFuncs` | `boolean` | Move single-use local functions to their only reference. |
@@ -94,7 +100,7 @@ Boolean options default to `true` unless noted.
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
 | `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Always on for a module, which is how the source is parsed. Defaults to `false`. |
-| `unused` | `boolean` | Remove unused variables whose initializers have no side effects. |
+| `unused` | `boolean` | Remove unused local declarations, unused function and class expression names, unused `catch` bindings, and write-only `var` and `let` bindings, and keep the side effects of their initializers and written values. |
 
 ```js
 import { minifySync } from "@swc-next/minifier";

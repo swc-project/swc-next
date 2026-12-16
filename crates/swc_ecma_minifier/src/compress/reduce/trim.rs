@@ -351,7 +351,7 @@ impl TrimState {
         let Some(symbol) = semantic.symbol_of(name) else {
             return TrimEligible::No;
         };
-        let flags = semantic.symbol(symbol).flags;
+        let flags = semantic.symbol_flags(symbol);
         if !flags.contains(SymbolFlags::FUNCTION)
             || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
             || !context.in_function.contains(symbol)
@@ -611,8 +611,7 @@ impl Reduction {
                 self.remove_reference(context, id, &mut ready);
                 if !effects.param_became_unused
                     && semantic
-                        .symbol(symbol)
-                        .flags
+                        .symbol_flags(symbol)
                         .contains(SymbolFlags::PARAMETER)
                     && !self.is_used(semantic, symbol)
                 {
@@ -1105,7 +1104,7 @@ impl Reduction {
         if !reference.flags.is_read_only() {
             return false;
         }
-        let flags = semantic.symbol(symbol).flags;
+        let flags = semantic.symbol_flags(symbol);
         if flags.contains(SymbolFlags::FUNCTION_EXPRESSION) {
             return false;
         }
@@ -1145,7 +1144,7 @@ impl Reduction {
     }
 }
 
-fn record_trimmed_len(
+pub(super) fn record_trimmed_len(
     trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
     call_node: NodeId,
     kept_len: usize,

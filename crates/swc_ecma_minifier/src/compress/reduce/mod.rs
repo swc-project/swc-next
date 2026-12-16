@@ -105,6 +105,11 @@ pub(super) struct Reduction {
     /// Direct calls to trivial multi-call local wrapper functions to inline,
     /// by call node.
     pub(super) wrapper_calls: FxHashMap<NodeId, WrapperBody>,
+    /// The arguments that wrapper calls keep when trailing arguments were
+    /// dropped before the wrapper was accepted, by call node. They are
+    /// merged into `trimmed_args` at the end, because the later trimming
+    /// rounds skip wrapper calls.
+    wrapper_trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
     /// Candidate trivial local wrapper functions collected before reduction.
     wrapper_candidates: Vec<WrapperCandidate>,
     /// Lazily populated map from callee reference node to its `CallExpression`,
@@ -355,6 +360,9 @@ pub(super) struct Context<'s, 'a> {
     pub(super) scopes: &'s ScopeInfo,
     /// Per-node flags populated before reduction (including `complex_params`).
     pub(super) flags: &'s NodeFlags,
+    /// Reads of global collection constructors, whose empty constructions
+    /// the traversal drops; see `Candidates::collections`.
+    pub(super) collections: &'s IdSet<NodeId>,
 }
 
 impl Reduction {
@@ -412,7 +420,7 @@ impl Reduction {
             }
         }
         if options.unused {
-            let symbol_count = context.semantic.iter_symbols().len();
+            let symbol_count = context.semantic.symbol_count();
             if symbol_count >= 64 {
                 reduction.removable = IdSet::with_capacity(symbol_count);
             }
@@ -426,7 +434,7 @@ impl Reduction {
             let check_write_only = !options.keep_fn_names
                 && !options.keep_class_names
                 && !declarations.writes.is_empty();
-            let mut var_statements = IdSet::default();
+            let mut write_only_candidates = IdSet::default();
             let symbol_decls = &declarations.symbol_decls;
             for symbol in context.in_function.iter() {
                 let raw = symbol_decls
@@ -454,8 +462,10 @@ impl Reduction {
                             declarator.extent
                         };
                         reduction.trackable.push((symbol, extent));
-                        if check_write_only && declarator.kind == VariableKind::Var {
-                            var_statements.insert(symbol);
+                        if check_write_only
+                            && matches!(declarator.kind, VariableKind::Var | VariableKind::Let)
+                        {
+                            write_only_candidates.insert(symbol);
                         }
                         if options.reduce_vars {
                             reduction.try_push_inline_candidate(
@@ -472,7 +482,7 @@ impl Reduction {
                 }
             }
             if check_write_only {
-                reduction.collect_write_only(context, &var_statements, &declarations.writes);
+                reduction.collect_write_only(context, &write_only_candidates, &declarations.writes);
             }
             if options.pristine_globals && !declarations.property_writes.is_empty() {
                 reduction.collect_property_writes(ast, context, declarations);
@@ -539,7 +549,7 @@ impl Reduction {
             let before = reduction.removed_count;
             let inlined_wrappers = options.inline
                 && !reduction.wrapper_candidates.is_empty()
-                && reduction.inline_wrappers(ast, context, declarations);
+                && reduction.inline_wrappers(ast, context, declarations, &seen_dropped_args);
             let mut dropped_args = Vec::new();
             let mut iife_result = PrelimIife::None;
             if options.iife_params && !declarations.iife_calls.is_empty() {
@@ -766,18 +776,22 @@ impl Reduction {
                 moved_calls = reduction.collect_moved_calls(ast, context, declarations);
             }
         }
+        if !reduction.wrapper_trimmed_args.is_empty() {
+            let wrapper_trimmed_args = std::mem::take(&mut reduction.wrapper_trimmed_args);
+            merge_trimmed_args(&mut reduction.trimmed_args, wrapper_trimmed_args);
+        }
         if options.reduce_vars {
             reduction.resolve_aliases(ast, context, declarations, &mut shorthand_values);
             reduction.resolve_this_aliases(ast, context, declarations, &mut shorthand_values);
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {
-            let info = semantic.symbol(symbol);
-            let declaration = semantic.declaration(info.declaration);
+            let flags = semantic.symbol_flags(symbol);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             reduction.removed.insert(declaration.node);
-            if info.flags.contains(SymbolFlags::FUNCTION) {
+            if flags.contains(SymbolFlags::FUNCTION) {
                 reduction.functions.insert(declaration.node);
-            } else if info.flags.contains(SymbolFlags::CLASS)
+            } else if flags.contains(SymbolFlags::CLASS)
                 && declarations.has_class(symbol, declaration.node)
             {
                 reduction.classes.insert(declaration.node);
@@ -789,7 +803,7 @@ impl Reduction {
         }
         // The remaining candidates have initializers with side effects.
         for &symbol in &reduction.pending {
-            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             if declarations.statement(symbol, declaration.node).is_some()
                 && !reduction.is_used(semantic, symbol)
             {
@@ -925,8 +939,7 @@ impl Reduction {
                         && !context.options.keep_fn_names
                         && context
                             .semantic
-                            .symbol(symbol)
-                            .flags
+                            .symbol_flags(symbol)
                             .contains(SymbolFlags::FUNCTION_EXPRESSION)
                         && context.semantic.uses(symbol).is_empty()
             },

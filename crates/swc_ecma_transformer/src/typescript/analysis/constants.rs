@@ -487,8 +487,7 @@ fn namespace_object(
         _ => return None,
     };
     if semantic
-        .symbol(symbol)
-        .flags
+        .symbol_flags(symbol)
         .intersects(SymbolFlags::ANY_IMPORT)
     {
         resolve_import_alias_target(alias_targets, symbol).map(|target| (reference, target))
