@@ -108,7 +108,6 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
 
     let mut sources = Vec::new();
     let mut sources_content = Vec::new();
-    let mut ignore_list = Vec::new();
     // Output source index of each input source, assigned on first use.
     let mut source_ids: Vec<Vec<Option<u32>>> = sections
         .iter()
@@ -147,13 +146,9 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
         };
         let input_source = token.get_src_id();
         let source = *source_ids[section][input_source as usize].get_or_insert_with(|| {
-            let source = sources.len() as u32;
             sources.push(token.get_source().unwrap_or_default().to_owned());
             sources_content.push(input.get_source_contents(input_source).map(str::to_owned));
-            if input.ignore_list().any(|&ignored| ignored == input_source) {
-                ignore_list.push(source);
-            }
-            source
+            sources.len() as u32 - 1
         });
         let name = token
             .get_name()
@@ -173,6 +168,17 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
             name,
         );
     }
+
+    let mut ignore_list: Vec<u32> = sections
+        .iter()
+        .zip(&source_ids)
+        .filter_map(|((_, map), ids)| Some((map.as_ref()?, ids)))
+        .flat_map(|(map, ids)| {
+            map.ignore_list()
+                .filter_map(|&source| ids.get(source as usize).copied().flatten())
+        })
+        .collect();
+    ignore_list.sort_unstable();
 
     Ok(Composed {
         map: SourceMap {
