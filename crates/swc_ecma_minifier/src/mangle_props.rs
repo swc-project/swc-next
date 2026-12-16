@@ -2498,7 +2498,12 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                 if !indexed {
                     indexed = true;
                     for index in 0..ast.node_count() {
-                        match ast.kind_data(NodeId::from_usize(index)) {
+                        // A pattern reads the properties of its value, as
+                        // `ns` in `const { ns: { a } } = holder` and in
+                        // `({ ns } = holder)`. Its key and the reads of the
+                        // variables that it binds or assigns read the stored
+                        // property.
+                        let (pattern, init) = match ast.kind_data(NodeId::from_usize(index)) {
                             NodeKindData::MemberExpression(member) => {
                                 if let Some((holder, name)) =
                                     held_property(ast, semantic, &this_classes, member)
@@ -2507,40 +2512,48 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                                 {
                                     reads.push(member.node_id());
                                 }
+                                continue;
                             }
-                            // A pattern reads the properties of its value, as
-                            // `ns` in `const { ns: { a } } = holder`. Its key
-                            // and the reads of the variables that it binds
-                            // read the stored property.
                             NodeKindData::VariableDeclarator(declarator) => {
-                                if let BindingPatternData::ObjectPattern(pattern) =
-                                    ast.binding_pattern_data(declarator.id(ast))
-                                    && let Some(holder) = declarator
-                                        .init(ast)
-                                        .and_then(|init| destructured_holder(ast, semantic, init))
-                                {
-                                    for id in pattern.properties(ast).iter() {
-                                        let property = ast.get_node_in_sub_range(id);
-                                        if let Some(name) = static_name(ast, property.key(ast))
-                                            && let Some(reads) =
-                                                property_reads.get_mut(&(holder_of(holder), name))
-                                        {
-                                            reads.push(property.node_id());
-                                            for symbol in
-                                                pattern_symbols(ast, semantic, property.value(ast))
-                                            {
-                                                reads.extend(
-                                                    semantic
-                                                        .uses(symbol)
-                                                        .iter()
-                                                        .map(|&id| semantic.reference(id).node),
-                                                );
-                                            }
-                                        }
-                                    }
+                                let (BindingPatternData::ObjectPattern(pattern), Some(init)) = (
+                                    ast.binding_pattern_data(declarator.id(ast)),
+                                    declarator.init(ast),
+                                ) else {
+                                    continue;
+                                };
+                                (pattern, init)
+                            }
+                            NodeKindData::AssignmentExpression(assignment)
+                                if assignment.operator(ast) == AssignmentOperator::Assign =>
+                            {
+                                let AssignmentTargetData::ObjectAssignmentTarget(pattern) =
+                                    ast.assignment_target_data(assignment.left(ast))
+                                else {
+                                    continue;
+                                };
+                                (pattern, assignment.right(ast))
+                            }
+                            _ => continue,
+                        };
+                        let Some(holder) = destructured_holder(ast, semantic, init) else {
+                            continue;
+                        };
+                        for id in pattern.properties(ast).iter() {
+                            let property = ast.get_node_in_sub_range(id);
+                            if let Some(name) = static_name(ast, property.key(ast))
+                                && let Some(reads) =
+                                    property_reads.get_mut(&(holder_of(holder), name))
+                            {
+                                reads.push(property.node_id());
+                                for symbol in pattern_symbols(ast, semantic, property.value(ast)) {
+                                    reads.extend(
+                                        semantic
+                                            .uses(symbol)
+                                            .iter()
+                                            .map(|&id| semantic.reference(id).node),
+                                    );
                                 }
                             }
-                            _ => {}
                         }
                     }
                 }

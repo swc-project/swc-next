@@ -68,3 +68,8 @@ const {
 } = nested;
 export const fromNested = nestedName;
 export const fromNestedHolder = nested.ns.nestedHolderName;
+const pattern = {};
+pattern.ns = await import("./dep.js");
+let assignedNs;
+({ ns: assignedNs } = pattern);
+export const fromAssignedPattern = assignedNs.assignedPatternName;
