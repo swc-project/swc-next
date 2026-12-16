@@ -82,8 +82,9 @@ pub(super) struct GroupSearch {
     /// of each member.
     cursors: Vec<u32>,
     forward: Vec<(u32, ReferenceId)>,
-    /// The index in `forward` of the last entry of each use.
-    uses: FxHashMap<ReferenceId, u32>,
+    /// The index in `forward` of the last entry of each use. Built by the
+    /// first update, as only updates read it.
+    uses: Option<FxHashMap<ReferenceId, u32>>,
     liveness: Liveness,
     /// The variables that may need a scan.
     variables: Vec<u32>,
@@ -242,7 +243,7 @@ impl GroupSearch {
             ranges: Vec::new(),
             cursors: Vec::new(),
             forward: Vec::new(),
-            uses: FxHashMap::default(),
+            uses: None,
             liveness: Liveness::new(0),
             variables: Vec::new(),
             touched: Vec::new(),
@@ -319,7 +320,7 @@ impl GroupSearch {
             self.ranges = vec![(0, 0); len];
             self.cursors = vec![0; len];
             self.forward.clear();
-            self.uses.clear();
+            self.uses = None;
             self.liveness = Liveness::new(len);
             self.variables.clear();
             self.touched.clear();
@@ -358,6 +359,14 @@ impl GroupSearch {
             for (member, &(symbol, _)) in self.members.iter().enumerate() {
                 self.index[symbol.index()] = member as u32;
             }
+        }
+        if self.uses.is_none() {
+            let mut uses = FxHashMap::default();
+            uses.reserve(self.forward.len());
+            for (index, &(_, id)) in self.forward.iter().enumerate() {
+                uses.insert(id, index as u32);
+            }
+            self.uses = Some(uses);
         }
         self.variables.clear();
         self.touched.clear();
@@ -420,7 +429,7 @@ impl GroupSearch {
                     // root were not recorded.
                     Some(_) => {}
                     None => {
-                        let Some(&index) = self.uses.get(&id) else {
+                        let Some(&index) = self.uses.as_ref().and_then(|uses| uses.get(&id)) else {
                             continue;
                         };
                         let (start, end) = self.ranges[inner as usize];
@@ -701,7 +710,8 @@ impl GroupSearch {
             return self.roots[member as usize].is_some_and(|(root, _)| root == id);
         }
         self.uses
-            .get(&id)
+            .as_ref()
+            .and_then(|uses| uses.get(&id))
             .is_some_and(|&index| self.forward[index as usize] == (cover, id))
     }
 
@@ -766,7 +776,9 @@ impl GroupSearch {
         for index in start..end {
             let (cover, id) = self.forward[index];
             self.liveness.link(cover, member, index as u32);
-            self.uses.insert(id, index as u32);
+            if let Some(uses) = &mut self.uses {
+                uses.insert(id, index as u32);
+            }
         }
         let witness = root.map(|(id, _)| (NONE, id)).or_else(|| {
             self.forward[start..end]
