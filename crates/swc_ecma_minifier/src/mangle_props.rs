@@ -1177,6 +1177,32 @@ fn classify_value(
     }
 }
 
+/// Whether `classify_value` may find what the arm `arm` of a value is, with
+/// some aliases: whether it reads a global object or a variable, a function
+/// or a method by such a name, as `Reflect.get` or `a.hasOwnProperty`, or
+/// calls `bind`.
+fn may_classify(ast: &Ast<'_>, arm: Expr, undeclared: &IdSet<NodeId>) -> bool {
+    match ast.expr_data(arm) {
+        ExprData::IdentifierReference(reference) => {
+            !undeclared.contains(reference.node_id())
+                || GLOBAL_OBJECTS.contains(&ast.get_utf8(reference.name(ast)))
+        }
+        ExprData::MemberExpression(member) => {
+            static_name(ast, member.property(ast)).is_some_and(|name| {
+                is_property_name_method(name)
+                    || GLOBAL_OBJECTS
+                        .iter()
+                        .any(|&object| object == name || names_property(object, name))
+            })
+        }
+        ExprData::CallExpression(call) => matches!(
+            ast.expr_data(call.callee(ast)),
+            ExprData::MemberExpression(bind) if static_name(ast, bind.property(ast)) == Some("bind")
+        ),
+        _ => false,
+    }
+}
+
 /// Calls `f` with each value that `expr` can evaluate to through a logical or
 /// conditional expression, as `a` and `b` in `c ? a : b`, or with `expr`.
 fn for_each_arm(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
@@ -1307,16 +1333,23 @@ fn function_aliases<'a>(
             }
             changed
         };
-    // Whether a variable that `value` is assigned to may be an alias.
+    // Whether a variable that `value` is assigned to may be an alias. The
+    // other variables are not checked in each round of `resolve`.
     let may_alias = |value: Expr| {
-        matches!(
+        let mut may = false;
+        if matches!(
             ast.expr_data(value),
             ExprData::MemberExpression(_)
                 | ExprData::IdentifierReference(_)
                 | ExprData::CallExpression(_)
                 | ExprData::LogicalExpression(_)
                 | ExprData::ConditionalExpression(_)
-        )
+        ) {
+            for_each_arm(ast, value, &mut |arm| {
+                may |= may_classify(ast, arm, undeclared);
+            });
+        }
+        may
     };
     // Variables and patterns with the values that initialize or are assigned
     // to them, which can depend on other aliases, as `read` in
