@@ -1283,6 +1283,26 @@ fn test_destructuring_assignment_arguments() {
     expect_generated_minify("n({a:1},(x=l));", "n({a:1},x=l);");
 
     expect_generated_minify("n([{a:1},([c]=l)]);", "n([{a:1},[c]=l]);");
+
+    expect_generated_minify(
+        "function*g(){n({a:1},(yield[c]=l))}",
+        "function*g(){n({a:1},(yield[c]=l))}",
+    );
+
+    expect_generated_minify(
+        "function*g(){n({a:1},(yield*{c}=l))}",
+        "function*g(){n({a:1},(yield*{c}=l))}",
+    );
+
+    expect_generated_minify(
+        "function*g(){n({a:1},(yield yield[c]=l))}",
+        "function*g(){n({a:1},(yield yield[c]=l))}",
+    );
+
+    expect_generated_minify(
+        "function*g(){n({a:1},yield,(yield x))}",
+        "function*g(){n({a:1},yield,yield x)}",
+    );
 }
 
 #[test]

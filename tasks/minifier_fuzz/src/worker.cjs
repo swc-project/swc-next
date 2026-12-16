@@ -16,6 +16,11 @@
 const vm = require("vm");
 const readline = require("readline");
 
+// Work around a V8 bug in Node.js 24 where `super(...spread)` skips evaluating
+// the spread argument when the base class has an implicit default constructor
+// and the isolate-wide `ArrayIteratorLookupChain` protector is intact.
+Array.prototype[Symbol.iterator] = Array.prototype[Symbol.iterator];
+
 // Formats values like a minimal `console.log`. Function and class names are
 // not printed, because mangling changes them.
 const FORMAT = String.raw`

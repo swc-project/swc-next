@@ -29,7 +29,9 @@ export interface DecodeResult {
 }
 
 export interface DecodeOptions {
-  /** UTF-8 bytes of the original source, used when decoding transformed ASTs. */
+  /** Set when decoding a transformed AST whose spans may no longer match original source tokens. */
+  transformed?: boolean;
+  /** UTF-8 bytes of the original source, used when decoding non-ASCII transformed ASTs. */
   sourceBytes?: Uint8Array;
   /** Opaque round-trip metadata collector created by `createRoundtripMetadata`. */
   metadata?: AstRoundtripMetadata;
