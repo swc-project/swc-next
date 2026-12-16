@@ -426,7 +426,7 @@ impl Reduction {
             let check_write_only = !options.keep_fn_names
                 && !options.keep_class_names
                 && !declarations.writes.is_empty();
-            let mut var_statements = IdSet::default();
+            let mut write_only_candidates = IdSet::default();
             let symbol_decls = &declarations.symbol_decls;
             for symbol in context.in_function.iter() {
                 let raw = symbol_decls
@@ -454,8 +454,10 @@ impl Reduction {
                             declarator.extent
                         };
                         reduction.trackable.push((symbol, extent));
-                        if check_write_only && declarator.kind == VariableKind::Var {
-                            var_statements.insert(symbol);
+                        if check_write_only
+                            && matches!(declarator.kind, VariableKind::Var | VariableKind::Let)
+                        {
+                            write_only_candidates.insert(symbol);
                         }
                         if options.reduce_vars {
                             reduction.try_push_inline_candidate(
@@ -472,7 +474,7 @@ impl Reduction {
                 }
             }
             if check_write_only {
-                reduction.collect_write_only(context, &var_statements, &declarations.writes);
+                reduction.collect_write_only(context, &write_only_candidates, &declarations.writes);
             }
             if options.pristine_globals && !declarations.property_writes.is_empty() {
                 reduction.collect_property_writes(ast, context, declarations);
