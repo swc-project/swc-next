@@ -1,7 +1,5 @@
 //! Annex B companion var bindings, finalized after every lexical declaration.
 
-use swc_next_allocator::Idx;
-
 use super::*;
 
 #[derive(Clone, Copy)]

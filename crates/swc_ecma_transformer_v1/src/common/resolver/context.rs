@@ -4,7 +4,7 @@ use std::hash::BuildHasher;
 
 use hashbrown::{HashTable, hash_table::Entry};
 use rustc_hash::FxBuildHasher;
-use swc_next_allocator::{Idx, IndexVec};
+use swc_next_allocator::IndexVec;
 use swc_next_ecma_ast::*;
 
 use super::super::hygiene;
