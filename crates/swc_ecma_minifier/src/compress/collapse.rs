@@ -17,19 +17,17 @@ use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
-    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, DeclData, Expr,
-    ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function,
-    IdentifierReference, LogicalOperator, NodeId, NodeKind, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData, SubRange, SymbolId,
-    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
-    YieldExpression,
+    Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
+    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
+    ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, IdentifierReference,
+    LogicalOperator, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, ScopeId, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
 };
 use swc_next_ecma_semantic::{Declaration, Reference, Semantic, SymbolFlags};
 
 use super::{
-    Compressor, ParameterStarts, ScopeInfo,
-    annotations::has_comments,
+    Compressor, ParameterStarts, ScopeInfo, annotations,
     booleans::{
         self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
@@ -44,8 +42,9 @@ use crate::{
     dynamic::DynamicScopes,
     id_set::IdSet,
     node_flags::{
-        EXPR_COLLAPSE_ASSIGNABLE, EXPR_COLLAPSE_CAPTURED, EXPR_COLLAPSE_STABLE, EXPR_LOCAL_REF,
-        EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED, P_COLLAPSE_STABLE, P_STABLE_BASE,
+        BIND_COLLAPSE, BIND_COLLAPSE_PAIR, EXPR_COLLAPSE_ASSIGNABLE, EXPR_COLLAPSE_CAPTURED,
+        EXPR_COLLAPSE_STABLE, EXPR_LOCAL_REF, EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED,
+        P_COLLAPSE_STABLE, P_STABLE_BASE,
     },
 };
 
@@ -623,7 +622,7 @@ struct Pending {
 /// The read to replace, and the value that replaces it.
 #[derive(Clone, Copy)]
 struct Search {
-    target: Option<Target>,
+    target: Target,
     /// A declarator's initializer, or an assignment.
     value: Expr,
     /// Whether the value must run before any other code of the target. A
@@ -660,17 +659,11 @@ pub(super) struct PureReads {
 
 impl Search {
     #[inline]
-    fn matches(&self, ast: &Ast<'_>, expr: Expr) -> bool {
+    fn matches_ident(&self, ast: &Ast<'_>, reference: IdentifierReference) -> bool {
         match self.target {
-            None | Some(Target::Pure) => false,
-            Some(Target::Read(node)) => {
-                expr.node_id() == node
-                    && matches!(ast.expr_data(expr), ExprData::IdentifierReference(_))
-            }
-            Some(Target::Name(name)) => {
-                let ExprData::IdentifierReference(reference) = ast.expr_data(expr) else {
-                    return false;
-                };
+            Target::Pure => false,
+            Target::Read(node) => reference.node_id() == node,
+            Target::Name(name) => {
                 let ref_name = reference.name(ast);
                 ref_name.len() == name.len() && ast.get_utf8(ref_name) == ast.get_utf8(name)
             }
@@ -720,8 +713,10 @@ pub(super) struct Buffers {
     pure: Vec<(u32, usize, Pending)>,
     /// Whether `pure` may not be sorted by `(read_span_start, item_index)`.
     pure_unsorted: bool,
-    /// Scratch buffer for kept expressions in `collapse_sequence`.
+    /// Scratch buffer for kept expressions in `collapse_sequence` and `rebuild`.
     kept: Vec<Expr>,
+    /// Scratch buffer for rebuilt statement lists when `prefix_end > 0`.
+    rebuilt: Vec<Stmt>,
     /// Whether the list is the body of a function, a program, or a class
     /// static block, whose function declarations are initialized when the
     /// scope is entered.
@@ -743,8 +738,11 @@ impl Buffers {
         self.pure.clear();
         self.pure_unsorted = false;
         self.kept.clear();
+        self.rebuilt.clear();
         self.exposed_block = false;
-        self.uninitialized.clear();
+        if !self.uninitialized.is_empty() {
+            self.uninitialized.clear();
+        }
     }
 
     fn clear_pending(&mut self) {
@@ -776,7 +774,7 @@ impl Buffers {
                     search,
                 };
                 match search.target {
-                    Some(Target::Read(read)) if !search.strict => {
+                    Target::Read(read) if !search.strict => {
                         let start = ast.span(read).start;
                         if let Some(&(last_start, last_index, _)) = self.pure.last()
                             && (last_start, last_index) > (start, index)
@@ -821,7 +819,8 @@ impl Compressor {
         {
             return None;
         }
-        let start = self.first_pending(ast, list)?;
+        let has_comments = !ast.comments().is_empty();
+        let start = self.first_pending(ast, list, has_comments)?;
         let mut buffers = std::mem::take(&mut self.collapse_buffers);
         buffers.clear();
         buffers.scope_list = scope_list;
@@ -829,14 +828,21 @@ impl Compressor {
         let mut changed = false;
         let stmt_len = buffers.statements.len();
         for index in 0..stmt_len {
-            changed |= self.collapse_statement(ast, &mut buffers, index, index + 1 == stmt_len);
+            changed |= self.collapse_statement(
+                ast,
+                &mut buffers,
+                index,
+                index + 1 == stmt_len,
+                has_comments,
+            );
         }
         self.collapse_exposed_block |= buffers.exposed_block;
         let list = changed.then(|| rebuild(ast, list, start, self.options.blocks, &mut buffers));
         self.collapse_buffers = buffers;
         // A declaration whose declarators all moved is removed, so the `var`
         // names of the function cannot join it; see `vars::declare`.
-        if let Some(Some(scope)) = self.var_scopes.last_mut()
+        if changed
+            && let Some(Some(scope)) = self.var_scopes.last_mut()
             && scope
                 .target
                 .is_some_and(|target| target.declarators(ast).is_empty())
@@ -857,52 +863,53 @@ impl Compressor {
         }
         for id in list.iter() {
             let statement = ast.get_node_in_sub_range(id);
-            let (expr, flags) = match ast.stmt_data(statement) {
-                StmtData::ExpressionStatement(statement) => {
+            let kind_data = ast.kind_data(statement.node_id());
+            let (expr, flags) = match kind_data {
+                NodeKindData::ExpressionStatement(statement) => {
                     (statement.expression(ast), TRUTHY | UNUSED)
                 }
-                StmtData::IfStatement(statement) => (statement.test(ast), TRUTHY),
-                StmtData::ReturnStatement(statement) => match statement.argument(ast) {
+                NodeKindData::IfStatement(statement) => (statement.test(ast), TRUTHY),
+                NodeKindData::ReturnStatement(statement) => match statement.argument(ast) {
                     Some(argument) => (argument, 0),
                     None => continue,
                 },
-                StmtData::ThrowStatement(statement) => (statement.argument(ast), 0),
-                StmtData::SwitchStatement(statement) => (statement.discriminant(ast), 0),
-                StmtData::ForStatement(statement) => match statement
+                NodeKindData::ThrowStatement(statement) => (statement.argument(ast), 0),
+                NodeKindData::SwitchStatement(statement) => (statement.discriminant(ast), 0),
+                NodeKindData::ForStatement(statement) => match statement
                     .init(ast)
                     .map(|init| ast.for_statement_init_data(init))
                 {
                     Some(ForStatementInitData::Expr(init)) => (init, TRUTHY | UNUSED),
                     _ => continue,
                 },
-                StmtData::ForInStatement(statement) => (statement.right(ast), 0),
-                StmtData::ForOfStatement(statement) => (statement.right(ast), 0),
+                NodeKindData::ForInStatement(statement) => (statement.right(ast), 0),
+                NodeKindData::ForOfStatement(statement) => (statement.right(ast), 0),
                 _ => continue,
             };
-            if !matches!(ast.expr_data(expr), ExprData::SequenceExpression(_)) {
+            if ast.node_kind(expr.node_id()) != NodeKind::SequenceExpression {
                 continue;
             }
             let context = Context::at(ast, expr, flags);
             let Some(collapsed) = self.collapse_sequence(ast, expr, context) else {
                 continue;
             };
-            match ast.stmt_data(statement) {
-                StmtData::ExpressionStatement(statement) => {
+            match kind_data {
+                NodeKindData::ExpressionStatement(statement) => {
                     statement.set_expression(ast, collapsed)
                 }
-                StmtData::IfStatement(statement) => statement.set_test(ast, collapsed),
-                StmtData::ReturnStatement(statement) => {
+                NodeKindData::IfStatement(statement) => statement.set_test(ast, collapsed),
+                NodeKindData::ReturnStatement(statement) => {
                     statement.set_argument(ast, Some(collapsed))
                 }
-                StmtData::ThrowStatement(statement) => statement.set_argument(ast, collapsed),
-                StmtData::SwitchStatement(statement) => {
+                NodeKindData::ThrowStatement(statement) => statement.set_argument(ast, collapsed),
+                NodeKindData::SwitchStatement(statement) => {
                     statement.set_discriminant(ast, collapsed);
                 }
-                StmtData::ForStatement(statement) => {
+                NodeKindData::ForStatement(statement) => {
                     statement.set_init(ast, Some(ForStatementInit::Expr(collapsed)));
                 }
-                StmtData::ForInStatement(statement) => statement.set_right(ast, collapsed),
-                StmtData::ForOfStatement(statement) => statement.set_right(ast, collapsed),
+                NodeKindData::ForInStatement(statement) => statement.set_right(ast, collapsed),
+                NodeKindData::ForOfStatement(statement) => statement.set_right(ast, collapsed),
                 _ => unreachable!(),
             }
         }
@@ -912,7 +919,7 @@ impl Compressor {
     /// if the traversal has removed the other read and neither read has been
     /// invalidated.
     #[inline]
-    fn active_pair_read(&self, binding: NodeId) -> Option<NodeId> {
+    fn active_pair_read(&mut self, binding: NodeId) -> Option<NodeId> {
         let collapse = &self.candidates.collapse;
         let Some(&(first, second)) = collapse.pairs.get(&binding) else {
             return self.active_group_read(binding);
@@ -923,7 +930,7 @@ impl Compressor {
         {
             return None;
         }
-        let removed = self.removed_reads.borrow();
+        let removed = self.removed_reads.get_mut();
         if removed.contains(second) {
             Some(first)
         } else if removed.contains(first) {
@@ -961,125 +968,289 @@ impl Compressor {
     /// uninitialized declarator tracked by `single_writes`, or the index of
     /// the first pending statement itself; `None` when no statement holds a
     /// pending value.
-    fn first_pending(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<usize> {
-        let len = list.len();
-        let has_removed = self.removed_reads.borrow().len() > 0;
-        let single_writes = self.candidates.collapse.single_writes.borrow();
-        let track_uninit = !single_writes.is_empty();
-        let mut earliest_uninit: Option<usize> = None;
-        for (index, id) in list.iter().enumerate() {
-            let statement = ast.get_node_in_sub_range(id);
-            let need_uninit = track_uninit && earliest_uninit.is_none();
-            let (pending, has_uninit) = self.scan_stmt_for_pending(
-                ast,
-                statement,
-                index + 1 == len,
-                has_removed,
-                need_uninit.then_some(&*single_writes),
-            );
-            if pending {
-                return Some(earliest_uninit.unwrap_or(index));
-            }
-            if has_uninit {
-                earliest_uninit = Some(index);
-            }
-        }
-        None
-    }
-
-    /// Checks whether `statement` holds a value that later code can take, and
-    /// when `single_writes` is `Some`, also whether it holds an uninitialized
-    /// declarator tracked by `single_writes`. When `is_tail` is true,
-    /// `statement` ends the whole list, so a trailing expression statement or
-    /// final declarator has nothing after it to collapse into.
-    fn scan_stmt_for_pending(
-        &self,
+    fn first_pending(
+        &mut self,
         ast: &Ast<'_>,
-        statement: Stmt,
-        is_tail: bool,
-        has_removed: bool,
-        single_writes: Option<&SingleWrites>,
-    ) -> (bool, bool) {
-        match ast.stmt_data(statement) {
-            StmtData::ExpressionStatement(expression_statement) => {
-                if is_tail {
-                    return (false, false);
-                }
-                let expression = expression_statement.expression(ast);
-                let pending = match ast.expr_data(expression) {
-                    ExprData::SequenceExpression(sequence) => sequence
-                        .expressions(ast)
-                        .iter()
-                        .any(|id| self.is_pending_assignment(ast, ast.get_node_in_sub_range(id))),
-                    _ => self.is_pending_assignment(ast, expression),
-                };
-                (pending, false)
-            }
-            StmtData::Declaration(declaration) => {
-                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
-                    return (false, false);
-                };
-                let declarators = declaration.declarators(ast);
-                let count = if is_tail {
-                    declarators.len().saturating_sub(1)
-                } else {
-                    declarators.len()
-                };
-                let flags = &self.candidates.flags;
-                let mut has_uninit = false;
-                for (i, id) in declarators.iter().enumerate() {
-                    let declarator = ast.get_node_in_sub_range(id);
-                    if i < count
-                        && let BindingPatternData::BindingIdentifier(binding) =
-                            ast.binding_pattern_data(declarator.id(ast))
-                    {
-                        let binding_id = binding.node_id();
-                        if flags.is_collapse_binding(binding_id)
-                            || (has_removed
-                                && flags.is_collapse_pair_binding(binding_id)
-                                && self.active_pair_read(binding_id).is_some())
-                        {
-                            return (true, has_uninit);
-                        }
-                    }
-                    if !has_uninit
-                        && let Some(sw) = single_writes
-                        && sw.has_declarator(declarator.node_id())
-                        && declarator.init(ast).is_none()
-                        && !declaration.declare(ast)
-                        && matches!(
-                            declaration.kind(ast),
-                            VariableKind::Var | VariableKind::Let | VariableKind::Const
+        list: SubRange<Stmt>,
+        has_comments: bool,
+    ) -> Option<usize> {
+        let len = list.len();
+        if len == 0 {
+            return None;
+        }
+        let has_assignable = self.candidates.flags.has_collapse_assignable();
+        let check_pairs =
+            self.candidates.flags.has_collapse_pair() && self.removed_reads.get_mut().len() > 0;
+        let decl_bind_mask = (if self.candidates.flags.has_collapse_binding() {
+            BIND_COLLAPSE
+        } else {
+            0
+        }) | (if check_pairs { BIND_COLLAPSE_PAIR } else { 0 });
+        let mut need_uninit = !self.candidates.collapse.single_writes.get_mut().is_empty();
+        let blocks = self.options.blocks;
+        let mut earliest_uninit: Option<usize> = None;
+
+        // Statements before the last are never tail statements.
+        let mut head = list;
+        let tail_range = head.split_off(len - 1);
+        for (index, id) in head.iter().enumerate() {
+            let statement = ast.get_node_in_sub_range(id);
+            match ast.kind_data(statement.node_id()) {
+                NodeKindData::ExpressionStatement(expression_statement) => {
+                    if has_assignable
+                        && self.is_pending_expr_stmt(
+                            ast,
+                            expression_statement.expression(ast),
+                            has_comments,
                         )
                     {
-                        has_uninit = true;
+                        return Some(earliest_uninit.unwrap_or(index));
                     }
                 }
-                (false, has_uninit)
-            }
-            StmtData::BlockStatement(block)
-                if self.options.blocks && !statements::declares_lexical(ast, block) =>
-            {
-                let body = block.body(ast);
-                let body_len = body.len();
-                let mut has_uninit = false;
-                for (i, id) in body.iter().enumerate() {
-                    let (pending, uninit) = self.scan_stmt_for_pending(
+                NodeKindData::VariableDeclaration(declaration) => {
+                    if decl_bind_mask == 0 && !need_uninit {
+                        continue;
+                    }
+                    let (pending, has_uninit) = self.scan_var_decl_for_pending(
                         ast,
-                        ast.get_node_in_sub_range(id),
-                        is_tail && i + 1 == body_len,
-                        has_removed,
-                        if has_uninit { None } else { single_writes },
+                        declaration,
+                        false,
+                        decl_bind_mask,
+                        need_uninit,
                     );
                     if pending {
+                        return Some(earliest_uninit.unwrap_or(index));
+                    }
+                    if has_uninit {
+                        earliest_uninit = Some(index);
+                        need_uninit = false;
+                    }
+                }
+                NodeKindData::BlockStatement(block)
+                    if blocks && !statements::declares_lexical(ast, block) =>
+                {
+                    let (pending, has_uninit) = self.scan_block_for_pending(
+                        ast,
+                        block,
+                        false,
+                        has_assignable,
+                        decl_bind_mask,
+                        need_uninit,
+                        has_comments,
+                    );
+                    if pending {
+                        return Some(earliest_uninit.unwrap_or(index));
+                    }
+                    if has_uninit {
+                        earliest_uninit = Some(index);
+                        need_uninit = false;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // The last statement of `list` ends the list: an expression statement
+        // has nothing after it to collapse into, and any uninitialized
+        // declarator in it cannot pair with a later statement.
+        let last = ast.get_node_in_sub_range(tail_range.first().unwrap());
+        let tail_pending = match ast.kind_data(last.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
+                decl_bind_mask != 0
+                    && self
+                        .scan_var_decl_for_pending(ast, declaration, true, decl_bind_mask, false)
+                        .0
+            }
+            NodeKindData::BlockStatement(block)
+                if blocks && !statements::declares_lexical(ast, block) =>
+            {
+                self.scan_block_for_pending(
+                    ast,
+                    block,
+                    true,
+                    has_assignable,
+                    decl_bind_mask,
+                    false,
+                    has_comments,
+                )
+                .0
+            }
+            _ => false,
+        };
+        tail_pending.then(|| earliest_uninit.unwrap_or(len - 1))
+    }
+
+    #[inline(always)]
+    fn is_pending_expr_stmt(&self, ast: &Ast<'_>, expression: Expr, has_comments: bool) -> bool {
+        match ast.expr_data(expression) {
+            ExprData::AssignmentExpression(assignment) => self
+                .assignable_target_node(
+                    ast,
+                    expression,
+                    assignment.left(ast).node_id(),
+                    has_comments,
+                )
+                .is_some(),
+            ExprData::UpdateExpression(update) => self
+                .assignable_target_node(
+                    ast,
+                    expression,
+                    update.argument(ast).node_id(),
+                    has_comments,
+                )
+                .is_some(),
+            ExprData::SequenceExpression(sequence) => {
+                self.is_pending_sequence(ast, sequence, has_comments)
+            }
+            ExprData::ParenthesizedExpression(paren) => self
+                .assignable_reference_inner(ast, expression, paren.expression(ast), has_comments)
+                .is_some(),
+            _ => false,
+        }
+    }
+
+    #[inline(never)]
+    fn is_pending_sequence(
+        &self,
+        ast: &Ast<'_>,
+        sequence: SequenceExpression,
+        has_comments: bool,
+    ) -> bool {
+        sequence.expressions(ast).iter().any(|id| {
+            self.is_pending_assignment_with_comments(
+                ast,
+                ast.get_node_in_sub_range(id),
+                has_comments,
+            )
+        })
+    }
+
+    #[inline]
+    fn scan_var_decl_for_pending(
+        &mut self,
+        ast: &Ast<'_>,
+        declaration: VariableDeclaration,
+        is_tail: bool,
+        decl_bind_mask: u8,
+        mut need_uninit: bool,
+    ) -> (bool, bool) {
+        let mut declarators = declaration.declarators(ast);
+        if is_tail {
+            let decl_len = declarators.len();
+            if decl_len <= 1 {
+                return (false, false);
+            }
+            let _ = declarators.split_off(decl_len - 1);
+            debug_assert!(!need_uninit);
+        }
+        let mut has_uninit = false;
+        for id in declarators.iter() {
+            let declarator = ast.get_node_in_sub_range(id);
+            if decl_bind_mask != 0 {
+                let id_node = declarator.id(ast).node_id();
+                if ast.node_kind(id_node) == NodeKind::BindingIdentifier {
+                    let bits = self.candidates.flags.raw(id_node) & decl_bind_mask;
+                    if bits != 0
+                        && (bits & BIND_COLLAPSE != 0 || self.active_pair_read(id_node).is_some())
+                    {
                         return (true, has_uninit);
                     }
-                    has_uninit |= uninit;
                 }
-                (false, has_uninit)
             }
-            _ => (false, false),
+            if need_uninit
+                && self
+                    .candidates
+                    .collapse
+                    .single_writes
+                    .get_mut()
+                    .has_declarator(declarator.node_id())
+                && declarator.init(ast).is_none()
+                && !declaration.declare(ast)
+                && matches!(
+                    declaration.kind(ast),
+                    VariableKind::Var | VariableKind::Let | VariableKind::Const
+                )
+            {
+                has_uninit = true;
+                need_uninit = false;
+            }
         }
+        (false, has_uninit)
+    }
+
+    /// Checks whether a mergeable `BlockStatement` holds a value that later
+    /// code can take, and when `need_uninit` is true, whether it holds an
+    /// uninitialized declarator tracked by `single_writes`.
+    #[allow(clippy::too_many_arguments)]
+    fn scan_block_for_pending(
+        &mut self,
+        ast: &Ast<'_>,
+        block: BlockStatement,
+        is_tail: bool,
+        has_assignable: bool,
+        decl_bind_mask: u8,
+        mut need_uninit: bool,
+        has_comments: bool,
+    ) -> (bool, bool) {
+        let body = block.body(ast);
+        let body_len = body.len();
+        let mut has_uninit = false;
+        for (i, id) in body.iter().enumerate() {
+            let stmt_is_tail = is_tail && i + 1 == body_len;
+            let statement = ast.get_node_in_sub_range(id);
+            let (pending, uninit) = match ast.kind_data(statement.node_id()) {
+                NodeKindData::ExpressionStatement(expression_statement) => {
+                    if stmt_is_tail || !has_assignable {
+                        (false, false)
+                    } else {
+                        (
+                            self.is_pending_expr_stmt(
+                                ast,
+                                expression_statement.expression(ast),
+                                has_comments,
+                            ),
+                            false,
+                        )
+                    }
+                }
+                NodeKindData::VariableDeclaration(declaration) => {
+                    let check_uninit = need_uninit && !stmt_is_tail;
+                    if decl_bind_mask == 0 && !check_uninit {
+                        (false, false)
+                    } else {
+                        self.scan_var_decl_for_pending(
+                            ast,
+                            declaration,
+                            stmt_is_tail,
+                            decl_bind_mask,
+                            check_uninit,
+                        )
+                    }
+                }
+                NodeKindData::BlockStatement(inner)
+                    if !statements::declares_lexical(ast, inner) =>
+                {
+                    self.scan_block_for_pending(
+                        ast,
+                        inner,
+                        stmt_is_tail,
+                        has_assignable,
+                        decl_bind_mask,
+                        need_uninit && !stmt_is_tail,
+                        has_comments,
+                    )
+                }
+                _ => (false, false),
+            };
+            if pending {
+                return (true, has_uninit);
+            }
+            if uninit {
+                has_uninit = true;
+                need_uninit = false;
+            }
+        }
+        (false, has_uninit)
     }
 
     /// Appends the statements of `list` starting at `start`, with the
@@ -1091,15 +1262,25 @@ impl Compressor {
         start: usize,
         statements: &mut Vec<Option<Stmt>>,
     ) {
-        for id in list.iter().skip(start) {
+        let mut tail = list;
+        let tail = if start == 0 {
+            tail
+        } else {
+            tail.split_off(start)
+        };
+        statements.reserve(tail.len());
+        if !self.options.blocks {
+            statements.extend(tail.iter().map(|id| Some(ast.get_node_in_sub_range(id))));
+            return;
+        }
+        for id in tail.iter() {
             let statement = ast.get_node_in_sub_range(id);
-            match ast.stmt_data(statement) {
-                StmtData::BlockStatement(block)
-                    if self.options.blocks && !statements::declares_lexical(ast, block) =>
-                {
-                    self.flatten_from(ast, block.body(ast), 0, statements);
-                }
-                _ => statements.push(Some(statement)),
+            if let NodeKindData::BlockStatement(block) = ast.kind_data(statement.node_id())
+                && !statements::declares_lexical(ast, block)
+            {
+                self.flatten_from(ast, block.body(ast), 0, statements);
+            } else {
+                statements.push(Some(statement));
             }
         }
     }
@@ -1112,20 +1293,23 @@ impl Compressor {
         buffers: &mut Buffers,
         index: usize,
         is_tail: bool,
+        has_comments: bool,
     ) -> bool {
         let Some(statement) = buffers.statements[index] else {
             return false;
         };
         let mut changed = false;
-        match ast.stmt_data(statement) {
-            StmtData::EmptyStatement(_) => {}
-            StmtData::Declaration(declaration)
-                if buffers.scope_list
-                    && matches!(ast.decl_data(declaration), DeclData::Function(_)) => {}
-            StmtData::ExpressionStatement(expression_statement) => {
+        let kind_data = ast.kind_data(statement.node_id());
+        match kind_data {
+            NodeKindData::EmptyStatement(_) => {}
+            NodeKindData::Function(_) if buffers.scope_list => {}
+            NodeKindData::ExpressionStatement(expression_statement) => {
                 let expression = expression_statement.expression(ast);
-                let (collapsed, known_clean) =
-                    self.collapse_into(ast, buffers, expression, TRUTHY | UNUSED);
+                let (collapsed, known_clean) = if buffers.is_empty() {
+                    (None, None)
+                } else {
+                    self.collapse_into(ast, buffers, expression, TRUTHY | UNUSED, has_comments)
+                };
                 let (expression, known_clean) = if let Some(collapsed) = collapsed {
                     changed = true;
                     if collapsed != expression {
@@ -1148,25 +1332,32 @@ impl Compressor {
                     (expression, known_clean)
                 };
                 if !is_tail {
-                    self.push_expression_items(ast, buffers, index, expression, known_clean);
+                    self.push_expression_items(
+                        ast,
+                        buffers,
+                        index,
+                        expression,
+                        known_clean,
+                        has_comments,
+                    );
                 }
             }
-            StmtData::Declaration(declaration)
-                if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
-                    && matches!(
-                        declaration.kind(ast),
-                        VariableKind::Var | VariableKind::Let | VariableKind::Const
-                    )
-                    && !declaration.declare(ast) =>
+            NodeKindData::VariableDeclaration(declaration)
+                if matches!(
+                    declaration.kind(ast),
+                    VariableKind::Var | VariableKind::Let | VariableKind::Const
+                ) && !declaration.declare(ast) =>
             {
                 let declarators = declaration.declarators(ast);
                 let decl_len = declarators.len();
+                let track_uninit = !self.candidates.collapse.single_writes.get_mut().is_empty();
                 for (decl_idx, id) in declarators.iter().enumerate() {
                     let declarator = ast.get_node_in_sub_range(id);
                     let mut init = declarator.init(ast);
                     if let Some(expr) = init
+                        && !buffers.is_empty()
                         && let (Some(collapsed), _) =
-                            self.collapse_into(ast, buffers, expr, NAMING_POSITION)
+                            self.collapse_into(ast, buffers, expr, NAMING_POSITION, has_comments)
                     {
                         changed = true;
                         if collapsed != expr {
@@ -1188,26 +1379,38 @@ impl Compressor {
                         continue;
                     }
                     let pending = self
-                        .pending_declarator(ast, declaration, declarator, init)
+                        .pending_declarator(ast, declaration, declarator, init, has_comments)
                         .map(|search| search.map(|search| (search, None)));
-                    let item_index = buffers.items.len();
-                    buffers.push(ast, Item::Declarator(declarator), index, pending);
-                    if init.is_none()
+                    let is_uninit = init.is_none()
+                        && track_uninit
                         && self
                             .candidates
                             .collapse
                             .single_writes
-                            .borrow()
+                            .get_mut()
                             .has_declarator(declarator.node_id())
-                        && !has_comments(
-                            ast,
-                            ast.span(declarator.node_id()),
-                            ast.span(declaration.node_id()).start,
-                        )
-                    {
-                        buffers
-                            .uninitialized
-                            .insert(declarator.node_id(), item_index);
+                        && (!has_comments
+                            || !annotations::has_comments(
+                                ast,
+                                ast.span(declarator.node_id()),
+                                ast.span(declaration.node_id()).start,
+                            ));
+                    if decl_len == 1 && !is_uninit {
+                        match pending {
+                            Some(Some(_)) => {
+                                buffers.push(ast, Item::Declarator(declarator), index, pending);
+                            }
+                            Some(None) => {}
+                            None => buffers.strict.clear(),
+                        }
+                    } else {
+                        let item_index = buffers.items.len();
+                        buffers.push(ast, Item::Declarator(declarator), index, pending);
+                        if is_uninit {
+                            buffers
+                                .uninitialized
+                                .insert(declarator.node_id(), item_index);
+                        }
                     }
                 }
             }
@@ -1215,23 +1418,31 @@ impl Compressor {
                 if buffers.is_empty() {
                     return false;
                 }
-                changed = self.collapse_leading(ast, buffers, index, statement);
+                changed =
+                    self.collapse_leading(ast, buffers, index, statement, kind_data, has_comments);
                 // A rewritten `if` can become an expression statement or block.
                 if let Some(replacement) = buffers.statements[index]
                     && replacement != statement
                 {
-                    if let StmtData::ExpressionStatement(expression_statement) =
-                        ast.stmt_data(replacement)
-                    {
-                        if !is_tail {
-                            let expression = expression_statement.expression(ast);
-                            self.push_expression_items(ast, buffers, index, expression, None);
+                    match ast.kind_data(replacement.node_id()) {
+                        NodeKindData::ExpressionStatement(expression_statement) => {
+                            if !is_tail {
+                                let expression = expression_statement.expression(ast);
+                                self.push_expression_items(
+                                    ast,
+                                    buffers,
+                                    index,
+                                    expression,
+                                    None,
+                                    has_comments,
+                                );
+                            }
                         }
-                    } else {
-                        if matches!(ast.stmt_data(replacement), StmtData::BlockStatement(_)) {
+                        NodeKindData::BlockStatement(_) => {
                             buffers.exposed_block = true;
+                            buffers.clear_pending();
                         }
-                        buffers.clear_pending();
+                        _ => buffers.clear_pending(),
                     }
                 } else {
                     buffers.clear_pending();
@@ -1245,20 +1456,30 @@ impl Compressor {
     /// `index` to the pending values.
     fn push_expression_items(
         &mut self,
-        ast: &mut Ast<'_>,
+        ast: &Ast<'_>,
         buffers: &mut Buffers,
         index: usize,
         expression: Expr,
         known_clean: Option<bool>,
+        has_comments: bool,
     ) {
-        if let ExprData::SequenceExpression(sequence) = ast.expr_data(expression) {
+        let data = ast.expr_data(expression);
+        if let ExprData::SequenceExpression(sequence) = data {
             for id in sequence.expressions(ast).iter() {
                 let item = ast.get_node_in_sub_range(id);
-                let pending = self.pending_item(ast, buffers, item, None);
+                let pending = self.pending_item_data(
+                    ast,
+                    buffers,
+                    item,
+                    ast.expr_data(item),
+                    None,
+                    has_comments,
+                );
                 buffers.push(ast, Item::Expr(item), index, pending);
             }
         } else {
-            let pending = self.pending_item(ast, buffers, expression, known_clean);
+            let pending =
+                self.pending_item_data(ast, buffers, expression, data, known_clean, has_comments);
             match pending {
                 Some(Some(_)) => buffers.push(ast, Item::Expr(expression), index, pending),
                 Some(None) => {}
@@ -1275,11 +1496,15 @@ impl Compressor {
         buffers: &mut Buffers,
         index: usize,
         statement: Stmt,
+        kind_data: NodeKindData,
+        has_comments: bool,
     ) -> bool {
-        match ast.stmt_data(statement) {
-            StmtData::IfStatement(if_statement) => {
+        match kind_data {
+            NodeKindData::IfStatement(if_statement) => {
                 let test = if_statement.test(ast);
-                let (Some(collapsed), _) = self.collapse_into(ast, buffers, test, TRUTHY) else {
+                let (Some(collapsed), _) =
+                    self.collapse_into(ast, buffers, test, TRUTHY, has_comments)
+                else {
                     return false;
                 };
                 if collapsed != test {
@@ -1299,40 +1524,46 @@ impl Compressor {
                 }
                 true
             }
-            StmtData::ReturnStatement(return_statement) => {
+            NodeKindData::ReturnStatement(return_statement) => {
                 let Some(argument) = return_statement.argument(ast) else {
                     return false;
                 };
-                let (Some(collapsed), _) = self.collapse_into(ast, buffers, argument, 0) else {
+                let (Some(collapsed), _) =
+                    self.collapse_into(ast, buffers, argument, 0, has_comments)
+                else {
                     return false;
                 };
                 return_statement.set_argument(ast, Some(collapsed));
                 true
             }
-            StmtData::ThrowStatement(throw_statement) => {
+            NodeKindData::ThrowStatement(throw_statement) => {
                 let argument = throw_statement.argument(ast);
-                let (Some(collapsed), _) = self.collapse_into(ast, buffers, argument, 0) else {
+                let (Some(collapsed), _) =
+                    self.collapse_into(ast, buffers, argument, 0, has_comments)
+                else {
                     return false;
                 };
                 throw_statement.set_argument(ast, collapsed);
                 true
             }
-            StmtData::SwitchStatement(switch_statement) => {
+            NodeKindData::SwitchStatement(switch_statement) => {
                 let discriminant = switch_statement.discriminant(ast);
-                let (Some(collapsed), _) = self.collapse_into(ast, buffers, discriminant, 0) else {
+                let (Some(collapsed), _) =
+                    self.collapse_into(ast, buffers, discriminant, 0, has_comments)
+                else {
                     return false;
                 };
                 switch_statement.set_discriminant(ast, collapsed);
                 true
             }
-            StmtData::ForStatement(for_statement) => {
+            NodeKindData::ForStatement(for_statement) => {
                 match for_statement
                     .init(ast)
                     .map(|init| ast.for_statement_init_data(init))
                 {
                     Some(ForStatementInitData::Expr(init)) => {
                         let (Some(collapsed), _) =
-                            self.collapse_into(ast, buffers, init, TRUTHY | UNUSED)
+                            self.collapse_into(ast, buffers, init, TRUTHY | UNUSED, has_comments)
                         else {
                             return false;
                         };
@@ -1344,28 +1575,30 @@ impl Compressor {
                     Some(ForStatementInitData::VariableDeclaration(declaration))
                         if declaration.kind(ast) == VariableKind::Var =>
                     {
-                        self.collapse_first_init(ast, buffers, declaration)
+                        self.collapse_first_init(ast, buffers, declaration, has_comments)
                     }
                     _ => false,
                 }
             }
-            StmtData::ForInStatement(for_in) => {
+            NodeKindData::ForInStatement(for_in) => {
                 if !is_plain_loop_left(ast, ast.for_statement_left_data(for_in.left(ast))) {
                     return false;
                 }
                 let right = for_in.right(ast);
-                let (Some(collapsed), _) = self.collapse_into(ast, buffers, right, 0) else {
+                let (Some(collapsed), _) = self.collapse_into(ast, buffers, right, 0, has_comments)
+                else {
                     return false;
                 };
                 for_in.set_right(ast, collapsed);
                 true
             }
-            StmtData::ForOfStatement(for_of) => {
+            NodeKindData::ForOfStatement(for_of) => {
                 if !is_plain_loop_left(ast, ast.for_statement_left_data(for_of.left(ast))) {
                     return false;
                 }
                 let right = for_of.right(ast);
-                let (Some(collapsed), _) = self.collapse_into(ast, buffers, right, 0) else {
+                let (Some(collapsed), _) = self.collapse_into(ast, buffers, right, 0, has_comments)
+                else {
                     return false;
                 };
                 for_of.set_right(ast, collapsed);
@@ -1382,19 +1615,18 @@ impl Compressor {
         ast: &mut Ast<'_>,
         buffers: &mut Buffers,
         declaration: VariableDeclaration,
+        has_comments: bool,
     ) -> bool {
         for id in declaration.declarators(ast).iter() {
             let declarator = ast.get_node_in_sub_range(id);
             let Some(init) = declarator.init(ast) else {
-                if matches!(
-                    ast.binding_pattern_data(declarator.id(ast)),
-                    BindingPatternData::BindingIdentifier(_)
-                ) {
+                if ast.node_kind(declarator.id(ast).node_id()) == NodeKind::BindingIdentifier {
                     continue;
                 }
                 return false;
             };
-            let (Some(collapsed), _) = self.collapse_into(ast, buffers, init, NAMING_POSITION)
+            let (Some(collapsed), _) =
+                self.collapse_into(ast, buffers, init, NAMING_POSITION, has_comments)
             else {
                 return false;
             };
@@ -1422,6 +1654,7 @@ impl Compressor {
         buffers: &mut Buffers,
         target: Expr,
         flags: Flags,
+        has_comments: bool,
     ) -> (Option<Expr>, Option<bool>) {
         if buffers.is_empty() {
             return (None, None);
@@ -1432,83 +1665,108 @@ impl Compressor {
         // in `target`: a read in a value that moved into it was searched in
         // the statement of the value. One walk moves them all.
         if !buffers.pure.is_empty() {
-            if buffers.pure_unsorted {
-                buffers
-                    .pure
-                    .sort_unstable_by_key(|&(start, index, _)| (start, index));
-                buffers.pure_unsorted = false;
-            }
             let span = ast.span(target.node_id());
-            // A sequence that ends with a value that moved from earlier code has
-            // a span that ends before it starts and does not cover its reads, so
-            // all values are searched.
-            let (lo, hi) = if span.start <= span.end {
-                let lo = buffers
-                    .pure
-                    .partition_point(|&(start, _, _)| start < span.start);
-                let hi = lo + buffers.pure[lo..].partition_point(|&(start, _, _)| start < span.end);
-                (lo, hi)
-            } else {
-                (0, buffers.pure.len())
-            };
-            match hi - lo {
-                0 => {}
-                1 => {
-                    let (_, _, pending) = buffers.pure[lo];
-                    if let Walk::Found(replacement) =
+            if buffers.pure.len() == 1 {
+                let (read_start, _, pending) = buffers.pure[0];
+                if (span.start > span.end || (read_start >= span.start && read_start < span.end))
+                    && let Walk::Found(replacement) =
                         self.walk(ast, &pending.search, current, flags)
-                    {
-                        collapsed = true;
-                        if let Some(replacement) = replacement {
-                            current = replacement;
-                        }
-                        buffers.pure.remove(lo);
-                        buffers.items[pending.item] = None;
+                {
+                    collapsed = true;
+                    if let Some(replacement) = replacement {
+                        current = replacement;
                     }
+                    buffers.pure.clear();
+                    buffers.items[pending.item] = None;
                 }
-                _ => {
-                    let search = Search {
-                        target: Some(Target::Pure),
-                        value: target,
-                        strict: false,
-                        callee: true,
-                        suspends: false,
-                    };
-                    // Compressing a sequence again can move values in it.
-                    let outer = if self.collapse_depth > 0 {
-                        Some(std::mem::take(&mut self.collapse_pure))
+            } else {
+                if buffers.pure_unsorted {
+                    buffers
+                        .pure
+                        .sort_unstable_by_key(|&(start, index, _)| (start, index));
+                    buffers.pure_unsorted = false;
+                }
+                // A sequence that ends with a value that moved from earlier code has
+                // a span that ends before it starts and does not cover its reads, so
+                // all values are searched.
+                let (lo, hi) = if span.start <= span.end {
+                    if buffers.pure[0].0 >= span.end || buffers.pure.last().unwrap().0 < span.start
+                    {
+                        (0, 0)
                     } else {
-                        self.collapse_pure.reads.clear();
-                        self.collapse_pure.moved.clear();
-                        None
-                    };
-                    for (offset, &(_, _, pending)) in buffers.pure[lo..hi].iter().enumerate() {
-                        if let Some(Target::Read(read)) = pending.search.target {
-                            self.collapse_pure
-                                .reads
-                                .insert(read, (pending.search, lo + offset));
-                        }
+                        let lo = buffers
+                            .pure
+                            .partition_point(|&(start, _, _)| start < span.start);
+                        let hi = lo
+                            + buffers.pure[lo..].partition_point(|&(start, _, _)| start < span.end);
+                        (lo, hi)
                     }
-                    let walk = self.walk(ast, &search, current, flags);
-                    if let Walk::Found(replacement) = walk {
-                        collapsed = true;
-                        if let Some(replacement) = replacement {
-                            current = replacement;
-                        }
-                        if !self.collapse_pure.moved.is_empty() {
-                            for &idx in &self.collapse_pure.moved {
-                                let (_, item, _) = &mut buffers.pure[idx];
-                                buffers.items[*item] = None;
-                                *item = usize::MAX;
+                } else {
+                    (0, buffers.pure.len())
+                };
+                match hi - lo {
+                    0 => {}
+                    1 => {
+                        let (_, _, pending) = buffers.pure[lo];
+                        if let Walk::Found(replacement) =
+                            self.walk(ast, &pending.search, current, flags)
+                        {
+                            collapsed = true;
+                            if let Some(replacement) = replacement {
+                                current = replacement;
                             }
-                            buffers.pure.retain(|&(_, item, _)| item != usize::MAX);
+                            buffers.pure.remove(lo);
+                            buffers.items[pending.item] = None;
                         }
                     }
-                    if let Some(outer) = outer {
-                        self.collapse_pure = outer;
-                    } else {
-                        self.collapse_pure.reads.clear();
-                        self.collapse_pure.moved.clear();
+                    _ => {
+                        let search = Search {
+                            target: Target::Pure,
+                            value: target,
+                            strict: false,
+                            callee: true,
+                            suspends: false,
+                        };
+                        // Compressing a sequence again can move values in it.
+                        let outer = if self.collapse_depth > 0 {
+                            Some(std::mem::take(&mut self.collapse_pure))
+                        } else {
+                            if !self.collapse_pure.reads.is_empty() {
+                                self.collapse_pure.reads.clear();
+                            }
+                            self.collapse_pure.moved.clear();
+                            None
+                        };
+                        for (offset, &(_, _, pending)) in buffers.pure[lo..hi].iter().enumerate() {
+                            if let Target::Read(read) = pending.search.target {
+                                self.collapse_pure
+                                    .reads
+                                    .insert(read, (pending.search, lo + offset));
+                            }
+                        }
+                        let walk = self.walk(ast, &search, current, flags);
+                        if let Walk::Found(replacement) = walk {
+                            collapsed = true;
+                            if let Some(replacement) = replacement {
+                                current = replacement;
+                            }
+                            if !self.collapse_pure.moved.is_empty() {
+                                for &idx in &self.collapse_pure.moved {
+                                    let (_, item, _) = &mut buffers.pure[idx];
+                                    buffers.items[*item] = None;
+                                    *item = usize::MAX;
+                                }
+                                buffers.pure.retain(|&(_, item, _)| item != usize::MAX);
+                            }
+                        }
+                        if let Some(outer) = outer {
+                            self.collapse_pure = outer;
+                        } else {
+                            if !self.collapse_pure.reads.is_empty() {
+                                self.collapse_pure.reads.clear();
+                            }
+                            self.collapse_pure.moved.clear();
+                        }
                     }
                 }
             }
@@ -1520,12 +1778,11 @@ impl Compressor {
             debug_assert!(pending.search.strict);
             // Moved values come from code before `target`, so a read after
             // its end is not in it, unless the span is inverted as above.
-            let span = ast.span(current.node_id());
-            if let Some(Target::Read(read)) = pending.search.target
-                && span.start <= span.end
-                && ast.span(read).start >= span.end
-            {
-                break;
+            if let Target::Read(read) = pending.search.target {
+                let span = ast.span(current.node_id());
+                if span.start <= span.end && ast.span(read).start >= span.end {
+                    break;
+                }
             }
             let mut drop_declarator = pending.drop_declarator;
             let walk = self.walk(ast, &pending.search, current, flags);
@@ -1537,7 +1794,7 @@ impl Compressor {
                         ExprData::IdentifierReference(_)
                     )
                     && let Some(Item::Expr(item)) = buffers.items[pending.item]
-                    && let Some(fallback) = self.pending_assignment(ast, item) =>
+                    && let Some(fallback) = self.pending_assignment(ast, item, has_comments) =>
                 {
                     drop_declarator = None;
                     self.walk(ast, &fallback, current, flags)
@@ -1576,24 +1833,24 @@ impl Compressor {
     /// for a `var` declarator without initializer, which runs no code, and
     /// `None` for a declarator that later values cannot move past.
     fn pending_declarator(
-        &self,
+        &mut self,
         ast: &Ast<'_>,
         declaration: VariableDeclaration,
         declarator: VariableDeclarator,
         init: Option<Expr>,
+        has_comments: bool,
     ) -> Option<Option<Search>> {
-        let BindingPatternData::BindingIdentifier(binding) =
-            ast.binding_pattern_data(declarator.id(ast))
-        else {
+        let binding_id = declarator.id(ast).node_id();
+        if ast.node_kind(binding_id) != NodeKind::BindingIdentifier {
             return None;
-        };
+        }
         let Some(init) = init else {
             return (declaration.kind(ast) == VariableKind::Var).then_some(None);
         };
-        let collapse = &self.candidates.collapse;
         let flags = &self.candidates.flags;
-        let binding_id = binding.node_id();
-        let read = if flags.is_collapse_binding(binding_id) {
+        let bits = flags.raw(binding_id);
+        let read = if flags.has_collapse_binding() && bits & BIND_COLLAPSE != 0 {
+            let collapse = &self.candidates.collapse;
             let &read = collapse.reads.get(&binding_id)?;
             if !collapse.invalidated_reads.is_known_empty()
                 && collapse.invalidated_reads.contains(read)
@@ -1601,35 +1858,45 @@ impl Compressor {
                 return None;
             }
             read
-        } else if flags.is_collapse_pair_binding(binding_id)
-            && self.removed_reads.borrow().len() > 0
+        } else if flags.has_collapse_pair()
+            && bits & BIND_COLLAPSE_PAIR != 0
+            && self.removed_reads.get_mut().len() > 0
         {
             self.active_pair_read(binding_id)?
         } else {
             return None;
         };
         // An anonymous function or class takes its name from the binding.
-        if crate::mangle::takes_name(
-            ast,
-            init,
-            self.options.keep_fn_names,
-            self.options.keep_class_names,
-        ) {
+        if (self.options.keep_fn_names || self.options.keep_class_names)
+            && crate::mangle::takes_name(
+                ast,
+                init,
+                self.options.keep_fn_names,
+                self.options.keep_class_names,
+            )
+        {
             return None;
         }
-        let start = ast.span(declaration.node_id()).start;
-        if has_comments(ast, ast.span(declarator.node_id()), start) {
-            return None;
+        if has_comments {
+            let start = ast.span(declaration.node_id()).start;
+            if annotations::has_comments(ast, ast.span(declarator.node_id()), start) {
+                return None;
+            }
         }
-        Some(Some(Search {
-            target: Some(Target::Read(read)),
-            value: init,
-            strict: may_have_side_effects(ast, init),
-            callee: !is_member(ast, init)
-                && !collapse
+        let collapse = &self.candidates.collapse;
+        let strict = may_have_side_effects(ast, init);
+        let callee = !is_member(ast, init)
+            && (collapse.dynamic.is_known_empty()
+                || !collapse
                     .dynamic
-                    .contains(skip_parentheses(ast, init).node_id()),
-            suspends: self.expr_suspends(ast, init),
+                    .contains(skip_parentheses(ast, init).node_id()));
+        let suspends = self.expr_suspends(ast, init);
+        Some(Some(Search {
+            target: Target::Read(read),
+            value: init,
+            strict,
+            callee,
+            suspends,
         }))
     }
 
@@ -1637,18 +1904,82 @@ impl Compressor {
     /// `Some(None)` for an item without effects, which values can move
     /// past, and `None` for other items that are not assignments to a local
     /// variable.
+    #[inline]
     fn pending_item(
         &mut self,
-        ast: &mut Ast<'_>,
+        ast: &Ast<'_>,
         buffers: &Buffers,
         item: Expr,
         known_clean: Option<bool>,
+        has_comments: bool,
     ) -> Option<Option<(Search, Option<usize>)>> {
-        if let Some((search, declarator)) = self.pending_droppable_assignment(ast, buffers, item) {
-            return Some(Some((search, Some(declarator))));
-        }
-        if let Some(search) = self.pending_assignment(ast, item) {
-            return Some(Some((search, None)));
+        self.pending_item_data(
+            ast,
+            buffers,
+            item,
+            ast.expr_data(item),
+            known_clean,
+            has_comments,
+        )
+    }
+
+    fn pending_item_data(
+        &mut self,
+        ast: &Ast<'_>,
+        buffers: &Buffers,
+        item: Expr,
+        data: ExprData,
+        known_clean: Option<bool>,
+        has_comments: bool,
+    ) -> Option<Option<(Search, Option<usize>)>> {
+        let has_assignable = self.candidates.flags.has_collapse_assignable();
+        if has_assignable || !buffers.uninitialized.is_empty() {
+            let unwrapped = match data {
+                ExprData::ParenthesizedExpression(paren) => {
+                    ast.expr_data(skip_parentheses(ast, paren.expression(ast)))
+                }
+                other => other,
+            };
+            let target_node = match unwrapped {
+                ExprData::AssignmentExpression(assignment) => {
+                    let node = assignment.left(ast).node_id();
+                    if !buffers.uninitialized.is_empty()
+                        && assignment.operator(ast) == AssignmentOperator::Assign
+                        && let NodeKindData::IdentifierReference(reference) = ast.kind_data(node)
+                        && let Some((search, declarator)) = self.pending_droppable_assignment(
+                            ast,
+                            buffers,
+                            item,
+                            assignment,
+                            reference,
+                            has_comments,
+                        )
+                    {
+                        return Some(Some((search, Some(declarator))));
+                    }
+                    Some(node)
+                }
+                // The value of an item that is not the last one is unused, so
+                // `a++` moves as `++a`, whose value is what a later read sees.
+                ExprData::UpdateExpression(update) => Some(update.argument(ast).node_id()),
+                _ => None,
+            };
+            if let Some(target_node) = target_node
+                && has_assignable
+                && let Some(reference) =
+                    self.assignable_target_node(ast, item, target_node, has_comments)
+            {
+                return Some(Some((
+                    Search {
+                        target: Target::Name(reference.name(ast)),
+                        value: item,
+                        strict: true,
+                        callee: true,
+                        suspends: self.expr_suspends(ast, item),
+                    },
+                    None,
+                )));
+            }
         }
         // Only values that must run first stop at an item.
         if buffers.strict.is_empty() {
@@ -1664,120 +1995,161 @@ impl Compressor {
         clean.then_some(None)
     }
 
-    /// If `item` is the sole remaining plain assignment to an uninitialized
-    /// single-read local variable whose declarator is in `buffers`, returns
-    /// the search that moves its right-hand side and the item index of the
-    /// declarator to remove with it.
+    /// If `assignment` is the sole remaining plain assignment to an
+    /// uninitialized single-read local variable whose declarator is in
+    /// `buffers`, returns the search that moves its right-hand side and the
+    /// item index of the declarator to remove with it.
     fn pending_droppable_assignment(
-        &self,
+        &mut self,
         ast: &Ast<'_>,
         buffers: &Buffers,
         item: Expr,
+        assignment: AssignmentExpression,
+        reference: IdentifierReference,
+        has_comments: bool,
     ) -> Option<(Search, usize)> {
-        if buffers.uninitialized.is_empty() {
-            return None;
-        }
-        let ExprData::AssignmentExpression(assignment) = ast.expr_data(skip_parentheses(ast, item))
-        else {
-            return None;
-        };
-        if assignment.operator(ast) != AssignmentOperator::Assign {
-            return None;
-        }
-        let AssignmentTargetData::SimpleAssignmentTarget(target) =
-            ast.assignment_target_data(assignment.left(ast))
-        else {
-            return None;
-        };
-        let SimpleAssignmentTargetData::IdentifierReference(reference) =
-            ast.simple_assignment_target_data(target)
-        else {
-            return None;
-        };
         let (declarator, read) = self
             .candidates
             .collapse
             .single_writes
-            .borrow()
+            .get_mut()
             .sole_write(reference.node_id())?;
         let &declarator_item = buffers.uninitialized.get(&declarator)?;
-        let span = ast.span(item.node_id());
-        if has_comments(ast, span, span.start) {
-            return None;
+        if has_comments {
+            let span = ast.span(item.node_id());
+            if annotations::has_comments(ast, span, span.start) {
+                return None;
+            }
         }
         let value = assignment.right(ast);
-        if crate::mangle::takes_name(
-            ast,
-            value,
-            self.options.keep_fn_names,
-            self.options.keep_class_names,
-        ) {
+        if (self.options.keep_fn_names || self.options.keep_class_names)
+            && crate::mangle::takes_name(
+                ast,
+                value,
+                self.options.keep_fn_names,
+                self.options.keep_class_names,
+            )
+        {
             return None;
         }
         let collapse = &self.candidates.collapse;
+        let callee = !is_member(ast, value)
+            && (collapse.dynamic.is_known_empty()
+                || !collapse
+                    .dynamic
+                    .contains(skip_parentheses(ast, value).node_id()));
+        let suspends = self.expr_suspends(ast, value);
         Some((
             Search {
-                target: Some(Target::Read(read)),
+                target: Target::Read(read),
                 value,
                 strict: true,
-                callee: !is_member(ast, value)
-                    && !collapse
-                        .dynamic
-                        .contains(skip_parentheses(ast, value).node_id()),
-                suspends: self.expr_suspends(ast, value),
+                callee,
+                suspends,
             },
             declarator_item,
         ))
     }
 
-    /// Returns the assigned local identifier reference if `item` is an
-    /// assignment or update of an assignable local variable without blocking
-    /// comments.
-    fn assignable_reference(&self, ast: &Ast<'_>, item: Expr) -> Option<IdentifierReference> {
-        let target = match ast.expr_data(skip_parentheses(ast, item)) {
-            ExprData::AssignmentExpression(assignment) => {
-                let AssignmentTargetData::SimpleAssignmentTarget(target) =
-                    ast.assignment_target_data(assignment.left(ast))
-                else {
-                    return None;
-                };
-                target
+    /// Returns the assigned local identifier reference if `target_node` (the
+    /// left-hand side of an assignment or argument of an update inside `item`)
+    /// targets an assignable local variable without blocking comments. Caller
+    /// must ensure `has_collapse_assignable()`.
+    #[inline(always)]
+    fn assignable_target_node(
+        &self,
+        ast: &Ast<'_>,
+        item: Expr,
+        target_node: NodeId,
+        has_comments: bool,
+    ) -> Option<IdentifierReference> {
+        debug_assert!(self.candidates.flags.has_collapse_assignable());
+        let NodeKindData::IdentifierReference(reference) = ast.kind_data(target_node) else {
+            return None;
+        };
+        if self.candidates.flags.raw(reference.node_id()) & EXPR_COLLAPSE_ASSIGNABLE == 0 {
+            return None;
+        }
+        if has_comments {
+            let span = ast.span(item.node_id());
+            if annotations::has_comments(ast, span, span.start) {
+                return None;
             }
-            // The value of an item that is not the last one is unused, so
-            // `a++` moves as `++a`, whose value is what a later read sees.
-            ExprData::UpdateExpression(update) => update.argument(ast),
-            _ => return None,
-        };
-        let SimpleAssignmentTargetData::IdentifierReference(reference) =
-            ast.simple_assignment_target_data(target)
-        else {
-            return None;
-        };
-        let span = ast.span(item.node_id());
-        if !self
-            .candidates
-            .flags
-            .is_collapse_assignable(reference.node_id())
-            || has_comments(ast, span, span.start)
-        {
-            return None;
         }
         Some(reference)
     }
 
-    /// Lightweight check for whether `item` is an assignment to a local
-    /// variable that a later read can take, without walking `item` for
-    /// suspension or nesting depth.
-    #[inline]
-    fn is_pending_assignment(&self, ast: &Ast<'_>, item: Expr) -> bool {
-        self.assignable_reference(ast, item).is_some()
+    /// Unwraps parentheses around `inner` (inside `item`) and checks whether
+    /// it is an assignable local assignment or update without blocking
+    /// comments.
+    #[cold]
+    #[inline(never)]
+    fn assignable_reference_inner(
+        &self,
+        ast: &Ast<'_>,
+        item: Expr,
+        inner: Expr,
+        has_comments: bool,
+    ) -> Option<IdentifierReference> {
+        let target_node = match ast.expr_data(skip_parentheses(ast, inner)) {
+            ExprData::AssignmentExpression(assignment) => assignment.left(ast).node_id(),
+            // The value of an item that is not the last one is unused, so
+            // `a++` moves as `++a`, whose value is what a later read sees.
+            ExprData::UpdateExpression(update) => update.argument(ast).node_id(),
+            _ => return None,
+        };
+        self.assignable_target_node(ast, item, target_node, has_comments)
     }
 
-    /// The assignment to a local variable that a later read can take.
-    fn pending_assignment(&self, ast: &Ast<'_>, item: Expr) -> Option<Search> {
-        let reference = self.assignable_reference(ast, item)?;
+    /// Lightweight check for whether `item` is an assignment or update to a
+    /// local variable that a later read can take, without walking `item` for
+    /// suspension or nesting depth. Caller must ensure `has_collapse_assignable()`.
+    #[inline(always)]
+    fn is_pending_assignment_with_comments(
+        &self,
+        ast: &Ast<'_>,
+        item: Expr,
+        has_comments: bool,
+    ) -> bool {
+        match ast.expr_data(item) {
+            ExprData::AssignmentExpression(assignment) => self
+                .assignable_target_node(ast, item, assignment.left(ast).node_id(), has_comments)
+                .is_some(),
+            ExprData::UpdateExpression(update) => self
+                .assignable_target_node(ast, item, update.argument(ast).node_id(), has_comments)
+                .is_some(),
+            ExprData::ParenthesizedExpression(paren) => self
+                .assignable_reference_inner(ast, item, paren.expression(ast), has_comments)
+                .is_some(),
+            _ => false,
+        }
+    }
+
+    /// The assignment or update to a local variable that a later read can take.
+    fn pending_assignment(&self, ast: &Ast<'_>, item: Expr, has_comments: bool) -> Option<Search> {
+        if !self.candidates.flags.has_collapse_assignable() {
+            return None;
+        }
+        let reference = match ast.expr_data(item) {
+            ExprData::AssignmentExpression(assignment) => self.assignable_target_node(
+                ast,
+                item,
+                assignment.left(ast).node_id(),
+                has_comments,
+            )?,
+            ExprData::UpdateExpression(update) => self.assignable_target_node(
+                ast,
+                item,
+                update.argument(ast).node_id(),
+                has_comments,
+            )?,
+            ExprData::ParenthesizedExpression(paren) => {
+                self.assignable_reference_inner(ast, item, paren.expression(ast), has_comments)?
+            }
+            _ => return None,
+        };
         Some(Search {
-            target: Some(Target::Name(reference.name(ast))),
+            target: Target::Name(reference.name(ast)),
             value: item,
             strict: true,
             callee: true,
@@ -1802,14 +2174,20 @@ impl Compressor {
         };
         let expressions = sequence.expressions(ast);
         let count = expressions.len();
-        // Most sequences have no assignment to move.
-        if !expressions
-            .iter()
-            .take(count - 1)
-            .any(|id| self.is_pending_assignment(ast, ast.get_node_in_sub_range(id)))
-        {
+        if count < 2 {
             return None;
         }
+        let has_comments = !ast.comments().is_empty();
+        // Most sequences have no assignment to move.
+        let mut prefix = expressions;
+        let _ = prefix.split_off(count - 1);
+        let first = prefix.iter().position(|id| {
+            self.is_pending_assignment_with_comments(
+                ast,
+                ast.get_node_in_sub_range(id),
+                has_comments,
+            )
+        })?;
         // Moved values can contain sequences, so taking the scratch buffer
         // keeps re-entrant calls isolated while reusing capacity otherwise.
         let mut buffers = std::mem::take(&mut self.collapse_seq_buffers);
@@ -1824,15 +2202,26 @@ impl Compressor {
         } else {
             0
         };
-        for (index, id) in expressions.iter().enumerate() {
+        let mut tail = expressions;
+        let tail = if first == 0 {
+            tail
+        } else {
+            tail.split_off(first)
+        };
+        let tail_len = tail.len();
+        for (index, id) in tail.iter().enumerate() {
             let mut item = ast.get_node_in_sub_range(id);
-            let is_last = index + 1 == count;
+            let is_last = index + 1 == tail_len;
             let item_flags = if unused || !is_last {
                 TRUTHY | UNUSED
             } else {
                 last_flags
             };
-            let (collapsed, known_clean) = self.collapse_into(ast, &mut buffers, item, item_flags);
+            let (collapsed, known_clean) = if buffers.is_empty() {
+                (None, None)
+            } else {
+                self.collapse_into(ast, &mut buffers, item, item_flags, has_comments)
+            };
             if let Some(collapsed) = collapsed {
                 changed = true;
                 item = collapsed;
@@ -1840,11 +2229,18 @@ impl Compressor {
             let pending = if is_last {
                 None
             } else {
-                self.pending_item(ast, &buffers, item, known_clean)
+                self.pending_item(ast, &buffers, item, known_clean, has_comments)
             };
             buffers.push(ast, Item::Expr(item), 0, pending);
         }
         let result = if changed {
+            if first > 0 {
+                let mut skipped = expressions;
+                let _ = skipped.split_off(first);
+                buffers
+                    .kept
+                    .extend(skipped.iter().map(|id| ast.get_node_in_sub_range(id)));
+            }
             buffers
                 .kept
                 .extend(buffers.items.iter().filter_map(|item| match item {
@@ -1862,15 +2258,98 @@ impl Compressor {
     /// Whether `expr` has no effects that a moved value can observe or
     /// change, for a value that `suspends` its function or not. Nothing is
     /// replaced.
-    fn is_clean(&mut self, ast: &mut Ast<'_>, expr: Expr, suspends: bool) -> bool {
-        let search = Search {
-            target: None,
-            value: expr,
-            strict: true,
-            callee: true,
-            suspends,
-        };
-        self.walk(ast, &search, expr, 0) == Walk::Clean
+    fn is_clean(&self, ast: &Ast<'_>, expr: Expr, suspends: bool) -> bool {
+        match ast.expr_data(expr) {
+            ExprData::IdentifierReference(_) => self
+                .candidates
+                .flags
+                .is_collapse_stable_or_captured(expr.node_id(), suspends),
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_) => true,
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.is_clean(ast, parenthesized.expression(ast), suspends)
+            }
+            ExprData::SequenceExpression(sequence) => sequence
+                .expressions(ast)
+                .iter()
+                .all(|id| self.is_clean(ast, ast.get_node_in_sub_range(id), suspends)),
+            ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+                UnaryOperator::Delete => false,
+                UnaryOperator::Typeof | UnaryOperator::Void | UnaryOperator::LogicalNot => {
+                    self.is_clean(ast, unary.argument(ast), suspends)
+                }
+                UnaryOperator::Negate | UnaryOperator::Positive | UnaryOperator::BitwiseNot => {
+                    Value::of(ast, expr).is_some()
+                        && self.is_clean(ast, unary.argument(ast), suspends)
+                }
+            },
+            ExprData::BinaryExpression(binary) => {
+                (matches!(
+                    binary.operator(ast),
+                    BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual
+                ) || Value::of(ast, expr).is_some())
+                    && self.is_clean(ast, binary.left(ast), suspends)
+                    && self.is_clean(ast, binary.right(ast), suspends)
+            }
+            ExprData::LogicalExpression(logical) => {
+                self.is_clean(ast, logical.left(ast), suspends)
+                    && self.is_clean(ast, logical.right(ast), suspends)
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                self.is_clean(ast, conditional.test(ast), suspends)
+                    && self.is_clean(ast, conditional.consequent(ast), suspends)
+                    && self.is_clean(ast, conditional.alternate(ast), suspends)
+            }
+            ExprData::MemberExpression(member) => {
+                if member.optional(ast)
+                    || member.computed(ast)
+                    || self.candidates.collapse.namespaces.is_known_empty()
+                {
+                    return false;
+                }
+                let object = member.object(ast);
+                self.candidates
+                    .collapse
+                    .namespaces
+                    .contains(skip_parentheses(ast, object).node_id())
+                    && self.is_clean(ast, object, suspends)
+            }
+            ExprData::TemplateLiteral(template) => template.expressions(ast).iter().all(|id| {
+                let item = ast.get_node_in_sub_range(id);
+                Value::of(ast, item).is_some() && self.is_clean(ast, item, suspends)
+            }),
+            ExprData::ArrayExpression(array) => array.elements(ast).iter().all(|id| {
+                let Some(element) = ast.get_node_in_sub_range(id) else {
+                    return true;
+                };
+                match ast.argument_data(element) {
+                    ArgumentData::Expr(element) => self.is_clean(ast, element, suspends),
+                    ArgumentData::SpreadElement(_) => false,
+                }
+            }),
+            ExprData::ObjectExpression(object) => object.properties(ast).iter().all(|id| match ast
+                .object_property_kind_data(ast.get_node_in_sub_range(id))
+            {
+                ObjectPropertyKindData::ObjectProperty(property) => {
+                    if property.computed(ast)
+                        && let PropertyKeyData::Expr(key) = ast.property_key_data(property.key(ast))
+                        && (Value::of(ast, key).is_none() || !self.is_clean(ast, key, suspends))
+                    {
+                        return false;
+                    }
+                    self.is_clean(ast, property.value(ast), suspends)
+                }
+                ObjectPropertyKindData::SpreadElement(_) => false,
+            }),
+            _ => false,
+        }
     }
 
     #[inline]
@@ -1888,11 +2367,61 @@ impl Compressor {
     /// ancestors and the moved value use the context that the traversal
     /// would have given them.
     fn walk(&mut self, ast: &mut Ast<'_>, search: &Search, expr: Expr, flags: Flags) -> Walk {
+        let several = matches!(search.target, Target::Pure);
+        if several && self.collapse_pure.reads.is_empty() {
+            return Walk::Clean;
+        }
+        match ast.expr_data(expr) {
+            ExprData::IdentifierReference(reference) => {
+                if let Some(value) =
+                    self.found_ident(ast, search, reference, self.collapse_depth + 1)
+                {
+                    prefix_update(ast, search, value);
+                    self.collapse_depth += 1;
+                    let value = self.move_unnamed(ast, value, flags);
+                    let moved = self.compress_moved(ast, value, flags);
+                    self.collapse_depth -= 1;
+                    return Walk::Found(Some(moved));
+                }
+                if !search.strict
+                    || self
+                        .candidates
+                        .flags
+                        .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
+                {
+                    Walk::Clean
+                } else {
+                    Walk::Dirty
+                }
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_) => Walk::Clean,
+            data => self.walk_compound(ast, search, expr, data, flags, several),
+        }
+    }
+
+    #[inline]
+    fn walk_compound(
+        &mut self,
+        ast: &mut Ast<'_>,
+        search: &Search,
+        expr: Expr,
+        data: ExprData,
+        flags: Flags,
+        several: bool,
+    ) -> Walk {
         // A walk for several reads goes on after a replaced read, and
         // compresses `expr` again once.
         let mut found = false;
         self.collapse_depth += 1;
-        let mut walk = self.walk_expr(ast, search, expr, flags, &mut found);
+        let mut walk = self.walk_expr(ast, search, expr, data, flags, several, &mut found);
         if found {
             walk = Walk::Found(self.recompress(ast, expr, flags));
         }
@@ -1900,22 +2429,19 @@ impl Compressor {
         walk
     }
 
-    /// Walks `expr` for `walk`. A walk for several reads sets `found` when it
-    /// replaced a read in a child of `expr`.
+    /// Walks compound `expr` for `walk`. A walk for several reads sets `found`
+    /// when it replaced a read in a child of `expr`.
+    #[allow(clippy::too_many_arguments)]
     fn walk_expr(
         &mut self,
         ast: &mut Ast<'_>,
         search: &Search,
         expr: Expr,
+        data: ExprData,
         flags: Flags,
+        several: bool,
         found: &mut bool,
     ) -> Walk {
-        if let Some(value) = self.found(ast, search, expr) {
-            prefix_update(ast, search, value);
-            let value = self.move_unnamed(ast, value, flags);
-            return Walk::Found(Some(self.compress_moved(ast, value, flags)));
-        }
-        let several = matches!(search.target, Some(Target::Pure));
         // Walks a child that always runs, and applies its replacement.
         macro_rules! visit {
             ($child:expr, $new:ident => $apply:expr) => {
@@ -1988,27 +2514,7 @@ impl Compressor {
                 }
             };
         }
-        match ast.expr_data(expr) {
-            ExprData::IdentifierReference(_) => {
-                return if self
-                    .candidates
-                    .flags
-                    .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
-                {
-                    Walk::Clean
-                } else {
-                    Walk::Dirty
-                };
-            }
-            ExprData::StringLiteral(_)
-            | ExprData::NumericLiteral(_)
-            | ExprData::BigIntLiteral(_)
-            | ExprData::BooleanLiteral(_)
-            | ExprData::NullLiteral(_)
-            | ExprData::RegExpLiteral(_)
-            | ExprData::MetaProperty(_)
-            | ExprData::Function(_)
-            | ExprData::ArrowFunctionExpression(_) => return Walk::Clean,
+        match data {
             ExprData::ParenthesizedExpression(parenthesized) => {
                 let inner = parenthesized.expression(ast);
                 visit!(inner, flags, new => parenthesized.set_expression(ast, new));
@@ -2037,9 +2543,10 @@ impl Compressor {
             ExprData::UnaryExpression(unary) => match unary.operator(ast) {
                 UnaryOperator::Delete => return Walk::Dirty,
                 UnaryOperator::Typeof => {
+                    let argument = unary.argument(ast);
                     // `typeof` does not throw for an undeclared name, which
                     // the value would read.
-                    if self.refuses(ast, search, unary.argument(ast), |value| {
+                    if self.refuses(ast, search, argument, |value| {
                         matches!(
                             ast.expr_data(skip_parentheses(ast, value.value)),
                             ExprData::IdentifierReference(_)
@@ -2047,7 +2554,7 @@ impl Compressor {
                     }) {
                         return Walk::Refused;
                     }
-                    visit!(unary.argument(ast), REFERENCE_POSITION | TYPEOF_MEMBER, new => unary.set_argument(ast, new));
+                    visit!(argument, REFERENCE_POSITION | TYPEOF_MEMBER, new => unary.set_argument(ast, new));
                 }
                 UnaryOperator::Void => {
                     visit!(unary.argument(ast), new => unary.set_argument(ast, new));
@@ -2058,7 +2565,7 @@ impl Compressor {
                 // Numeric conversion can call `valueOf`.
                 UnaryOperator::Negate | UnaryOperator::Positive | UnaryOperator::BitwiseNot => {
                     visit!(unary.argument(ast), new => unary.set_argument(ast, new));
-                    if Value::of(ast, expr).is_none() {
+                    if search.strict && Value::of(ast, expr).is_none() {
                         return Walk::Dirty;
                     }
                 }
@@ -2067,10 +2574,12 @@ impl Compressor {
                 visit!(binary.left(ast), new => binary.set_left(ast, new));
                 visit!(binary.right(ast), new => binary.set_right(ast, new));
                 // Other operators convert their operands.
-                if !matches!(
-                    binary.operator(ast),
-                    BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual
-                ) && Value::of(ast, expr).is_none()
+                if search.strict
+                    && !matches!(
+                        binary.operator(ast),
+                        BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual
+                    )
+                    && Value::of(ast, expr).is_none()
                 {
                     return Walk::Dirty;
                 }
@@ -2094,30 +2603,27 @@ impl Compressor {
                 maybe!(conditional.alternate(ast));
             }
             ExprData::AssignmentExpression(assignment) => {
-                let AssignmentTargetData::SimpleAssignmentTarget(target) =
-                    ast.assignment_target_data(assignment.left(ast))
-                else {
-                    return Walk::Dirty;
-                };
-                let compound = assignment.operator(ast) != AssignmentOperator::Assign;
+                let op = assignment.operator(ast);
+                let compound = op != AssignmentOperator::Assign;
                 let mut right_flags = 0;
-                match ast.simple_assignment_target_data(target) {
+                match ast.kind_data(assignment.left(ast).node_id()) {
                     // A compound assignment reads the target first.
-                    SimpleAssignmentTargetData::IdentifierReference(_) => {
+                    NodeKindData::IdentifierReference(_) => {
                         if compound {
                             effect!();
                         } else {
                             right_flags = NAMING_POSITION;
                         }
                     }
-                    SimpleAssignmentTargetData::MemberExpression(member) => {
+                    NodeKindData::MemberExpression(member) => {
+                        let object = member.object(ast);
                         // Like terser, `a = b; a.c = d` keeps its form.
-                        if self.refuses(ast, search, member.object(ast), |value| {
+                        if self.refuses(ast, search, object, |value| {
                             assigns_identifier(ast, value.value)
                         }) {
                             return Walk::Fail;
                         }
-                        visit!(member.object(ast), new => member.set_object(ast, new));
+                        visit!(object, new => member.set_object(ast, new));
                         if member.computed(ast)
                             && let PropertyKeyData::Expr(key) =
                                 ast.property_key_data(member.property(ast))
@@ -2137,7 +2643,7 @@ impl Compressor {
                 }
                 // The right side of a logical assignment may not run.
                 if matches!(
-                    assignment.operator(ast),
+                    op,
                     AssignmentOperator::LogicalOrAssign
                         | AssignmentOperator::LogicalAndAssign
                         | AssignmentOperator::NullishAssign
@@ -2154,14 +2660,17 @@ impl Compressor {
                     return Walk::Dirty;
                 }
                 visit!(member.object(ast), new => member.set_object(ast, new));
-                if member.computed(ast)
+                let computed = member.computed(ast);
+                if computed
                     && let PropertyKeyData::Expr(key) = ast.property_key_data(member.property(ast))
                 {
                     visit!(key, new => member.set_property(ast, PropertyKey::Expr(new)));
                 }
                 // A static property of a standard global object, such as
                 // `Object.assign`, is data.
-                if !member.computed(ast)
+                if !computed
+                    && search.strict
+                    && !self.candidates.collapse.namespaces.is_known_empty()
                     && self
                         .candidates
                         .collapse
@@ -2179,7 +2688,7 @@ impl Compressor {
                 }
                 let callee = call.callee(ast);
                 // A `super` call evaluates its arguments first.
-                if !matches!(ast.expr_data(callee), ExprData::Super(_)) {
+                if ast.node_kind(callee.node_id()) != NodeKind::Super {
                     visit!(call_callee callee, new => call.set_callee(ast, new));
                 }
                 arguments!(call.arguments(ast));
@@ -2239,8 +2748,8 @@ impl Compressor {
                     let item = ast.get_node_in_sub_range(id);
                     visit!(item, new => expressions.replace_slot(ast, id, new));
                     // `ToString` can call user code.
-                    if Value::of(ast, ast.get_node_in_sub_range(id)).is_none() {
-                        effect!();
+                    if search.strict && Value::of(ast, ast.get_node_in_sub_range(id)).is_none() {
+                        return Walk::Fail;
                     }
                 }
             }
@@ -2265,8 +2774,9 @@ impl Compressor {
                 for id in object.properties(ast).iter() {
                     match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
                         ObjectPropertyKindData::ObjectProperty(property) => {
-                            if let PropertyKeyData::Expr(key) =
-                                ast.property_key_data(property.key(ast))
+                            if property.computed(ast)
+                                && let PropertyKeyData::Expr(key) =
+                                    ast.property_key_data(property.key(ast))
                             {
                                 visit!(key, new => {
                                     property.set_key(ast, PropertyKey::Expr(new));
@@ -2280,13 +2790,14 @@ impl Compressor {
                                     );
                                 });
                                 // `ToPropertyKey` can call user code.
-                                if property.computed(ast)
+                                if search.strict
+                                    && property.computed(ast)
                                     && matches!(
                                         ast.property_key_data(property.key(ast)),
                                         PropertyKeyData::Expr(key) if Value::of(ast, key).is_none()
                                     )
                                 {
-                                    effect!();
+                                    return Walk::Fail;
                                 }
                             }
                             visit!(property.value(ast), NAMING_POSITION, new => {
@@ -2321,39 +2832,40 @@ impl Compressor {
         Walk::Clean
     }
 
-    /// The value that replaces `expr` if it is a read that `search` finds.
+    /// The value that replaces `reference` if it is a read that `search` finds.
     /// A walk for several reads finds each read once. A value that would
     /// nest more than `MAX_DEPTH` expressions deep at the read stays, so
     /// that a long chain of moves does not nest too deeply for a parser.
-    fn found(&mut self, ast: &Ast<'_>, search: &Search, expr: Expr) -> Option<Expr> {
-        self.found_with(ast, search, expr, |_| ())
-            .map(|(value, _)| value)
-    }
-
-    /// Like `found`, also returning `extra(matched)` for the matched `Search`.
-    fn found_with<T>(
+    #[inline]
+    fn found_ident(
         &mut self,
         ast: &Ast<'_>,
         search: &Search,
-        expr: Expr,
+        reference: IdentifierReference,
+        depth: u32,
+    ) -> Option<Expr> {
+        self.found_ident_with(ast, search, reference, depth, |_| ())
+            .map(|(value, _)| value)
+    }
+
+    /// Like `found_ident`, also returning `extra(matched)` for the matched `Search`.
+    #[inline]
+    fn found_ident_with<T>(
+        &mut self,
+        ast: &Ast<'_>,
+        search: &Search,
+        reference: IdentifierReference,
+        depth: u32,
         extra: impl FnOnce(&Search) -> T,
     ) -> Option<(Expr, T)> {
-        let depth = self.collapse_depth;
         match search.target {
-            None => None,
-            Some(Target::Read(node)) => {
-                if expr.node_id() != node
-                    || !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_))
-                    || !fits_nesting(ast, search.value, depth)
-                {
+            Target::Read(node) => {
+                if reference.node_id() != node || !fits_nesting(ast, search.value, depth) {
                     return None;
                 }
                 Some((search.value, extra(search)))
             }
-            Some(Target::Name(name)) => {
-                let ExprData::IdentifierReference(reference) = ast.expr_data(expr) else {
-                    return None;
-                };
+            Target::Name(name) => {
                 let ref_name = reference.name(ast);
                 if ref_name.len() != name.len()
                     || ast.get_utf8(ref_name) != ast.get_utf8(name)
@@ -2363,19 +2875,16 @@ impl Compressor {
                 }
                 Some((search.value, extra(search)))
             }
-            Some(Target::Pure) => {
-                if !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_)) {
-                    return None;
-                }
+            Target::Pure => {
                 let pure = &mut self.collapse_pure;
                 if !pure
                     .reads
-                    .get(&expr.node_id())
+                    .get(&reference.node_id())
                     .is_some_and(|(value, _)| fits_nesting(ast, value.value, depth))
                 {
                     return None;
                 }
-                let (value, idx) = pure.reads.remove(&expr.node_id())?;
+                let (value, idx) = pure.reads.remove(&reference.node_id())?;
                 pure.moved.push(idx);
                 Some((value.value, extra(&value)))
             }
@@ -2392,19 +2901,19 @@ impl Compressor {
         expr: Expr,
         refuse: impl Fn(&Search) -> bool,
     ) -> bool {
-        if search.target.is_none() {
+        let ExprData::IdentifierReference(reference) = ast.expr_data(skip_parentheses(ast, expr))
+        else {
             return false;
-        }
-        let expr = skip_parentheses(ast, expr);
-        if !matches!(search.target, Some(Target::Pure)) {
-            return search.matches(ast, expr) && refuse(search);
+        };
+        if !matches!(search.target, Target::Pure) {
+            return search.matches_ident(ast, reference) && refuse(search);
         }
         let pure = &mut self.collapse_pure.reads;
         if pure
-            .get(&expr.node_id())
+            .get(&reference.node_id())
             .is_some_and(|(value, _)| refuse(value))
         {
-            pure.remove(&expr.node_id());
+            pure.remove(&reference.node_id());
         }
         false
     }
@@ -2440,25 +2949,89 @@ impl Compressor {
         flags: Flags,
         direct_eval: bool,
     ) -> Walk {
-        let inner = skip_parentheses(ast, expr);
-        self.collapse_depth += 1;
-        let matched = self.found_with(ast, search, inner, |value| {
-            !value.callee
-                || (direct_eval && crate::dynamic::eval_reference(ast, value.value).is_some())
-        });
-        self.collapse_depth -= 1;
-        if let Some((value, detach)) = matched {
-            prefix_update(ast, search, value);
-            let value = self.move_unnamed(ast, value, flags);
-            let value = self.compress_moved(ast, value, flags);
-            let replacement = if detach {
-                super::unbound_value(ast, ast.span(inner.node_id()), value)
-            } else {
-                value
-            };
-            return Walk::Found(Some(replacement));
+        let several = matches!(search.target, Target::Pure);
+        if several && self.collapse_pure.reads.is_empty() {
+            return Walk::Clean;
         }
-        self.walk(ast, search, expr, flags)
+        match ast.expr_data(expr) {
+            ExprData::IdentifierReference(reference) => {
+                if let Some((value, detach)) = self.found_ident_with(
+                    ast,
+                    search,
+                    reference,
+                    self.collapse_depth + 1,
+                    |value| {
+                        !value.callee
+                            || (direct_eval
+                                && crate::dynamic::eval_reference(ast, value.value).is_some())
+                    },
+                ) {
+                    prefix_update(ast, search, value);
+                    let value = self.move_unnamed(ast, value, flags);
+                    let value = self.compress_moved(ast, value, flags);
+                    let replacement = if detach {
+                        super::unbound_value(ast, ast.span(reference.node_id()), value)
+                    } else {
+                        value
+                    };
+                    return Walk::Found(Some(replacement));
+                }
+                if !search.strict
+                    || self
+                        .candidates
+                        .flags
+                        .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
+                {
+                    Walk::Clean
+                } else {
+                    Walk::Dirty
+                }
+            }
+            ExprData::ParenthesizedExpression(paren) => {
+                let inner = skip_parentheses(ast, paren.expression(ast));
+                if let ExprData::IdentifierReference(reference) = ast.expr_data(inner)
+                    && let Some((value, detach)) = self.found_ident_with(
+                        ast,
+                        search,
+                        reference,
+                        self.collapse_depth + 1,
+                        |value| {
+                            !value.callee
+                                || (direct_eval
+                                    && crate::dynamic::eval_reference(ast, value.value).is_some())
+                        },
+                    )
+                {
+                    prefix_update(ast, search, value);
+                    let value = self.move_unnamed(ast, value, flags);
+                    let value = self.compress_moved(ast, value, flags);
+                    let replacement = if detach {
+                        super::unbound_value(ast, ast.span(inner.node_id()), value)
+                    } else {
+                        value
+                    };
+                    return Walk::Found(Some(replacement));
+                }
+                self.walk_compound(
+                    ast,
+                    search,
+                    expr,
+                    ExprData::ParenthesizedExpression(paren),
+                    flags,
+                    several,
+                )
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_) => Walk::Clean,
+            data => self.walk_compound(ast, search, expr, data, flags, several),
+        }
     }
 
     /// Compresses a value that moved to a position with `flags` again, with
@@ -2544,7 +3117,7 @@ impl Compressor {
 /// own value is unused; a moved initializer or assigned value keeps its
 /// update as written, because its value is what the read sees.
 fn prefix_update(ast: &mut Ast<'_>, search: &Search, value: Expr) {
-    if matches!(search.target, Some(Target::Name(_)))
+    if matches!(search.target, Target::Name(_))
         && let ExprData::UpdateExpression(update) = ast.expr_data(skip_parentheses(ast, value))
     {
         update.set_prefix(ast, true);
@@ -2553,11 +3126,11 @@ fn prefix_update(ast: &mut Ast<'_>, search: &Search, value: Expr) {
 
 /// Whether a statement can hold a value that its later items read: a
 /// declaration of more than one name, or a block that the list merges.
+#[inline]
 fn has_items(ast: &Ast<'_>, statement: Stmt, blocks: bool) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::Declaration(declaration) => matches!(ast.decl_data(declaration),
-            DeclData::VariableDeclaration(declaration) if declaration.declarators(ast).len() > 1),
-        StmtData::BlockStatement(_) => blocks,
+    match ast.kind_data(statement.node_id()) {
+        NodeKindData::VariableDeclaration(declaration) => declaration.declarators(ast).len() > 1,
+        NodeKindData::BlockStatement(_) => blocks,
         _ => false,
     }
 }
@@ -2675,6 +3248,23 @@ impl<'a> Visit<'a> for Nesting<'a, '_> {
 
 /// Whether `expr` has an `await` or a `yield` outside nested functions.
 fn suspends(ast: &Ast<'_>, expr: Expr) -> bool {
+    if matches!(
+        ast.expr_data(expr),
+        ExprData::IdentifierReference(_)
+            | ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::Super(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_)
+    ) {
+        return false;
+    }
     let mut finder = Suspends { ast, found: false };
     expr.visit_with(&mut finder);
     finder.found
@@ -2720,16 +3310,23 @@ fn flatten_prefix(
     blocks: bool,
     out: &mut Vec<Stmt>,
 ) {
-    for id in list.iter().take(count) {
+    let mut prefix = list;
+    if count < prefix.len() {
+        let _ = prefix.split_off(count);
+    }
+    if !blocks {
+        out.extend(prefix.iter().map(|id| ast.get_node_in_sub_range(id)));
+        return;
+    }
+    for id in prefix.iter() {
         let statement = ast.get_node_in_sub_range(id);
-        match ast.stmt_data(statement) {
-            StmtData::BlockStatement(block)
-                if blocks && !statements::declares_lexical(ast, block) =>
-            {
-                let body = block.body(ast);
-                flatten_prefix(ast, body, body.len(), blocks, out);
-            }
-            _ => out.push(statement),
+        if let NodeKindData::BlockStatement(block) = ast.kind_data(statement.node_id())
+            && !statements::declares_lexical(ast, block)
+        {
+            let body = block.body(ast);
+            flatten_prefix(ast, body, body.len(), blocks, out);
+        } else {
+            out.push(statement);
         }
     }
 }
@@ -2755,37 +3352,30 @@ fn rebuild(
         if items.iter().any(Option::is_none)
             && let Some(statement) = buffers.statements[owner]
         {
-            let kept = items.iter().flatten().copied();
-            match ast.stmt_data(statement) {
-                StmtData::Declaration(declaration) => {
-                    let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
-                    else {
-                        unreachable!();
-                    };
-                    let declarators: Vec<_> = kept
-                        .map(|item| match item {
-                            Item::Declarator(declarator) => declarator,
-                            Item::Expr(_) => unreachable!(),
-                        })
-                        .collect();
+            match ast.kind_data(statement.node_id()) {
+                NodeKindData::VariableDeclaration(declaration) => {
                     // Records of hoisted names read the declarators.
-                    let range = ast.add_sub_range(declarators.iter().copied());
+                    let range = ast.add_sub_range(items.iter().flatten().map(|item| match *item {
+                        Item::Declarator(declarator) => declarator,
+                        Item::Expr(_) => unreachable!(),
+                    }));
                     declaration.set_declarators(ast, range);
-                    if declarators.is_empty() {
+                    if range.is_empty() {
                         buffers.statements[owner] = None;
                     }
                 }
-                StmtData::ExpressionStatement(expression_statement) => {
-                    let expressions: Vec<_> = kept
-                        .map(|item| match item {
+                NodeKindData::ExpressionStatement(expression_statement) => {
+                    buffers.kept.clear();
+                    buffers
+                        .kept
+                        .extend(items.iter().flatten().map(|item| match *item {
                             Item::Expr(expr) => expr,
                             Item::Declarator(_) => unreachable!(),
-                        })
-                        .collect();
-                    if expressions.is_empty() {
+                        }));
+                    if buffers.kept.is_empty() {
                         buffers.statements[owner] = None;
                     } else {
-                        let expression = statements::sequence(ast, &expressions);
+                        let expression = statements::sequence(ast, &buffers.kept);
                         expression_statement.set_expression(ast, expression);
                     }
                 }
@@ -2797,10 +3387,15 @@ fn rebuild(
     if prefix_end == 0 {
         ast.add_sub_range(buffers.statements.iter().flatten().copied())
     } else {
-        let mut out = Vec::with_capacity(prefix_end + buffers.statements.len());
-        flatten_prefix(ast, list, prefix_end, blocks, &mut out);
-        out.extend(buffers.statements.iter().flatten().copied());
-        ast.add_sub_range(out)
+        buffers.rebuilt.clear();
+        buffers
+            .rebuilt
+            .reserve(prefix_end + buffers.statements.len());
+        flatten_prefix(ast, list, prefix_end, blocks, &mut buffers.rebuilt);
+        buffers
+            .rebuilt
+            .extend(buffers.statements.iter().flatten().copied());
+        ast.add_sub_range(buffers.rebuilt.iter().copied())
     }
 }
 
