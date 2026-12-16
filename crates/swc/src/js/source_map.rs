@@ -17,9 +17,10 @@ pub(crate) fn compose_input_source_map(output: &mut JsOutput, input_source_map: 
         return;
     };
     match compose(map, input_source_map) {
-        Ok((composed, sources_content)) => {
-            *map = composed;
-            output.sources_content = Some(sources_content);
+        Ok(composed) => {
+            *map = composed.map;
+            output.sources_content = Some(composed.sources_content);
+            output.ignore_list = composed.ignore_list;
         }
         Err(error) => output.diagnostics.push(Diagnostic {
             severity: Severity::Warning,
@@ -67,8 +68,17 @@ impl RequiredFields<'_> {
     }
 }
 
-/// Return the composed map and the contents of its sources.
-fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String>>), String> {
+/// A source map composed with an input source map.
+struct Composed {
+    map: SourceMap,
+    /// Contents of `map.sources`.
+    sources_content: Vec<Option<String>>,
+    /// Indexes in `map.sources` that the input source map lists in
+    /// `ignoreList`.
+    ignore_list: Vec<u32>,
+}
+
+fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
     let fields: RequiredFields = serde_json::from_str(input).map_err(|error| error.to_string())?;
     if !fields.is_valid() {
         return Err("expected a Source Map v3 object".into());
@@ -98,6 +108,7 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
 
     let mut sources = Vec::new();
     let mut sources_content = Vec::new();
+    let mut ignore_list = Vec::new();
     // Output source index of each input source, assigned on first use.
     let mut source_ids: Vec<Vec<Option<u32>>> = sections
         .iter()
@@ -136,9 +147,13 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
         };
         let input_source = token.get_src_id();
         let source = *source_ids[section][input_source as usize].get_or_insert_with(|| {
+            let source = sources.len() as u32;
             sources.push(token.get_source().unwrap_or_default().to_owned());
             sources_content.push(input.get_source_contents(input_source).map(str::to_owned));
-            sources.len() as u32 - 1
+            if input.ignore_list().any(|&ignored| ignored == input_source) {
+                ignore_list.push(source);
+            }
+            source
         });
         let name = token
             .get_name()
@@ -159,12 +174,15 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
         );
     }
 
-    let composed = SourceMap {
-        sources,
-        names,
-        mappings: mappings.mappings,
-    };
-    Ok((composed, sources_content))
+    Ok(Composed {
+        map: SourceMap {
+            sources,
+            names,
+            mappings: mappings.mappings,
+        },
+        sources_content,
+        ignore_list,
+    })
 }
 
 /// Push the regular maps in `map` with the generated position where each one
@@ -649,6 +667,12 @@ mod tests {
         let output = minify("foo();bar();", nested);
         assert_eq!(output.map.as_ref().unwrap().sources, ["a.ts", "b.ts"]);
         assert_eq!(original_position(&output, "bar"), Some((0, 0)));
+
+        // `ignoreList` follows the sources to their composed indexes.
+        let ignored = r#"{"version":3,"sources":["a.ts","b.ts"],"names":[],"mappings":"AAAA,MCAA","ignoreList":[1]}"#;
+        let output = minify("foo();bar();", ignored);
+        assert_eq!(output.map.unwrap().sources, ["a.ts", "b.ts"]);
+        assert_eq!(output.ignore_list, [1]);
 
         // The nested index map starts at `helper();`, but its first section
         // starts at `bar();`.

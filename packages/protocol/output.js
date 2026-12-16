@@ -45,6 +45,7 @@ export function decodeJsOutput(buffer, source = "", filename) {
     for (let i = 0; i < namesCount; i++) names[i] = readString();
     let sources = [filename ?? "input.js"];
     let sourcesContent = [source];
+    let ignoreList;
     if (sourcesCount !== 0xffffffff) {
       // The map is composed with an input source map.
       sources = new Array(sourcesCount);
@@ -53,8 +54,14 @@ export function decodeJsOutput(buffer, source = "", filename) {
         sources[i] = readString();
         sourcesContent[i] = buffer[offset++] === 0 ? null : readString();
       }
+      const ignoreCount = readU32();
+      if (ignoreCount > 0) {
+        ignoreList = new Array(ignoreCount);
+        for (let i = 0; i < ignoreCount; i++) ignoreList[i] = readU32();
+      }
     }
     map = { version: 3, sources, sourcesContent, names, mappings };
+    if (ignoreList !== undefined) map.ignoreList = ignoreList;
   }
   const diagnostics = new Array(count);
   for (let i = 0; i < count; i++) {

@@ -373,6 +373,8 @@ export interface SourceMap {
   sourcesContent: Array<string | null>
   names: Array<string>
   mappings: string
+  /** Indexes in `sources` of the sources that debuggers should ignore. */
+  ignoreList?: Array<number>
 }
 
 export type SourceType =  'module'|

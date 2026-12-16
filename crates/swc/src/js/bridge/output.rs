@@ -5,7 +5,8 @@
 //! source only), and diagnostic count, followed by UTF-8 code, mappings,
 //! length-prefixed name strings, sources, and the parser bridge's packed
 //! diagnostic records. Each source is a length-prefixed name, a content flag
-//! byte, and a length-prefixed content when the flag is 1.
+//! byte, and a length-prefixed content when the flag is 1. When sources are
+//! present, an ignore list count and the ignored source indexes follow them.
 
 use swc_next_bridge::bridge;
 #[cfg(not(target_family = "wasm"))]
@@ -30,6 +31,8 @@ pub struct SourceMap {
     pub sources_content: Vec<Option<String>>,
     pub names: Vec<String>,
     pub mappings: String,
+    /// Indexes in `sources` of the sources that debuggers should ignore.
+    pub ignore_list: Option<Vec<u32>>,
 }
 
 #[bridge(object, js_name = "JsOutput")]
@@ -71,7 +74,9 @@ fn output_to_buffer<T: AsMut<[u8]>, E>(
             .iter()
             .zip(contents)
             .map(|(source, content)| 5 + source.len() + content.as_ref().map_or(0, |c| 4 + c.len()))
-            .sum()
+            .sum::<usize>()
+            + 4
+            + 4 * output.ignore_list.len()
     });
     let size = 20
         + output.code.len()
@@ -110,6 +115,14 @@ fn output_to_buffer<T: AsMut<[u8]>, E>(
                 }
                 None => write_bytes(bytes, &mut offset, &[0]),
             }
+        }
+        write_bytes(
+            bytes,
+            &mut offset,
+            &(output.ignore_list.len() as u32).to_le_bytes(),
+        );
+        for index in &output.ignore_list {
+            write_bytes(bytes, &mut offset, &index.to_le_bytes());
         }
     }
     ast_ffi::serialize_diagnostics(

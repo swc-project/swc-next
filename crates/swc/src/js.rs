@@ -189,12 +189,15 @@ pub struct JsOutput {
     /// serializes the map with the processed source as its content. A map
     /// composed with an input source map has other sources, so serialize it
     /// with `to_json_string(None)` and add `sources_content` as
-    /// `sourcesContent`.
+    /// `sourcesContent` and `ignore_list` as `ignoreList`.
     pub map: Option<SourceMap>,
     /// Contents of `map.sources` when `map` is composed with an input source
     /// map. `None` when `map` points to the processed source, whose content is
     /// that source.
     pub sources_content: Option<Vec<Option<String>>>,
+    /// Indexes in `map.sources` of the sources that debuggers should ignore,
+    /// from the `ignoreList` of an input source map.
+    pub ignore_list: Vec<u32>,
     /// Legal comments when `comments.legal` is `"external"`.
     pub legal_comments: Option<Vec<String>>,
     /// Diagnostics.

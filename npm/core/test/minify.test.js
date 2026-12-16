@@ -166,6 +166,13 @@ test("minify transports an input source map", () => {
     assert.deepEqual(composed.diagnostics, []);
     assert.deepEqual(composed.map.sources, inputMap.sources);
     assert.deepEqual(composed.map.sourcesContent, sourcesContent);
+    assert.equal(composed.map.ignoreList, undefined);
+
+    const ignored = minify(source, {
+      sourceMap: true,
+      inputSourceMap: JSON.stringify({ ...inputMap, ignoreList: [0] }),
+    });
+    assert.deepEqual(ignored.map.ignoreList, [0]);
 
     const withoutContent = minify(source, {
       sourceMap: true,
