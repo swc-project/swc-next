@@ -3,6 +3,10 @@ export function setup(e) {
     const seen = new Set();
     return e.v(1);
 }
+export function used(e) {
+    const cache = new Map(), seen = new Set();
+    return cache;
+}
 export function weak(e) {
     new WeakMap;
     new WeakSet;
