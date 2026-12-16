@@ -353,7 +353,8 @@ pub unsafe fn minify_to_buffer(
 }
 
 /// Return code (and raw source map mappings/names) through the native string bridge
-/// when no diagnostics are present. Otherwise serialize into a Node-owned buffer.
+/// when no diagnostics are present and the map points to the processed source.
+/// Otherwise serialize into a Node-owned buffer.
 ///
 /// # Safety
 /// `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
