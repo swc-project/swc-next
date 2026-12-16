@@ -959,8 +959,9 @@ struct FunctionAliases<'a> {
     /// unmangled rather than renamed or ignored.
     uncertain: IdSet<NodeId>,
     /// Functions of global objects that the program assigns another value
-    /// to, as `defineProperty` in `Object.defineProperty = wrapper`, with the
-    /// names of their objects.
+    /// to, as `defineProperty` in `Object.defineProperty = wrapper` and
+    /// `Object.assign(Object, { defineProperty: wrapper })`, with the names of
+    /// their objects.
     replaced: Vec<(&'static str, &'a str)>,
 }
 
@@ -1093,9 +1094,10 @@ fn classify(
 /// `var` bindings and bindings in dynamic scopes (`eval`/`with`) are uncertain
 /// too, because external or dynamic code may assign them. So are the
 /// functions that the program replaces, as `Object.defineProperty` in
-/// `Object.defineProperty = wrapper`, also through a variable that holds the
-/// object, as in `O.defineProperty = wrapper`, and the variables that hold
-/// them. A variable that is assigned such a function, as `has` in
+/// `Object.defineProperty = wrapper` and
+/// `Object.assign(Object, { defineProperty: wrapper })`, also through a
+/// variable that holds the object, as in `O.defineProperty = wrapper`, and the
+/// variables that hold them. A variable that is assigned such a function, as `has` in
 /// `has = Object.hasOwn`, is an uncertain alias too.
 fn function_aliases<'a>(
     ast: &Ast<'a>,
@@ -1162,6 +1164,9 @@ fn function_aliases<'a>(
     // The properties that the program assigns, which may replace a function
     // of a global object, as in `Object.defineProperty = wrapper`.
     let mut writes = Vec::new();
+    // The calls that may copy the properties of objects to a global object,
+    // as `Object.assign(Object, { defineProperty: wrapper })`.
+    let mut assigns = Vec::new();
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
             NodeKindData::VariableDeclarator(declarator) => {
@@ -1199,6 +1204,13 @@ fn function_aliases<'a>(
                             .push((Target::Variable(reference.node_id()), assignment.right(ast)));
                     }
                     _ => {}
+                }
+            }
+            NodeKindData::CallExpression(call) => {
+                if let ExprData::MemberExpression(callee) = ast.expr_data(call.callee(ast))
+                    && static_name(ast, callee.property(ast)) == Some("assign")
+                {
+                    assigns.push((callee, call));
                 }
             }
             _ => {}
@@ -1267,6 +1279,41 @@ fn function_aliases<'a>(
             && names_property(object, function)
         {
             aliases.replaced.push((object, function));
+        }
+    }
+    for (callee, call) in assigns {
+        if global_name(ast, callee.object(ast), undeclared, &aliases).map(|(name, _)| name)
+            != Some("Object")
+        {
+            continue;
+        }
+        let mut arguments = call
+            .arguments(ast)
+            .iter()
+            .map(|id| ast.argument_data(ast.get_node_in_sub_range(id)));
+        let Some(ArgumentData::Expr(target)) = arguments.next() else {
+            continue;
+        };
+        let Some((object, _)) = global_name(ast, target, undeclared, &aliases) else {
+            continue;
+        };
+        for argument in arguments {
+            let ArgumentData::Expr(source) = argument else {
+                continue;
+            };
+            let ExprData::ObjectExpression(source) = ast.expr_data(skip_parentheses(ast, source))
+            else {
+                continue;
+            };
+            for id in source.properties(ast).iter() {
+                if let ObjectPropertyKindData::ObjectProperty(property) =
+                    ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+                    && let Some(function) = static_name(ast, property.key(ast))
+                    && names_property(object, function)
+                {
+                    aliases.replaced.push((object, function));
+                }
+            }
         }
     }
     resolve(&mut aliases, &mut candidates, false);

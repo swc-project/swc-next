@@ -19,3 +19,19 @@ const target = {};
 Reflect.defineProperty(target, "_wrapped", { value: true });
 R.defineProperty = defineNative;
 export const wrapped = target._wrapped;
+const hasOwnNative = Object.hasOwn;
+export const checked = [];
+Object.assign(Object, {
+  hasOwn(object, key) {
+    checked.push(key);
+    return hasOwnNative(object, key);
+  },
+});
+export const owned = Object.hasOwn({ _name: 5 }, "_name");
+Object.assign(Object, { hasOwn: hasOwnNative });
+const hasNative = Reflect.has;
+export const queried = [];
+const has = (object, key) => (queried.push(key), hasNative(object, key));
+Object.assign(R, { has });
+export const found = Reflect.has({ _flag: 6 }, "_flag");
+Object.assign(R, { has: hasNative });
