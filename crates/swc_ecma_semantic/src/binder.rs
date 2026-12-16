@@ -1756,16 +1756,18 @@ impl<'a> SymbolTracker<'a> {
         let node = identifier.node_id();
         debug_assert!(!tree.is_ts());
         debug_assert!(node.index() < tree.node_count());
+        debug_assert!(node.index() < self.node_semantic.len());
+        debug_assert!(target.index() < self.scope_maps.len());
         debug_assert!(!flags.intersects(SymbolFlags::INTERNAL_NAME));
         let name = identifier.name(tree);
         let name_text = tree.get_utf8(name).as_bytes();
         let declaration_id = self.declarations.next_idx();
-        let bindings = &mut self.scope_maps[target];
+        // SAFETY: Every created scope has a corresponding slot in `scope_maps`.
+        let bindings = unsafe { self.scope_maps.get_unchecked_mut(target) };
         let query = NameQuery::new(name_text);
         let id = match bindings.entry_with_query(query) {
             swc_next_allocator::hash_table::Entry::Vacant(vacant) => {
-                let new_id = self.symbols.next_idx();
-                self.symbols.push(Symbol {
+                let new_id = self.symbols.push(Symbol {
                     name: name.into(),
                     flags,
                     declaration: declaration_id,
@@ -1789,8 +1791,51 @@ impl<'a> SymbolTracker<'a> {
             scope: target,
             flags,
         });
-        self.node_semantic[node] = NodeSemanticId::from_symbol(id);
+        // SAFETY: `node_semantic` is sized to `tree.node_count()` on init and never shrunk.
+        unsafe {
+            *self.node_semantic.get_unchecked_mut(node) = NodeSemanticId::from_symbol(id);
+        }
         declaration_id
+    }
+
+    #[inline]
+    pub(crate) fn declare_js_internal_binding(
+        &mut self,
+        tree: &Ast<'a>,
+        identifier: BindingIdentifier,
+        target: ScopeId,
+        flags: SymbolFlags,
+    ) {
+        let node = identifier.node_id();
+        debug_assert!(!tree.is_ts());
+        debug_assert!(node.index() < tree.node_count());
+        debug_assert!(node.index() < self.node_semantic.len());
+        debug_assert!(target.index() < self.scope_maps.len());
+        debug_assert!(flags.intersects(SymbolFlags::INTERNAL_NAME));
+        let name = identifier.name(tree);
+        let name_wtf8: AstWtf8 = name.into();
+        let name_text = tree.get_utf8(name).as_bytes();
+        let declaration_id = self.declarations.next_idx();
+        let id = self.symbols.push(Symbol {
+            name: name_wtf8,
+            flags,
+            declaration: declaration_id,
+        });
+        // SAFETY: Every created scope has a corresponding slot in `scope_maps`.
+        let bindings = unsafe { self.scope_maps.get_unchecked_mut(target) };
+        debug_assert!(bindings.is_empty());
+        bindings.insert(name_text, id);
+        self.declarations.push(Declaration {
+            node,
+            symbol: id,
+            scope: target,
+            flags,
+        });
+        self.internal_names.entry((target, name_wtf8)).or_insert(id);
+        // SAFETY: `node_semantic` is sized to `tree.node_count()` on init and never shrunk.
+        unsafe {
+            *self.node_semantic.get_unchecked_mut(node) = NodeSemanticId::from_symbol(id);
+        }
     }
 
     #[inline]
@@ -1924,8 +1969,7 @@ impl<'a> SymbolTracker<'a> {
         let query = NameQuery::new(name_text);
         let id = match bindings.entry_with_query(query) {
             swc_next_allocator::hash_table::Entry::Vacant(vacant) => {
-                let new_id = self.symbols.next_idx();
-                self.symbols.push(Symbol {
+                let new_id = self.symbols.push(Symbol {
                     name,
                     flags: declaration_flags,
                     declaration: declaration_id,
@@ -1952,7 +1996,11 @@ impl<'a> SymbolTracker<'a> {
         if declaration_flags.intersects(SymbolFlags::INTERNAL_NAME) {
             self.record_internal_name(id);
         }
-        self.node_semantic[node] = NodeSemanticId::from_symbol(id);
+        debug_assert!(node.index() < self.node_semantic.len());
+        // SAFETY: `node_semantic` is sized to `tree.node_count()` on init and never shrunk.
+        unsafe {
+            *self.node_semantic.get_unchecked_mut(node) = NodeSemanticId::from_symbol(id);
+        }
         declaration_id
     }
 
@@ -2830,8 +2878,10 @@ impl<'a> SymbolTracker<'a> {
     #[inline]
     pub(crate) fn record_scope(&mut self, node: NodeId, id: ScopeId) {
         debug_assert_eq!(self.scope_maps.len(), id.index());
+        debug_assert!(node.index() < self.node_semantic.len());
         self.scope_maps.push(ScopeMap::new_in(self.allocator));
-        let slot = &mut self.node_semantic[node];
+        // SAFETY: `node_semantic` is sized to `tree.node_count()` on init and never shrunk.
+        let slot = unsafe { self.node_semantic.get_unchecked_mut(node) };
         debug_assert!(slot.is_none() || slot.scope().is_some());
         *slot = NodeSemanticId::from_scope(id);
     }
