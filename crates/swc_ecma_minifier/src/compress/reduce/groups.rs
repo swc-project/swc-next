@@ -729,10 +729,13 @@ impl GroupSearch {
         if cover == NONE {
             return self.roots[member as usize].is_some_and(|(root, _)| root == id);
         }
+        let (start, end) = self.ranges[member as usize];
         self.uses
             .as_ref()
             .and_then(|uses| uses.get(&id))
-            .is_some_and(|&index| self.forward[index as usize] == (cover, id))
+            .is_some_and(|&index| {
+                (start..end).contains(&index) && self.forward[index as usize] == (cover, id)
+            })
     }
 
     /// Whether `member` stays by the use that made it stay.
