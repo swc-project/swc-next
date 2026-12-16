@@ -89,3 +89,15 @@ function render() { console.log("default"); }
 function setup(root = globalThis) { root.render = () => console.log("override"); }
 setup();
 render();
+var port = 1;
+global.port = 2;
+console.log(port);
+function sync() { console.log("default"); }
+window.window.sync = () => console.log("override");
+sync();
+var retries = 1;
+Function("return this")().retries = 2;
+console.log(retries);
+var timeout = 1;
+new Function("return this")().timeout = 2;
+console.log(timeout);

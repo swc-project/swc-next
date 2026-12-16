@@ -177,6 +177,12 @@ enum GlobalTarget {
     Write(GlobalWrite),
 }
 
+/// Whether a global of the name `name` is the global object, as `window`.
+#[inline]
+fn is_global_object_name(name: &str) -> bool {
+    matches!(name, "globalThis" | "window" | "self" | "global")
+}
+
 #[inline]
 fn unwrap_parens(ast: &Ast<'_>, mut expr: Expr) -> Expr {
     while let ExprData::ParenthesizedExpression(paren) = ast.expr_data(expr) {
@@ -767,24 +773,58 @@ impl Scan<'_, '_> {
     }
 
     /// Whether `expr` is the global object of a script: `this` at the top
-    /// level, or `globalThis`, `window`, or `self` without a binding of that
-    /// name.
+    /// level, `globalThis`, `window`, `self`, or `global` without a binding
+    /// of that name, a property of the global object with one of these
+    /// names, as in `window.window`, or the value of
+    /// `Function("return this")()`.
     fn is_global_object(&self, expr: Expr) -> bool {
         let ast = self.ast;
         match ast.expr_data(expr) {
             ExprData::ThisExpression(_) => self.program_this,
             // A binding of that name is not the global object.
             ExprData::IdentifierReference(object) => {
-                matches!(
-                    ast.get_utf8(object.name(ast)).as_bytes(),
-                    b"globalThis" | b"window" | b"self"
-                ) && self
-                    .semantic
-                    .reference_of(object.node_id())
-                    .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
+                is_global_object_name(ast.get_utf8(object.name(ast))) && self.is_unbound(object)
+            }
+            ExprData::MemberExpression(member) => {
+                crate::compress::calls::property_name(ast, member)
+                    .is_some_and(is_global_object_name)
+                    && self.is_global_object(unwrap_parens(ast, member.object(ast)))
+            }
+            // The body of a function that the global `Function` makes is not
+            // strict, so its `this` is the global object, also through
+            // `new Function("return this")()`.
+            ExprData::CallExpression(call) => {
+                let (callee, args) = match ast.expr_data(unwrap_parens(ast, call.callee(ast))) {
+                    ExprData::CallExpression(call) => (call.callee(ast), call.arguments(ast)),
+                    ExprData::NewExpression(new) => (new.callee(ast), new.arguments(ast)),
+                    _ => return false,
+                };
+                let mut args = args.iter();
+                if let (ExprData::IdentifierReference(callee), Some(arg), None) = (
+                    ast.expr_data(unwrap_parens(ast, callee)),
+                    args.next(),
+                    args.next(),
+                ) && let ArgumentData::Expr(arg) =
+                    ast.argument_data(ast.get_node_in_sub_range(arg))
+                    && let ExprData::StringLiteral(body) = ast.expr_data(arg)
+                {
+                    ast.get_utf8(callee.name(ast)) == "Function"
+                        && ast.get_wtf8(body.value(ast)).as_str() == Some("return this")
+                        && self.is_unbound(callee)
+                } else {
+                    false
+                }
             }
             _ => false,
         }
+    }
+
+    /// Whether `reference` names a global without a binding.
+    #[inline]
+    fn is_unbound(&self, reference: IdentifierReference) -> bool {
+        self.semantic
+            .reference_of(reference.node_id())
+            .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
     }
 
     /// Records that `value` goes to `target`, for `resolve_global_aliases`:
