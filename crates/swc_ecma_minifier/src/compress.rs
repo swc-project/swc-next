@@ -5425,18 +5425,28 @@ mod tests {
         assert!(output.contains("(a(),"));
 
         let output = minify_after_mangle_with_comments(
-            "function f(c,G){c ? /*#__PURE__*/new G(1) : new G(2)}",
+            "function f(c,G){return c ? /*#__PURE__*/new G(1) : new G(2)}",
         );
         assert!(output.contains(":new "));
 
-        let output =
-            minify_after_mangle_with_comments("function f(c,g){c ? /*#__PURE__*/g(1) : g(2)}");
+        let output = minify_after_mangle_with_comments(
+            "function f(c,g){return c ? /*#__PURE__*/g(1) : g(2)}",
+        );
         assert!(output.contains(":g(2)"));
 
         let output = minify_after_mangle_with_comments(
             "function f(c,G){c ? (a(), /*#__PURE__*/new G()) : (b(), new G())}",
         );
         assert!(output.contains("(b(),new "));
+
+        let output = minify_with_comments(
+            "function f(c,G){c ? /*#__PURE__*/new G(1) : /*#__PURE__*/new G(2)}",
+        );
+        assert!(output.ends_with("{}"));
+
+        let output =
+            minify_with_comments("function f(c,g){c ? /*#__PURE__*/g(1) : /*#__PURE__*/g(2)}");
+        assert!(output.ends_with("{}"));
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/h() ? g(1) : g(2)}");
         assert!(output.contains("return/* #__PURE__ */ h()?"));

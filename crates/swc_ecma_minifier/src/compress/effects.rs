@@ -176,21 +176,20 @@ fn may_have_side_effects_impl<
 }
 
 /// The arguments of a call or `new` expression with a `/* #__PURE__ */`
-/// annotation, which are its only side effects: the callee is not
-/// evaluated when its value is unused. `None` for other expressions, and
-/// for an annotated expression with a spread argument, which runs the
-/// iterator protocol.
+/// annotation, or with the pure flag that an earlier step sets from one,
+/// which are its only side effects: the callee is not evaluated when its
+/// value is unused. `None` for other expressions, and for an annotated
+/// expression with a spread argument, which runs the iterator protocol.
 #[inline]
 pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<SubRange<Argument>> {
-    if ast.comments().is_empty() {
-        return None;
-    }
-    let arguments = match ast.expr_data(expr) {
-        ExprData::CallExpression(call) if !call.optional(ast) => call.arguments(ast),
-        ExprData::NewExpression(new) => new.arguments(ast),
+    let (arguments, marked) = match ast.expr_data(expr) {
+        ExprData::CallExpression(call) if !call.optional(ast) => {
+            (call.arguments(ast), call.pure(ast))
+        }
+        ExprData::NewExpression(new) => (new.arguments(ast), new.pure(ast)),
         _ => return None,
     };
-    if !pure_annotation(ast, ast.span(expr.node_id())) {
+    if !marked && !pure_annotation(ast, ast.span(expr.node_id())) {
         return None;
     }
     arguments
