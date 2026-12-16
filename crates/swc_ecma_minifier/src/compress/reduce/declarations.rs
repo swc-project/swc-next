@@ -315,6 +315,10 @@ pub(in crate::compress) enum GlobalWrite {
     /// be a variable that an object literal initializes and that no other
     /// code reads, as `b` in `const b = { a }; Object.assign(globalThis, b)`.
     Keys(Expr),
+    /// The global object goes where the scan does not follow it, as in
+    /// `f(globalThis)` or `a.b = globalThis`. Code can then write any of
+    /// its properties.
+    Escape,
 }
 
 impl Declarations {
@@ -340,6 +344,10 @@ impl Declarations {
                 return;
             }
             GlobalWrite::Keys(source) => skip_parentheses(ast, source),
+            GlobalWrite::Escape => {
+                f(None);
+                return;
+            }
         };
         let object = match ast.expr_data(source) {
             ExprData::ObjectExpression(object) => Some(object),

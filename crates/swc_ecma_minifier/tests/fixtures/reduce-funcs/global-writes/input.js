@@ -79,3 +79,6 @@ refresh();
 const marker = Symbol("marker");
 function mark() { globalThis[marker] = true; }
 mark();
+function check() { console.log("default"); }
+console.log(typeof globalThis, "fetch" in globalThis, Object.keys(globalThis).length > 0, Reflect.has(root, "fetch"));
+check();

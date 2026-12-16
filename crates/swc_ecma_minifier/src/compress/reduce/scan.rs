@@ -161,6 +161,9 @@ struct Scan<'a, 'b> {
     /// Bindings whose value goes to a target, as `(a, b)` in `const b = a`
     /// and `(root, root.a)` in `root.a = b`, for `resolve_global_aliases`.
     global_copies: Vec<(SymbolId, GlobalTarget)>,
+    /// Bindings whose value goes where the scan does not follow it, as `a`
+    /// in `f(a)` or `return a`, for `resolve_global_aliases`.
+    global_escapes: IdSet<SymbolId>,
     declarations: Declarations,
 }
 
@@ -715,6 +718,17 @@ impl Scan<'_, '_> {
         let object_kind = ast.node_kind(object_id);
         if global_object_writes {
             self.record_global_object_write(member);
+            // `a.b = globalThis` stores the global object where the scan
+            // does not follow it.
+            if matches!(
+                assignment.operator(ast),
+                AssignmentOperator::Assign
+                    | AssignmentOperator::LogicalOrAssign
+                    | AssignmentOperator::LogicalAndAssign
+                    | AssignmentOperator::NullishAssign
+            ) {
+                self.record_global_escape(assignment.right(ast));
+            }
         }
         if check_prop_write
             && object_kind == NodeKind::IdentifierReference
@@ -794,7 +808,11 @@ impl Scan<'_, '_> {
                 if let Some(id) = self.semantic.reference_of(reference.node_id())
                     && let Some(symbol) = self.semantic.reference(id).symbol =>
             {
-                self.global_copies.push((symbol, target));
+                if let GlobalTarget::Write(GlobalWrite::Escape) = target {
+                    self.global_escapes.insert(symbol);
+                } else {
+                    self.global_copies.push((symbol, target));
+                }
             }
             _ if self.is_global_object(value) => match target {
                 GlobalTarget::Binding(symbol) => self.global_aliases.push(symbol),
@@ -804,29 +822,62 @@ impl Scan<'_, '_> {
         }
     }
 
+    /// Records that `value` goes where the scan does not follow it, as the
+    /// argument in `f(globalThis)`, the value in `{ root: this }`, or
+    /// `return root`. When `value` can be the global object, code can write
+    /// any of its properties.
+    #[inline]
+    fn record_global_escape(&mut self, value: Expr) {
+        self.record_global_value(GlobalTarget::Write(GlobalWrite::Escape), value);
+    }
+
+    /// Records that the arguments of a call from `skip` on go to code that
+    /// the scan does not follow, as in `f(globalThis)`. A spread argument
+    /// is an iterable, which the global object is not.
+    #[inline(never)]
+    fn record_global_argument_escapes(&mut self, args: SubRange<Argument>, skip: usize) {
+        let ast = self.ast;
+        for id in args.iter().skip(skip) {
+            if let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id)) {
+                self.record_global_escape(arg);
+            }
+        }
+    }
+
     /// Records that each parameter of the immediately called function
     /// `callee` gets its argument, as `root` in
     /// `(function (root) { root.a = b })(this)`, which writes the global `a`.
+    /// An argument that no simple parameter gets escapes, as through
+    /// `arguments` or a rest parameter.
     #[inline(never)]
-    fn record_global_arguments(&mut self, callee: Expr, args: SubRange<Argument>) {
+    fn record_global_arguments(&mut self, params: FormalParameters, args: SubRange<Argument>) {
         let ast = self.ast;
-        let params = match ast.expr_data(callee) {
-            ExprData::Function(function) => function.params(ast),
-            ExprData::ArrowFunctionExpression(arrow) => arrow.params(ast),
-            _ => return,
-        };
-        for (param, arg) in params.items(ast).iter().zip(args.iter()) {
-            // A spread can pass any number of arguments.
-            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(arg)) else {
-                break;
+        let mut params = Some(params.items(ast).iter());
+        for id in args.iter() {
+            let arg = match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                ArgumentData::Expr(arg) => arg,
+                // A spread can pass any number of arguments.
+                ArgumentData::SpreadElement(_) => {
+                    params = None;
+                    continue;
+                }
             };
-            if let FormalParameterItemData::FormalParameter(param) =
-                ast.formal_parameter_item_data(ast.get_node_in_sub_range(param))
-                && let FormalParameterPatternData::BindingIdentifier(binding) =
+            let symbol = params.as_mut().and_then(Iterator::next).and_then(|param| {
+                let FormalParameterItemData::FormalParameter(param) =
+                    ast.formal_parameter_item_data(ast.get_node_in_sub_range(param))
+                else {
+                    return None;
+                };
+                let FormalParameterPatternData::BindingIdentifier(binding) =
                     ast.formal_parameter_pattern_data(param.pattern(ast))
-                && let Some(symbol) = self.semantic.symbol_of(binding.node_id())
-            {
-                self.record_global_value(GlobalTarget::Binding(symbol), arg);
+                else {
+                    return None;
+                };
+                self.semantic.symbol_of(binding.node_id())
+            });
+            match symbol {
+                Some(symbol) => self.record_global_value(GlobalTarget::Binding(symbol), arg),
+                None => self.record_global_escape(arg),
             }
         }
     }
@@ -845,6 +896,11 @@ impl Scan<'_, '_> {
         let mut seen = IdSet::<SymbolId>::with_capacity(self.semantic.iter_symbols().len());
         pending.retain(|&alias| seen.insert(alias));
         while let Some(alias) = pending.pop() {
+            if self.global_escapes.contains(alias) {
+                self.declarations
+                    .global_object_writes
+                    .push(GlobalWrite::Escape);
+            }
             let start = copies.partition_point(|&(symbol, _)| symbol < alias);
             for &(symbol, target) in &copies[start..] {
                 if symbol != alias {
@@ -874,6 +930,17 @@ impl Scan<'_, '_> {
         let node = call.node_id();
         let callee = unwrap_parens(ast, callee);
         let callee_id = callee.node_id();
+        if self.flag(SCAN_GLOBAL_OBJECT_WRITES) && !args.is_empty() {
+            match ast.expr_data(callee) {
+                ExprData::Function(function) => {
+                    self.record_global_arguments(function.params(ast), args)
+                }
+                ExprData::ArrowFunctionExpression(arrow) => {
+                    self.record_global_arguments(arrow.params(ast), args)
+                }
+                _ => self.record_global_argument_escapes(args, 0),
+            }
+        }
         match ast.node_kind(callee_id) {
             NodeKind::IdentifierReference => {
                 if self.flag(SCAN_NOINLINE) && noinline(ast, ast.span(node)) {
@@ -896,9 +963,6 @@ impl Scan<'_, '_> {
                 }
             }
             NodeKind::Function | NodeKind::ArrowFunctionExpression => {
-                if self.flag(SCAN_GLOBAL_OBJECT_WRITES) && !args.is_empty() {
-                    self.record_global_arguments(callee, args);
-                }
                 let declarations = &mut self.declarations;
                 if let Some(iife) = parameters::Iife::read(
                     ast,
@@ -1095,6 +1159,9 @@ impl Scan<'_, '_> {
                 self.walk_call_expression(call);
             } else {
                 self.walk_expr_complex(argument);
+            }
+            if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                self.record_global_escape(argument);
             }
         }
         JUMP_ALWAYS
@@ -1754,6 +1821,9 @@ impl Scan<'_, '_> {
             }
             ArrowFunctionBodyData::Expr(expr) => {
                 self.walk_expr(expr);
+                if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                    self.record_global_escape(expr);
+                }
                 true
             }
         };
@@ -2156,7 +2226,7 @@ impl Scan<'_, '_> {
     #[inline(never)]
     fn walk_member_call_with_args(&mut self, member: MemberExpression, args: SubRange<Argument>) {
         if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
-            self.record_global_this_call(member, args);
+            self.record_global_member_call(member, args);
         }
         self.walk_member_expression(member, true);
         if args.len() == 1 {
@@ -2169,18 +2239,54 @@ impl Scan<'_, '_> {
             self.walk_expr(expr);
         } else {
             self.walk_arguments(args);
-            // Each call that defines a property has two arguments or more.
-            if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
-                self.record_global_define(member, args);
+        }
+    }
+
+    /// Records what the call of `member` with `args` does with the global
+    /// object of a script. The global object stays known as `this` of a
+    /// function expression, as in `(function () { this.a = b }).call(this)`,
+    /// and in the arguments of the methods of the global `Object` and
+    /// `Reflect`, which only read their arguments or define the properties
+    /// that `record_global_define` records. Other arguments escape.
+    #[inline(never)]
+    fn record_global_member_call(&mut self, member: MemberExpression, args: SubRange<Argument>) {
+        if self.record_global_this_call(member, args) {
+            self.record_global_argument_escapes(args, 1);
+            return;
+        }
+        let ast = self.ast;
+        if let (Some(method), ExprData::IdentifierReference(object)) = (
+            crate::compress::calls::property_name(ast, member),
+            ast.expr_data(unwrap_parens(ast, member.object(ast))),
+        ) && let object_name @ ("Object" | "Reflect") = ast.get_utf8(object.name(ast))
+            && self
+                .semantic
+                .reference_of(object.node_id())
+                .is_some_and(|id| self.semantic.reference(id).symbol.is_none())
+        {
+            // `Reflect.apply` and `Reflect.construct` give their arguments
+            // to a function.
+            if !matches!(method, "apply" | "construct") {
+                // Each call that defines a property has two arguments or more.
+                if args.len() > 1 {
+                    self.record_global_define(object_name, method, args);
+                }
+                return;
             }
         }
+        self.record_global_argument_escapes(args, 0);
     }
 
     /// Records the function expression that a call such as
     /// `(function () { this.a = b }).call(this)` or `.apply(globalThis, c)`
-    /// gives the global object as `this`, before the walk enters it.
+    /// gives the global object as `this`, before the walk enters it, and
+    /// returns whether it records one.
     #[inline(never)]
-    fn record_global_this_call(&mut self, member: MemberExpression, args: SubRange<Argument>) {
+    fn record_global_this_call(
+        &mut self,
+        member: MemberExpression,
+        args: SubRange<Argument>,
+    ) -> bool {
         let ast = self.ast;
         if let ExprData::Function(function) = ast.expr_data(unwrap_parens(ast, member.object(ast)))
             && matches!(
@@ -2192,37 +2298,26 @@ impl Scan<'_, '_> {
             && self.is_global_object(unwrap_parens(ast, receiver))
         {
             self.global_this_function = Some(function.node_id());
+            return true;
         }
+        false
     }
 
-    /// Records the properties that a call to the global `Object` or
-    /// `Reflect` defines on its first argument, which can be the global
-    /// object of a script: `a` in `Object.assign(globalThis, { a })`,
+    /// Records the properties that the call of `method` of the global
+    /// `Object` or `Reflect` defines on its first argument, which can be the
+    /// global object of a script: `a` in `Object.assign(globalThis, { a })`,
     /// `Object.defineProperty(globalThis, "a", b)`,
     /// `Object.defineProperties(globalThis, { a: b })`, or
     /// `Reflect.set(globalThis, "a", b)`. The method name can
     /// be a string, as in `Object["assign"]`.
     #[inline(never)]
-    fn record_global_define(&mut self, member: MemberExpression, args: SubRange<Argument>) {
+    fn record_global_define(&mut self, object: &str, method: &str, args: SubRange<Argument>) {
         let ast = self.ast;
-        let (Some(method), ExprData::IdentifierReference(object)) = (
-            crate::compress::calls::property_name(ast, member),
-            ast.expr_data(unwrap_parens(ast, member.object(ast))),
-        ) else {
-            return;
-        };
-        let object_name = ast.get_utf8(object.name(ast));
-        let valid = match object_name {
+        let valid = match object {
             "Object" => matches!(method, "assign" | "defineProperty" | "defineProperties"),
-            "Reflect" => matches!(method, "defineProperty" | "set"),
-            _ => false,
+            _ => matches!(method, "defineProperty" | "set"),
         };
-        if !valid
-            || self
-                .semantic
-                .reference_of(object.node_id())
-                .is_none_or(|id| self.semantic.reference(id).symbol.is_some())
-        {
+        if !valid {
             return;
         }
         let mut args = args
@@ -2279,6 +2374,9 @@ impl Scan<'_, '_> {
                 let callee_id = ident.node_id();
                 self.order.leaf(callee_id);
                 self.record_ident_call(call, callee_id, args.len());
+                if self.flag(SCAN_GLOBAL_OBJECT_WRITES) && !args.is_empty() {
+                    self.record_global_argument_escapes(args, 0);
+                }
                 if args.len() == 1 {
                     let arg = ast.get_node_in_sub_range(args.first().unwrap());
                     let expr = match ast.argument_data(arg) {
@@ -2516,9 +2614,13 @@ impl Scan<'_, '_> {
                     expr = chain.expression(ast);
                 }
                 ExprData::ArrayExpression(arr) => {
+                    let escapes = self.flag(SCAN_GLOBAL_OBJECT_WRITES);
                     for id in arr.elements(ast).iter() {
                         if let Some(elem) = ast.get_node_in_sub_range(id) {
                             self.walk_argument(elem);
+                            if escapes && let ArgumentData::Expr(elem) = ast.argument_data(elem) {
+                                self.record_global_escape(elem);
+                            }
                         }
                     }
                     return;
@@ -2541,6 +2643,9 @@ impl Scan<'_, '_> {
                                 } else if !is_fast_leaf_literal(val_data) {
                                     self.walk_expr_non_leaf(val, val_data);
                                 }
+                                if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                                    self.record_global_escape(val);
+                                }
                             }
                             ObjectPropertyKindData::SpreadElement(spread) => {
                                 self.walk_expr(spread.argument(ast));
@@ -2554,6 +2659,9 @@ impl Scan<'_, '_> {
                     let args = new_expr.arguments(ast);
                     if !args.is_empty() {
                         self.walk_arguments(args);
+                        if self.flag(SCAN_GLOBAL_OBJECT_WRITES) {
+                            self.record_global_argument_escapes(args, 0);
+                        }
                     }
                     return;
                 }
@@ -3019,6 +3127,7 @@ impl Declarations {
             noinline_callees: Vec::new(),
             global_aliases: Vec::new(),
             global_copies: Vec::new(),
+            global_escapes: IdSet::default(),
             declarations,
         };
         scan.walk_program(ast.root_program());
