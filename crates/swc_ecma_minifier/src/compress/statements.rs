@@ -20,13 +20,14 @@
 //! return x + y;
 //! ```
 
+use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast, BindingIdentifier,
     BindingPatternData, BlockStatement, Expr, ExprData, ForInStatement, ForStatement,
     ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, GetSpan, IfStatement,
-    NodeKind, NodeKindData, ObjectPropertyKind, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, PropertyKind, SetSpan, SimpleAssignmentTargetData, Span, Stmt, SubRange,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    NodeKind, NodeKindData, ObjectExpression, ObjectPropertyKind, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, PropertyKind, SetSpan, SimpleAssignmentTargetData, Span, Stmt,
+    SubRange, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 
 use super::{
@@ -66,6 +67,8 @@ pub(super) struct StatementList {
     declaration_run: Option<(Stmt, VariableDeclaration)>,
     /// Number of statements in the open declaration run.
     declaration_count: usize,
+    /// The assignments of the open run that moved into an object literal.
+    object_join: ObjectJoin,
     /// Whether the list is in an async generator; see `join_returns`.
     async_generator: bool,
     changed: bool,
@@ -177,6 +180,7 @@ impl StatementList {
             let statement = ast.get_node_in_sub_range(id);
             self.push(ast, options, branches, statement);
         }
+        self.object_join.finish(ast);
         if self.defer_var_hoist {
             self.resolve_declarations(ast, options);
         }
@@ -322,6 +326,11 @@ impl StatementList {
         statement: Stmt,
     ) {
         let data = ast.kind_data(statement.node_id());
+        if self.object_join.declarator.is_some()
+            && !matches!(data, NodeKindData::ExpressionStatement(_))
+        {
+            self.object_join.finish(ast);
+        }
         match data {
             NodeKindData::ExpressionStatement(expression) if options.sequences => {
                 if self.defer_var_hoist {
@@ -333,7 +342,13 @@ impl StatementList {
                     && options.pristine_globals
                     && self.expression_run.is_none()
                     && let Some(last) = self.last_declarator(ast)
-                    && let Some(rest) = join_object_assignments(ast, branches, last, expression)
+                    && let Some(rest) = join_object_assignments(
+                        ast,
+                        branches,
+                        &mut self.object_join,
+                        last,
+                        expression,
+                    )
                 {
                     self.materialize(ast);
                     let Some(rest) = rest else {
@@ -342,6 +357,7 @@ impl StatementList {
                     expression = rest;
                     rewritten = true;
                 }
+                self.object_join.finish(ast);
                 self.flush_declarations(ast);
                 if self.expression_run.is_none() {
                     self.expression_run = Some(if rewritten {
@@ -961,7 +977,9 @@ pub(super) fn sequence(ast: &mut Ast<'_>, expressions: &[Expr]) -> Expr {
 /// that literal: `var o = {}; o.a = 1, o.b = "c", g()` becomes
 /// `var o = { a: 1, b: "c" }; g()`.
 ///
-/// Returns `None` when no assignment moves, `Some(None)` when all of
+/// The literal takes the moved properties when `join` finishes; until then,
+/// `join` holds them, and the next expression statement of the run can add
+/// more. Returns `None` when no assignment moves, `Some(None)` when all of
 /// `expression` moves, and otherwise the expressions that remain.
 ///
 /// An assigned value has no side effects and does not read the binding
@@ -973,6 +991,7 @@ pub(super) fn sequence(ast: &mut Ast<'_>, expressions: &[Expr]) -> Expr {
 fn join_object_assignments(
     ast: &mut Ast<'_>,
     branches: &Branches<'_>,
+    join: &mut ObjectJoin,
     declarator: VariableDeclarator,
     expression: Expr,
 ) -> Option<Option<Expr>> {
@@ -982,34 +1001,40 @@ fn join_object_assignments(
         return None;
     };
     let name = ast.get_utf8(binding.name(ast));
-    let init = declarator.init(ast)?;
-    let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
-        return None;
-    };
-    if !object.properties(ast).iter().all(|id| {
-        match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
-            ObjectPropertyKindData::ObjectProperty(property) => {
-                property.kind(ast) == PropertyKind::Init
-                    && (property.computed(ast) || !is_proto_key(ast, property.key(ast)))
+    if join.declarator != Some(declarator) {
+        debug_assert!(join.declarator.is_none());
+        let init = declarator.init(ast)?;
+        let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
+            return None;
+        };
+        if !object.properties(ast).iter().all(|id| {
+            match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
+                ObjectPropertyKindData::ObjectProperty(property) => {
+                    property.kind(ast) == PropertyKind::Init
+                        && (property.computed(ast) || !is_proto_key(ast, property.key(ast)))
+                }
+                ObjectPropertyKindData::SpreadElement(_) => true,
             }
-            ObjectPropertyKindData::SpreadElement(_) => true,
+        }) {
+            return None;
         }
-    }) {
-        return None;
-    }
-    let mut keys: Vec<StaticKey<'_>> = Vec::new();
-    for id in object.properties(ast).iter() {
-        if let ObjectPropertyKindData::ObjectProperty(property) =
-            ast.object_property_kind_data(ast.get_node_in_sub_range(id))
-            && !property.computed(ast)
-            && let Some(key) = static_key(ast, property.key(ast))
-        {
-            keys.push(key);
+        for id in object.properties(ast).iter() {
+            let property = ast.get_node_in_sub_range(id);
+            if let ObjectPropertyKindData::ObjectProperty(data) =
+                ast.object_property_kind_data(property)
+                && !data.computed(ast)
+                && let Some(key) = static_key(ast, data.key(ast))
+            {
+                join.keys.insert(key.to_owned());
+            }
+            join.properties.push(property);
         }
+        join.declarator = Some(declarator);
+        join.object = Some(object);
     }
     let mut expressions = Vec::new();
     push_expressions(ast, expression, &mut expressions);
-    let mut moved = Vec::new();
+    let mut moved = 0;
     for &item in &expressions {
         let Some((key, value)) = property_assignment(ast, branches.flags, name, item) else {
             break;
@@ -1018,21 +1043,9 @@ fn join_object_assignments(
         let Some(static_key) = static_key(ast, key) else {
             break;
         };
-        if keys.contains(&static_key) {
+        if !join.keys.insert(static_key.to_owned()) {
             break;
         }
-        keys.push(static_key);
-        moved.push((item, key, value));
-    }
-    if moved.is_empty() {
-        return None;
-    }
-    let mut properties: Vec<ObjectPropertyKind> = object
-        .properties(ast)
-        .iter()
-        .map(|id| ast.get_node_in_sub_range(id))
-        .collect();
-    for &(item, key, value) in &moved {
         if let ExprData::AssignmentExpression(assignment) = ast.expr_data(item)
             && let AssignmentTargetData::SimpleAssignmentTarget(target) =
                 ast.assignment_target_data(assignment.left(ast))
@@ -1043,20 +1056,57 @@ fn join_object_assignments(
             equiv::record_removed_expr_reads(ast, member.object(ast), branches.flags, &mut removed);
         }
         let span = item.span(ast);
-        properties.push(ast.object_property_kind_object_property(
-            span,
-            key,
-            value,
-            PropertyKind::Init,
-            false,
-            false,
-            false,
-        ));
+        join.properties
+            .push(ast.object_property_kind_object_property(
+                span,
+                key,
+                value,
+                PropertyKind::Init,
+                false,
+                false,
+                false,
+            ));
+        moved += 1;
     }
-    let range = ast.add_sub_range(properties);
-    object.set_properties(ast, range);
-    let rest = &expressions[moved.len()..];
+    if moved == 0 {
+        return None;
+    }
+    join.changed = true;
+    let rest = &expressions[moved..];
     Some((!rest.is_empty()).then(|| sequence(ast, rest)))
+}
+
+/// The properties that `join_object_assignments` moves into the object
+/// literal of a declarator. The literal takes them in `finish`, once, so that
+/// a long run of assignments does not copy the properties for each one.
+#[derive(Default)]
+pub(super) struct ObjectJoin {
+    /// The declarator whose literal takes the properties.
+    declarator: Option<VariableDeclarator>,
+    /// The literal that `declarator` initializes.
+    object: Option<ObjectExpression>,
+    /// The properties of the literal, followed by the moved ones.
+    properties: Vec<ObjectPropertyKind>,
+    /// The static keys of `properties`.
+    keys: FxHashSet<OwnedKey>,
+    /// Whether an assignment moved.
+    changed: bool,
+}
+
+impl ObjectJoin {
+    /// Gives the literal its properties when an assignment moved, and ends
+    /// the join.
+    fn finish(&mut self, ast: &mut Ast<'_>) {
+        if let Some(object) = self.object.take()
+            && std::mem::take(&mut self.changed)
+        {
+            let range = ast.add_sub_range(self.properties.iter().copied());
+            object.set_properties(ast, range);
+        }
+        self.declarator = None;
+        self.properties.clear();
+        self.keys.clear();
+    }
 }
 
 /// The key and value of `name.key = value` or `name["key"] = value` whose
@@ -1132,6 +1182,22 @@ fn property_assignment<'a>(
 #[derive(PartialEq)]
 enum StaticKey<'a> {
     Name(&'a [u8]),
+    Number(u64),
+}
+
+impl StaticKey<'_> {
+    fn to_owned(&self) -> OwnedKey {
+        match *self {
+            StaticKey::Name(name) => OwnedKey::Name(name.into()),
+            StaticKey::Number(bits) => OwnedKey::Number(bits),
+        }
+    }
+}
+
+/// A `StaticKey` that does not borrow the AST.
+#[derive(PartialEq, Eq, Hash)]
+enum OwnedKey {
+    Name(Box<[u8]>),
     Number(u64),
 }
 
