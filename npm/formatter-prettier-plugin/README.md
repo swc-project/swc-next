@@ -1,6 +1,6 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, JSON, JSONC, Markdown, and YAML formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown, and YAML formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
@@ -80,6 +80,30 @@ expands nonempty selections to the whole file. For native or Wasm,
 import `formatRange` from `@swc-next/formatter-prettier-plugin/json/native`
 and pass its result to `printRange` from `@swc-next/formatter`. Provide
 `filepath` for inference or set `lang` explicitly.
+
+### GraphQL
+
+Use `swc-graphql` for operations, fragments and schemas, or set `filepath` to a
+`.graphql`, `.gql` or `.graphqls` path. The plugin honors `bracketSpacing` for
+object values and supports GraphQL pragmas and `# prettier-ignore`.
+
+```js
+import * as prettier from "prettier";
+import * as graphql from "@swc-next/formatter-prettier-plugin/graphql";
+
+const query = await prettier.format("query Q{viewer{id}}", {
+  plugins: [graphql],
+  parser: "swc-graphql",
+});
+```
+
+Load this plugin alongside the JavaScript or Markdown plugin to format
+GraphQL templates or fenced code blocks with SWC.
+
+On a Prettier host with `printer.getRangeNodes`, selections expand to complete
+top-level definitions. For native or Wasm formatting, pass the result of
+`formatRange` from `@swc-next/formatter-prettier-plugin/graphql/native` to
+`printRange` from `@swc-next/formatter`. Both use UTF-16 offsets.
 
 ### YAML
 

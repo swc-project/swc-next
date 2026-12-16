@@ -4355,6 +4355,7 @@ dependencies = [
  "swc_next_ecma_ast",
  "swc_next_ecma_parser",
  "swc_next_formatter_core",
+ "swc_next_formatter_graphql",
  "swc_next_formatter_host",
  "swc_next_formatter_js",
  "swc_next_formatter_json",
@@ -4382,6 +4383,16 @@ dependencies = [
  "swc_next_allocator",
  "swc_next_simd",
  "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "swc_next_formatter_graphql"
+version = "0.11.0"
+dependencies = [
+ "memchr",
+ "swc_next_formatter_core",
+ "swc_next_formatter_host",
+ "swc_next_graphql_parser",
 ]
 
 [[package]]

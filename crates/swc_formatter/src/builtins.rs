@@ -1,8 +1,12 @@
+mod graphql_template;
 mod markdown_template;
+
+use std::borrow::Cow;
 
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
 use swc_next_formatter_core::Doc;
+use swc_next_formatter_graphql::{GraphqlDocumentProducer, SyntaxOptions as GraphqlSyntaxOptions};
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, FallbackReason, FormatContext, InputKind,
     TemplateDocument, TemplateRequest, TextRequest,
@@ -23,6 +27,8 @@ use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentPr
 pub struct BuiltinFormatters {
     /// Options used when the selected producer is JavaScript or TypeScript.
     pub js: JsSyntaxOptions,
+    /// Options for GraphQL templates and fenced documents.
+    pub graphql: GraphqlSyntaxOptions,
     /// Options used when the selected producer is JSON or JSONC.
     pub json: JsonSyntaxOptions,
     /// Options used when the selected producer is Markdown.
@@ -57,6 +63,11 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             return Ok(unsupported);
         }
         let (lang, source_type) = match request.language.to_ascii_lowercase().as_str() {
+            "graphql" | "gql" | "graphqls" => {
+                return Ok(context
+                    .produce(&GraphqlDocumentProducer, request.source, &self.graphql)
+                    .map_or(unsupported, DispatchOutcome::Formatted));
+            }
             language @ ("json" | "jsonc" | "json-stringify") => {
                 let kind = match language {
                     "json" => SourceKind::Json,
@@ -108,8 +119,27 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         request: TemplateRequest<'a, '_>,
     ) -> DispatchResult<TemplateDocument<'a>> {
         match (request.language, request.quasis) {
+            ("graphql", quasis) => graphql_template::format(context, quasis, self.graphql),
             ("markdown", [quasi]) => markdown_template::format(context, *quasi, self.markdown),
             _ => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
         }
     }
+}
+
+fn escape_template_text(source: &str) -> Cow<'_, str> {
+    if !source.contains(['\\', '`', '\r']) && !source.contains("${") {
+        return Cow::Borrowed(source);
+    }
+    let mut text = String::with_capacity(source.len());
+    for (index, c) in source.char_indices() {
+        if c == '\r' {
+            text.push_str("\\r");
+            continue;
+        }
+        if matches!(c, '\\' | '`') || (c == '$' && source[index + 1..].starts_with('{')) {
+            text.push('\\');
+        }
+        text.push(c);
+    }
+    Cow::Owned(text)
 }

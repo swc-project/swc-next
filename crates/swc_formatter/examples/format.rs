@@ -10,11 +10,13 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, ValueEnum};
 use swc_next_ecma_ast::{Lang, Severity, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter::{js, json, markdown, yaml};
+use swc_next_formatter::{graphql, js, json, markdown, yaml};
 use tempfile::NamedTempFile;
 
 #[derive(Parser)]
-#[command(about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, Markdown, or YAML")]
+#[command(
+    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, GraphQL, Markdown, or YAML"
+)]
 struct Args {
     /// Files to format. With no files, read stdin.
     #[arg(required_unless_present_any = ["stdin_filepath", "parser"])]
@@ -50,6 +52,8 @@ enum InputParser {
     Ts,
     Tsx,
     Dts,
+    #[value(alias = "gql")]
+    Graphql,
     Json,
     Jsonc,
     JsonStringify,
@@ -61,6 +65,7 @@ enum InputParser {
 
 enum InputFormat {
     Ecma(ParserOptions),
+    Graphql,
     Json(json::SourceKind),
     Markdown,
     Yaml,
@@ -78,6 +83,9 @@ impl InputFormat {
             .unwrap_or_default();
         let extension = Path::new(&filename).extension().and_then(OsStr::to_str);
         let lang = match (parser, extension) {
+            (Some(InputParser::Graphql), _) | (None, Some("graphql" | "gql" | "graphqls")) => {
+                return Ok(Self::Graphql);
+            }
             (Some(InputParser::Json), _) => return Ok(Self::Json(json::SourceKind::Json)),
             (Some(InputParser::Jsonc), _) => {
                 return Ok(Self::Json(json::SourceKind::Jsonc));
@@ -123,6 +131,7 @@ impl InputFormat {
                 Ok(json::format(source, kind, options)?)
             }
             Self::Markdown => Ok(markdown::format(source, Default::default())?),
+            Self::Graphql => Ok(graphql::format(source, Default::default())?),
             Self::Yaml => Ok(yaml::format(source, Default::default())?),
         }
     }

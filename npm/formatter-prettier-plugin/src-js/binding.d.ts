@@ -78,6 +78,12 @@ export declare const enum SourceType {
   CommonJs = 'commonjs',
   Unambiguous = 'unambiguous'
 }
+/** Produces a GraphQL document. */
+export declare function formatGraphqlDocBufferSync(source: string, bracketSpacing: boolean): Uint8Array
+
+/** Produces a GraphQL selection with its actual UTF-16 bounds. */
+export declare function formatGraphqlRangeDocBufferSync(source: string, bracketSpacing: boolean, start: number, end: number): Uint8Array
+
 /** Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper. */
 export declare function formatJsDocBufferSync(source: string, parser: number, options: Uint8Array, includeEmbeds: boolean): Uint8Array
 

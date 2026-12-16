@@ -2,10 +2,9 @@
 
 use swc_next_bridge::bridge;
 use swc_next_formatter::{
-    bridge::{FormatDocOutput, utf8_range, utf16_range_record},
-    json::{Error, FormatRangeError, JsonDocumentProducer, SourceKind, SyntaxOptions},
+    bridge::FormatDocOutput,
+    json::{Error, JsonDocumentProducer, SourceKind, SyntaxOptions},
 };
-use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::FormatSession;
 
 #[bridge(
@@ -57,8 +56,6 @@ pub fn format_json_range_doc_buffer_sync(
     start: u32,
     end: u32,
 ) -> Result<FormatDocOutput, String> {
-    let session = FormatSession::default();
-    let requested = utf8_range(&source, start..end)?;
     let (producer, syntax) = json_options(
         source_kind,
         bracket_spacing,
@@ -66,22 +63,7 @@ pub fn format_json_range_doc_buffer_sync(
         trailing_commas,
         sort_package_json,
     )?;
-    let selected = match session.produce_range(&producer, &source, requested, &syntax) {
-        Ok(Some(selected)) => selected,
-        Ok(None) => {
-            return Ok(FormatDocOutput::Document(
-                Writer::new(session.allocator()).finish().encode(),
-            ));
-        }
-        Err(FormatRangeError::Format(error)) => return Ok(parse_error(error)),
-        Err(error) => return Err(error.to_string()),
-    };
-    let bounds = utf16_range_record(&source, selected.source_range());
-    selected
-        .into_document()
-        .encode_with_label_data(&[bounds])
-        .map(FormatDocOutput::Document)
-        .map_err(|error| error.to_string())
+    crate::format_range(&source, start..end, &producer, &syntax, parse_error)
 }
 
 fn json_options(
