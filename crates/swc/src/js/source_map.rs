@@ -34,19 +34,26 @@ pub(crate) fn compose_input_source_map(output: &mut JsOutput, input_source_map: 
 /// Fields that a Source Map v3 object must have. `sourcemap` accepts objects
 /// without them and decodes them as empty maps.
 #[derive(serde::Deserialize)]
-struct RequiredFields {
+struct RequiredFields<'a> {
     version: u32,
     sources: Option<serde::de::IgnoredAny>,
     mappings: Option<serde::de::IgnoredAny>,
-    sections: Option<Vec<SectionFields>>,
+    /// Checked for strings only: `sourcemap` decodes other values, such as
+    /// `null`, as names.
+    #[serde(borrow)]
+    #[allow(dead_code)]
+    names: Option<Vec<Cow<'a, str>>>,
+    #[serde(borrow)]
+    sections: Option<Vec<SectionFields<'a>>>,
 }
 
 #[derive(serde::Deserialize)]
-struct SectionFields {
-    map: Option<RequiredFields>,
+struct SectionFields<'a> {
+    #[serde(borrow)]
+    map: Option<RequiredFields<'a>>,
 }
 
-impl RequiredFields {
+impl RequiredFields<'_> {
     /// Whether this is a regular map, or an index map whose sections contain
     /// valid maps.
     fn is_valid(&self) -> bool {
@@ -686,6 +693,9 @@ mod tests {
         assert_direct(minify(&compiled.code, invalid));
 
         let invalid = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{}}]}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"sources":["a.ts"],"names":[null],"mappings":"AAAAA"}"#;
         assert_direct(minify(&compiled.code, invalid));
 
         let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAD"}"#;
