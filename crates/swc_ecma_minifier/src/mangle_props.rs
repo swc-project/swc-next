@@ -411,6 +411,11 @@ impl PropertyRenames {
         // call it and not the method of `Object.prototype`.
         let mut defines_method = false;
         let mut method_calls = Vec::new();
+        // Whether the replacer of a `JSON.stringify` call can hold names
+        // that are not seen, as `columns` in `JSON.stringify(a, columns)`.
+        // A call through an alias, as `stringify` in
+        // `const stringify = JSON.stringify`, is not checked.
+        let mut hidden = false;
         for index in 0..ast.node_count() {
             let node = NodeId::from_usize(index);
             match ast.kind_data(node) {
@@ -535,11 +540,15 @@ impl PropertyRenames {
                         // A copy of the names, as `keys.slice()`, keeps them,
                         // because the program may replace the method.
                         let names = &constants.reads;
+                        let replacer = matches!(ast.expr_data(call.callee(ast)),
+                            ExprData::MemberExpression(member)
+                                if static_name(ast, member.property(ast)) == Some("stringify"));
                         for_each_name(ast, prop_call.name, names, &mut |name, reads, copied| {
                             occurrences.strings(ast, name, kept || copied, index);
                             for &read in reads {
                                 name_reads.insert(read);
                             }
+                            hidden |= replacer && hides_names(ast, name, reads, undeclared);
                         });
                     }
                 }
@@ -667,7 +676,14 @@ impl PropertyRenames {
             let kept = options.keep_quoted || external || defines_method;
             occurrences.strings(ast, name, kept, index);
         }
-        constants.add_names(ast, &name_reads, &stored, &mut occurrences);
+        constants.add_names(
+            ast,
+            &name_reads,
+            &stored,
+            hidden,
+            undeclared,
+            &mut occurrences,
+        );
         occurrences
     }
 
@@ -1734,10 +1750,11 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 /// `JSON.stringify(a, keys)`, and of the arrays that an array spreads, as in
 /// `JSON.stringify(a, [...keys])`, also through a conditional expression, as
 /// in `JSON.stringify(a, [...(c ? ["b"] : [])])`, and of the arrays that a
-/// method copies, as in `JSON.stringify(a, keys.concat(["b"]))`, for which
-/// the third argument of `f` is `true`. The second argument of `f` holds the
-/// reads of such constants that lead to the name, outermost first, as the
-/// reads of `keys` and `base` for `"b"` in `const base = ["b"]` and
+/// method copies, as in `JSON.stringify(a, keys.concat(["b"]))`, or that
+/// another call is given, as in `JSON.stringify(a, keys.filter(Boolean))`,
+/// for which the third argument of `f` is `true`. The second argument of `f`
+/// holds the reads of such constants that lead to the name, outermost first,
+/// as the reads of `keys` and `base` for `"b"` in `const base = ["b"]` and
 /// `const keys = [...base]`. Such a read is given itself first, so it is
 /// seen even when its array holds no name that `f` is given, as for
 /// `const keys = [...load()]` that `keys.push("b")` fills.
@@ -1779,26 +1796,14 @@ fn for_each_name(
                     }
                 }
             }
-            // The receiver and the arguments of a method that copies their
-            // elements, as `keys.slice(1)`, `keys.concat(["b"])`, and
-            // `Array.of("b")`.
             ExprData::CallExpression(call) => {
-                let Some(receiver) = copied_receiver(ast, call) else {
+                let mut sources = false;
+                for_each_copied_source(ast, call, constants, &mut |source| {
+                    sources = true;
+                    visit(ast, source, constants, arrays, reads, true, f);
+                });
+                if !sources {
                     f(argument, reads, copied);
-                    return;
-                };
-                visit(ast, receiver, constants, arrays, reads, true, f);
-                for id in call.arguments(ast).iter() {
-                    match ast.argument_data(ast.get_node_in_sub_range(id)) {
-                        ArgumentData::Expr(value) => {
-                            visit(ast, value, constants, arrays, reads, true, f);
-                        }
-                        ArgumentData::SpreadElement(spread) => {
-                            for_each_spread_source(ast, spread.argument(ast), &mut |source| {
-                                visit(ast, source, constants, arrays, reads, true, f);
-                            });
-                        }
-                    }
                 }
             }
             ExprData::ConditionalExpression(conditional) => {
@@ -1867,10 +1872,66 @@ fn for_each_name(
     );
 }
 
+/// Calls `f` with each value whose elements the call `call` can return. A
+/// method that copies elements gives those of its receiver, as `keys` in
+/// `keys.slice(1)`, of its arguments, as in `Array.of("b")`, or of both, as
+/// in `keys.concat(["b"])`. Another call that is given an array, a constant
+/// array, or the value of a call, as `keys` in `keys.filter(Boolean)`,
+/// `Array.from(keys)`, and `pick(keys)`, can return the elements of each.
+/// Its other arguments, as `Boolean`, are taken for callbacks and options.
+/// The program may replace such a method, which then reads the elements as
+/// strings.
+fn for_each_copied_source(
+    ast: &Ast<'_>,
+    call: CallExpression,
+    constants: &FxHashMap<NodeId, Expr>,
+    f: &mut impl FnMut(Expr),
+) {
+    let member = match ast.expr_data(call.callee(ast)) {
+        ExprData::MemberExpression(member) => Some(member),
+        _ => None,
+    };
+    let method = member.and_then(|member| static_name(ast, member.property(ast)));
+    let copy = copied_receiver(ast, call).is_some();
+    let gives = |value: Expr| {
+        copy || match ast.expr_data(skip_parentheses(ast, value)) {
+            ExprData::ArrayExpression(_) | ExprData::CallExpression(_) => true,
+            ExprData::IdentifierReference(reference) => {
+                constants.contains_key(&reference.node_id())
+            }
+            _ => false,
+        }
+    };
+    if let Some(member) = member
+        && method != Some("of")
+        && gives(member.object(ast))
+    {
+        f(member.object(ast));
+    }
+    if copy && method == Some("slice") {
+        return;
+    }
+    for id in call.arguments(ast).iter() {
+        match ast.argument_data(ast.get_node_in_sub_range(id)) {
+            ArgumentData::Expr(value) => {
+                if gives(value) {
+                    f(value);
+                }
+            }
+            ArgumentData::SpreadElement(spread) => {
+                for_each_spread_source(ast, spread.argument(ast), &mut |source| {
+                    if gives(source) {
+                        f(source);
+                    }
+                });
+            }
+        }
+    }
+}
+
 /// The receiver of `call` when the call makes a new array of the elements of
 /// its receiver and of its arguments, as `keys.slice(1)`,
-/// `keys.concat(["b"])`, and `Array.of("b")` do. The program may replace
-/// such a method, which then reads the elements as strings.
+/// `keys.concat(["b"])`, and `Array.of("b")` do.
 fn copied_receiver(ast: &Ast<'_>, call: CallExpression) -> Option<Expr> {
     match ast.expr_data(call.callee(ast)) {
         ExprData::MemberExpression(member)
@@ -1933,12 +1994,19 @@ impl ConstantArrays {
     /// spreads and the names that such code stores in them, as `"b"` in
     /// `keys.push("b")` and the elements of `defaults` in
     /// `keys.push(...defaults)`, which `stored` holds with the reads of the
-    /// arrays. An array that no call reads names from holds only strings.
+    /// arrays. An array that no call reads names from holds only strings,
+    /// unless a replacer can hold names that are not seen, as `hidden`
+    /// tells, or a value that such code stores can, as `key` in
+    /// `keys.push(key)`. Any array can then reach the replacer, as `keys`
+    /// does through `const [a, b] = keys` for `JSON.stringify(c, [a, b])`,
+    /// so the names of every array are kept.
     fn add_names<'a>(
         &self,
         ast: &Ast<'a>,
         name_reads: &IdSet<NodeId>,
         stored: &[(NodeId, Expr, bool)],
+        mut hidden: bool,
+        undeclared: &IdSet<NodeId>,
         occurrences: &mut Occurrences<'a>,
     ) {
         let read_names = |reads: &[NodeId]| {
@@ -1947,19 +2015,32 @@ impl ConstantArrays {
                 .filter(|&&read| name_reads.contains(read))
                 .count()
         };
-        let mut kept: Vec<_> = self
-            .arrays
-            .iter()
-            .map(|(_, reads, external)| {
-                let count = read_names(reads);
-                count > 0 && (*external || count < reads.len())
-            })
-            .collect();
         let indices: FxHashMap<_, _> = self
             .arrays
             .iter()
             .enumerate()
             .map(|(index, (array, _, _))| (array.node_id(), index))
+            .collect();
+        for &(read, value, spread) in stored {
+            if hidden || read_names(&self.arrays[indices[&self.reads[&read].node_id()]].1) == 0 {
+                continue;
+            }
+            if spread {
+                for_each_name(ast, value, &self.reads, &mut |name, reads, _| {
+                    hidden |= hides_names(ast, name, reads, undeclared);
+                });
+            } else {
+                hidden |= hides_names(ast, value, &[], undeclared);
+            }
+        }
+        let mut kept: Vec<_> = self
+            .arrays
+            .iter()
+            .map(|(_, reads, external)| {
+                let count = read_names(reads);
+                let renamed = !external && count == reads.len();
+                !renamed && (count > 0 || hidden)
+            })
             .collect();
         // The values whose elements code stores in each array, as
         // `defaults` in `keys.push(...defaults)`.
@@ -2017,6 +2098,53 @@ impl ConstantArrays {
                 }
             });
         }
+        if hidden {
+            for index in 0..ast.node_count() {
+                if let NodeKindData::ArrayExpression(array) =
+                    ast.kind_data(NodeId::from_usize(index))
+                {
+                    for id in array.elements(ast).iter() {
+                        if let Some(element) = ast.get_node_in_sub_range(id)
+                            && let ArgumentData::Expr(element) = ast.argument_data(element)
+                        {
+                            occurrences.strings(ast, element, true, 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Whether `value`, which `for_each_name` gives for a replacer or that code
+/// stores in one, can hold names that are not seen, as a variable that holds
+/// no constant array, as `columns` in `JSON.stringify(a, columns)` and `b` in
+/// `JSON.stringify(a, [b])`, a property, as in `[a.key]`, and the value of a
+/// call that is given no array, as `load()`. `reads` holds the reads of
+/// constant arrays that lead to `value`, which ends with `value` when it is
+/// one.
+fn hides_names(ast: &Ast<'_>, value: Expr, reads: &[NodeId], undeclared: &IdSet<NodeId>) -> bool {
+    match ast.expr_data(value) {
+        ExprData::IdentifierReference(reference) => {
+            reads.last() != Some(&reference.node_id())
+                && !(undeclared.contains(reference.node_id())
+                    && ast.get_utf8(reference.name(ast)) == "undefined")
+        }
+        ExprData::StringLiteral(_)
+        | ExprData::NumericLiteral(_)
+        | ExprData::BigIntLiteral(_)
+        | ExprData::BooleanLiteral(_)
+        | ExprData::NullLiteral(_)
+        | ExprData::RegExpLiteral(_)
+        | ExprData::TemplateLiteral(_)
+        | ExprData::UnaryExpression(_)
+        | ExprData::BinaryExpression(_)
+        | ExprData::ArrayExpression(_)
+        | ExprData::ObjectExpression(_)
+        | ExprData::ArrowFunctionExpression(_)
+        | ExprData::Function(_)
+        | ExprData::Class(_) => false,
+        _ => true,
     }
 }
 
@@ -3436,6 +3564,44 @@ mod tests {
             chained_global_alias.contains("\"myProp\"")
                 && chained_global_alias.contains("myProp:1")
         );
+    }
+
+    #[test]
+    fn hidden_replacers() {
+        let copied = mangle_props(
+            "const keys = ['myProp']; const copy = keys.map((key) => key); console.log(JSON.stringify({ myProp: 1 }, copy));",
+            SourceType::Module,
+            false,
+        );
+        assert!(copied.contains("myProp:1"));
+
+        let destructured = mangle_props(
+            "const keys = ['myProp']; const [key] = keys; console.log(JSON.stringify({ myProp: 1 }, [key]));",
+            SourceType::Module,
+            false,
+        );
+        assert!(destructured.contains("myProp:1"));
+
+        let returned = mangle_props(
+            "function load() { return ['myProp']; } console.log(JSON.stringify({ myProp: 1 }, load()));",
+            SourceType::Module,
+            false,
+        );
+        assert!(returned.contains("myProp:1"));
+
+        let pushed = mangle_props(
+            "const keys = ['myProp']; const out = []; for (const key of keys) out.push(key); console.log(JSON.stringify({ myProp: 1 }, out));",
+            SourceType::Module,
+            false,
+        );
+        assert!(pushed.contains("myProp:1"));
+
+        let function = mangle_props(
+            "const keys = ['myProp']; console.log(keys.length, JSON.stringify({ myProp: 1 }, (key, value) => value));",
+            SourceType::Module,
+            false,
+        );
+        assert!(!function.contains("myProp:1"));
     }
 
     #[test]
