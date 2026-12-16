@@ -8,15 +8,15 @@ use swc_next_ecma_ast::{
     CatchClause, Class, ClassBody, ClassElementData, ClassType, CommentKind, ConditionalExpression,
     Decl, DeclData, Decorator, ExportDefaultDeclarationKind, ExportDefaultDeclarationKindData,
     ExportSpecifier, Expr, ExprData, ForStatementInitData, ForStatementLeftData, FormalParameter,
-    FormalParameterItemData, FormalParameterPatternData, FormalParameters, Function, FunctionBody,
-    FunctionType, IdentifierReference, ImportDeclarationSpecifierData, JsxIdentifier,
-    LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData,
-    ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData, SequenceExpression,
-    SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, StaticBlock, Stmt, SubRange,
-    SymbolId, TsMethodDefinition, UnaryOperator, VariableDeclaration, VariableKind, Visit,
-    VisitWith,
+    FormalParameterItemData, FormalParameterKind, FormalParameterPatternData, FormalParameters,
+    Function, FunctionBody, FunctionType, IdentifierReference, ImportDeclarationSpecifierData,
+    JsxIdentifier, LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKind,
+    NodeKindData, ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData,
+    SequenceExpression, SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType,
+    StaticBlock, Stmt, SubRange, SymbolId, TsMethodDefinition, UnaryOperator, VariableDeclaration,
+    VariableKind, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{Semantic, SymbolFlags, scope::ScopeFlags};
 
 use super::declarations::{
     CalleeCall, DECL_EMPTY, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
@@ -145,6 +145,15 @@ struct Scan<'a, 'b> {
     /// The function expression that a call gives the global object as
     /// `this`, as in `(function () { this.a = b }).call(this)`.
     global_this_function: Option<NodeId>,
+    /// Whether `this` is the `this` of a function that is neither strict
+    /// nor a method, which is the global object of a script when code calls
+    /// the function plainly, as in `function f() { this.a = b } f()`. Only
+    /// the writes of static keys on such `this` count as writes to the
+    /// global object. Other uses, as in `var self = this; self.a = b` or
+    /// `g(this)`, do not count: constructors and plugins use `this` that
+    /// way everywhere, and an escape of the global object would keep all
+    /// globals.
+    sloppy_this: bool,
     enclosing_fn: Option<NodeId>,
     order: TreeOrder,
     /// Assignments whose values are unused, pushed in reverse child order on
@@ -760,16 +769,26 @@ impl Scan<'_, '_> {
     }
 
     /// Records a write to `member` such as `globalThis.a = b`, `window.a++`,
-    /// `[self.a] = b`, or `this.a = b` at the top level, which writes the
-    /// global `var` or function `a` of a script. A write through a binding,
-    /// as in `root.a = b`, waits for `resolve_global_aliases`, because the
+    /// `[self.a] = b`, or `this.a = b` at the top level or in a function
+    /// that `sloppy_this` describes, which writes the global `var` or
+    /// function `a` of a script. A write through a binding, as in
+    /// `root.a = b`, waits for `resolve_global_aliases`, because the
     /// declaration of the binding can come later.
     #[inline]
     fn record_global_object_write(&mut self, member: MemberExpression) {
-        self.record_global_value(
-            GlobalTarget::Write(GlobalWrite::Member(member)),
-            member.object(self.ast),
-        );
+        let ast = self.ast;
+        let object = member.object(ast);
+        let write = GlobalWrite::Member(member);
+        if self.sloppy_this
+            && !self.program_this
+            && let ExprData::ThisExpression(_) = ast.expr_data(unwrap_parens(ast, object))
+        {
+            if crate::compress::calls::property_name(ast, member).is_some() {
+                self.declarations.global_object_writes.push(write);
+            }
+            return;
+        }
+        self.record_global_value(GlobalTarget::Write(write), object);
     }
 
     /// Whether `expr` is the global object of a script: `this` at the top
@@ -1833,8 +1852,17 @@ impl Scan<'_, '_> {
         let saved_async_gen = self.async_generator;
         let saved_fn = self.enclosing_fn;
         let saved_this = self.program_this;
+        let saved_sloppy_this = self.sloppy_this;
         self.top_level_state = TopLevelState::None;
         self.program_this = self.global_this_function == Some(function.node_id());
+        let params = function.params(ast);
+        // A method has unique formal parameters.
+        let semantic = self.semantic;
+        self.sloppy_this = self.flag(SCAN_GLOBAL_OBJECT_WRITES)
+            && params.kind(ast) == FormalParameterKind::FormalParameters
+            && semantic
+                .scope_of(function.node_id())
+                .is_some_and(|scope| !semantic.scope(scope).flags.contains(ScopeFlags::STRICT));
         let is_async = function.r#async(ast);
         let is_generator = function.generator(ast);
         self.async_generator = is_async && is_generator;
@@ -1845,7 +1873,6 @@ impl Scan<'_, '_> {
         }
         self.enclosing_fn = Some(function.node_id());
         let id = function.id(ast);
-        let params = function.params(ast);
         // The walk reads the parameters next, so they are read here first.
         let declared = (function.function_type(ast) == FunctionType::FunctionDeclaration)
             .then_some(id)
@@ -1870,6 +1897,7 @@ impl Scan<'_, '_> {
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
         self.program_this = saved_this;
+        self.sloppy_this = saved_sloppy_this;
         if params_end != 0 {
             self.record_parameters_end(function.node_id(), params_end, complex_params, false);
         }
@@ -2037,17 +2065,17 @@ impl Scan<'_, '_> {
                         self.declarations.private_names.push(self.order.tick());
                     }
                     if let Some(value) = prop.value(ast) {
-                        let saved_this = self.program_this;
-                        self.program_this = false;
+                        let saved_this = (self.program_this, self.sloppy_this);
+                        (self.program_this, self.sloppy_this) = (false, false);
                         self.walk_expr(value);
-                        self.program_this = saved_this;
+                        (self.program_this, self.sloppy_this) = saved_this;
                     }
                 }
                 ClassElementData::StaticBlock(block) => {
-                    let saved_this = self.program_this;
-                    self.program_this = false;
+                    let saved_this = (self.program_this, self.sloppy_this);
+                    (self.program_this, self.sloppy_this) = (false, false);
                     self.walk_static_block(block);
-                    self.program_this = saved_this;
+                    (self.program_this, self.sloppy_this) = saved_this;
                 }
                 ClassElementData::TsMethodDefinition(method) => {
                     self.walk_ts_method_definition_fallback(method);
@@ -3266,6 +3294,7 @@ impl Declarations {
             async_generator: false,
             program_this: true,
             global_this_function: None,
+            sloppy_this: false,
             enclosing_fn: None,
             unused_assignments: Vec::new(),
             noinline_callees: Vec::new(),

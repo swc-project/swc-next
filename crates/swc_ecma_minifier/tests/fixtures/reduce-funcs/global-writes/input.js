@@ -108,3 +108,18 @@ function persist() { console.log("default"); }
 const merged = Object.assign(globalThis, {});
 merged.persist = () => console.log("override");
 persist();
+var zoom = 1;
+function setZoom() { this.zoom = 2; }
+setZoom();
+console.log(zoom);
+var scale = 1;
+var setScale = function () { (() => { this.scale = 2; })(); };
+setScale();
+console.log(scale);
+var size = 1;
+function Box() { this.width = 2; }
+console.log(new Box().width, size);
+var tone = 1;
+const palette = { apply() { this.tone = 2; } };
+palette.apply();
+console.log(palette.tone, tone);
