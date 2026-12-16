@@ -36,15 +36,43 @@ pub(crate) fn compose_input_source_map(output: &mut JsOutput, input_source_map: 
 #[derive(serde::Deserialize)]
 struct RequiredFields {
     version: u32,
+    sources: Option<serde::de::IgnoredAny>,
     mappings: Option<serde::de::IgnoredAny>,
-    sections: Option<serde::de::IgnoredAny>,
+    sections: Option<Vec<SectionFields>>,
+}
+
+#[derive(serde::Deserialize)]
+struct SectionFields {
+    map: Option<RequiredFields>,
+}
+
+impl RequiredFields {
+    /// Whether this is a regular map, or an index map of regular maps.
+    fn is_valid(&self) -> bool {
+        match &self.sections {
+            Some(sections) => {
+                self.version == 3
+                    && sections
+                        .iter()
+                        .all(|section| section.map.as_ref().is_some_and(Self::is_regular))
+            }
+            None => self.is_regular(),
+        }
+    }
+
+    fn is_regular(&self) -> bool {
+        self.version == 3
+            && self.sources.is_some()
+            && self.mappings.is_some()
+            && self.sections.is_none()
+    }
 }
 
 /// Return the composed map and the contents of its sources.
 fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String>>), String> {
     let fields: RequiredFields = serde_json::from_str(input).map_err(|error| error.to_string())?;
-    if fields.version != 3 || (fields.mappings.is_none() && fields.sections.is_none()) {
-        return Err("expected a Source Map v3 object with `mappings` or `sections`".into());
+    if !fields.is_valid() {
+        return Err("expected a Source Map v3 object".into());
     }
     let mut decoded =
         sourcemap::decode_slice(input.as_bytes()).map_err(|error| error.to_string())?;
@@ -106,6 +134,12 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
             mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
+        // `sourcemap` decodes a negative original position as a large `u32`.
+        if i32::try_from(token.get_src_line()).is_err()
+            || i32::try_from(token.get_src_col()).is_err()
+        {
+            return Err("negative original position in `mappings`".into());
+        }
         let input_source = token.get_src_id();
         let source = *source_ids[section][input_source as usize].get_or_insert_with(|| {
             sources.push(token.get_source().unwrap_or_default().to_owned());
@@ -538,7 +572,14 @@ mod tests {
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
 
-        for invalid_map in ["{", "{}", r#"{"version":3,"sources":["a.ts"]}"#] {
+        for invalid_map in [
+            "{",
+            "{}",
+            r#"{"version":3,"sources":["a.ts"]}"#,
+            r#"{"version":3,"names":[],"mappings":""}"#,
+            r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{}}]}"#,
+            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAD"}"#,
+        ] {
             let invalid = minify(&compiled.code, invalid_map);
             assert_eq!(invalid.diagnostics.len(), 1);
             assert_eq!(invalid.diagnostics[0].severity, Severity::Warning);
