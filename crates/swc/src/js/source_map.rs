@@ -264,8 +264,14 @@ fn resolve_source_root(map: &mut sourcemap::SourceMap) {
         return;
     };
     // Remove only one slash, so that a root such as `webpack:///` keeps its
-    // empty authority.
-    let root = root.strip_suffix('/').unwrap_or(root).to_owned();
+    // empty authority. A root such as `file://` has no path, so it keeps its
+    // slashes, and the joining slash below starts the path.
+    let root = if root.ends_with("://") {
+        root
+    } else {
+        root.strip_suffix('/').unwrap_or(root)
+    }
+    .to_owned();
     map.set_source_root(None::<&str>);
     for index in 0..map.get_source_count() {
         let source = map.get_source(index).unwrap_or_default();
@@ -622,6 +628,13 @@ mod tests {
             input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["webpack:///a.ts"]);
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"file://","sources":["/src/a.ts"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(rooted.map.unwrap().sources, ["file:///src/a.ts"]);
 
         // The second section starts at `helper();`, but its first segment is
         // at `bar();`.
