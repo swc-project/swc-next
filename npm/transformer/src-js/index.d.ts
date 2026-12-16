@@ -4,6 +4,7 @@ import type {
   TransformApiOptions as BindingTransformApiOptions,
   TransformerConfig,
   JsOutput,
+  SourceMap,
 } from "./binding.js";
 
 export type {
@@ -32,6 +33,12 @@ export type {
 
 export type ModuleConfig = NonNullable<TransformerConfig["module"]>;
 
+/** `JsOutput` of a call without `inputSourceMap`, whose map has the content of
+ * every source. */
+export type DirectJsOutput = Omit<JsOutput, "map"> & {
+  map?: Omit<SourceMap, "sourcesContent"> & { sourcesContent: string[] };
+};
+
 /** Transform JavaScript or TypeScript source synchronously.
  * Without active plugins, syntax and transform diagnostics are returned in `diagnostics`.
  * With active plugins, invalid input, enabled semantic errors, or errors from built-in
@@ -40,6 +47,10 @@ export type ModuleConfig = NonNullable<TransformerConfig["module"]>;
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.
  */
+export declare function transformSync(
+  source: string,
+  options?: (TransformApiOptions & { inputSourceMap?: undefined }) | undefined | null,
+): DirectJsOutput;
 export declare function transformSync(
   source: string,
   options?: TransformApiOptions | undefined | null,

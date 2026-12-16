@@ -50,6 +50,12 @@ export declare function generateSync(
   options?: GenerateApiOptions | undefined | null,
 ): GenerateOutput;
 
+/** `JsOutput` of a call without `inputSourceMap`, whose map has the content of
+ * every source. */
+export type DirectJsOutput = Omit<JsOutput, "map"> & {
+  map?: Omit<SourceMap, "sourcesContent"> & { sourcesContent: string[] };
+};
+
 /** Parse and print source synchronously.
  * Built-in transformations, including TypeScript type erasure and JSX lowering,
  * are not currently implemented by this API.
@@ -57,6 +63,10 @@ export declare function generateSync(
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.
  */
+export declare function transformSync(
+  source: string,
+  options?: (TransformApiOptions & { inputSourceMap?: undefined }) | undefined | null,
+): DirectJsOutput;
 export declare function transformSync(
   source: string,
   options?: TransformApiOptions | undefined | null,

@@ -11,6 +11,7 @@ import type {
   TransformApiOptions as BindingTransformApiOptions,
   TransformerConfig,
   JsOutput,
+  SourceMap,
 } from "./binding.js";
 
 export { langFromPath, sourceTypeFromPath } from "./binding.js";
@@ -70,6 +71,12 @@ export declare function generateSync(
   options?: GenerateApiOptions | undefined | null,
 ): GenerateOutput;
 
+/** `JsOutput` of a call without `inputSourceMap`, whose map has the content of
+ * every source. */
+export type DirectJsOutput = Omit<JsOutput, "map"> & {
+  map?: Omit<SourceMap, "sourcesContent"> & { sourcesContent: string[] };
+};
+
 /** Transform JavaScript or TypeScript source synchronously.
  * Without active plugins, syntax and transform diagnostics are returned in `diagnostics`.
  * With active plugins, invalid input, enabled semantic errors, or errors from built-in
@@ -78,6 +85,10 @@ export declare function generateSync(
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.
  */
+export declare function transformSync(
+  source: string,
+  options?: (TransformApiOptions & { inputSourceMap?: undefined }) | undefined | null,
+): DirectJsOutput;
 export declare function transformSync(
   source: string,
   options?: TransformApiOptions | undefined | null,
