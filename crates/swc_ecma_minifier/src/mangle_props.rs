@@ -1669,9 +1669,19 @@ fn constant_arrays(
             }
         }
     }
+    if copies.is_empty() {
+        return constants;
+    }
+    let indices: FxHashMap<_, _> = constants
+        .arrays
+        .iter()
+        .enumerate()
+        .map(|(index, (array, _, _))| (array.node_id(), index))
+        .collect();
     // A copy of a copy reads the array too, so the copies are checked again
     // until no new one is found. The read that a copy copies does not read
-    // the elements, so it is replaced with the reads of the copy.
+    // the elements, so it is replaced with the reads of the copy, and the
+    // reads that copies copy are removed from the arrays after the loop.
     loop {
         let count = copies.len();
         copies.retain(|&(source, symbol)| {
@@ -1682,20 +1692,17 @@ fn constant_arrays(
             for &read in &reads {
                 constants.reads.insert(read, array);
             }
-            if let Some((_, array_reads, array_external)) = constants
-                .arrays
-                .iter_mut()
-                .find(|(constant, _, _)| *constant == array)
-            {
-                array_reads.retain(|&read| read != source);
-                array_reads.append(&mut reads);
-                *array_external |= external;
-            }
+            let (_, array_reads, array_external) = &mut constants.arrays[indices[&array.node_id()]];
+            array_reads.append(&mut reads);
+            *array_external |= external;
             false
         });
         if copies.len() == count {
             break;
         }
+    }
+    for (_, reads, _) in &mut constants.arrays {
+        reads.retain(|read| constants.reads.contains_key(read));
     }
     constants
 }
