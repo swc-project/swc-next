@@ -2810,8 +2810,11 @@ fn markdown_json_fences() {
     let output = format("```json\n{\"a\":1,}\n```\n", options).unwrap();
     assert_eq!(output, "```json\n{ \"a\": 1 }\n```\n");
 
-    let output = format("```json-stringify\n[1,2]\n```\n", options).unwrap();
-    assert_eq!(output, "```json-stringify\n[\n  1,\n  2\n]\n```\n");
+    let output = format("```json.stringify\n[1,2]\n```\n", options).unwrap();
+    assert_eq!(output, "```json.stringify\n[\n  1,\n  2\n]\n```\n");
+
+    let source = "```json-stringify\n[1,2]\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
 
     let source = "```json\n{\"a\":}\n```\n";
     assert_eq!(format(source, options).unwrap(), source);
