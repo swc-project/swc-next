@@ -12,7 +12,7 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Class, ExprData, GetSpan, NodeId, NodeKind, NodeKindData, Stmt, SubRange,
+    Ast, Class, Expr, ExprData, GetSpan, NodeId, NodeKind, NodeKindData, Stmt, SubRange,
     VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
@@ -61,19 +61,18 @@ impl Compressor {
         declarator: VariableDeclarator,
     ) -> bool {
         declarator.init(ast).is_none_or(|expr| {
-            // The traversal drops an empty collection, which the analysis
-            // below counts as a side effect.
-            if let ExprData::NewExpression(new) = ast.expr_data(expr)
-                && self.creates_empty_collection(ast, new)
-            {
-                return true;
-            }
             // The analysis treats the reads that are replaced with
             // constants as constants too, and drops the reads of
             // local bindings that cannot throw; see
             // `Reduction::container`.
             let pure = |node: NodeId| self.candidates.flags.is_replaced_or_pure_read(node);
-            !effects::may_have_side_effects_with(ast, expr, &pure)
+            // The traversal drops empty collections, which the analysis
+            // does not know.
+            let collection = |expr: Expr| {
+                matches!(ast.expr_data(expr), ExprData::NewExpression(new)
+                    if self.creates_empty_collection(ast, new))
+            };
+            !effects::may_have_side_effects_with_calls(ast, expr, &pure, &collection)
         })
     }
 

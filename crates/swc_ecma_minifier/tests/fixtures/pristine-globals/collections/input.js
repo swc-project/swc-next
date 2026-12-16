@@ -7,6 +7,10 @@ export function used(e) {
     const cache = new Map(), seen = new Set();
     return cache;
 }
+export function usedNested(e) {
+    const cache = new Map(), state = { seen: new Set() };
+    return cache;
+}
 export function weak(e) {
     new WeakMap;
     new WeakSet;

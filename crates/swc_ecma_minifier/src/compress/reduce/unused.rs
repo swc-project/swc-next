@@ -723,7 +723,10 @@ impl Reduction {
                 // `is_pure_call`.
                 let used_pure_call = Cell::new(false);
                 let has_effects = if context.options.side_effects {
-                    may_have_side_effects_with_calls(ast, init, &pure, &|call| {
+                    may_have_side_effects_with_calls(ast, init, &pure, &|expr| {
+                        let ExprData::CallExpression(call) = ast.expr_data(expr) else {
+                            return false;
+                        };
                         let is_pure = self.is_pure_call(ast, context, declarations, call);
                         if is_pure {
                             used_pure_call.set(true);
