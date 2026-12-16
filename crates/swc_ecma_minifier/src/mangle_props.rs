@@ -437,6 +437,11 @@ impl PropertyRenames {
                 }
                 NodeKindData::BindingProperty(property) => {
                     occurrences.key(ast, options, property.key(ast), false, index);
+                    // The keys of a pattern that destructures an external
+                    // stored property, as `a` in `const { ns: { a } } = holder`.
+                    if external.contains(node) {
+                        occurrences.keep_pattern(ast, options, property.value(ast));
+                    }
                 }
                 NodeKindData::MethodDefinition(method) => {
                     defines_method |= is_method_key(ast, method.key(ast));
@@ -2103,17 +2108,30 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             NodeKindData::VariableDeclarator(declarator) => {
                 if let Some(init) = declarator.init(ast) {
                     add(pattern_symbols(ast, semantic, declarator.id(ast)), init);
-                    if let BindingPatternData::BindingIdentifier(binding) =
-                        ast.binding_pattern_data(declarator.id(ast))
-                        && let Some(symbol) = semantic.symbol_of(binding.node_id())
-                    {
-                        add_object_fields(ast, init, Holder::Variable(symbol), &mut stored);
-                        if let Some(source) = copied(symbol, init, 0) {
-                            copies.insert(symbol, source);
+                    match ast.binding_pattern_data(declarator.id(ast)) {
+                        BindingPatternData::BindingIdentifier(binding) => {
+                            if let Some(symbol) = semantic.symbol_of(binding.node_id()) {
+                                add_object_fields(ast, init, Holder::Variable(symbol), &mut stored);
+                                if let Some(source) = copied(symbol, init, 0) {
+                                    copies.insert(symbol, source);
+                                }
+                                if let ExprData::Class(class) =
+                                    ast.expr_data(skip_parentheses(ast, init))
+                                {
+                                    class_bindings.insert(symbol, class.node_id());
+                                }
+                            }
                         }
-                        if let ExprData::Class(class) = ast.expr_data(skip_parentheses(ast, init)) {
-                            class_bindings.insert(symbol, class.node_id());
+                        BindingPatternData::ObjectPattern(_) => {
+                            let init = skip_parentheses(ast, init);
+                            add_object_fields(
+                                ast,
+                                init,
+                                Holder::Object(init.node_id()),
+                                &mut stored,
+                            );
                         }
+                        _ => {}
                     }
                 }
             }
@@ -2243,7 +2261,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                 None => Holder::Variable(symbol),
             }
         }
-        Holder::Class(_) | Holder::Private(_) => holder,
+        Holder::Class(_) | Holder::Private(_) | Holder::Object(_) => holder,
     };
     // What becomes external when the value of an item is: the reads of a
     // variable, the `this` and `super` expressions of a class, or the reads
@@ -2253,8 +2271,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         Receivers(Vec<NodeId>),
         Property((Holder, &'a str)),
     }
-    // The reads of each stored property, as `holder.ns`, which one scan finds
-    // when a stored property first becomes external.
+    // The reads of each stored property, as `holder.ns` and `ns` in
+    // `const { ns } = holder`, which one scan finds when a stored property
+    // first becomes external.
     let mut property_reads = FxHashMap::<_, Vec<NodeId>>::default();
     let mut indexed = false;
     let stored = stored.into_iter().map(|(value, (holder, name))| {
@@ -2317,13 +2336,49 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                 if !indexed {
                     indexed = true;
                     for index in 0..ast.node_count() {
-                        if let NodeKindData::MemberExpression(member) =
-                            ast.kind_data(NodeId::from_usize(index))
-                            && let Some((holder, name)) =
-                                held_property(ast, semantic, &this_classes, member)
-                            && let Some(reads) = property_reads.get_mut(&(holder_of(holder), name))
-                        {
-                            reads.push(member.node_id());
+                        match ast.kind_data(NodeId::from_usize(index)) {
+                            NodeKindData::MemberExpression(member) => {
+                                if let Some((holder, name)) =
+                                    held_property(ast, semantic, &this_classes, member)
+                                    && let Some(reads) =
+                                        property_reads.get_mut(&(holder_of(holder), name))
+                                {
+                                    reads.push(member.node_id());
+                                }
+                            }
+                            // A pattern reads the properties of its value, as
+                            // `ns` in `const { ns: { a } } = holder`. Its key
+                            // and the reads of the variables that it binds
+                            // read the stored property.
+                            NodeKindData::VariableDeclarator(declarator) => {
+                                if let BindingPatternData::ObjectPattern(pattern) =
+                                    ast.binding_pattern_data(declarator.id(ast))
+                                    && let Some(holder) = declarator
+                                        .init(ast)
+                                        .and_then(|init| destructured_holder(ast, semantic, init))
+                                {
+                                    for id in pattern.properties(ast).iter() {
+                                        let property = ast.get_node_in_sub_range(id);
+                                        if let Some(name) = static_name(ast, property.key(ast))
+                                            && let Some(reads) =
+                                                property_reads.get_mut(&(holder_of(holder), name))
+                                        {
+                                            reads.push(property.node_id());
+                                            for symbol in
+                                                pattern_symbols(ast, semantic, property.value(ast))
+                                            {
+                                                reads.extend(
+                                                    semantic
+                                                        .uses(symbol)
+                                                        .iter()
+                                                        .map(|&id| semantic.reference(id).node),
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -2350,6 +2405,24 @@ enum Holder {
     /// The class node for the private names of the class and its instances,
     /// as `#ns` in `this.#ns`, which are apart from the public names.
     Private(NodeId),
+    /// An object literal that a pattern destructures, as in
+    /// `const { ns } = { ns: await import("a") }`.
+    Object(NodeId),
+}
+
+/// The holder whose properties a pattern that destructures `init` reads, as
+/// `holder` in `const { ns } = holder`.
+fn destructured_holder(ast: &Ast<'_>, semantic: &Semantic<'_>, init: Expr) -> Option<Holder> {
+    let init = skip_parentheses(ast, init);
+    match ast.expr_data(init) {
+        ExprData::IdentifierReference(reference) => Some(Holder::Variable(
+            semantic
+                .reference(semantic.reference_of(reference.node_id())?)
+                .symbol?,
+        )),
+        ExprData::ObjectExpression(_) => Some(Holder::Object(init.node_id())),
+        _ => None,
+    }
 }
 
 /// Adds the fields of `init` when it is an object literal, as `ns` in

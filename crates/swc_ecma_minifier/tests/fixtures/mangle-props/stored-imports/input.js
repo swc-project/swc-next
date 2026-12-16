@@ -55,3 +55,16 @@ const ExpressionField = class {
   static ns = import.meta.expressionModule;
 };
 export const throughExpression = ExpressionField.ns.expressionName;
+const destructured = { ns: await import("./dep.js") };
+const { ns } = destructured;
+export const fromPattern = ns.patternName;
+const renamed = { ns: await import("./dep.js") };
+const { ns: alias } = renamed;
+export const fromAlias = alias.aliasName;
+export const fromHolder = renamed.ns.holderName;
+const nested = { ns: await import("./dep.js") };
+const {
+  ns: { nestedName },
+} = nested;
+export const fromNested = nestedName;
+export const fromNestedHolder = nested.ns.nestedHolderName;
