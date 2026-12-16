@@ -16,7 +16,6 @@
 use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
-use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
     AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
@@ -59,6 +58,10 @@ pub(super) struct Collapse {
     /// The two reads of each binding whose initializer can move into the
     /// first read once the traversal removed the second, by binding.
     pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// The reads of each binding initialized with an object literal whose
+    /// initializer can move into the last remaining read once the traversal
+    /// removed the others, by binding.
+    groups: FxHashMap<NodeId, Box<[NodeId]>>,
     /// Reads duplicated by a rewrite, whose single- or two-read collapse plans
     /// are no longer valid.
     invalidated_reads: IdSet<NodeId>,
@@ -231,17 +234,19 @@ impl Collapse {
         &mut self,
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+        groups: FxHashMap<NodeId, Box<[NodeId]>>,
         single_writes: SingleWrites,
         flags: &mut NodeFlags,
     ) {
         for &binding in reads.keys() {
             flags.set_collapse_binding(binding);
         }
-        for &binding in pairs.keys() {
+        for &binding in pairs.keys().chain(groups.keys()) {
             flags.set_collapse_pair_binding(binding);
         }
         self.reads = reads;
         self.pairs = pairs;
+        self.groups = groups;
         self.invalidated_reads = IdSet::default();
         self.single_writes = RefCell::new(single_writes);
     }
@@ -249,7 +254,7 @@ impl Collapse {
     /// Invalidates any single- or two-read collapse plan targeting `read` when
     /// a rewrite duplicates `read`.
     pub(super) fn invalidate_read(&mut self, read: NodeId) {
-        if !self.reads.is_empty() || !self.pairs.is_empty() {
+        if !self.reads.is_empty() || !self.pairs.is_empty() || !self.groups.is_empty() {
             self.invalidated_reads.insert(read);
         }
         self.single_writes.get_mut().invalidate_read(read);
@@ -916,7 +921,9 @@ impl Compressor {
     #[inline]
     fn active_pair_read(&mut self, binding: NodeId) -> Option<NodeId> {
         let collapse = &self.candidates.collapse;
-        let &(first, second) = collapse.pairs.get(&binding)?;
+        let Some(&(first, second)) = collapse.pairs.get(&binding) else {
+            return self.active_group_read(binding);
+        };
         if !collapse.invalidated_reads.is_known_empty()
             && (collapse.invalidated_reads.contains(first)
                 || collapse.invalidated_reads.contains(second))
@@ -930,6 +937,29 @@ impl Compressor {
             Some(second)
         } else {
             None
+        }
+    }
+
+    /// Returns the remaining live read of a binding in `Collapse::groups` if
+    /// the traversal has removed all its other reads and none of its reads
+    /// has been invalidated.
+    #[cold]
+    #[inline(never)]
+    fn active_group_read(&self, binding: NodeId) -> Option<NodeId> {
+        let collapse = &self.candidates.collapse;
+        let reads = collapse.groups.get(&binding)?;
+        if !collapse.invalidated_reads.is_known_empty()
+            && reads
+                .iter()
+                .any(|&read| collapse.invalidated_reads.contains(read))
+        {
+            return None;
+        }
+        let removed = self.removed_reads.borrow();
+        let mut live = reads.iter().filter(|&&read| !removed.contains(read));
+        match (live.next(), live.next()) {
+            (Some(&read), None) => Some(read),
+            _ => None,
         }
     }
 
@@ -1054,7 +1084,20 @@ impl Compressor {
     fn is_pending_expr_stmt(&self, ast: &Ast<'_>, expression: Expr, has_comments: bool) -> bool {
         match ast.expr_data(expression) {
             ExprData::AssignmentExpression(assignment) => self
-                .assignable_assignment(ast, expression, assignment, has_comments)
+                .assignable_target_node(
+                    ast,
+                    expression,
+                    assignment.left(ast).node_id(),
+                    has_comments,
+                )
+                .is_some(),
+            ExprData::UpdateExpression(update) => self
+                .assignable_target_node(
+                    ast,
+                    expression,
+                    update.argument(ast).node_id(),
+                    has_comments,
+                )
                 .is_some(),
             ExprData::SequenceExpression(sequence) => {
                 self.is_pending_sequence(ast, sequence, has_comments)
@@ -1891,52 +1934,51 @@ impl Compressor {
     ) -> Option<Option<(Search, Option<usize>)>> {
         let has_assignable = self.candidates.flags.has_collapse_assignable();
         if has_assignable || !buffers.uninitialized.is_empty() {
-            let assignment = match data {
-                ExprData::AssignmentExpression(assignment) => Some(assignment),
+            let unwrapped = match data {
                 ExprData::ParenthesizedExpression(paren) => {
-                    match ast.expr_data(skip_parentheses(ast, paren.expression(ast))) {
-                        ExprData::AssignmentExpression(assignment) => Some(assignment),
-                        _ => None,
-                    }
+                    ast.expr_data(skip_parentheses(ast, paren.expression(ast)))
                 }
+                other => other,
+            };
+            let target_node = match unwrapped {
+                ExprData::AssignmentExpression(assignment) => {
+                    let node = assignment.left(ast).node_id();
+                    if !buffers.uninitialized.is_empty()
+                        && assignment.operator(ast) == AssignmentOperator::Assign
+                        && let NodeKindData::IdentifierReference(reference) = ast.kind_data(node)
+                        && let Some((search, declarator)) = self.pending_droppable_assignment(
+                            ast,
+                            buffers,
+                            item,
+                            assignment,
+                            reference,
+                            has_comments,
+                        )
+                    {
+                        return Some(Some((search, Some(declarator))));
+                    }
+                    Some(node)
+                }
+                // The value of an item that is not the last one is unused, so
+                // `a++` moves as `++a`, whose value is what a later read sees.
+                ExprData::UpdateExpression(update) => Some(update.argument(ast).node_id()),
                 _ => None,
             };
-            if let Some(assignment) = assignment
-                && let NodeKindData::IdentifierReference(reference) =
-                    ast.kind_data(assignment.left(ast).node_id())
+            if let Some(target_node) = target_node
+                && has_assignable
+                && let Some(reference) =
+                    self.assignable_target_node(ast, item, target_node, has_comments)
             {
-                if !buffers.uninitialized.is_empty()
-                    && assignment.operator(ast) == AssignmentOperator::Assign
-                    && let Some((search, declarator)) = self.pending_droppable_assignment(
-                        ast,
-                        buffers,
-                        item,
-                        assignment,
-                        reference,
-                        has_comments,
-                    )
-                {
-                    return Some(Some((search, Some(declarator))));
-                }
-                if has_assignable
-                    && self.candidates.flags.raw(reference.node_id()) & EXPR_COLLAPSE_ASSIGNABLE
-                        != 0
-                    && (!has_comments || {
-                        let span = ast.span(item.node_id());
-                        !annotations::has_comments(ast, span, span.start)
-                    })
-                {
-                    return Some(Some((
-                        Search {
-                            target: Target::Name(reference.name(ast)),
-                            value: item,
-                            strict: true,
-                            callee: true,
-                            suspends: self.expr_suspends(ast, item),
-                        },
-                        None,
-                    )));
-                }
+                return Some(Some((
+                    Search {
+                        target: Target::Name(reference.name(ast)),
+                        value: item,
+                        strict: true,
+                        callee: true,
+                        suspends: self.expr_suspends(ast, item),
+                    },
+                    None,
+                )));
             }
         }
         // Only values that must run first stop at an item.
@@ -2009,21 +2051,20 @@ impl Compressor {
         ))
     }
 
-    /// Returns the assigned local identifier reference if `assignment` (the
-    /// unwrapped expression of `item`) assigns to an assignable local variable
-    /// without blocking comments. Caller must ensure `has_collapse_assignable()`.
+    /// Returns the assigned local identifier reference if `target_node` (the
+    /// left-hand side of an assignment or argument of an update inside `item`)
+    /// targets an assignable local variable without blocking comments. Caller
+    /// must ensure `has_collapse_assignable()`.
     #[inline(always)]
-    fn assignable_assignment(
+    fn assignable_target_node(
         &self,
         ast: &Ast<'_>,
         item: Expr,
-        assignment: AssignmentExpression,
+        target_node: NodeId,
         has_comments: bool,
     ) -> Option<IdentifierReference> {
         debug_assert!(self.candidates.flags.has_collapse_assignable());
-        let NodeKindData::IdentifierReference(reference) =
-            ast.kind_data(assignment.left(ast).node_id())
-        else {
+        let NodeKindData::IdentifierReference(reference) = ast.kind_data(target_node) else {
             return None;
         };
         if self.candidates.flags.raw(reference.node_id()) & EXPR_COLLAPSE_ASSIGNABLE == 0 {
@@ -2039,7 +2080,8 @@ impl Compressor {
     }
 
     /// Unwraps parentheses around `inner` (inside `item`) and checks whether
-    /// it is an assignable local assignment without blocking comments.
+    /// it is an assignable local assignment or update without blocking
+    /// comments.
     #[cold]
     #[inline(never)]
     fn assignable_reference_inner(
@@ -2049,16 +2091,18 @@ impl Compressor {
         inner: Expr,
         has_comments: bool,
     ) -> Option<IdentifierReference> {
-        let ExprData::AssignmentExpression(assignment) =
-            ast.expr_data(skip_parentheses(ast, inner))
-        else {
-            return None;
+        let target_node = match ast.expr_data(skip_parentheses(ast, inner)) {
+            ExprData::AssignmentExpression(assignment) => assignment.left(ast).node_id(),
+            // The value of an item that is not the last one is unused, so
+            // `a++` moves as `++a`, whose value is what a later read sees.
+            ExprData::UpdateExpression(update) => update.argument(ast).node_id(),
+            _ => return None,
         };
-        self.assignable_assignment(ast, item, assignment, has_comments)
+        self.assignable_target_node(ast, item, target_node, has_comments)
     }
 
-    /// Lightweight check for whether `item` is an assignment to a local
-    /// variable that a later read can take, without walking `item` for
+    /// Lightweight check for whether `item` is an assignment or update to a
+    /// local variable that a later read can take, without walking `item` for
     /// suspension or nesting depth. Caller must ensure `has_collapse_assignable()`.
     #[inline(always)]
     fn is_pending_assignment_with_comments(
@@ -2069,7 +2113,10 @@ impl Compressor {
     ) -> bool {
         match ast.expr_data(item) {
             ExprData::AssignmentExpression(assignment) => self
-                .assignable_assignment(ast, item, assignment, has_comments)
+                .assignable_target_node(ast, item, assignment.left(ast).node_id(), has_comments)
+                .is_some(),
+            ExprData::UpdateExpression(update) => self
+                .assignable_target_node(ast, item, update.argument(ast).node_id(), has_comments)
                 .is_some(),
             ExprData::ParenthesizedExpression(paren) => self
                 .assignable_reference_inner(ast, item, paren.expression(ast), has_comments)
@@ -2078,15 +2125,24 @@ impl Compressor {
         }
     }
 
-    /// The assignment to a local variable that a later read can take.
+    /// The assignment or update to a local variable that a later read can take.
     fn pending_assignment(&self, ast: &Ast<'_>, item: Expr, has_comments: bool) -> Option<Search> {
         if !self.candidates.flags.has_collapse_assignable() {
             return None;
         }
         let reference = match ast.expr_data(item) {
-            ExprData::AssignmentExpression(assignment) => {
-                self.assignable_assignment(ast, item, assignment, has_comments)?
-            }
+            ExprData::AssignmentExpression(assignment) => self.assignable_target_node(
+                ast,
+                item,
+                assignment.left(ast).node_id(),
+                has_comments,
+            )?,
+            ExprData::UpdateExpression(update) => self.assignable_target_node(
+                ast,
+                item,
+                update.argument(ast).node_id(),
+                has_comments,
+            )?,
             ExprData::ParenthesizedExpression(paren) => {
                 self.assignable_reference_inner(ast, item, paren.expression(ast), has_comments)?
             }
@@ -2320,6 +2376,7 @@ impl Compressor {
                 if let Some(value) =
                     self.found_ident(ast, search, reference, self.collapse_depth + 1)
                 {
+                    prefix_update(ast, search, value);
                     self.collapse_depth += 1;
                     let value = self.move_unnamed(ast, value, flags);
                     let moved = self.compress_moved(ast, value, flags);
@@ -2909,6 +2966,7 @@ impl Compressor {
                                 && crate::dynamic::eval_reference(ast, value.value).is_some())
                     },
                 ) {
+                    prefix_update(ast, search, value);
                     let value = self.move_unnamed(ast, value, flags);
                     let value = self.compress_moved(ast, value, flags);
                     let replacement = if detach {
@@ -2944,6 +3002,7 @@ impl Compressor {
                         },
                     )
                 {
+                    prefix_update(ast, search, value);
                     let value = self.move_unnamed(ast, value, flags);
                     let value = self.compress_moved(ast, value, flags);
                     let replacement = if detach {
@@ -3050,6 +3109,18 @@ impl Compressor {
         };
         let replacement = self.compress_expr(ast, expr, context, flags)?;
         Some(self.keep_unnamed(ast, data, replacement, flags))
+    }
+}
+
+/// Turns a moved pending `a++` into `++a`: the read it replaces sees the
+/// updated value. Only a pending assignment (`Target::Name`) is an item whose
+/// own value is unused; a moved initializer or assigned value keeps its
+/// update as written, because its value is what the read sees.
+fn prefix_update(ast: &mut Ast<'_>, search: &Search, value: Expr) {
+    if matches!(search.target, Target::Name(_))
+        && let ExprData::UpdateExpression(update) = ast.expr_data(skip_parentheses(ast, value))
+    {
+        update.set_prefix(ast, true);
     }
 }
 
@@ -3366,6 +3437,35 @@ mod tests {
             &no_mangle,
         );
         assert_eq!(output, "function f(x){let a=x.execute;return g(),a()}");
+    }
+
+    #[test]
+    fn collapse_updates() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+
+        let output = minify_stable("function f(a){var c=a.x;c++;return c>5}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return++c>5}");
+
+        let output = minify_stable("function f(a){var c=a.x;c--;return[c,c]}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return[--c,c]}");
+
+        let output = minify_stable("function f(a){var c=a.x;c++;c++;return c}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return c++,++c}");
+
+        let output = minify_stable(
+            "function f(s){for(var n=0;;){n++;if(n===s.t)break;g()}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(s){for(var n=0;++n!==s.t;)g()}");
+
+        let output = minify_stable("function f(a){var b=a++;return[b,a]}", &no_mangle);
+        assert_eq!(output, "function f(a){return[a++,a]}");
+
+        let output = minify_stable("function f(s,x){var i=s.n++;s[i]=x}", &no_mangle);
+        assert_eq!(output, "function f(s,x){s[s.n++]=x}");
     }
 
     #[test]

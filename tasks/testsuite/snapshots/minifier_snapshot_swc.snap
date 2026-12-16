@@ -1,6 +1,6 @@
 minifier_snapshot * swc
 ========================
-Positive Passed: 195/870 (22.41%)
+Positive Passed: 196/870 (22.53%)
 Negative Passed: 97/104 (93.27%)
 Panicked: 0/974 (0.00%)
 Skipped: 57/974 (5.85%)
@@ -589,7 +589,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/yui/13/inpu
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/yui/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/yui/3/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/yui/7/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/yui/8/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/yui/9/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pure-annotations-not-member-pattern/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/reduced/1/input.js - output differs from reference output

@@ -18,7 +18,7 @@
 use std::{borrow::Cow, sync::OnceLock};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use swc_next_allocator::{Idx, wtf8::Wtf8};
+use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
     AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,

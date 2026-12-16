@@ -205,12 +205,7 @@ impl<'a> TransformCtx<'_, 'a> {
         flags: ReferenceFlags,
     ) -> ReferenceId {
         let name = reference.name(self.ast);
-        let reference = Reference {
-            node: reference.node_id(),
-            scope,
-            symbol: target,
-            flags,
-        };
+        let reference = Reference::new(reference.node_id(), target, scope, flags);
         self.state.semantic.grow_to(self.ast.node_count());
         self.state.semantic.register_reference(reference, name)
     }
