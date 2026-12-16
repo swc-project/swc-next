@@ -12,7 +12,15 @@ const targets = [
   "es2021", "es2022", "es2023", "es2024", "es2025", "es2026", "esnext",
 ];
 
-const minifyApiKeys = new Set(["filename", "sourceMap", "comments", "minifier", "generator", "target"]);
+const minifyApiKeys = new Set([
+  "filename",
+  "sourceMap",
+  "inputSourceMap",
+  "comments",
+  "minifier",
+  "generator",
+  "target",
+]);
 const generatorKeys = new Set(["asciiOnly", "inlineScript", "minify"]);
 const minifierKeys = new Set(["compress", "mangle", "target"]);
 // Optional booleans of the compress options, in the order of the Rust decoder.
@@ -255,6 +263,7 @@ export function encodeMinifyApiOptions(options) {
     assertKnownKeys(generator, generatorKeys, "generator");
   }
   const filename = string(options.filename, "filename");
+  const inputSourceMap = string(options.inputSourceMap, "inputSourceMap");
   const minifier = options.minifier;
   if (minifier != null) assertObject(minifier, "minifier");
 
@@ -263,7 +272,8 @@ export function encodeMinifyApiOptions(options) {
     (enumeration(options.comments, comments, "comments") << 2) |
     (filename != null ? 0x10 : 0) |
     (minifier != null ? 0x20 : 0) |
-    (enumeration(options.target, targets, "target") << 6);
+    (enumeration(options.target, targets, "target") << 6) |
+    (inputSourceMap != null ? 0x400 : 0);
   const generatorConfig = encodeGeneratorConfig(generator);
 
   offset = 0;
@@ -271,6 +281,7 @@ export function encodeMinifyApiOptions(options) {
   writeU32(generatorConfig);
   writeU32(flags);
   if (filename != null) writeString(filename);
+  if (inputSourceMap != null) writeString(inputSourceMap);
   if (minifier != null) writeMinifierConfig(minifier);
   return buffer.subarray(0, offset);
 }

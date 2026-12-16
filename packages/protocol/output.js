@@ -26,9 +26,10 @@ export function decodeJsOutput(buffer, source = "", filename) {
   const codeLength = view.getUint32(0, true);
   const mappingsLength = view.getUint32(4, true);
   const namesCount = view.getUint32(8, true);
-  const count = view.getUint32(12, true);
-  const code = utf8Slice.call(buffer, 16, 16 + codeLength);
-  let offset = 16 + codeLength;
+  const sourcesCount = view.getUint32(12, true);
+  const count = view.getUint32(16, true);
+  const code = utf8Slice.call(buffer, 20, 20 + codeLength);
+  let offset = 20 + codeLength;
   const readU32 = () => { const value = view.getUint32(offset, true); offset += 4; return value; };
   const readString = () => {
     const length = readU32();
@@ -42,13 +43,18 @@ export function decodeJsOutput(buffer, source = "", filename) {
     offset += mappingsLength;
     const names = new Array(namesCount);
     for (let i = 0; i < namesCount; i++) names[i] = readString();
-    map = {
-      version: 3,
-      sources: [filename ?? "input.js"],
-      sourcesContent: [source],
-      names,
-      mappings,
-    };
+    let sources = [filename ?? "input.js"];
+    let sourcesContent = [source];
+    if (sourcesCount !== 0xffffffff) {
+      // The map is composed with an input source map.
+      sources = new Array(sourcesCount);
+      sourcesContent = new Array(sourcesCount);
+      for (let i = 0; i < sourcesCount; i++) {
+        sources[i] = readString();
+        sourcesContent[i] = buffer[offset++] === 0 ? null : readString();
+      }
+    }
+    map = { version: 3, sources, sourcesContent, names, mappings };
   }
   const diagnostics = new Array(count);
   for (let i = 0; i < count; i++) {

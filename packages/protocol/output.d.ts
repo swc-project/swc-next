@@ -15,7 +15,7 @@ export interface Diagnostic extends DiagnosticLabel {
 export interface SourceMap {
   version: number;
   sources: string[];
-  sourcesContent: string[];
+  sourcesContent: Array<string | null>;
   names: string[];
   mappings: string;
 }

@@ -3,8 +3,9 @@
 //! Use matching `@swc-next/protocol/transform` helpers and native/Wasm bindings.
 //!
 //! Binary source transformation bridge. Options use a 16-byte little-endian
-//! header, optionally followed by a length-prefixed UTF-8 filename and/or a
-//! binary-encoded transformer config. Empty options select defaults.
+//! header, optionally followed by a length-prefixed UTF-8 filename, a
+//! length-prefixed UTF-8 input source map, and/or a binary-encoded transformer
+//! config. Empty options select defaults.
 //! Output uses the shared [`crate::js::bridge`] output format.
 
 pub(crate) mod js_plugin;
@@ -46,6 +47,14 @@ pub struct TransformApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
+    /// Source Map v3 JSON of the input source, for example from an earlier
+    /// compilation step. An index map is flattened first.
+    ///
+    /// When `sourceMap` is enabled, the output map is composed with this map
+    /// and points to its original sources. Output positions without a mapping
+    /// in this map are dropped. An invalid map produces a warning diagnostic and
+    /// a map to the input source.
+    pub input_source_map: Option<String>,
     /// Comment policy.
     pub comments: Option<CommentsOption>,
     /// Parser configuration.
@@ -62,6 +71,7 @@ impl From<TransformApiOptions> for JsTransformApiOptions {
         Self {
             filename: options.filename,
             source_map: options.source_map,
+            input_source_map: options.input_source_map,
             comments: options.comments,
             parser: options.parser,
             generator: options.generator,
@@ -428,7 +438,7 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<TransformApiOptions>> {
     let header = bytes.get(..16)?;
     let word =
         |index: usize| u32::from_le_bytes(header[index * 4..index * 4 + 4].try_into().unwrap());
-    if word(0) != 1 || word(3) & !0x3f != 0 {
+    if word(0) != 1 || word(3) & !0x7f != 0 {
         return None;
     }
     let parser = <Option<JsParserConfig> as BridgeDecode>::decode(word(1))?;
@@ -446,6 +456,11 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<TransformApiOptions>> {
     } else {
         None
     };
+    let input_source_map = if (word(3) & 0x40) != 0 {
+        Some(reader.read_string()?)
+    } else {
+        None
+    };
     let transformer = if (word(3) & 0x20) != 0 {
         Some(decode_transformer(&mut reader)?)
     } else {
@@ -457,6 +472,7 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<TransformApiOptions>> {
     Some(Some(TransformApiOptions {
         filename,
         source_map,
+        input_source_map,
         comments,
         parser,
         transformer,

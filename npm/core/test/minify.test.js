@@ -151,6 +151,36 @@ test("minify transports source maps and diagnostics", () => {
   assert.ok(packed instanceof Uint8Array);
 });
 
+test("minify transports an input source map", () => {
+  const source = "export const answer = 42;\n";
+  const inputMap = {
+    version: 3,
+    sources: ["a.ts"],
+    sourcesContent: ["export const answer: number = 42"],
+    names: ["answer"],
+    mappings: "AAAA,OAAO,MAAMA,SAAiB;",
+  };
+  const { sourcesContent, ...inputMapWithoutContent } = inputMap;
+  for (const minify of minifiers) {
+    const composed = minify(source, { sourceMap: true, inputSourceMap: JSON.stringify(inputMap) });
+    assert.deepEqual(composed.diagnostics, []);
+    assert.deepEqual(composed.map.sources, inputMap.sources);
+    assert.deepEqual(composed.map.sourcesContent, sourcesContent);
+
+    const withoutContent = minify(source, {
+      sourceMap: true,
+      inputSourceMap: JSON.stringify(inputMapWithoutContent),
+    });
+    assert.deepEqual(withoutContent.map.sources, inputMap.sources);
+    assert.deepEqual(withoutContent.map.sourcesContent, [null]);
+
+    const invalid = minify(source, { sourceMap: true, filename: "b.js", inputSourceMap: "{" });
+    assert.equal(invalid.diagnostics[0].severity, "warning");
+    assert.deepEqual(invalid.map.sources, ["b.js"]);
+    assert.deepEqual(invalid.map.sourcesContent, [source]);
+  }
+});
+
 test("minify validates configuration values", () => {
   for (const minify of minifiers) {
     assert.throws(() => minify("", { unknownOption: true }), TypeError);
@@ -158,6 +188,8 @@ test("minify validates configuration values", () => {
     assert.throws(() => minify("", { parser: {} }), TypeError);
 
     assert.throws(() => minify("", { comments: "some" }), TypeError);
+
+    assert.throws(() => minify("", { inputSourceMap: {} }), TypeError);
 
     assert.throws(() => minify("", { generator: { minify: 1 } }), TypeError);
 

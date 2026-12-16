@@ -17,6 +17,7 @@ const polyfillModes = ["entry-global", "usage-global"];
 const transformApiKeys = new Set([
   "filename",
   "sourceMap",
+  "inputSourceMap",
   "comments",
   "parser",
   "transformer",
@@ -488,6 +489,7 @@ export function encodeTransformApiOptions(options, withPlugins = false) {
     assertKnownKeys(generator, generatorKeys, "generator");
   }
   const filename = string(options.filename, "filename");
+  const inputSourceMap = string(options.inputSourceMap, "inputSourceMap");
   const transformer = options.transformer;
   if (transformer != null) assertObject(transformer, "transformer");
 
@@ -497,7 +499,8 @@ export function encodeTransformApiOptions(options, withPlugins = false) {
     boolean(options.sourceMap, "sourceMap") |
     (enumeration(options.comments, comments, "comments") << 2) |
     (filename != null ? 0x10 : 0) |
-    (transformer != null ? 0x20 : 0);
+    (transformer != null ? 0x20 : 0) |
+    (inputSourceMap != null ? 0x40 : 0);
   view.setUint32(0, 1, true);
   view.setUint32(4, encodeParserConfig(parser), true);
   view.setUint32(8, encodeGeneratorConfig(generator), true);
@@ -505,6 +508,7 @@ export function encodeTransformApiOptions(options, withPlugins = false) {
   offset = 16;
 
   if (filename != null) writeString(filename);
+  if (inputSourceMap != null) writeString(inputSourceMap);
   if (transformer != null) writeTransformerConfig(transformer);
   return buffer.subarray(0, offset);
 }

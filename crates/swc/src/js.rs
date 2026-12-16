@@ -29,6 +29,8 @@ pub mod generator;
 pub mod minifier;
 #[cfg(feature = "js_parser")]
 pub mod parser;
+#[cfg(any(feature = "js_minifier", feature = "js_transformer"))]
+mod source_map;
 #[cfg(feature = "js_transformer")]
 pub mod transformer;
 #[cfg(feature = "wasm_plugin")]
@@ -55,6 +57,14 @@ pub struct JsTransformApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
+    /// Source Map v3 JSON of the input source, for example from an earlier
+    /// compilation step. An index map is flattened first.
+    ///
+    /// When `source_map` is enabled, the output map is composed with this map
+    /// and points to its original sources. Output positions without a mapping
+    /// in this map are dropped. An invalid map produces a warning diagnostic and
+    /// a map to the input source.
+    pub input_source_map: Option<String>,
     // Override the shared target for all JavaScript stages.
     // pub target: Option<Target>,
     /// Comment policy.
@@ -84,6 +94,14 @@ pub struct JsMinifyApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
+    /// Source Map v3 JSON of the input source, for example from an earlier
+    /// compilation step. An index map is flattened first.
+    ///
+    /// When `source_map` is enabled, the output map is composed with this map
+    /// and points to its original sources. Output positions without a mapping
+    /// in this map are dropped. An invalid map produces a warning diagnostic and
+    /// a map to the input source.
+    pub input_source_map: Option<String>,
     /// Newest syntax compression can introduce. Defaults to ES2019.
     #[cfg(feature = "js_minifier")]
     pub target: Option<minifier::JsMinifyTarget>,
@@ -163,6 +181,10 @@ pub struct JsOutput {
     pub code: String,
     /// Source map data. `None` when source maps are disabled.
     pub map: Option<SourceMap>,
+    /// Contents of `map.sources` when `map` is composed with an input source
+    /// map. `None` when `map` points to the processed source, whose content is
+    /// that source.
+    pub sources_content: Option<Vec<Option<String>>>,
     /// Legal comments when `comments.legal` is `"external"`.
     pub legal_comments: Option<Vec<String>>,
     /// Diagnostics.

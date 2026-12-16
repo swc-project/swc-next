@@ -4,8 +4,9 @@
 //!
 //! Binary source minification bridge. Options use a 12-byte little-endian
 //! header (format version, packed generator config, and flags), optionally
-//! followed by a length-prefixed UTF-8 filename and/or a binary-encoded
-//! minifier config. Empty options select defaults.
+//! followed by a length-prefixed UTF-8 filename, a length-prefixed UTF-8 input
+//! source map, and/or a binary-encoded minifier config. Empty options select
+//! defaults.
 //! Output uses the shared [`crate::js::bridge`] output format.
 
 use std::collections::BTreeMap;
@@ -40,6 +41,14 @@ pub struct MinifyApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
+    /// Source Map v3 JSON of the input source, for example from an earlier
+    /// compilation step. An index map is flattened first.
+    ///
+    /// When `sourceMap` is enabled, the output map is composed with this map
+    /// and points to its original sources. Output positions without a mapping
+    /// in this map are dropped. An invalid map produces a warning diagnostic and
+    /// a map to the input source.
+    pub input_source_map: Option<String>,
     /// Newest syntax compression can introduce. Defaults to ES2019.
     #[bridge(ts_type = "MinifyTarget")]
     pub target: Option<JsMinifyTarget>,
@@ -57,6 +66,7 @@ impl From<MinifyApiOptions> for JsMinifyApiOptions {
         Self {
             filename: options.filename,
             source_map: options.source_map,
+            input_source_map: options.input_source_map,
             target: options.target,
             comments: options.comments,
             minifier: options.minifier,
@@ -288,7 +298,10 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
     }
     let generator = <Option<JsGeneratorConfig> as BridgeDecode>::decode(reader.read_u32()?)?;
     let flags = reader.read_u32()?;
-    let target = decode_target(flags >> 6)?;
+    if flags & !0x7ff != 0 {
+        return None;
+    }
+    let target = decode_target((flags >> 6) & 0xf)?;
     let source_map = decode_opt_bool(flags)?;
     let comments = match (flags >> 2) & 3 {
         0 => None,
@@ -297,6 +310,11 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
         _ => return None,
     };
     let filename = if flags & 0x10 != 0 {
+        Some(reader.read_string()?)
+    } else {
+        None
+    };
+    let input_source_map = if flags & 0x400 != 0 {
         Some(reader.read_string()?)
     } else {
         None
@@ -313,6 +331,7 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
         filename,
         target,
         source_map,
+        input_source_map,
         comments,
         minifier,
         generator,

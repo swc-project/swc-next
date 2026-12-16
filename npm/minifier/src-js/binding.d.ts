@@ -293,6 +293,16 @@ export interface MinifyApiOptions {
    * @default false
    */
   sourceMap?: boolean
+  /**
+   * Source Map v3 JSON of the input source, for example from an earlier
+   * compilation step. An index map is flattened first.
+   *
+   * When `sourceMap` is enabled, the output map is composed with this map
+   * and points to its original sources. Output positions without a mapping
+   * in this map are dropped. An invalid map produces a warning diagnostic and
+   * a map to the input source.
+   */
+  inputSourceMap?: string
   /** Newest syntax compression can introduce. Defaults to ES2019. */
   target?: MinifyTarget
   /** Comment policy. */
@@ -360,7 +370,7 @@ export interface ParserConfig {
 export interface SourceMap {
   version: number
   sources: Array<string>
-  sourcesContent: Array<string>
+  sourcesContent: Array<string | null>
   names: Array<string>
   mappings: string
 }

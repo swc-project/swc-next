@@ -1,0 +1,365 @@
+//! Composition of generated source maps with input source maps.
+
+use std::{borrow::Cow, collections::HashMap};
+
+use sourcemap::DecodedMap;
+use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity};
+
+use super::{JsOutput, SourceMap};
+
+/// Trace the source map of `output` through `input_source_map`, so that it
+/// points to the original sources of the input source map.
+///
+/// When `input_source_map` is invalid, keep the map to the processed source
+/// and add a warning diagnostic.
+pub(crate) fn compose_input_source_map(output: &mut JsOutput, input_source_map: Option<&str>) {
+    let (Some(map), Some(input_source_map)) = (&mut output.map, input_source_map) else {
+        return;
+    };
+    match compose(map, input_source_map) {
+        Ok((composed, sources_content)) => {
+            *map = composed;
+            output.sources_content = Some(sources_content);
+        }
+        Err(error) => output.diagnostics.push(Diagnostic {
+            severity: Severity::Warning,
+            message: Cow::Borrowed("Invalid input source map"),
+            span: DUMMY_SP,
+            help: Some(Cow::Owned(error.to_string())),
+            labels: Vec::new(),
+        }),
+    }
+}
+
+/// Return the composed map and the contents of its sources.
+fn compose(map: &SourceMap, input: &str) -> sourcemap::Result<(SourceMap, Vec<Option<String>>)> {
+    let decoded = sourcemap::decode_slice(input.as_bytes())?;
+    let flattened;
+    let input: &sourcemap::SourceMap = match &decoded {
+        DecodedMap::Regular(input) => input,
+        DecodedMap::Index(index) => {
+            flattened = index.flatten()?;
+            &flattened
+        }
+        DecodedMap::Hermes(input) => input,
+    };
+
+    let mut sources = Vec::new();
+    let mut sources_content = Vec::new();
+    // Output source index of each input source, assigned on first use.
+    let mut source_ids = vec![None; input.get_source_count() as usize];
+    let mut names = Vec::new();
+    let mut name_ids = HashMap::new();
+    let mut mappings = MappingsEncoder::default();
+    for segment in Segments::new(&map.mappings) {
+        let Some(original) = segment.original else {
+            continue;
+        };
+        let Some(token) = input.lookup_token(original.line, original.column) else {
+            continue;
+        };
+        if token.get_dst_line() != original.line || !token.has_source() {
+            continue;
+        }
+        let input_source = token.get_src_id();
+        let source = *source_ids[input_source as usize].get_or_insert_with(|| {
+            sources.push(token.get_source().unwrap_or_default().to_owned());
+            sources_content.push(input.get_source_contents(input_source).map(str::to_owned));
+            sources.len() as u32 - 1
+        });
+        let name = token
+            .get_name()
+            .or_else(|| original.name.map(|name| map.names[name as usize].as_str()));
+        let name = name.map(|name| {
+            *name_ids.entry(name).or_insert_with(|| {
+                names.push(name.to_owned());
+                names.len() as u32 - 1
+            })
+        });
+        mappings.push(
+            segment.line,
+            segment.column,
+            source,
+            token.get_src_line(),
+            token.get_src_col(),
+            name,
+        );
+    }
+
+    let composed = SourceMap {
+        sources,
+        names,
+        mappings: mappings.mappings,
+    };
+    Ok((composed, sources_content))
+}
+
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Value of each Base64 digit, indexed by its byte.
+const BASE64_VALUES: [u8; 256] = {
+    let mut values = [0; 256];
+    let mut i = 0;
+    while i < BASE64.len() {
+        values[BASE64[i] as usize] = i as u8;
+        i += 1;
+    }
+    values
+};
+
+struct Segment {
+    line: u32,
+    column: u32,
+    original: Option<Original>,
+}
+
+struct Original {
+    line: u32,
+    column: u32,
+    name: Option<u32>,
+}
+
+/// Iterator over the segments of generated `mappings`.
+struct Segments<'a> {
+    bytes: &'a [u8],
+    position: usize,
+    line: u32,
+    column: i64,
+    source: i64,
+    original_line: i64,
+    original_column: i64,
+    name: i64,
+}
+
+impl<'a> Segments<'a> {
+    fn new(mappings: &'a str) -> Self {
+        Self {
+            bytes: mappings.as_bytes(),
+            position: 0,
+            line: 0,
+            column: 0,
+            source: 0,
+            original_line: 0,
+            original_column: 0,
+            name: 0,
+        }
+    }
+
+    fn at_field(&self) -> bool {
+        matches!(self.bytes.get(self.position), Some(byte) if !matches!(byte, b',' | b';'))
+    }
+
+    fn read_vlq(&mut self) -> i64 {
+        let mut value = 0;
+        let mut shift = 0;
+        while let Some(&byte) = self.bytes.get(self.position) {
+            self.position += 1;
+            let digit = i64::from(BASE64_VALUES[byte as usize]);
+            value |= (digit & 31) << shift;
+            if digit & 32 == 0 {
+                break;
+            }
+            shift += 5;
+        }
+        if value & 1 == 0 {
+            value >> 1
+        } else {
+            -(value >> 1)
+        }
+    }
+}
+
+impl Iterator for Segments<'_> {
+    type Item = Segment;
+
+    fn next(&mut self) -> Option<Segment> {
+        loop {
+            match self.bytes.get(self.position)? {
+                b';' => {
+                    self.position += 1;
+                    self.line += 1;
+                    self.column = 0;
+                }
+                b',' => self.position += 1,
+                _ => break,
+            }
+        }
+
+        self.column += self.read_vlq();
+        let mut segment = Segment {
+            line: self.line,
+            column: self.column as u32,
+            original: None,
+        };
+        if self.at_field() {
+            self.source += self.read_vlq();
+            self.original_line += self.read_vlq();
+            self.original_column += self.read_vlq();
+            let name = self.at_field().then(|| {
+                self.name += self.read_vlq();
+                self.name as u32
+            });
+            // Generated maps have a single source: the processed source.
+            debug_assert_eq!(self.source, 0);
+            segment.original = Some(Original {
+                line: self.original_line as u32,
+                column: self.original_column as u32,
+                name,
+            });
+        }
+        Some(segment)
+    }
+}
+
+/// Encoder of `mappings` from segments in generated order.
+#[derive(Default)]
+struct MappingsEncoder {
+    mappings: String,
+    line: u32,
+    /// Original position and name of the previous segment on `line`.
+    previous: Option<(u32, u32, u32, Option<u32>)>,
+    column: u32,
+    source: u32,
+    original_line: u32,
+    original_column: u32,
+    name: u32,
+}
+
+impl MappingsEncoder {
+    fn push(
+        &mut self,
+        line: u32,
+        column: u32,
+        source: u32,
+        original_line: u32,
+        original_column: u32,
+        name: Option<u32>,
+    ) {
+        if line != self.line {
+            for _ in self.line..line {
+                self.mappings.push(';');
+            }
+            self.line = line;
+            self.previous = None;
+            self.column = 0;
+        }
+        let current = (source, original_line, original_column, name);
+        match self.previous.replace(current) {
+            // The previous segment already maps this position.
+            Some(previous) if previous == current => return,
+            Some(_) => self.mappings.push(','),
+            None => {}
+        }
+
+        self.push_delta(column, self.column);
+        self.push_delta(source, self.source);
+        self.push_delta(original_line, self.original_line);
+        self.push_delta(original_column, self.original_column);
+        self.column = column;
+        self.source = source;
+        self.original_line = original_line;
+        self.original_column = original_column;
+        if let Some(name) = name {
+            self.push_delta(name, self.name);
+            self.name = name;
+        }
+    }
+
+    fn push_delta(&mut self, value: u32, previous: u32) {
+        let delta = i64::from(value) - i64::from(previous);
+        let mut vlq = if delta < 0 {
+            ((-delta) << 1) | 1
+        } else {
+            delta << 1
+        };
+        loop {
+            let mut digit = vlq & 31;
+            vlq >>= 5;
+            if vlq != 0 {
+                digit |= 32;
+            }
+            self.mappings.push(BASE64[digit as usize] as char);
+            if vlq == 0 {
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(all(test, feature = "js_minifier", feature = "js_transformer_v1"))]
+mod tests {
+    use super::*;
+    use crate::js::{
+        JsMinifyApiOptions, JsTransformApiOptions, minifier::minify_js,
+        transformer::transform_js_v1,
+    };
+
+    const SOURCE: &str = "export const answer: number = 42";
+
+    fn compile_typescript() -> JsOutput {
+        let options = JsTransformApiOptions {
+            filename: Some("a.ts".into()),
+            source_map: Some(true),
+            ..JsTransformApiOptions::default()
+        };
+        transform_js_v1(SOURCE, options)
+    }
+
+    fn minify(source: &str, input_source_map: &str) -> JsOutput {
+        let options = JsMinifyApiOptions {
+            source_map: Some(true),
+            input_source_map: Some(input_source_map.into()),
+            ..JsMinifyApiOptions::default()
+        };
+        minify_js(source, options)
+    }
+
+    fn transform(source: &str, input_source_map: &str) -> JsOutput {
+        let options = JsTransformApiOptions {
+            source_map: Some(true),
+            input_source_map: Some(input_source_map.into()),
+            ..JsTransformApiOptions::default()
+        };
+        transform_js_v1(source, options)
+    }
+
+    /// Return the original line and column of the first `needle` in the
+    /// single-line output code.
+    fn original_position(output: &JsOutput, needle: &str) -> (u32, u32) {
+        let column = output.code.find(needle).unwrap() as u32;
+        let json = output.map.as_ref().unwrap().to_json_string(None);
+        let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
+        let token = map.lookup_token(0, column).unwrap();
+        assert_eq!(token.get_dst(), (0, column));
+        token.get_src()
+    }
+
+    fn assert_original(output: &JsOutput) {
+        let map = output.map.as_ref().unwrap();
+        assert!(output.diagnostics.is_empty());
+        assert_eq!(map.sources, ["a.ts"]);
+        assert_eq!(output.sources_content, Some(vec![Some(SOURCE.into())]));
+        assert_eq!(original_position(output, "42"), (0, 30));
+    }
+
+    #[test]
+    fn input_source_map() {
+        let compiled = compile_typescript();
+        let input_map = compiled.map.as_ref().unwrap().to_json_string(Some(SOURCE));
+
+        assert_original(&minify(&compiled.code, &input_map));
+
+        assert_original(&transform(&compiled.code, &input_map));
+
+        let index_map = format!(
+            r#"{{"version":3,"sections":[{{"offset":{{"line":0,"column":0}},"map":{input_map}}}]}}"#
+        );
+        assert_original(&minify(&compiled.code, &index_map));
+
+        let invalid = minify(&compiled.code, "{");
+        assert_eq!(invalid.diagnostics.len(), 1);
+        assert_eq!(invalid.diagnostics[0].severity, Severity::Warning);
+        assert_eq!(invalid.map.unwrap().sources, ["input.js"]);
+        assert_eq!(invalid.sources_content, None);
+    }
+}

@@ -13,7 +13,7 @@ use swc_next_ecma_minifier::{
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
-use super::{CommentsOption, JsMinifyApiOptions, JsOutput};
+use super::{CommentsOption, JsMinifyApiOptions, JsOutput, source_map};
 
 use crate::BoolOr;
 
@@ -473,6 +473,7 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
         let generated = generate(&ast, generator);
         output.code = generated.code;
         output.map = generated.map.map(SourceMap::into_owned);
+        source_map::compose_input_source_map(&mut output, options.input_source_map.as_deref());
     }
 
     output

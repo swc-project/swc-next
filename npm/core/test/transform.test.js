@@ -183,6 +183,28 @@ test("transform transports source maps and diagnostics", () => {
   assert.ok(packed instanceof Uint8Array);
 });
 
+test("transform transports an input source map", () => {
+  const source = "export const answer = 42;\n";
+  const inputMap = {
+    version: 3,
+    sources: ["a.ts"],
+    sourcesContent: ["export const answer: number = 42"],
+    names: ["answer"],
+    mappings: "AAAA,OAAO,MAAMA,SAAiB;",
+  };
+  for (const transform of [transformSync, transformStandalone, transformProtocol]) {
+    const composed = transform(source, { sourceMap: true, inputSourceMap: JSON.stringify(inputMap) });
+    assert.deepEqual(composed.diagnostics, []);
+    assert.deepEqual(composed.map.sources, inputMap.sources);
+    assert.deepEqual(composed.map.sourcesContent, inputMap.sourcesContent);
+
+    const invalid = transform(source, { sourceMap: true, filename: "b.js", inputSourceMap: "{" });
+    assert.equal(invalid.diagnostics[0].severity, "warning");
+    assert.deepEqual(invalid.map.sources, ["b.js"]);
+    assert.deepEqual(invalid.map.sourcesContent, [source]);
+  }
+});
+
 test("transform validates configuration values", () => {
   assert.throws(() => transformProtocol("", { plugins: [] }), TypeError);
 
@@ -194,6 +216,8 @@ test("transform validates configuration values", () => {
     assert.throws(() => transform("", { transformer: true }), TypeError);
 
     assert.throws(() => transform("", { unknownOption: true }), TypeError);
+
+    assert.throws(() => transform("", { inputSourceMap: {} }), TypeError);
 
     assert.throws(() => transform("", { parser: { unknownOption: true } }), TypeError);
 
