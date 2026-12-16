@@ -45,3 +45,34 @@ const describeOverride = {
 };
 Object.assign(Object, describeOverride);
 export const size = Object.getOwnPropertyDescriptor({ _size: 7 }, "_size").value;
+const deleteNative = Reflect.deleteProperty;
+export const deleted = [];
+define(Reflect, "deleteProperty", {
+  value(object, key) {
+    deleted.push(key);
+    return deleteNative(object, key);
+  },
+});
+export const removed = Reflect.deleteProperty({ _gone: 8 }, "_gone");
+const setNative = Reflect.set;
+export const assigned = [];
+Reflect.defineProperty(R, "set", {
+  value(object, key, value) {
+    assigned.push(key);
+    return setNative(object, key, value);
+  },
+});
+const store = {};
+Reflect.set(store, "_value", 9);
+export const stored = store._value;
+const describeOwnNative = Reflect.getOwnPropertyDescriptor;
+export const inspected = [];
+Object.defineProperties(R, {
+  getOwnPropertyDescriptor: {
+    value(object, key) {
+      inspected.push(key);
+      return describeOwnNative(object, key);
+    },
+  },
+});
+export const seen = Reflect.getOwnPropertyDescriptor({ _seen: 10 }, "_seen").value;

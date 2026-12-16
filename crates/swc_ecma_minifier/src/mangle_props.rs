@@ -1154,8 +1154,13 @@ fn for_each_arm(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
 /// `Object.assign(Object, { defineProperty: wrapper })`, also with the object
 /// literal in a variable, as in `Object.assign(Object, override)`, and through
 /// a variable that holds the object, as in `O.defineProperty = wrapper`, and the
-/// variables that hold them. A variable that is assigned such a function, as `has` in
-/// `has = Object.hasOwn`, is an uncertain alias too.
+/// variables that hold them. The program can also replace a function with a
+/// property descriptor, as `Object.hasOwn` in
+/// `Object.defineProperty(Object, "hasOwn", descriptor)`, also through a
+/// variable that is initialized with `Object.defineProperty`, and in
+/// `Object.defineProperties(Object, { hasOwn: descriptor })`. A variable that
+/// is assigned such a function, as `has` in `has = Object.hasOwn`, is an
+/// uncertain alias too.
 fn function_aliases<'a>(
     ast: &Ast<'a>,
     semantic: &Semantic<'_>,
@@ -1226,8 +1231,15 @@ fn function_aliases<'a>(
     // of a global object, as in `Object.defineProperty = wrapper`.
     let mut writes = Vec::new();
     // The calls that may copy the properties of objects to a global object,
-    // as `Object.assign(Object, { defineProperty: wrapper })`.
+    // as `Object.assign(Object, { defineProperty: wrapper })`, or define
+    // the properties that the keys of an object name, as
+    // `Object.defineProperties(Object, { hasOwn: { value: wrapper } })`.
     let mut assigns = Vec::new();
+    // The calls that may define a property of a global object by name, as
+    // `Object.defineProperty(Object, "hasOwn", { value: wrapper })`, also
+    // through a variable that holds the function, as `define` in
+    // `define(Object, "hasOwn", descriptor)`.
+    let mut defines = Vec::new();
     // The variables that an object literal initializes, which such a call
     // may copy, as `override` in `const override = { defineProperty: f }`.
     let mut objects = Vec::new();
@@ -1275,13 +1287,19 @@ fn function_aliases<'a>(
                     _ => {}
                 }
             }
-            NodeKindData::CallExpression(call) => {
-                if let ExprData::MemberExpression(callee) = ast.expr_data(call.callee(ast))
-                    && static_name(ast, callee.property(ast)) == Some("assign")
-                {
-                    assigns.push((callee, call));
+            NodeKindData::CallExpression(call) => match ast.expr_data(call.callee(ast)) {
+                ExprData::MemberExpression(callee) => {
+                    match static_name(ast, callee.property(ast)) {
+                        Some("assign" | "defineProperties") => assigns.push((callee, call)),
+                        Some("defineProperty") => defines.push(call),
+                        _ => {}
+                    }
                 }
-            }
+                ExprData::IdentifierReference(_) if defined_name(ast, call).is_some() => {
+                    defines.push(call);
+                }
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -1371,6 +1389,56 @@ fn function_aliases<'a>(
             aliases.replaced.push((object, function));
         }
     }
+    for call in defines {
+        let Some(ArgumentData::Expr(target)) = call
+            .arguments(ast)
+            .iter()
+            .next()
+            .map(|id| ast.argument_data(ast.get_node_in_sub_range(id)))
+        else {
+            continue;
+        };
+        let Some((object, _)) = global_name(ast, target, undeclared, &aliases) else {
+            continue;
+        };
+        let Some(function) = defined_name(ast, call).filter(|&name| names_property(object, name))
+        else {
+            continue;
+        };
+        let helper = match ast.expr_data(call.callee(ast)) {
+            ExprData::MemberExpression(helper) => helper,
+            // A variable that is initialized with the function, as `define`
+            // in `const define = Object.defineProperty`.
+            ExprData::IdentifierReference(reference) => {
+                let Some(symbol) = semantic
+                    .reference_of(reference.node_id())
+                    .and_then(|id| semantic.reference(id).symbol)
+                else {
+                    continue;
+                };
+                let binding = semantic
+                    .declaration(semantic.symbol(symbol).declaration)
+                    .node;
+                let Some(&(_, init)) = candidates.iter().find(
+                    |&&(target, _)| matches!(target, Target::Variable(node) if node == binding),
+                ) else {
+                    continue;
+                };
+                let ExprData::MemberExpression(helper) = ast.expr_data(skip_parentheses(ast, init))
+                else {
+                    continue;
+                };
+                helper
+            }
+            _ => continue,
+        };
+        if static_name(ast, helper.property(ast)) == Some("defineProperty")
+            && let Some((holder, _)) = global_name(ast, helper.object(ast), undeclared, &aliases)
+            && names_property(holder, "defineProperty")
+        {
+            aliases.replaced.push((object, function));
+        }
+    }
     for (callee, call) in assigns {
         if global_name(ast, callee.object(ast), undeclared, &aliases).map(|(name, _)| name)
             != Some("Object")
@@ -1426,6 +1494,18 @@ fn function_aliases<'a>(
     }
     resolve(&mut aliases, &mut candidates, false);
     aliases
+}
+
+/// The name that the second argument of `call` gives as a string literal, as
+/// `"b"` in `Object.defineProperty(a, "b", c)`.
+fn defined_name<'a>(ast: &Ast<'a>, call: CallExpression) -> Option<&'a str> {
+    match ast.argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().nth(1)?)) {
+        ArgumentData::Expr(name) => match ast.expr_data(name) {
+            ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str(),
+            _ => None,
+        },
+        ArgumentData::SpreadElement(_) => None,
+    }
 }
 
 /// What a call to `bind` makes of a method `a` that takes a property name,
