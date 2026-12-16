@@ -97,7 +97,8 @@ impl Store {
         None
     }
 
-    /// Stores a reduced case unless a case with the same shape exists.
+    /// Stores a reduced case unless a case with the same shape exists or the
+    /// bucket is full.
     #[allow(clippy::too_many_arguments)]
     pub fn record(
         &self,
@@ -120,6 +121,10 @@ impl Store {
             report.hits += 1;
             fs::write(&report_path, serde_json::to_string_pretty(&report)?)?;
             return Ok(Recorded::Duplicate);
+        }
+        // Another thread can fill the bucket during the reduction.
+        if count_cases(&bucket_dir) >= self.max_shapes {
+            return Ok(Recorded::Full);
         }
 
         fs::create_dir_all(&directory)?;
