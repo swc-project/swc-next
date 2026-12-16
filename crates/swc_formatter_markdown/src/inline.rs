@@ -87,6 +87,16 @@ impl Word {
         &buffer[self.start..self.end]
     }
 
+    fn preserve_break(&mut self, previous: &str, text: &str) {
+        if setext_marker(text) {
+            self.prefix = LinePrefix::Escape;
+        }
+        if self.before == Separation::SourceLine {
+            self.before = Separation::HardLine;
+        }
+        protect_trailing_backslash(self, previous);
+    }
+
     fn value(self, buffer: &str) -> Cow<'_, str> {
         let value = self.text(buffer);
         match self.prefix {
@@ -553,6 +563,13 @@ impl<'a> Prose<'a> {
         writer.hard_line();
     }
 
+    fn into_buffers(self) -> ProseBuffers {
+        ProseBuffers {
+            words: self.words,
+            text: self.buffer,
+        }
+    }
+
     fn into_text(mut self) -> String {
         self.finish(InlinePlacement::Body);
         if let [word] = self.words.as_slice()
@@ -695,8 +712,44 @@ impl<'a> Prose<'a> {
         self.words.truncate(count);
     }
 
-    // Preserve already groups ordinary spaces. Only a possible join between
-    // source lines needs the reflow rules. Otherwise resolve the breaks in place.
+    // Preserve already groups ordinary spaces. Resolve each break on a copy so
+    // a later join can still reflow the original words.
+    fn try_write_preserved_lines<'doc>(&self, text: &'doc str, writer: &mut Writer<'doc>) -> bool {
+        // The last line is still in current. A single line needs no lookahead.
+        if self.current.is_empty() || self.current.prefix != LinePrefix::None {
+            return false;
+        }
+        let Some((first, rest)) = self.words.split_first() else {
+            writer.text(self.current.text(text));
+            return true;
+        };
+        if first.prefix != LinePrefix::None {
+            return false;
+        }
+        let first = first.text(text);
+        let mut previous = first;
+        let remaining = rest.iter().copied().chain([self.current]);
+        let lines = remaining.map(move |mut word| {
+            let line = word.text(text);
+            if may_join_source_line(word, line, ProseWrap::Preserve) {
+                return None;
+            }
+            word.preserve_break(previous, line);
+            previous = line;
+            (word.prefix == LinePrefix::None).then_some((word.before, line))
+        });
+        writer.try_write_sequence(
+            lines,
+            3, // Trailing spaces, line break and text.
+            |writer| writer.text(first),
+            |writer, (before, line)| {
+                writer.text(before.trailing_spaces());
+                write_separator(writer, before);
+                writer.text(line);
+            },
+        )
+    }
+
     fn finish_preserved_lines(&mut self) -> bool {
         let mut previous = self.words[0];
         let lines = &mut self.words[1..];
@@ -707,13 +760,7 @@ impl<'a> Prose<'a> {
             return false;
         }
         for next in lines {
-            if setext_marker(next.text(&self.buffer)) {
-                next.prefix = LinePrefix::Escape;
-            }
-            if next.before == Separation::SourceLine {
-                next.before = Separation::HardLine;
-            }
-            protect_trailing_backslash(next, previous.text(&self.buffer));
+            next.preserve_break(previous.text(&self.buffer), next.text(&self.buffer));
             previous = *next;
         }
         true
@@ -769,6 +816,22 @@ impl<'a> Formatter<'a, '_, '_> {
             emphasis.context(),
             &mut prose,
         );
+        // All words share the same text buffer. Borrow their slices from a single
+        // arena copy when there are no literal newlines to expand.
+        let flat_text = memchr::memchr2(b'\r', b'\n', prose.buffer.as_bytes())
+            .is_none()
+            .then(|| self.context.allocator().alloc_str(&prose.buffer));
+        if wrap == ProseWrap::Preserve
+            && matches!(
+                placement,
+                InlinePlacement::Body | InlinePlacement::Hanging(_)
+            )
+            && let Some(text) = flat_text
+            && prose.try_write_preserved_lines(text, writer)
+        {
+            self.prose_buffers = prose.into_buffers();
+            return;
+        }
         prose.finish(placement);
         if let InlinePlacement::AfterDefinition { blank, .. } = placement {
             prose.write_definition_prefix(blank, writer);
@@ -783,11 +846,6 @@ impl<'a> Formatter<'a, '_, '_> {
                 writer,
             );
         }
-        // All words share the same text buffer. Borrow their slices from a single
-        // arena copy when there are no literal newlines to expand.
-        let flat_text = memchr::memchr2(b'\r', b'\n', prose.buffer.as_bytes())
-            .is_none()
-            .then(|| self.context.allocator().alloc_str(&prose.buffer));
         let write_word = |part: &Word, writer: &mut Writer<'a>| match flat_text {
             Some(text) => writer.text(part.value(text)),
             None => write_inline_lines(writer, &part.value(&prose.buffer), prose.alignment),
@@ -816,10 +874,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 write_word(part, writer);
             }
         }
-        self.prose_buffers = ProseBuffers {
-            words: prose.words,
-            text: prose.buffer,
-        };
+        self.prose_buffers = prose.into_buffers();
     }
 
     fn has_literal_wiki_opening(&self, nodes: &[Inline]) -> bool {
