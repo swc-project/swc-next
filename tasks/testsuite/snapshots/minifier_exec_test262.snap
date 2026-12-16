@@ -1,9 +1,9 @@
 minifier_exec * test262
 ========================
-Positive Passed: 74492/91816 (81.13%)
-Negative Passed: 55/55 (100.00%)
+Positive Passed: 75159/91817 (81.86%)
+Negative Passed: 54/54 (100.00%)
 Panicked: 0/91871 (0.00%)
-Skipped: 17230/91871 (18.75%)
+Skipped: 16588/91871 (18.06%)
 Failed: fixtures/test262/test/annexB/language/function-code/block-decl-func-skip-early-err-block.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/annexB/language/function-code/block-decl-func-skip-early-err-for-in.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/annexB/language/function-code/block-decl-func-skip-early-err-for-of.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all
@@ -56,30 +56,6 @@ Failed: fixtures/test262/test/language/expressions/class/heritage-arrow-function
 Failed: fixtures/test262/test/language/expressions/class/heritage-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/expressions/class/heritage-async-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/expressions/class/heritage-async-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-expr-throws.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-expr-throws.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-iter-get-value.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-iter-get-value.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-itr-get-call.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-itr-get-call.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-itr-get-get.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-itr-get-get.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-itr-step.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-itr-step.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-itr-value.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-mult-err-itr-value.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-expr-throws.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-expr-throws.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-get-call.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-get-call.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-get-get.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-get-get.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-get-value.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-get-value.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-step.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-step.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-value.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
-Failed: fixtures/test262/test/language/expressions/super/call-spread-err-sngl-err-itr-value.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/definition/constructable-but-no-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/definition/constructable-but-no-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/definition/invalid-extends.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
