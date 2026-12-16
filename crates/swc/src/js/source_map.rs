@@ -556,6 +556,15 @@ mod tests {
         assert_eq!(original_position(output, "42"), Some((0, 30)));
     }
 
+    /// Assert that an invalid input source map gave a warning and the map to
+    /// the processed source.
+    fn assert_direct(output: JsOutput) {
+        assert_eq!(output.diagnostics.len(), 1);
+        assert_eq!(output.diagnostics[0].severity, Severity::Warning);
+        assert_eq!(output.map.unwrap().sources, ["input.js"]);
+        assert_eq!(output.sources_content, None);
+    }
+
     #[test]
     fn input_source_map() {
         let compiled = compile_typescript();
@@ -594,10 +603,7 @@ mod tests {
 
         // The second section starts at `helper();`, but its first segment is
         // at `bar();`.
-        let sections = r#"{"version":3,"sections":[
-            {"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}},
-            {"offset":{"line":0,"column":6},"map":{"version":3,"sources":["b.ts"],"names":[],"mappings":"SAAA"}}
-        ]}"#;
+        let sections = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}},{"offset":{"line":0,"column":6},"map":{"version":3,"sources":["b.ts"],"names":[],"mappings":"SAAA"}}]}"#;
         let output = minify("foo();helper();bar();", sections);
         assert_eq!(output.map.as_ref().unwrap().sources, ["a.ts", "b.ts"]);
         assert_eq!(original_position(&output, "helper"), None);
@@ -610,10 +616,7 @@ mod tests {
         assert_eq!(original_position(&output, "bar"), Some((0, 0)));
 
         // Sections with the same source name keep their own contents.
-        let sections = r#"{"version":3,"sections":[
-            {"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["foo();"],"names":[],"mappings":"AAAA"}},
-            {"offset":{"line":0,"column":6},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["bar();"],"names":[],"mappings":"AAAA"}}
-        ]}"#;
+        let sections = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["foo();"],"names":[],"mappings":"AAAA"}},{"offset":{"line":0,"column":6},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["bar();"],"names":[],"mappings":"AAAA"}}]}"#;
         let output = minify("foo();bar();", sections);
         assert_eq!(output.map.unwrap().sources, ["a.ts", "a.ts"]);
         assert_eq!(
@@ -647,21 +650,26 @@ mod tests {
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
 
-        for invalid_map in [
-            "{",
-            "{}",
-            r#"{"version":3,"sources":["a.ts"]}"#,
-            r#"{"version":3,"names":[],"mappings":""}"#,
-            r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{}}]}"#,
-            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAD"}"#,
-            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"DAAA"}"#,
-            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA;AAAD"}"#,
-        ] {
-            let invalid = minify(&compiled.code, invalid_map);
-            assert_eq!(invalid.diagnostics.len(), 1);
-            assert_eq!(invalid.diagnostics[0].severity, Severity::Warning);
-            assert_eq!(invalid.map.unwrap().sources, ["input.js"]);
-            assert_eq!(invalid.sources_content, None);
-        }
+        assert_direct(minify(&compiled.code, "{"));
+
+        assert_direct(minify(&compiled.code, "{}"));
+
+        let invalid = r#"{"version":3,"sources":["a.ts"]}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"names":[],"mappings":""}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{}}]}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAD"}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"DAAA"}"#;
+        assert_direct(minify(&compiled.code, invalid));
+
+        let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA;AAAD"}"#;
+        assert_direct(minify(&compiled.code, invalid));
     }
 }
