@@ -3244,47 +3244,55 @@ struct Stores<'a, 'b> {
 
 impl<'a> Stores<'a, '_> {
     /// Adds the fields of `init` when it is an object literal, as `ns` in
-    /// `{ ns: await import("a") }`, as properties of `holder`. An object that
-    /// spreads a holder holds its properties, as `{ ...holder }` does.
+    /// `{ ns: await import("a") }`, as properties of `holder`, and those of
+    /// each object literal that a conditional or logical expression can
+    /// evaluate to, as in `c ? { ns: null } : { ns: require("a") }` and
+    /// `c || { ns: require("a") }`. An object that spreads a holder holds its
+    /// properties, as `{ ...holder }` does.
     fn add_object_fields(&mut self, init: Expr, holder: Holder) {
         let ast = self.ast;
-        let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
-            return;
-        };
-        let mut methods = false;
-        for id in object.properties(ast).iter() {
-            match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
-                ObjectPropertyKindData::ObjectProperty(property) => {
-                    methods |= matches!(ast.expr_data(property.value(ast)), ExprData::Function(_));
-                    if let Some(name) = static_name(ast, property.key(ast)) {
-                        self.add_property(property.value(ast), (holder, name));
+        for_each_arm(ast, init, &mut |arm| {
+            let ExprData::ObjectExpression(object) = ast.expr_data(arm) else {
+                return;
+            };
+            let mut methods = false;
+            for id in object.properties(ast).iter() {
+                match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
+                    ObjectPropertyKindData::ObjectProperty(property) => {
+                        methods |=
+                            matches!(ast.expr_data(property.value(ast)), ExprData::Function(_));
+                        if let Some(name) = static_name(ast, property.key(ast)) {
+                            self.add_property(property.value(ast), (holder, name));
+                        }
                     }
-                }
-                ObjectPropertyKindData::SpreadElement(spread) => {
-                    if let Some(source) = self.source(spread.argument(ast)) {
-                        self.copies.push((holder, source));
+                    ObjectPropertyKindData::SpreadElement(spread) => {
+                        if let Some(source) = self.source(spread.argument(ast)) {
+                            self.copies.push((holder, source));
+                        }
                     }
                 }
             }
-        }
-        // The methods read `holder` as `this`, as in
-        // `const service = { load() { this.ns = await import("a") } }`.
-        if methods {
-            self.copies.push((Holder::Object(object.node_id()), holder));
-        }
+            // The methods read `holder` as `this`, as in
+            // `const service = { load() { this.ns = await import("a") } }`.
+            if methods {
+                self.copies.push((Holder::Object(object.node_id()), holder));
+            }
+        });
     }
 
     /// Adds `value` as the value of `property`, and the fields of `value`
-    /// when it is an object literal, as `ns` in
+    /// when it is an object literal or may be one, as `ns` in
     /// `{ state: { ns: await import("a") } }` for `state`, as properties of
     /// that value. A value that copies a holder holds its properties, as
     /// `holder` in `{ holder }`.
     fn add_property(&mut self, value: Expr, property: (Holder, &'a str)) {
         self.stored.push((value, property));
-        if matches!(
-            self.ast.expr_data(skip_parentheses(self.ast, value)),
-            ExprData::ObjectExpression(_)
-        ) {
+        let ast = self.ast;
+        let mut object = false;
+        for_each_arm(ast, value, &mut |arm| {
+            object |= matches!(ast.expr_data(arm), ExprData::ObjectExpression(_));
+        });
+        if object {
             let holder = self.paths.add(property);
             self.add_object_fields(value, holder);
         } else if let Some(source) = self.source(value) {
