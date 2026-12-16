@@ -606,15 +606,20 @@ impl PropertyRenames {
                 // external, or an attribute of a host element, and the
                 // attribute is not renamed, so its name is kept, as
                 // `longProp` in `<Inner longProp={1} />`, which `Inner` reads
-                // as `props.longProp`.
+                // as `props.longProp`. A namespaced name becomes the prop
+                // `"xml:lang"` for `xml:lang`.
                 NodeKindData::JsxAttribute(attribute) => {
-                    if let JsxAttributeNameData::JsxIdentifier(name) =
-                        ast.jsx_attribute_name_data(attribute.name(ast))
-                    {
-                        occurrences
-                            .kept
-                            .insert(Cow::Borrowed(ast.get_utf8(name.name(ast))));
-                    }
+                    let name = match ast.jsx_attribute_name_data(attribute.name(ast)) {
+                        JsxAttributeNameData::JsxIdentifier(name) => {
+                            Cow::Borrowed(ast.get_utf8(name.name(ast)))
+                        }
+                        JsxAttributeNameData::JsxNamespacedName(name) => Cow::Owned(format!(
+                            "{}:{}",
+                            ast.get_utf8(name.namespace(ast).name(ast)),
+                            ast.get_utf8(name.name(ast).name(ast))
+                        )),
+                    };
+                    occurrences.kept.insert(name);
                 }
                 // A JSX tag reads a property, as `Widget` in `<o.Widget />`,
                 // which is not renamed.
