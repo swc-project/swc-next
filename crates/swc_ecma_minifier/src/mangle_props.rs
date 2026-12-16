@@ -1146,8 +1146,9 @@ fn for_each_arm(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
 /// too, because external or dynamic code may assign them. So are the
 /// functions that the program replaces, as `Object.defineProperty` in
 /// `Object.defineProperty = wrapper` and
-/// `Object.assign(Object, { defineProperty: wrapper })`, also through a
-/// variable that holds the object, as in `O.defineProperty = wrapper`, and the
+/// `Object.assign(Object, { defineProperty: wrapper })`, also with the object
+/// literal in a variable, as in `Object.assign(Object, override)`, and through
+/// a variable that holds the object, as in `O.defineProperty = wrapper`, and the
 /// variables that hold them. A variable that is assigned such a function, as `has` in
 /// `has = Object.hasOwn`, is an uncertain alias too.
 fn function_aliases<'a>(
@@ -1218,6 +1219,9 @@ fn function_aliases<'a>(
     // The calls that may copy the properties of objects to a global object,
     // as `Object.assign(Object, { defineProperty: wrapper })`.
     let mut assigns = Vec::new();
+    // The variables that an object literal initializes, which such a call
+    // may copy, as `override` in `const override = { defineProperty: f }`.
+    let mut objects = Vec::new();
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
             NodeKindData::VariableDeclarator(declarator) => {
@@ -1227,6 +1231,11 @@ fn function_aliases<'a>(
                 match ast.binding_pattern_data(declarator.id(ast)) {
                     BindingPatternData::BindingIdentifier(binding) if may_alias(init) => {
                         candidates.push((Target::Variable(binding.node_id()), init));
+                    }
+                    BindingPatternData::BindingIdentifier(binding) => {
+                        if let ExprData::ObjectExpression(object) = ast.expr_data(init) {
+                            objects.push((binding.node_id(), object));
+                        }
                     }
                     BindingPatternData::ObjectPattern(pattern) => {
                         candidates.push((Target::Pattern(pattern), init));
@@ -1369,9 +1378,27 @@ fn function_aliases<'a>(
             let ArgumentData::Expr(source) = argument else {
                 continue;
             };
-            let ExprData::ObjectExpression(source) = ast.expr_data(skip_parentheses(ast, source))
-            else {
-                continue;
+            let source = match ast.expr_data(skip_parentheses(ast, source)) {
+                ExprData::ObjectExpression(source) => source,
+                // A variable that an object literal initializes, as in
+                // `Object.assign(Object, override)`.
+                ExprData::IdentifierReference(reference) => {
+                    let Some(symbol) = semantic
+                        .reference_of(reference.node_id())
+                        .and_then(|id| semantic.reference(id).symbol)
+                    else {
+                        continue;
+                    };
+                    let binding = semantic
+                        .declaration(semantic.symbol(symbol).declaration)
+                        .node;
+                    let Some(&(_, source)) = objects.iter().find(|&&(node, _)| node == binding)
+                    else {
+                        continue;
+                    };
+                    source
+                }
+                _ => continue,
             };
             for id in source.properties(ast).iter() {
                 if let ObjectPropertyKindData::ObjectProperty(property) =

@@ -35,3 +35,13 @@ const has = (object, key) => (queried.push(key), hasNative(object, key));
 Object.assign(R, { has });
 export const found = Reflect.has({ _flag: 6 }, "_flag");
 Object.assign(R, { has: hasNative });
+const describeNative = Object.getOwnPropertyDescriptor;
+export const described = [];
+const describeOverride = {
+  getOwnPropertyDescriptor(object, key) {
+    described.push(key);
+    return describeNative(object, key);
+  },
+};
+Object.assign(Object, describeOverride);
+export const size = Object.getOwnPropertyDescriptor({ _size: 7 }, "_size").value;
