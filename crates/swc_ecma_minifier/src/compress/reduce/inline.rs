@@ -606,11 +606,9 @@ impl Reduction {
             }
             // A `var` in a block outside the top level is read only in the
             // block; see `var_block`.
-            let within = within
-                .filter(|_| holder.is_some_and(|holder| !declarations.top_level.contains(holder)));
-            if within.is_none()
-                && holder.is_some_and(|holder| !declarations.top_level.contains(holder))
-            {
+            let outside = holder.is_some_and(|holder| !declarations.top_level.contains(holder));
+            let within = within.filter(|_| outside);
+            if outside && within.is_none() {
                 candidates[write] = candidate;
                 write += 1;
                 continue;
