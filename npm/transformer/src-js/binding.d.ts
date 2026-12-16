@@ -282,8 +282,8 @@ export interface TransformApiOptions {
    *
    * When `sourceMap` is enabled, the output map is composed with this map
    * and points to its original sources. Output positions without a mapping
-   * in this map are dropped. An invalid map produces a warning diagnostic and
-   * a map to the input source.
+   * in this map stay unmapped. An invalid map produces a warning diagnostic
+   * and a map to the input source.
    */
   inputSourceMap?: string
   /** Comment policy. */

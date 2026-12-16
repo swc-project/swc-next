@@ -46,8 +46,8 @@ pub struct MinifyApiOptions {
     ///
     /// When `sourceMap` is enabled, the output map is composed with this map
     /// and points to its original sources. Output positions without a mapping
-    /// in this map are dropped. An invalid map produces a warning diagnostic and
-    /// a map to the input source.
+    /// in this map stay unmapped. An invalid map produces a warning diagnostic
+    /// and a map to the input source.
     pub input_source_map: Option<String>,
     /// Newest syntax compression can introduce. Defaults to ES2019.
     #[bridge(ts_type = "MinifyTarget")]
