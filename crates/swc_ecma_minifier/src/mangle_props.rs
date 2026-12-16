@@ -2519,43 +2519,63 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         }
     }
     // A copy of a holder, or a copy of a copy, holds the properties of the
-    // holder. The bound stops at a cycle, as in `var a = b, b = a`. A class
-    // binding holds the static fields of its class.
-    let variable_holder = |mut symbol: SymbolId| {
-        for _ in 0..copies.len() {
-            let Some(&source) = copies.get(&symbol) else {
-                break;
-            };
-            symbol = source;
-        }
-        match class_bindings.get(&symbol) {
-            Some(&class) => Holder::Class(class),
-            None => Holder::Variable(symbol),
-        }
-    };
-    // A class inherits the public properties of its base class, and its
+    // holder, and a class binding holds the static fields of its class. A
+    // class inherits the public properties of its base class, and its
     // instances those of the instances of the base class, as `this.ns` in a
     // method of `class App extends Base {}` reads `ns` that the constructor
     // of `Base` stores, so a class shares the holder of its outermost base
-    // class that a class binding names. The bound stops at a cycle.
-    let holder_of = |holder: Holder| {
-        let mut holder = match holder {
-            Holder::Variable(symbol) => variable_holder(symbol),
-            Holder::Class(_) | Holder::Private(_) | Holder::Object(_) => holder,
-        };
-        for _ in 0..base_classes.len() {
-            let Holder::Class(class) = holder else {
-                break;
-            };
-            let Some(&base) = base_classes.get(&class) else {
-                break;
-            };
-            let base @ Holder::Class(_) = variable_holder(base) else {
-                break;
-            };
-            holder = base;
+    // class that a class binding names. The holder that each holder shares is
+    // found once, so a long chain of copies or of base classes is followed
+    // once. `None` marks a holder on the chain that is followed, which a
+    // cycle reaches again, as in `var a = b, b = a`, and the chain stops there.
+    let mut holders = FxHashMap::<Holder, Option<Holder>>::default();
+    let mut chain = Vec::new();
+    let mut holder_of = |holder: Holder| {
+        if let Some(&Some(shared)) = holders.get(&holder) {
+            return shared;
         }
-        holder
+        // The holder that `holder` shares when the next holder on its chain
+        // shares `shared`.
+        let share = |holder: Holder, shared: Holder| match (holder, shared) {
+            (Holder::Class(_), Holder::Class(_)) | (Holder::Variable(_), _) => shared,
+            _ => holder,
+        };
+        holders.insert(holder, None);
+        let mut last = holder;
+        let mut shared = loop {
+            let next = match last {
+                Holder::Variable(symbol) => copies
+                    .get(&symbol)
+                    .map(|&source| Holder::Variable(source))
+                    .or_else(|| {
+                        class_bindings
+                            .get(&symbol)
+                            .map(|&class| Holder::Class(class))
+                    }),
+                Holder::Class(class) => {
+                    base_classes.get(&class).map(|&base| Holder::Variable(base))
+                }
+                Holder::Private(_) | Holder::Object(_) => None,
+            };
+            let Some(next) = next else {
+                break last;
+            };
+            match holders.get(&next) {
+                Some(&Some(shared)) => break share(last, shared),
+                Some(None) => break last,
+                None => {
+                    holders.insert(next, None);
+                    chain.push(last);
+                    last = next;
+                }
+            }
+        };
+        holders.insert(last, Some(shared));
+        while let Some(holder) = chain.pop() {
+            shared = share(holder, shared);
+            holders.insert(holder, Some(shared));
+        }
+        shared
     };
     // What becomes external when the value of an item is: the reads of a
     // variable, the `this` and `super` expressions of a class, or the reads
