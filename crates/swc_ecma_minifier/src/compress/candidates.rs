@@ -342,8 +342,9 @@ pub(super) struct Candidates {
     /// Reads of the global constructors in `builtins::constructor_index` that
     /// no binding, assignment, `eval`, or `with` statement can change.
     pub(super) constructors: IdSet<NodeId>,
-    /// Reads of the global constructors in `builtins::collection_bit` that
-    /// no binding, assignment, `eval`, or `with` statement can change.
+    /// Reads of the global constructors in `builtins::collection_index`
+    /// that no binding, assignment, property write, `eval`, or `with`
+    /// statement can change.
     pub(super) collections: IdSet<NodeId>,
     /// Number of AST nodes present when `Declarations::scan` ran, or `0` if
     /// the scan did not run.
@@ -812,8 +813,11 @@ impl Candidates {
         // Constructor names that the program assigns.
         let mut written_constructors = 0u32;
         let mut constructor_reads: Vec<(NodeId, u8)> = Vec::new();
-        // Collection constructor names that the program assigns.
-        let mut written_collections = 0u8;
+        // Collection constructors that the program assigns, by
+        // `collapse::stable_global_index`. A direct `eval` or a `with`
+        // statement can assign any global; `track_globals` excludes both.
+        let track_collections = track_globals;
+        let mut written_collections = 0u32;
         let mut collection_reads: Vec<(NodeId, u8)> = Vec::new();
         let mut math_written = false;
         let mut math_candidates = Vec::new();
@@ -934,16 +938,14 @@ impl Candidates {
                             constructor_reads.push((reference.node, index as u8));
                         }
                     }
-                    if options.pristine_globals
+                    if track_collections
                         && matches!(name_len, 3 | 7)
-                        && let Some(bit) = builtins::collection_bit(name.as_bytes())
+                        && let Some(index) = builtins::collection_index(name.as_bytes())
                     {
                         if reference.flags.is_write() {
-                            written_collections |= bit;
-                        } else if (!has_dynamic || !dynamic.shadows(reference.scope))
-                            && ast.node_kind(reference.node) == NodeKind::IdentifierReference
-                        {
-                            collection_reads.push((reference.node, bit));
+                            written_collections |= 1 << index;
+                        } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference {
+                            collection_reads.push((reference.node, index as u8));
                         }
                     }
                     if track_math && !has_dynamic && name_len == 4 && name == "Math" {
@@ -1031,8 +1033,10 @@ impl Candidates {
                 }
             }
         }
-        for (node, bit) in collection_reads {
-            if written_collections & bit == 0 {
+        // `globalThis.Map = a` replaces a global too.
+        written_collections |= declarations.patched_globals;
+        for (node, index) in collection_reads {
+            if written_collections & (1 << index) == 0 {
                 candidates.collections.insert(node);
             }
         }

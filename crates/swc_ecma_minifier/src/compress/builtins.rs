@@ -34,7 +34,7 @@ use swc_next_ecma_ast::{
 use super::{
     Compressor,
     booleans::Context,
-    calls, dead_code, quoted_length,
+    calls, collapse, dead_code, quoted_length,
     types::{PrimitiveType, primitive_type},
     unbound_value,
     value::{self, Value, has_spread, skip_parentheses},
@@ -92,18 +92,16 @@ pub(super) fn numeric_global_bit(name: &[u8]) -> u32 {
     }
 }
 
-/// Returns a bit for `name` if it names a global keyed collection
-/// constructor: `Map`, `Set`, `WeakMap`, or `WeakSet`. Without arguments,
-/// these constructors run no user code and cannot throw.
+/// Returns the [`collapse::stable_global_index`] of `name` if it names a
+/// global keyed collection constructor: `Map`, `Set`, `WeakMap`, or
+/// `WeakSet`. Without arguments, these constructors run no user code and
+/// cannot throw.
 #[inline]
-pub(super) fn collection_bit(name: &[u8]) -> Option<u8> {
-    Some(match name {
-        b"Map" => 1,
-        b"Set" => 2,
-        b"WeakMap" => 4,
-        b"WeakSet" => 8,
-        _ => return None,
-    })
+pub(super) fn collection_index(name: &[u8]) -> Option<usize> {
+    match name {
+        b"Map" | b"Set" | b"WeakMap" | b"WeakSet" => collapse::stable_global_index(name),
+        _ => None,
+    }
 }
 
 /// Returns the index of `name` if it is a tracked global constructor or
@@ -217,7 +215,7 @@ impl Compressor {
     }
 
     /// Whether `new` creates an empty collection with an unshadowed global
-    /// constructor from [`collection_bit`], which has no side effects.
+    /// constructor from [`collection_index`], which has no side effects.
     #[inline]
     pub(super) fn creates_empty_collection(&self, ast: &Ast<'_>, new: NewExpression) -> bool {
         new.arguments(ast).is_empty()
