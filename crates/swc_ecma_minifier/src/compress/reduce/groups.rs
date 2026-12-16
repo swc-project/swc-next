@@ -431,8 +431,8 @@ impl GroupSearch {
                             Some(cover) if cover != self.forward[index as usize].0 => {
                                 self.forward[index as usize].0 = cover;
                                 self.liveness.link(cover, inner, index);
-                                if !self.keep_by_other_use(reduction, inner)
-                                    && self.marks[inner as usize] != self.epoch
+                                if self.marks[inner as usize] != self.epoch
+                                    && !self.keep_by_other_use(reduction, inner)
                                 {
                                     self.marks[inner as usize] = self.epoch;
                                     self.touched.push(inner);
