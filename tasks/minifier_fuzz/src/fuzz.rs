@@ -333,10 +333,13 @@ fn handle_finding(
 }
 
 /// Result of checking one file with each configuration.
+/// With `node`, a failure with a behavior difference also reports whether
+/// Node.js reproduces it.
 pub fn check_file(
     source: &str,
     source_type: SourceType,
     configs: &[Value],
+    node: Option<&NodeRunner>,
 ) -> Result<Vec<(Value, Value)>> {
     let subject = match Subject::new(source, source_type) {
         Ok(subject) => subject,
@@ -346,7 +349,16 @@ pub fn check_file(
     for config in configs {
         let result = match subject.check(config) {
             Ok(None) => json!({ "result": "pass" }),
-            Ok(Some(finding)) => json!({ "result": "fail", "finding": finding }),
+            Ok(Some(finding)) => {
+                let mut result = json!({ "result": "fail", "finding": finding });
+                if node.is_some()
+                    && matches!(finding, Finding::Mismatch { .. } | Finding::Unstable { .. })
+                {
+                    result["reproduces_in_node"] =
+                        json!(reproduces_in_node(node, &subject, &finding));
+                }
+                result
+            }
             Err(skip) => json!({ "result": "skip", "reason": skip.reason() }),
         };
         results.push((config.clone(), result));
@@ -355,11 +367,22 @@ pub fn check_file(
 }
 
 /// Reduces a file that fails with `config`, keeping the kind of failure.
-pub fn reduce_file(source: &str, source_type: SourceType, config: &Value) -> Result<String> {
+/// With `node`, a behavior difference must also appear in Node.js.
+pub fn reduce_file(
+    source: &str,
+    source_type: SourceType,
+    config: &Value,
+    node: Option<&NodeRunner>,
+) -> Result<String> {
     let Some(finding) = check(source, source_type, config) else {
         anyhow::bail!("the input does not fail with this configuration");
     };
     Ok(reduce(source, source_type, |candidate| {
-        check(candidate, source_type, config).is_some_and(|found| same_defect(&finding, &found))
+        let Ok(subject) = Subject::new(candidate, source_type) else {
+            return false;
+        };
+        subject.check(config).ok().flatten().is_some_and(|found| {
+            same_defect(&finding, &found) && reproduces_in_node(node, &subject, &found)
+        })
     }))
 }

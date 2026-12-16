@@ -71,6 +71,9 @@ enum Command {
         /// to the file when it exists.
         #[arg(long)]
         options: Option<PathBuf>,
+        /// Also report whether Node.js reproduces a behavior difference.
+        #[arg(long)]
+        node: bool,
     },
     /// Reduce one file that fails with the configuration in an
     /// `options.json` file, and print the result.
@@ -78,6 +81,9 @@ enum Command {
         file: PathBuf,
         #[arg(long)]
         options: Option<PathBuf>,
+        /// Keep only reductions whose behavior difference Node.js reproduces.
+        #[arg(long)]
+        node: bool,
     },
     /// Run the original and minified program of a stored case in Node.js and
     /// write `node.json`.
@@ -135,13 +141,18 @@ fn main() -> Result<()> {
             print!("{}", program.code);
             Ok(())
         }
-        Command::Check { file, options } => {
+        Command::Check {
+            file,
+            options,
+            node,
+        } => {
+            let node = node_runner(node)?;
             let source = fs::read_to_string(&file)?;
             let (source_type, configs) = match load_options(&file, options.as_deref())? {
                 Some((source_type, config)) => (source_type, vec![config]),
                 None => (corpus_source_type(&file), standard_configs()),
             };
-            let results = fuzz::check_file(&source, source_type, &configs)?;
+            let results = fuzz::check_file(&source, source_type, &configs, node.as_ref())?;
             let results: Vec<Value> = results
                 .into_iter()
                 .map(|(config, result)| json!({ "config": config, "outcome": result }))
@@ -149,11 +160,17 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&results)?);
             Ok(())
         }
-        Command::Reduce { file, options } => {
+        Command::Reduce {
+            file,
+            options,
+            node,
+        } => {
+            let node = node_runner(node)?;
             let source = fs::read_to_string(&file)?;
             let (source_type, config) = load_options(&file, options.as_deref())?
                 .unwrap_or_else(|| (corpus_source_type(&file), json!({})));
-            print!("{}", fuzz::reduce_file(&source, source_type, &config)?);
+            let reduced = fuzz::reduce_file(&source, source_type, &config, node.as_ref())?;
+            print!("{reduced}");
             Ok(())
         }
         Command::Confirm { cases } => {
@@ -174,6 +191,17 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// A Node.js runner in a temporary directory when `enabled`.
+fn node_runner(enabled: bool) -> Result<Option<node::NodeRunner>> {
+    if !enabled {
+        return Ok(None);
+    }
+    let work = std::env::temp_dir().join(format!("minifier-fuzz-node-{}", std::process::id()));
+    node::NodeRunner::new(&work)?
+        .context("Node.js is not available")
+        .map(Some)
 }
 
 /// Configurations for `check` without an `options.json` file.

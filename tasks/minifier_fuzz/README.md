@@ -46,9 +46,10 @@ with `input.js`, `options.json` in the minifier fixture format, `output.js`, and
 # Print the program for a seed.
 target/conformance/minifier_fuzz gen 42
 # Check a file with an options.json, or with standard configurations.
-target/conformance/minifier_fuzz check input.js --options options.json
+# --node also reports whether Node.js reproduces a behavior difference.
+target/conformance/minifier_fuzz check input.js --options options.json --node
 # Reduce a file that fails with an options.json.
-target/conformance/minifier_fuzz reduce input.js --options options.json
+target/conformance/minifier_fuzz reduce input.js --options options.json --node
 # Run a stored case in Node.js again and write node.json.
 target/conformance/minifier_fuzz confirm target/minifier-fuzz/<bucket>/<shape>
 # Check corpus files instead of generated programs.

@@ -121,6 +121,12 @@ impl NodeRunner {
     }
 }
 
+impl Drop for NodeRunner {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.work);
+    }
+}
+
 #[derive(Serialize)]
 pub struct Confirmation {
     pub original: Behavior,
@@ -140,7 +146,6 @@ pub fn confirm(directory: &Path, source_type: SourceType) -> Result<Confirmation
     };
     let original = run("input.js")?;
     let minified = run("output.js")?;
-    let _ = fs::remove_dir_all(directory.join("node"));
     let confirmation = Confirmation {
         reproduces: original != minified,
         original,
