@@ -495,6 +495,16 @@ impl Scan<'_, '_> {
     ) {
         let ast = self.ast;
         let prop_data = ast.expr_data(prop_expr);
+        // `globalThis[a]` read as a value can be `console`.
+        if self.flag(SCAN_TRACK_GLOBALS)
+            && !is_member_object
+            && !matches!(prop_data, ExprData::StringLiteral(_))
+            && let ExprData::IdentifierReference(object) = ast.expr_data(unwrap_parens(ast, object))
+            && crate::compress::collapse::is_global_object_name(ast.get_utf8(object.name(ast)))
+        {
+            self.declarations.patched_globals |= crate::compress::collapse::CONSOLE_PATCHED;
+            self.sync_member_len_mask();
+        }
         let mask = if is_member_object {
             self.member_len_mask & (1 << 9)
         } else {
