@@ -314,12 +314,11 @@ impl<'a> Printer<'a> {
         output_len: usize,
         options: Options,
     ) -> Self {
-        let source_len = ast.source().len();
         let has_source_map = options.source_map_path.is_some();
         let check_ident_ascii = options.ascii_only || has_source_map;
         let builder = if has_source_map {
             let line_offset_tables = generate_line_offset_tables(ast.source().as_bytes());
-            Some(Box::new(make_chunk_builder(line_offset_tables, source_len)))
+            Some(Box::new(make_chunk_builder(line_offset_tables, output_len)))
         } else {
             None
         };
