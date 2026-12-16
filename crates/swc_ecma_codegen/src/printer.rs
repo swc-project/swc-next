@@ -3078,7 +3078,15 @@ impl<'a> Printer<'a> {
         self.print_expr_with_context(expr, level, ExprContext::before_comma(more));
     }
 
-    fn is_destructuring_assignment(&self, expr: Expr) -> bool {
+    // V8 also rejects the assignment as the operand of `yield`, for example
+    // `f({a: 1}, yield [b] = c)`, so look through `yield` and `yield*`.
+    fn is_destructuring_assignment(&self, mut expr: Expr) -> bool {
+        while let Some(e) = expr.as_yield_expression(self.ast) {
+            match e.argument(self.ast) {
+                Some(argument) => expr = argument,
+                None => return false,
+            }
+        }
         expr.as_assignment_expression(self.ast).is_some_and(|e| {
             !matches!(
                 self.ast.assignment_target_data(e.left(self.ast)),
