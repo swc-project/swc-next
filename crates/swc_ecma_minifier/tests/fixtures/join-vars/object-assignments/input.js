@@ -8,3 +8,5 @@ function h() { var o = {}; o.__proto__ = p; o["__proto__"] = p; use(o, o); }
 function i() { var o = { set x(v) {} }; o.x = 1; use(o, o); }
 function j() { var o = { __proto__: p }; o.x = 1; use(o, o); }
 function k() { let o = {}; o.a = 1; o.b = /*#__PURE__*/ g(); use(o, o); }
+function l(x) { with (x) { var o = {}; o.a = 1; use(o, o); } }
+var t = {}; t.a = 1; use(t, t);

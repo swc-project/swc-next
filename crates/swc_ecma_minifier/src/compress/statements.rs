@@ -39,7 +39,7 @@ use super::{
     value::skip_parentheses,
     vars,
 };
-use crate::CompressOptions;
+use crate::{CompressOptions, node_flags::NodeFlags};
 
 /// Reusable buffers for rewriting one statement list at a time.
 #[derive(Default)]
@@ -1011,7 +1011,7 @@ fn join_object_assignments(
     push_expressions(ast, expression, &mut expressions);
     let mut moved = Vec::new();
     for &item in &expressions {
-        let Some((key, value)) = property_assignment(ast, name, item) else {
+        let Some((key, value)) = property_assignment(ast, branches.flags, name, item) else {
             break;
         };
         // A repeated key would print the earlier value too.
@@ -1060,10 +1060,12 @@ fn join_object_assignments(
 }
 
 /// The key and value of `name.key = value` or `name["key"] = value` whose
-/// key is not `__proto__` and whose value can move into the object literal
-/// that initializes `name`; see `join_object_assignments`.
+/// `name` is a local reference, whose key is not `__proto__`, and whose value
+/// can move into the object literal that initializes `name`; see
+/// `join_object_assignments`.
 fn property_assignment<'a>(
     ast: &mut Ast<'a>,
+    flags: &NodeFlags,
     name: &str,
     item: Expr,
 ) -> Option<(PropertyKey, Expr)> {
@@ -1089,7 +1091,9 @@ fn property_assignment<'a>(
     let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
         return None;
     };
-    if ast.get_utf8(object.name(ast)) != name {
+    // A reference that dynamic lookup or the global object can resolve may
+    // not read the value of the declarator.
+    if ast.get_utf8(object.name(ast)) != name || !flags.is_local_ref(member.object(ast).node_id()) {
         return None;
     }
     let value = assignment.right(ast);
