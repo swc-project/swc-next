@@ -45,6 +45,7 @@ export const TARGETS = ['parser', 'visit', 'semantic', 'minifier', 'codegen', 'f
 // Changes to these files can change the result of every benchmark.
 const ALL_FILES = [
   '.github/workflows/codspeed.yml',
+  '.github/scripts/codspeed-baseline.mjs',
   '.github/scripts/codspeed-changes.mjs',
   '.github/scripts/cargo-changes.mjs',
   'rust-toolchain',

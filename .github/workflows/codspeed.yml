@@ -2,25 +2,19 @@ name: CodSpeed Benchmarks
 
 # For a pull request, the `changes` job selects only the benchmarks that the
 # change can affect: the benchmarks that use a changed crate, directly or
-# through other crates. A push to `main` and a manual run measure every
-# benchmark, so that CodSpeed has a full baseline. See
-# .github/scripts/codspeed-changes.mjs.
+# through other crates. A scheduled hourly run on `main` measures every
+# benchmark on both architectures when `main` has benchmark-affecting commits
+# since the last complete baseline, and skips otherwise. A manual run always
+# measures every benchmark on both architectures. See
+# .github/scripts/codspeed-changes.mjs and .github/scripts/codspeed-baseline.mjs.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/scripts/cargo-changes.mjs'
-      - '.github/scripts/codspeed-changes.mjs'
-      - '.github/workflows/codspeed.yml'
-      - '.cargo/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'rust-toolchain.toml'
-      - 'crates/**'
-      - 'tasks/benchmark/**'
   pull_request:
     types: [opened, reopened, synchronize, labeled]
+  schedule:
+    # Refresh the x86_64 and arm64 baselines at most once per hour when main
+    # has benchmark-affecting commits since the last complete baseline.
+    - cron: '0 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -37,6 +31,9 @@ jobs:
       github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'Codspeed') &&
       (github.event.action != 'labeled' || github.event.label.name == 'Codspeed'))
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       bench-args: ${{ steps.select.outputs.bench-args }}
@@ -44,7 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'schedule' && '0' || '2' }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -54,10 +51,13 @@ jobs:
       - id: select
         env:
           RUSTUP_TOOLCHAIN: stable
-          ALL: ${{ github.event_name != 'pull_request' }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ "$ALL" = true ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             node .github/scripts/codspeed-changes.mjs --all
+          elif [ "$EVENT_NAME" = "schedule" ]; then
+            node .github/scripts/codspeed-baseline.mjs
           else
             node .github/scripts/codspeed-changes.mjs --base HEAD^1
           fi
@@ -69,13 +69,11 @@ jobs:
     runs-on: ${{ matrix.arch == 'x86_64' && 'codspeed-macro-x64-ryzen-9950x-ubuntu-24-04' || 'codspeed-macro-arm64-graviton-ubuntu-22-04' }}
     timeout-minutes: 45
     # Keep each architecture on its own machine. Results are comparable only
-    # when they come from the same machine. Skip x86_64 on `push` to `main` so
-    # the single-concurrency x86_64 runner stays available for pull requests;
-    # manual (`workflow_dispatch`) runs still measure both architectures.
+    # when they come from the same machine.
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'push' && '["arm64"]' || '["x86_64","arm64"]') }}
+        arch: [x86_64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
