@@ -249,12 +249,21 @@ fn resolve_source_root(map: &mut sourcemap::SourceMap) {
     map.set_source_root(None::<&str>);
     for index in 0..map.get_source_count() {
         let source = map.get_source(index).unwrap_or_default();
-        // Keep absolute URLs.
-        if !source.contains("://") {
+        if !is_absolute_url(source) {
             let source = format!("{root}/{}", source.strip_prefix('/').unwrap_or(source));
             map.set_source(index, &source);
         }
     }
+}
+
+/// Whether `source` starts with a URL scheme and `://`, as in `https://` or
+/// `webpack:///`.
+fn is_absolute_url(source: &str) -> bool {
+    source.split_once("://").is_some_and(|(scheme, _)| {
+        let mut chars = scheme.chars();
+        chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
 }
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -567,6 +576,16 @@ mod tests {
         );
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["https://example.com/a.ts"]);
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"src","sources":["a.ts?url=https://example.com/b.png"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(
+            rooted.map.unwrap().sources,
+            ["src/a.ts?url=https://example.com/b.png"]
+        );
 
         let rooted_map =
             input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
