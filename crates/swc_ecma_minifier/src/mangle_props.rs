@@ -1725,15 +1725,23 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
 /// found again until no new one is found. A property of a variable that
 /// holds an external value is external too, as `holder.ns` in
-/// `holder.ns = await import("a")` and in
-/// `const holder = { ns: await import("a") }`.
+/// `holder.ns = await import("a")`, in `const holder = { ns: await import("a") }`,
+/// and in `holder = { ns: await import("a") }`. So is a property of the
+/// instances of a class, as `this.ns` in a method that runs
+/// `this.ns = await import("a")` and in a class with the field
+/// `ns = require("a")`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
     let mut add = |symbols: Vec<SymbolId>, init: Expr| {
         candidates.extend(symbols.into_iter().map(|symbol| (init, symbol)));
     };
-    // The values stored as properties of variables, with the variable and
-    // the property name.
+    let ClassReceivers {
+        mut classes,
+        top_level,
+        this_classes,
+    } = class_receivers(ast);
+    // The values stored as properties of variables and of classes, with the
+    // holder and the property name.
     let mut stored = Vec::new();
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
@@ -1742,18 +1750,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                     add(pattern_symbols(ast, semantic, declarator.id(ast)), init);
                     if let BindingPatternData::BindingIdentifier(binding) =
                         ast.binding_pattern_data(declarator.id(ast))
-                        && let ExprData::ObjectExpression(object) =
-                            ast.expr_data(skip_parentheses(ast, init))
                         && let Some(symbol) = semantic.symbol_of(binding.node_id())
                     {
-                        for id in object.properties(ast).iter() {
-                            if let ObjectPropertyKindData::ObjectProperty(property) =
-                                ast.object_property_kind_data(ast.get_node_in_sub_range(id))
-                                && let Some(name) = static_name(ast, property.key(ast))
-                            {
-                                stored.push((property.value(ast), (symbol, name)));
-                            }
-                        }
+                        add_object_fields(ast, init, Holder::Variable(symbol), &mut stored);
                     }
                 }
             }
@@ -1791,11 +1790,29 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                     );
                     if let AssignmentTargetData::SimpleAssignmentTarget(target) =
                         ast.assignment_target_data(assignment.left(ast))
-                        && let SimpleAssignmentTargetData::MemberExpression(member) =
-                            ast.simple_assignment_target_data(target)
-                        && let Some(property) = variable_property(ast, semantic, member)
                     {
-                        stored.push((assignment.right(ast), property));
+                        match ast.simple_assignment_target_data(target) {
+                            SimpleAssignmentTargetData::IdentifierReference(reference) => {
+                                if let Some(id) = semantic.reference_of(reference.node_id())
+                                    && let Some(symbol) = semantic.reference(id).symbol
+                                {
+                                    add_object_fields(
+                                        ast,
+                                        assignment.right(ast),
+                                        Holder::Variable(symbol),
+                                        &mut stored,
+                                    );
+                                }
+                            }
+                            SimpleAssignmentTargetData::MemberExpression(member) => {
+                                if let Some(property) =
+                                    held_property(ast, semantic, &this_classes, member)
+                                {
+                                    stored.push((assignment.right(ast), property));
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }
@@ -1808,6 +1825,15 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                         semantic.symbol_of(id.node_id()).into_iter().collect(),
                         super_class,
                     );
+                }
+                for id in class.body(ast).body(ast).iter() {
+                    if let ClassElementData::PropertyDefinition(property) =
+                        ast.class_element_data(ast.get_node_in_sub_range(id))
+                        && let Some(value) = property.value(ast)
+                        && let Some(name) = static_name(ast, property.key(ast))
+                    {
+                        stored.push((value, (Holder::Class(class.node_id()), name)));
+                    }
                 }
             }
             // An element of an external iterable, as `a` in
@@ -1831,7 +1857,6 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             _ => {}
         }
     }
-    let (mut classes, top_level) = class_receivers(ast);
     // Outside a module, the top-level `this` is the global object or, in
     // CommonJS, `module.exports`.
     if ast.source_type() != SourceType::Module {
@@ -1874,7 +1899,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             for index in 0..ast.node_count() {
                 if let NodeKindData::MemberExpression(member) =
                     ast.kind_data(NodeId::from_usize(index))
-                    && variable_property(ast, semantic, member)
+                    && held_property(ast, semantic, &this_classes, member)
                         .is_some_and(|property| properties.contains(&property))
                 {
                     external.insert(member.node_id());
@@ -1892,20 +1917,66 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     }
 }
 
-/// The variable and the property name of `member`, as `holder` and `ns` in
-/// `holder.ns`.
-fn variable_property<'a>(
+/// What holds a stored property: a variable, or a class and its instances.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Holder {
+    Variable(SymbolId),
+    /// The class node, which `this` reads in the class body.
+    Class(NodeId),
+}
+
+/// Adds the fields of `init` when it is an object literal, as `ns` in
+/// `{ ns: await import("a") }`, as properties of `holder`.
+fn add_object_fields<'a>(
+    ast: &Ast<'a>,
+    init: Expr,
+    holder: Holder,
+    stored: &mut Vec<(Expr, (Holder, &'a str))>,
+) {
+    let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
+        return;
+    };
+    for id in object.properties(ast).iter() {
+        if let ObjectPropertyKindData::ObjectProperty(property) =
+            ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+            && let Some(name) = static_name(ast, property.key(ast))
+        {
+            stored.push((property.value(ast), (holder, name)));
+        }
+    }
+}
+
+/// The holder and the property name of `member`, as `holder` and `ns` in
+/// `holder.ns`, and the class and `ns` in `this.ns` in a class body.
+/// `this_classes` maps each `this` in a class body to the class.
+fn held_property<'a>(
     ast: &Ast<'a>,
     semantic: &Semantic<'_>,
+    this_classes: &FxHashMap<NodeId, NodeId>,
     member: MemberExpression,
-) -> Option<(SymbolId, &'a str)> {
-    let ExprData::IdentifierReference(reference) = ast.expr_data(member.object(ast)) else {
-        return None;
+) -> Option<(Holder, &'a str)> {
+    let holder = match ast.expr_data(member.object(ast)) {
+        ExprData::IdentifierReference(reference) => Holder::Variable(
+            semantic
+                .reference(semantic.reference_of(reference.node_id())?)
+                .symbol?,
+        ),
+        ExprData::ThisExpression(this) => Holder::Class(*this_classes.get(&this.node_id())?),
+        _ => return None,
     };
-    let symbol = semantic
-        .reference(semantic.reference_of(reference.node_id())?)
-        .symbol?;
-    Some((symbol, static_name(ast, member.property(ast))?))
+    Some((holder, static_name(ast, member.property(ast))?))
+}
+
+/// The receivers that [`class_receivers`] finds.
+struct ClassReceivers {
+    /// The `extends` expression of each class with the `this` and `super`
+    /// expressions that read the class or its instances.
+    classes: Vec<(Expr, Vec<NodeId>)>,
+    /// The `this` expressions at the top level.
+    top_level: Vec<NodeId>,
+    /// The class of each `this` that reads a class or its instances, in a
+    /// class with or without a base class.
+    this_classes: FxHashMap<NodeId, NodeId>,
 }
 
 /// The `this` and `super` expressions that read a class or its instances,
@@ -1915,13 +1986,14 @@ fn variable_property<'a>(
 /// and the class its own properties, as `super.a()` and `this.a()` call
 /// `a` of `Base` in `class extends Base`. The `extends` expression and the
 /// computed keys of a class read the `this` around the class.
-fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
+fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
     /// What `this` reads in a context.
     #[derive(Clone, Copy)]
     enum Receiver {
         TopLevel,
-        /// The class at this index of `classes` or its instances.
-        Class(usize),
+        /// The class with this node or its instances, with the index of the
+        /// class in `classes` when it has a base class.
+        Class(NodeId, Option<usize>),
         Other,
     }
     struct Collector<'a, 'b> {
@@ -1929,11 +2001,19 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
         stack: Vec<Receiver>,
         classes: Vec<(Expr, Vec<NodeId>)>,
         top_level: Vec<NodeId>,
+        this_classes: FxHashMap<NodeId, NodeId>,
     }
     impl Collector<'_, '_> {
-        fn record(&mut self, node: NodeId) {
+        fn record(&mut self, node: NodeId, this: bool) {
             match self.stack.last().copied().unwrap_or(Receiver::TopLevel) {
-                Receiver::Class(class) => self.classes[class].1.push(node),
+                Receiver::Class(class, derived) => {
+                    if this {
+                        self.this_classes.insert(node, class);
+                    }
+                    if let Some(index) = derived {
+                        self.classes[index].1.push(node);
+                    }
+                }
                 Receiver::Other => {}
                 Receiver::TopLevel => self.top_level.push(node),
             }
@@ -1947,11 +2027,11 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
         }
 
         fn visit_this_expression(&mut self, node: ThisExpression) {
-            self.record(node.node_id());
+            self.record(node.node_id(), true);
         }
 
         fn visit_super(&mut self, node: Super) {
-            self.record(node.node_id());
+            self.record(node.node_id(), false);
         }
 
         fn visit_function(&mut self, node: Function) {
@@ -1965,14 +2045,12 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
             for id in node.decorators(ast).iter() {
                 ast.get_node_in_sub_range(id).visit_with(self);
             }
-            let receiver = match node.super_class(ast) {
-                None => Receiver::Other,
-                Some(super_class) => {
-                    super_class.visit_with(self);
-                    self.classes.push((super_class, Vec::new()));
-                    Receiver::Class(self.classes.len() - 1)
-                }
-            };
+            let derived = node.super_class(ast).map(|super_class| {
+                super_class.visit_with(self);
+                self.classes.push((super_class, Vec::new()));
+                self.classes.len() - 1
+            });
+            let receiver = Receiver::Class(node.node_id(), derived);
             for id in node.body(ast).body(ast).iter() {
                 match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                     ClassElementData::MethodDefinition(method) => {
@@ -2015,10 +2093,15 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
         stack: Vec::new(),
         classes: Vec::new(),
         top_level: Vec::new(),
+        this_classes: FxHashMap::default(),
     };
     ast.root_program().visit_with(&mut collector);
     collector.classes.retain(|(_, nodes)| !nodes.is_empty());
-    (collector.classes, collector.top_level)
+    ClassReceivers {
+        classes: collector.classes,
+        top_level: collector.top_level,
+        this_classes: collector.this_classes,
+    }
 }
 
 /// The first parameter of the callback of `import("a").then(callback)`, which
