@@ -320,12 +320,13 @@ fn resolve_source_root(map: &mut sourcemap::SourceMap) {
     }
 }
 
-/// Whether `source` starts with a URL scheme and `://`, as in `https://` or
-/// `webpack:///`.
+/// Whether `source` starts with a URL scheme and `:`, as in `https://`,
+/// `webpack:///`, or `blob:`. A one-letter scheme is a Windows drive letter.
 fn is_absolute_url(source: &str) -> bool {
-    source.split_once("://").is_some_and(|(scheme, _)| {
+    source.split_once(':').is_some_and(|(scheme, _)| {
         let mut chars = scheme.chars();
-        chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        scheme.len() > 1
+            && chars.next().is_some_and(|c| c.is_ascii_alphabetic())
             && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     })
 }
@@ -661,6 +662,13 @@ mod tests {
             rooted.map.unwrap().sources,
             ["src/a.ts?url=https://example.com/b.png"]
         );
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"src","sources":["blob:https://example.com/a"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(rooted.map.unwrap().sources, ["blob:https://example.com/a"]);
 
         let rooted_map =
             input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
