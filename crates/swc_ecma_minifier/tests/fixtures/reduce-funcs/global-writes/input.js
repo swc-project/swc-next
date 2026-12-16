@@ -101,3 +101,10 @@ console.log(retries);
 var timeout = 1;
 new Function("return this")().timeout = 2;
 console.log(timeout);
+var theme = "default";
+Object.assign(globalThis, { widgets: [] }).theme = "override";
+console.log(theme);
+function persist() { console.log("default"); }
+const merged = Object.assign(globalThis, {});
+merged.persist = () => console.log("override");
+persist();

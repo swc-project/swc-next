@@ -831,11 +831,15 @@ impl Scan<'_, '_> {
     /// the global object, as in `root = globalThis`, or the value of a
     /// binding, as in `const b = a` or `root.a = b`. Each arm of a
     /// conditional or logical expression can be the value, as in
-    /// `typeof window < "u" ? window : this`.
+    /// `typeof window < "u" ? window : this`, and `Object.assign` returns
+    /// its first argument, as in `Object.assign(globalThis, b).a = c`.
     fn record_global_value(&mut self, target: GlobalTarget, value: Expr) {
         let ast = self.ast;
         let value = unwrap_parens(ast, value);
         match ast.expr_data(value) {
+            ExprData::CallExpression(call) if let Some(object) = self.assign_target(call) => {
+                self.record_global_value(target, object);
+            }
             ExprData::ConditionalExpression(conditional) => {
                 self.record_global_value(target, conditional.consequent(ast));
                 self.record_global_value(target, conditional.alternate(ast));
@@ -859,6 +863,32 @@ impl Scan<'_, '_> {
                 GlobalTarget::Write(write) => self.declarations.global_object_writes.push(write),
             },
             _ => {}
+        }
+    }
+
+    /// The first argument of `call` when it calls the global
+    /// `Object.assign`, which returns that argument.
+    fn assign_target(&self, call: CallExpression) -> Option<Expr> {
+        let ast = self.ast;
+        let ExprData::MemberExpression(member) =
+            ast.expr_data(unwrap_parens(ast, call.callee(ast)))
+        else {
+            return None;
+        };
+        let ExprData::IdentifierReference(object) =
+            ast.expr_data(unwrap_parens(ast, member.object(ast)))
+        else {
+            return None;
+        };
+        if crate::compress::calls::property_name(ast, member) != Some("assign")
+            || ast.get_utf8(object.name(ast)) != "Object"
+            || !self.is_unbound(object)
+        {
+            return None;
+        }
+        match ast.argument_data(ast.get_node_in_sub_range(call.arguments(ast).first()?)) {
+            ArgumentData::Expr(target) => Some(target),
+            ArgumentData::SpreadElement(_) => None,
         }
     }
 
