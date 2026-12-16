@@ -677,13 +677,14 @@ impl Declarations {
     }
 
     /// Records a write to `member` when it is a property of `globalThis`,
-    /// `window`, `self`, or `global`, or of a property of one of them. Links
-    /// that are the global object too, as in `globalThis.window.a = b`, do not
-    /// name the written global.
+    /// `window`, `self`, or `global`, or of `this` when `global_this` is set,
+    /// or of a property of one of them. Links that are the global object too,
+    /// as in `globalThis.window.a = b`, do not name the written global.
     pub(super) fn record_global_object_write(
         &mut self,
         ast: &Ast<'_>,
         mut member: MemberExpression,
+        global_this: bool,
     ) {
         // The innermost member whose property is not the global object.
         let mut named = member;
@@ -699,6 +700,12 @@ impl Declarations {
                         ast.get_utf8(object.name(ast)),
                     ) {
                         self.global_object_writes.push((object.node_id(), named));
+                    }
+                    return;
+                }
+                ExprData::ThisExpression(this) => {
+                    if global_this {
+                        self.global_object_writes.push((this.node_id(), named));
                     }
                     return;
                 }

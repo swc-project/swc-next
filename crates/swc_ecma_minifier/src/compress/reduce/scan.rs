@@ -136,6 +136,10 @@ struct Scan<'a, 'b> {
     top_level_state: TopLevelState,
     async_generator: bool,
     enclosing_fn: Option<NodeId>,
+    /// Whether `this` is the global object: at the top level of a script,
+    /// outside functions other than arrow functions and outside class
+    /// fields and static blocks.
+    global_this: bool,
     order: TreeOrder,
     /// Assignments whose values are unused, pushed in reverse child order on
     /// entering the enclosing expression statement or sequence so each sits on
@@ -173,7 +177,7 @@ impl Scan<'_, '_> {
         }
         if self.flag(SCAN_GLOBAL_WRITES) {
             self.declarations
-                .record_global_object_write(self.ast, member);
+                .record_global_object_write(self.ast, member, self.global_this);
         }
     }
 
@@ -1386,6 +1390,8 @@ impl Scan<'_, '_> {
         let saved = self.top_level_state;
         let saved_async_gen = self.async_generator;
         let saved_fn = self.enclosing_fn;
+        let saved_global_this = self.global_this;
+        self.global_this = false;
         self.top_level_state = TopLevelState::None;
         let is_async = function.r#async(ast);
         let is_generator = function.generator(ast);
@@ -1421,6 +1427,7 @@ impl Scan<'_, '_> {
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
+        self.global_this = saved_global_this;
         if params_end != 0 {
             self.record_parameters_end(function.node_id(), params_end, complex_params, false);
         }
@@ -1585,11 +1592,17 @@ impl Scan<'_, '_> {
                         self.declarations.private_names.push(self.order.tick());
                     }
                     if let Some(value) = prop.value(ast) {
+                        let saved_global_this = self.global_this;
+                        self.global_this = false;
                         self.walk_expr(value);
+                        self.global_this = saved_global_this;
                     }
                 }
                 ClassElementData::StaticBlock(block) => {
+                    let saved_global_this = self.global_this;
+                    self.global_this = false;
                     self.walk_static_block(block);
+                    self.global_this = saved_global_this;
                 }
                 ClassElementData::TsMethodDefinition(method) => {
                     self.walk_ts_method_definition_fallback(method);
@@ -2651,6 +2664,7 @@ impl Declarations {
             top_level_state: TopLevelState::None,
             async_generator: false,
             enclosing_fn: None,
+            global_this: ast.source_type() == swc_next_ecma_ast::SourceType::Script,
             unused_assignments: Vec::new(),
             declarations,
         };
