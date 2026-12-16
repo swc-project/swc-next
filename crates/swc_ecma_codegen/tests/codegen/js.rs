@@ -1,3 +1,4 @@
+use sourcemap::SourceMap as DecodedSourceMap;
 use swc_next_allocator::{
     Allocator,
     wtf8::{Wtf8, Wtf8Buf},
@@ -7,7 +8,9 @@ use swc_next_ecma_ast::{
     ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Stmt, StmtData,
     StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
 };
-use swc_next_ecma_codegen::{NumberFormat, Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{
+    NumberFormat, Options as GeneratorOptions, SourceMap, generate, generate_expression,
+};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
 
 use crate::{
@@ -189,6 +192,64 @@ fn test_generate_result_ownership() {
         generated.code
     };
     assert_eq!(code, "const value = 1;\n");
+}
+
+struct ExpressionOutput {
+    code: String,
+    map: Option<SourceMap>,
+    legal_comments: usize,
+}
+
+/// Prints the right-hand side of the assignment in the first statement.
+fn generate_right_side(source: &str, options: &GeneratorOptions) -> ExpressionOutput {
+    let allocator = Allocator::new();
+    let parse_options = ParseOptions {
+        source_type: SourceType::Script,
+        preserve_parens: false,
+        ..ParseOptions::default()
+    };
+    let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+    assert!(parsed.diagnostics.is_empty());
+    parsed.ast.with(|ast| {
+        let assignment = first_expression(ast).as_assignment_expression(ast).unwrap();
+        let generated = generate_expression(ast, assignment.right(ast), options.clone());
+        ExpressionOutput {
+            code: generated.code,
+            map: generated.map.map(SourceMap::into_owned),
+            legal_comments: generated.legal_comments.len(),
+        }
+    })
+}
+
+#[test]
+fn test_generate_expression() {
+    let pretty = GeneratorOptions::default();
+    let minified = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+    let mapped = GeneratorOptions {
+        source_map_path: Some("input.js".into()),
+        ..minified.clone()
+    };
+
+    let output = generate_right_side("x = (a, b);", &pretty);
+    assert_eq!(output.code, "a, b");
+
+    let output = generate_right_side("x = (a, b);", &minified);
+    assert_eq!(output.code, "a,b");
+
+    let output = generate_right_side("x = (function (e) { e.v(1) });", &mapped);
+    assert_eq!(output.code, "function(e){e.v(1)}");
+    let map = output.map.unwrap().to_json_string(None);
+    let map = DecodedSourceMap::from_slice(map.as_bytes()).unwrap();
+    let token = map.get_token(0).unwrap();
+    assert_eq!((token.get_dst_line(), token.get_dst_col()), (0, 0));
+    assert_eq!((token.get_src_line(), token.get_src_col()), (0, 5));
+
+    let output = generate_right_side("/*!a*/ x = /*#__PURE__*/ f(/*!b*/ 1); /*!c*/", &minified);
+    assert_eq!(output.code, "/* #__PURE__ */ f(/*!b*/1)");
+    assert_eq!(output.legal_comments, 1);
 }
 
 #[test]
@@ -1078,7 +1139,7 @@ fn test_computed_key_comments() {
     );
 }
 
-fn first_expression(ast: &Ast<'_>) -> swc_next_ecma_ast::Expr {
+fn first_expression<B>(ast: &Ast<'_, B>) -> swc_next_ecma_ast::Expr<B> {
     let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
     statement
         .as_expression_statement(ast)

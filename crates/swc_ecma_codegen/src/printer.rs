@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use arrayvec::ArrayVec;
 use memchr::{memchr, memchr3};
 use swc_next_allocator::wtf8::Wtf8;
-use swc_next_ecma_ast::*;
+use swc_next_ecma_ast::{brand::Brand, *};
 
 use crate::operator::{BinaryFrame, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
 use crate::util::{
@@ -202,11 +202,105 @@ impl TsTypeContext {
 /// Prints an AST without exposing its unbranded handles.
 pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a> {
     // SAFETY: The printer only reads handles obtained from this AST.
-    Printer::init(unsafe { tree.ast() }, options).generate()
+    let ast = unsafe { tree.ast() };
+    let comments = ast.comments();
+    let mut printer = Printer::init(ast, comments, ast.source().len(), options);
+    printer.print_program(ast.root_program());
+    printer.finish(comments)
+}
+
+/// Prints one expression of an AST.
+///
+/// The code contains only `expr`, printed at the lowest precedence, so it has
+/// no outer parentheses. The source map contains only the mappings of `expr`,
+/// and its generated positions start at the start of the code.
+///
+/// Only the comments inside `expr` and the leading comments attached to its
+/// start are printed and collected in
+/// [`legal_comments`](GenerateResult::legal_comments).
+///
+/// Get `ast` and `expr` from the same branded scope, for example from
+/// [`AstCtx::with`]:
+///
+/// ```
+/// use swc_next_allocator::Allocator;
+/// use swc_next_ecma_codegen::{Options, generate_expression};
+/// use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
+///
+/// let allocator = Allocator::new();
+/// let source = "x = a + b;";
+/// let options = ParseOptions::default();
+/// let parsed = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
+/// let code = parsed.ast.with(|ast| {
+///     let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+///     let expression = statement.as_expression_statement(ast).unwrap().expression(ast);
+///     let right = expression.as_assignment_expression(ast).unwrap().right(ast);
+///     generate_expression(ast, right, Options::default()).code
+/// });
+/// assert_eq!(code, "a + b");
+/// ```
+///
+/// A handle from another AST does not compile:
+///
+/// ```compile_fail,E0521
+/// use swc_next_allocator::Allocator;
+/// use swc_next_ecma_ast::AstCtx;
+/// use swc_next_ecma_codegen::{Options, generate_expression};
+///
+/// let allocator = Allocator::new();
+/// let a = AstCtx::new("", &allocator);
+/// let b = AstCtx::new("", &allocator);
+/// a.with(|ast_a| {
+///     let expr = ast_a.root_expression();
+///     b.with(|ast_b| {
+///         generate_expression(ast_b, expr, Options::default());
+///     });
+/// });
+/// ```
+pub fn generate_expression<'a, 'id>(
+    ast: &'a Ast<'a, Brand<'id>>,
+    expr: Expr<Brand<'id>>,
+    options: Options,
+) -> GenerateResult<'a> {
+    // SAFETY: Both types differ from `Ast<'a>` and `Expr` only in the brand.
+    // The shared brand `'id` proves that `expr` belongs to `ast`, and the
+    // printer only reads handles obtained from this AST.
+    let (ast, expr) = unsafe {
+        (
+            &*std::ptr::from_ref(ast).cast::<Ast<'a>>(),
+            Expr::from_node_id_unchecked(expr.node_id().into_raw()),
+        )
+    };
+    let span = expr.span(ast);
+    let comments = expression_comments(ast.comments(), span);
+    let output_len = span.end.saturating_sub(span.start) as usize;
+    let mut printer = Printer::init(ast, comments, output_len, options);
+    printer.print_expr(expr, Precedence::Lowest);
+    printer.finish(comments)
+}
+
+/// Returns the comments inside `span` and the leading comments attached to its
+/// start.
+fn expression_comments(comments: &[Comment], span: Span) -> &[Comment] {
+    let end = comments.partition_point(|comment| comment.span.end <= span.end);
+    let mut start = comments[..end].partition_point(|comment| comment.span.end <= span.start);
+    while start > 0 {
+        let comment = comments[start - 1];
+        if comment.position != CommentPosition::Leading || comment.attached_to != span.start {
+            break;
+        }
+        start -= 1;
+    }
+    &comments[start..end]
 }
 
 impl<'a> Printer<'a> {
-    fn init(ast: &'a Ast<'a>, options: Options) -> Self {
+    fn init(
+        ast: &'a Ast<'a>,
+        comments: &'a [Comment],
+        output_len: usize,
+        options: Options,
+    ) -> Self {
         let source_len = ast.source().len();
         let has_source_map = options.source_map_path.is_some();
         let check_ident_ascii = options.ascii_only || has_source_map;
@@ -217,15 +311,11 @@ impl<'a> Printer<'a> {
             None
         };
         let js_capacity = if options.minify {
-            source_len
+            output_len
         } else {
-            source_len.saturating_add(source_len >> 3)
+            output_len.saturating_add(output_len >> 3)
         };
-        let comments = if options.comments {
-            ast.comments()
-        } else {
-            &[]
-        };
+        let comments = if options.comments { comments } else { &[] };
         debug_assert!(
             comments
                 .windows(2)
@@ -264,8 +354,9 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn generate(mut self) -> GenerateResult<'a> {
-        self.print_program(self.ast.root_program());
+    /// Returns the printed code and source map, and collects the legal
+    /// comments among `comments`.
+    fn finish(self, comments: &[Comment]) -> GenerateResult<'a> {
         let Self {
             ast,
             options,
@@ -291,7 +382,7 @@ impl<'a> Printer<'a> {
         // slices split only at ASCII or U+2028/U+2029 boundaries), and every
         // removal pops or removes an ASCII byte (`b' '` or `b'`'`).
         let code = unsafe { String::from_utf8_unchecked(js) };
-        let legal_comments = collect_legal_comments(ast);
+        let legal_comments = collect_legal_comments(ast, comments);
 
         GenerateResult {
             code,
@@ -5864,8 +5955,7 @@ impl Printer<'_> {
     }
 }
 
-fn collect_legal_comments(ast: &Ast) -> Vec<Comment> {
-    let comments = ast.comments();
+fn collect_legal_comments(ast: &Ast, comments: &[Comment]) -> Vec<Comment> {
     if comments.is_empty() {
         return Vec::new();
     }
@@ -5939,12 +6029,12 @@ mod tests {
             ..Options::default()
         };
 
-        let mut fast = Printer::init(&ast, options.clone());
+        let mut fast = Printer::init(&ast, &[], 0, options.clone());
         fast.print_non_negative_float(value);
         let fast_need_dot = fast.need_space_before_dot == fast.js.len();
         let fast_out = String::from_utf8(fast.js).unwrap();
 
-        let mut slow = Printer::init(&ast, options);
+        let mut slow = Printer::init(&ast, &[], 0, options);
         slow.print_non_negative_float_slow(value);
         let slow_need_dot = slow.need_space_before_dot == slow.js.len();
         let slow_out = String::from_utf8(slow.js).unwrap();
@@ -5958,6 +6048,8 @@ mod tests {
         let ast = unsafe { Ast::new("", &allocator) };
         let mut printer = Printer::init(
             &ast,
+            &[],
+            0,
             Options {
                 minify,
                 ..Options::default()
