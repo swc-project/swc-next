@@ -590,6 +590,10 @@ mod tests {
         assert_eq!(output.code, "export const a=Array(3);");
         assert_eq!(output.segment_at("Array"), ((0, 17), Some("Array")));
 
+        let output = minify_mapped("export const a = new\u{a0}Array(3)", None);
+        assert_eq!(output.code, "export const a=Array(3);");
+        assert_eq!(output.segment_at("Array"), ((0, 17), Some("Array")));
+
         let output = minify_mapped(page, Some(keep_new));
         assert_eq!(
             output.code,

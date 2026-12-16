@@ -2973,12 +2973,17 @@ impl<'a> Printer<'a> {
         if self.builder.is_none() || span.is_dummy() || span.start >= callee_start {
             return false;
         }
-        let source = self.ast.source().as_bytes();
-        source
+        // `char::is_whitespace` covers JavaScript white space and line
+        // terminators except U+FEFF. Its extra U+0085 is not valid here.
+        self.ast
+            .source()
             .get(span.start as usize..callee_start as usize)
-            .and_then(|text| text.strip_prefix(b"new"))
+            .and_then(|text| text.strip_prefix("new"))
             .is_some_and(|rest| {
-                !rest.is_empty() && rest.iter().all(|&b| b == b'(' || b.is_ascii_whitespace())
+                !rest.is_empty()
+                    && rest
+                        .chars()
+                        .all(|c| c == '(' || c == '\u{FEFF}' || c.is_whitespace())
             })
     }
 
