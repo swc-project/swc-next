@@ -803,17 +803,22 @@ impl Scan<'_, '_> {
     #[cold]
     #[inline(never)]
     fn resolve_global_aliases(&mut self) {
-        let mut index = 0;
-        while let Some(&alias) = self.global_aliases.get(index) {
-            index += 1;
-            for &(symbol, target) in &self.global_copies {
+        // Sorted by source, the copies of each alias are one run.
+        let mut copies = std::mem::take(&mut self.global_copies);
+        copies.sort_unstable_by_key(|&(symbol, _)| symbol);
+        let mut pending = std::mem::take(&mut self.global_aliases);
+        let mut seen = IdSet::<SymbolId>::with_capacity(self.semantic.iter_symbols().len());
+        pending.retain(|&alias| seen.insert(alias));
+        while let Some(alias) = pending.pop() {
+            let start = copies.partition_point(|&(symbol, _)| symbol < alias);
+            for &(symbol, target) in &copies[start..] {
                 if symbol != alias {
-                    continue;
+                    break;
                 }
                 match target {
                     GlobalTarget::Binding(symbol) => {
-                        if !self.global_aliases.contains(&symbol) {
-                            self.global_aliases.push(symbol);
+                        if seen.insert(symbol) {
+                            pending.push(symbol);
                         }
                     }
                     GlobalTarget::Write(member) => {
