@@ -1178,7 +1178,7 @@ fn single_diff_arg(
 /// - `c ? f(a) : f(b)` (or multi-arg differing at one index) -> `f(c ? a : b)`
 ///   when `f` is a stable local binding (and not `eval`),
 /// - `c ? a.m(x...) : b.m(x...)` -> `(c ? a : b).m(x...)` when all arguments
-///   match structurally.
+///   match structurally and, for annotated calls, `c` has no side effects.
 fn factor_call(
     ast: &mut Ast<'_>,
     branches: &Branches<'_>,
@@ -1244,7 +1244,13 @@ fn factor_call(
             Some(Expr::CallExpression(left))
         }
         (ExprData::MemberExpression(lm), ExprData::MemberExpression(rm)) => {
-            if lm.optional(ast) || rm.optional(ast) || lm.computed(ast) || rm.computed(ast) {
+            // Removing an annotated call also removes its receiver.
+            if (pure && !is_effect_free_test(ast, branches, test, 0))
+                || lm.optional(ast)
+                || rm.optional(ast)
+                || lm.computed(ast)
+                || rm.computed(ast)
+            {
                 return None;
             }
             let (PropertyKeyData::IdentifierName(ln), PropertyKeyData::IdentifierName(rn)) = (
