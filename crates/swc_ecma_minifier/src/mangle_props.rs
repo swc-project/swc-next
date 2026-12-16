@@ -15,7 +15,7 @@
 //! console.log(user.a);
 //! ```
 
-use std::{borrow::Cow, sync::OnceLock};
+use std::{borrow::Cow, collections::hash_map::Entry, sync::OnceLock};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::wtf8::Wtf8;
@@ -2658,8 +2658,9 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// through a class binding and their instances, as `this.ns` in a method of
 /// `class Derived extends App {}`. A copy of a variable that holds such a
 /// property holds the same property, as `alias.ns` in `const alias = holder`
-/// and after a single `alias = holder`. A holder that a function gets as an
-/// argument is not found, as `o.ns` in
+/// and after a single `alias = holder`, and so does a copy of a property
+/// value, as `state.ns` in `const state = holder.state`. A holder that a
+/// function gets as an argument is not found, as `o.ns` in
 /// `function f(o) { return o.ns.a } f(holder)`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
@@ -2672,41 +2673,32 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         this_classes,
     } = class_receivers(ast);
     // The values stored as properties of variables and of classes, with the
-    // holder and the property name.
-    let mut stored = Vec::new();
-    let mut paths = Paths::default();
-    // The variables that only a copy of another variable is assigned to, as
-    // `alias` in `const alias = holder`, with the variable that they copy.
-    let mut copies = FxHashMap::default();
+    // holder and the property name, and the holders that hold the same
+    // properties.
+    let mut stores = Stores {
+        ast,
+        semantic,
+        this_classes: &this_classes,
+        stored: Vec::new(),
+        paths: Paths::default(),
+        copies: Vec::new(),
+    };
     // The class that each class binding names, as `App` in `class App {}` and
     // in `const App = class {}`, whose static fields `App.ns` reads.
     let mut class_bindings = FxHashMap::default();
     // The variable that the `extends` expression of each class reads, as
     // `Base` in `class App extends Base {}`.
     let mut base_classes = FxHashMap::default();
-    // The variable that `value` copies, or the constructor that it makes an
-    // instance of, as `App` in `new App()`, when it is the only value that is
+    // Whether the value that a copy assigns is the only value that is
     // assigned to `symbol`, with `writes` assignments after the declaration.
-    let copied = |symbol: SymbolId, value: Expr, writes: usize| {
-        let value = match ast.expr_data(skip_parentheses(ast, value)) {
-            ExprData::NewExpression(new) => new.callee(ast),
-            _ => value,
-        };
-        let ExprData::IdentifierReference(source) = ast.expr_data(skip_parentheses(ast, value))
-        else {
-            return None;
-        };
-        let source = semantic
-            .reference(semantic.reference_of(source.node_id())?)
-            .symbol?;
-        (semantic.declarations(symbol).len() == 1
+    let copied = |symbol: SymbolId, writes: usize| {
+        semantic.declarations(symbol).len() == 1
             && semantic
                 .uses(symbol)
                 .iter()
                 .filter(|&&id| semantic.reference(id).flags.is_write())
                 .count()
-                == writes)
-            .then_some(source)
+                == writes
     };
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
@@ -2716,15 +2708,12 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                     match ast.binding_pattern_data(declarator.id(ast)) {
                         BindingPatternData::BindingIdentifier(binding) => {
                             if let Some(symbol) = semantic.symbol_of(binding.node_id()) {
-                                add_object_fields(
-                                    ast,
-                                    init,
-                                    Holder::Variable(symbol),
-                                    &mut paths,
-                                    &mut stored,
-                                );
-                                if let Some(source) = copied(symbol, init, 0) {
-                                    copies.insert(symbol, source);
+                                let holder = Holder::Variable(symbol);
+                                stores.add_object_fields(init, holder);
+                                if let Some(source) = stores.source(init)
+                                    && copied(symbol, 0)
+                                {
+                                    stores.copies.push((holder, source));
                                 }
                                 if let ExprData::Class(class) =
                                     ast.expr_data(skip_parentheses(ast, init))
@@ -2735,13 +2724,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                         }
                         BindingPatternData::ObjectPattern(_) => {
                             let init = skip_parentheses(ast, init);
-                            add_object_fields(
-                                ast,
-                                init,
-                                Holder::Object(init.node_id()),
-                                &mut paths,
-                                &mut stored,
-                            );
+                            stores.add_object_fields(init, Holder::Object(init.node_id()));
                         }
                         _ => {}
                     }
@@ -2787,34 +2770,23 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                                 if let Some(id) = semantic.reference_of(reference.node_id())
                                     && let Some(symbol) = semantic.reference(id).symbol
                                 {
-                                    add_object_fields(
-                                        ast,
-                                        assignment.right(ast),
-                                        Holder::Variable(symbol),
-                                        &mut paths,
-                                        &mut stored,
-                                    );
+                                    let holder = Holder::Variable(symbol);
+                                    stores.add_object_fields(assignment.right(ast), holder);
                                     if assignment.operator(ast) == AssignmentOperator::Assign
-                                        && let Some(source) =
-                                            copied(symbol, assignment.right(ast), 1)
+                                        && let Some(source) = stores.source(assignment.right(ast))
+                                        && copied(symbol, 1)
                                     {
-                                        copies.insert(symbol, source);
+                                        stores.copies.push((holder, source));
                                     }
                                 }
                             }
                             SimpleAssignmentTargetData::MemberExpression(member) => {
                                 let property =
                                     held_property(ast, semantic, &this_classes, member, &mut |p| {
-                                        Some(paths.add(p))
+                                        Some(stores.paths.add(p))
                                     });
                                 if let Some(property) = property {
-                                    add_property(
-                                        ast,
-                                        assignment.right(ast),
-                                        property,
-                                        &mut paths,
-                                        &mut stored,
-                                    );
+                                    stores.add_property(assignment.right(ast), property);
                                 }
                             }
                             _ => {}
@@ -2849,7 +2821,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                         && let Some(value) = property.value(ast)
                         && let Some(property) = class_field(ast, class.node_id(), property.key(ast))
                     {
-                        add_property(ast, value, property, &mut paths, &mut stored);
+                        stores.add_property(value, property);
                     }
                 }
             }
@@ -2874,81 +2846,52 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             _ => {}
         }
     }
-    // A copy of a holder, or a copy of a copy, holds the properties of the
-    // holder, and a class binding holds the static fields of its class. A
-    // class inherits the public properties of its base class, and its
-    // instances those of the instances of the base class, as `this.ns` in a
-    // method of `class App extends Base {}` reads `ns` that the constructor
-    // of `Base` stores, so a class shares the holder of its outermost base
-    // class that a class binding names. The holder that each holder shares is
-    // found once, so a long chain of copies or of base classes is followed
-    // once. `None` marks a holder on the chain that is followed, which a
-    // cycle reaches again, as in `var a = b, b = a`, and the chain stops there.
-    let mut holders = FxHashMap::<Holder, Option<Holder>>::default();
-    let mut chain = Vec::new();
-    let mut holder_of = |holder: Holder| {
-        if let Some(&Some(shared)) = holders.get(&holder) {
-            return shared;
+    // A copy of a holder holds the properties of the holder, as `alias` in
+    // `const alias = holder` and `state` in `const state = holder.state`, and
+    // a class binding holds the static fields of its class. A class inherits
+    // the public properties of its base class, and its instances those of the
+    // instances of the base class, as `this.ns` in a method of
+    // `class App extends Base {}` reads `ns` that the constructor of `Base`
+    // stores, so a class shares the holder of a base class that a class
+    // binding names. The holders that hold the same properties form a group.
+    let mut groups = Groups::default();
+    for (holder, source) in stores.copies.drain(..) {
+        groups.union(holder, source);
+    }
+    for (&symbol, &class) in &class_bindings {
+        groups.union(Holder::Variable(symbol), Holder::Class(class));
+    }
+    let class_groups: FxHashSet<_> = class_bindings
+        .values()
+        .map(|&class| groups.find(Holder::Class(class)))
+        .collect();
+    for (&class, &base) in &base_classes {
+        if class_groups.contains(&groups.find(Holder::Variable(base))) {
+            groups.union(Holder::Class(class), Holder::Variable(base));
         }
-        // The holder that `holder` shares when the next holder on its chain
-        // shares `shared`.
-        let share = |holder: Holder, shared: Holder| match (holder, shared) {
-            (Holder::Class(_), Holder::Class(_)) | (Holder::Variable(_), _) => shared,
-            _ => holder,
-        };
-        holders.insert(holder, None);
-        let mut last = holder;
-        let mut shared = loop {
-            let next = match last {
-                Holder::Variable(symbol) => copies
-                    .get(&symbol)
-                    .map(|&source| Holder::Variable(source))
-                    .or_else(|| {
-                        class_bindings
-                            .get(&symbol)
-                            .map(|&class| Holder::Class(class))
-                    }),
-                Holder::Class(class) => {
-                    base_classes.get(&class).map(|&base| Holder::Variable(base))
-                }
-                Holder::Private(_) | Holder::Object(_) | Holder::Property(_) => None,
-            };
-            let Some(next) = next else {
-                break last;
-            };
-            match holders.get(&next) {
-                Some(&Some(shared)) => break share(last, shared),
-                Some(None) => break last,
-                None => {
-                    holders.insert(next, None);
-                    chain.push(last);
-                    last = next;
+    }
+    // A property of holders in one group is the same property, as
+    // `alias.state` and `holder.state` for `const alias = holder`, so their
+    // values form one group too, which can join the groups of other
+    // properties. `properties` gives the property of each group and name.
+    let properties = loop {
+        let mut properties = FxHashMap::<(Holder, &str), Holder>::default();
+        let mut joined = false;
+        for (id, &(holder, name)) in stores.paths.list.iter().enumerate() {
+            let property = Holder::Property(id);
+            match properties.entry((groups.find(holder), name)) {
+                Entry::Occupied(entry) => joined |= groups.union(property, *entry.get()),
+                Entry::Vacant(entry) => {
+                    entry.insert(property);
                 }
             }
-        };
-        holders.insert(last, Some(shared));
-        while let Some(holder) = chain.pop() {
-            shared = share(holder, shared);
-            holders.insert(holder, Some(shared));
         }
-        shared
+        if !joined {
+            break properties;
+        }
     };
-    // A property of a holder is the property of the holder that it shares,
-    // as `alias.state` in `alias.state.ns` is `holder.state` for
-    // `const alias = holder`. Each property is added after the property whose
-    // value holds it, so the shared property of that one is found first.
-    let mut shared_paths = Vec::with_capacity(paths.list.len());
-    while let Some(&(holder, name)) = paths.list.get(shared_paths.len()) {
-        let holder = match holder {
-            Holder::Property(id) => Holder::Property(shared_paths[id]),
-            _ => holder_of(holder),
-        };
-        shared_paths.push(paths.id((holder, name)));
-    }
-    let mut holder_of = |holder: Holder| match holder {
-        Holder::Property(id) => Holder::Property(shared_paths[id]),
-        _ => holder_of(holder),
-    };
+    groups.flatten();
+    let holder_of = |holder: Holder| groups.find_flat(holder);
     // What becomes external when the value of an item is: the reads of a
     // variable, the `this` and `super` expressions of a class, or the reads
     // of a stored property.
@@ -2962,7 +2905,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     // first becomes external.
     let mut property_reads = FxHashMap::<_, Vec<NodeId>>::default();
     let mut indexed = false;
-    let stored = stored.into_iter().map(|(value, (holder, name))| {
+    let stored = stores.stored.into_iter().map(|(value, (holder, name))| {
         let property = (holder_of(holder), name);
         property_reads.insert(property, Vec::new());
         (value, Effect::Property(property))
@@ -3034,7 +2977,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                                     semantic,
                                     &this_classes,
                                     member,
-                                    &mut |(holder, name)| paths.get((holder_of(holder), name)),
+                                    &mut |(holder, name)| {
+                                        properties.get(&(holder_of(holder), name)).copied()
+                                    },
                                 );
                                 if let Some((holder, name)) = property
                                     && let Some(reads) =
@@ -3070,7 +3015,9 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                             semantic,
                             &this_classes,
                             init,
-                            &mut |(holder, name)| paths.get((holder_of(holder), name)),
+                            &mut |(holder, name)| {
+                                properties.get(&(holder_of(holder), name)).copied()
+                            },
                         );
                         let Some(holder) = holder else {
                             continue;
@@ -3087,7 +3034,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                                 };
                                 if let BindingPatternData::ObjectPattern(nested) =
                                     ast.binding_pattern_data(property.value(ast))
-                                    && let Some(holder) = paths.get((holder, name))
+                                    && let Some(&holder) = properties.get(&(holder, name))
                                 {
                                     patterns.push((nested, holder));
                                 }
@@ -3162,12 +3109,6 @@ impl<'a> Paths<'a> {
     fn add(&mut self, property: (Holder, &'a str)) -> Holder {
         Holder::Property(self.id(property))
     }
-
-    /// The holder that the value of `property` is, when it holds stored
-    /// properties.
-    fn get(&self, property: (Holder, &'a str)) -> Option<Holder> {
-        self.ids.get(&property).map(|&id| Holder::Property(id))
-    }
 }
 
 /// The holder whose properties a pattern that destructures `init` reads, as
@@ -3203,45 +3144,123 @@ fn destructured_holder<'a>(
     }
 }
 
-/// Adds the fields of `init` when it is an object literal, as `ns` in
-/// `{ ns: await import("a") }`, as properties of `holder`.
-fn add_object_fields<'a>(
-    ast: &Ast<'a>,
-    init: Expr,
-    holder: Holder,
-    paths: &mut Paths<'a>,
-    stored: &mut Vec<(Expr, (Holder, &'a str))>,
-) {
-    let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
-        return;
-    };
-    for id in object.properties(ast).iter() {
-        if let ObjectPropertyKindData::ObjectProperty(property) =
-            ast.object_property_kind_data(ast.get_node_in_sub_range(id))
-            && let Some(name) = static_name(ast, property.key(ast))
-        {
-            add_property(ast, property.value(ast), (holder, name), paths, stored);
+/// The values that are stored as properties, and the holders that hold the
+/// same properties, which [`add_aliases`] finds.
+struct Stores<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'b>,
+    this_classes: &'b FxHashMap<NodeId, NodeId>,
+    /// The values stored as properties, with the holder and the property
+    /// name.
+    stored: Vec<(Expr, (Holder, &'a str))>,
+    paths: Paths<'a>,
+    /// The holders that hold the same properties, as `alias` and `holder` in
+    /// `const alias = holder`.
+    copies: Vec<(Holder, Holder)>,
+}
+
+impl<'a> Stores<'a, '_> {
+    /// Adds the fields of `init` when it is an object literal, as `ns` in
+    /// `{ ns: await import("a") }`, as properties of `holder`.
+    fn add_object_fields(&mut self, init: Expr, holder: Holder) {
+        let ast = self.ast;
+        let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
+            return;
+        };
+        for id in object.properties(ast).iter() {
+            if let ObjectPropertyKindData::ObjectProperty(property) =
+                ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+                && let Some(name) = static_name(ast, property.key(ast))
+            {
+                self.add_property(property.value(ast), (holder, name));
+            }
         }
+    }
+
+    /// Adds `value` as the value of `property`, and the fields of `value`
+    /// when it is an object literal, as `ns` in
+    /// `{ state: { ns: await import("a") } }` for `state`, as properties of
+    /// that value.
+    fn add_property(&mut self, value: Expr, property: (Holder, &'a str)) {
+        self.stored.push((value, property));
+        if matches!(
+            self.ast.expr_data(skip_parentheses(self.ast, value)),
+            ExprData::ObjectExpression(_)
+        ) {
+            let holder = self.paths.add(property);
+            self.add_object_fields(value, holder);
+        }
+    }
+
+    /// The holder whose properties `value` has when it copies a holder: a
+    /// variable, as `holder` in `const alias = holder`, the constructor that
+    /// makes an instance, as `App` in `new App()`, or a property value, as
+    /// `holder.state` in `const state = holder.state`.
+    fn source(&mut self, value: Expr) -> Option<Holder> {
+        let (ast, semantic) = (self.ast, self.semantic);
+        let value = match ast.expr_data(skip_parentheses(ast, value)) {
+            ExprData::NewExpression(new) => new.callee(ast),
+            ExprData::MemberExpression(member) => {
+                let property =
+                    held_property(ast, semantic, self.this_classes, member, &mut |property| {
+                        Some(self.paths.add(property))
+                    })?;
+                return Some(self.paths.add(property));
+            }
+            _ => value,
+        };
+        let ExprData::IdentifierReference(source) = ast.expr_data(skip_parentheses(ast, value))
+        else {
+            return None;
+        };
+        Some(Holder::Variable(
+            semantic
+                .reference(semantic.reference_of(source.node_id())?)
+                .symbol?,
+        ))
     }
 }
 
-/// Adds `value` as the value of `property`, and the fields of `value` when
-/// it is an object literal, as `ns` in `{ state: { ns: await import("a") } }`
-/// for `state`, as properties of that value.
-fn add_property<'a>(
-    ast: &Ast<'a>,
-    value: Expr,
-    property: (Holder, &'a str),
-    paths: &mut Paths<'a>,
-    stored: &mut Vec<(Expr, (Holder, &'a str))>,
-) {
-    stored.push((value, property));
-    if matches!(
-        ast.expr_data(skip_parentheses(ast, value)),
-        ExprData::ObjectExpression(_)
-    ) {
-        let holder = paths.add(property);
-        add_object_fields(ast, value, holder, paths, stored);
+/// The groups of holders that hold the same properties, as a union-find
+/// forest.
+#[derive(Default)]
+struct Groups {
+    parents: FxHashMap<Holder, Holder>,
+}
+
+impl Groups {
+    /// The holder that stands for the group of `holder`.
+    fn find(&mut self, holder: Holder) -> Holder {
+        let mut root = holder;
+        while let Some(&parent) = self.parents.get(&root) {
+            root = parent;
+        }
+        let mut node = holder;
+        while node != root {
+            node = self.parents.insert(node, root).unwrap_or(root);
+        }
+        root
+    }
+
+    /// Joins the groups of `a` and `b`, and returns whether they were apart.
+    fn union(&mut self, a: Holder, b: Holder) -> bool {
+        let (a, b) = (self.find(a), self.find(b));
+        a != b && self.parents.insert(a, b).is_none()
+    }
+
+    /// Links each holder to the holder that stands for its group, so that
+    /// [`Self::find_flat`] finds it.
+    fn flatten(&mut self) {
+        let holders: Vec<_> = self.parents.keys().copied().collect();
+        for holder in holders {
+            self.find(holder);
+        }
+    }
+
+    /// The holder that stands for the group of `holder` after
+    /// [`Self::flatten`].
+    fn find_flat(&self, holder: Holder) -> Holder {
+        self.parents.get(&holder).copied().unwrap_or(holder)
     }
 }
 
