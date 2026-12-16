@@ -2,7 +2,7 @@
 
 export const NATIVE_LITTLE_ENDIAN =
   new Uint8Array(new Int32Array([1]).buffer)[0] === 1;
-const utf8Slice = typeof Buffer !== "undefined" &&
+export const utf8Slice = typeof Buffer !== "undefined" &&
   typeof Buffer.prototype.utf8Slice === "function"
   ? Buffer.prototype.utf8Slice
   : (() => {

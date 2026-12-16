@@ -7,6 +7,7 @@ import {
   copyLittleEndianI32,
   decodePool,
   readF64,
+  utf8Slice,
 } from "./decode-runtime.js";
 
 const NULL = -1;
