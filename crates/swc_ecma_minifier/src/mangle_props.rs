@@ -323,7 +323,7 @@ impl PropertyRenames {
             }
         }
         if !options.undeclared {
-            add_aliases(ast, semantic, &writes, &mut external);
+            add_aliases(ast, semantic, &mut external);
         }
         let mut renames = Self::default();
         let functions = function_aliases(ast, semantic, dynamic, &undeclared);
@@ -2733,21 +2733,17 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// object literal store on `this`, as `this.ns` in
 /// `{ load() { this.ns = require("a") }, read() { return this.ns.a } }`.
 /// A copy of a variable that holds such a property holds the same property,
-/// as `alias.ns` in `const alias = holder` and after a single
-/// `alias = holder`, and so do a copy of a property value, as `state.ns` in
-/// `const state = holder.state` and in `const { state } = holder`, a
-/// property value that copies a holder, as `wrapper.holder.ns` in
-/// `const wrapper = { holder }`, and an object that spreads a holder, as
-/// `copy.ns` in `const copy = { ...holder }`. A holder that a function gets
-/// as an argument is not found, as `o.ns` in
-/// `function f(o) { return o.ns.a } f(holder)`. `write_counts` holds the
-/// number of writes of each variable, by symbol index.
-fn add_aliases(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    write_counts: &[u32],
-    external: &mut IdSet<NodeId>,
-) {
+/// as `alias.ns` in `const alias = holder` and after `alias = holder`, and a
+/// variable that is assigned several values holds the properties of each
+/// value that is a holder, as `active.ns` in
+/// `let active = holder; if (c) active = other`. So do a copy of a property
+/// value, as `state.ns` in `const state = holder.state` and in
+/// `const { state } = holder`, a property value that copies a holder, as
+/// `wrapper.holder.ns` in `const wrapper = { holder }`, and an object that
+/// spreads a holder, as `copy.ns` in `const copy = { ...holder }`. A holder
+/// that a function gets as an argument is not found, as `o.ns` in
+/// `function f(o) { return o.ns.a } f(holder)`.
+fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
     let mut add = |symbols: Vec<SymbolId>, init: Expr| {
         candidates.extend(symbols.into_iter().map(|symbol| (init, symbol)));
@@ -2774,11 +2770,6 @@ fn add_aliases(
     // The variable that the `extends` expression of each class reads, as
     // `Base` in `class App extends Base {}`.
     let mut base_classes = FxHashMap::default();
-    // Whether the value that a copy assigns is the only value that is
-    // assigned to `symbol`, with `writes` assignments after the declaration.
-    let copied = |symbol: SymbolId, writes: usize| {
-        semantic.declarations(symbol).len() == 1 && write_counts[symbol.index()] as usize == writes
-    };
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
             NodeKindData::VariableDeclarator(declarator) => {
@@ -2789,9 +2780,7 @@ fn add_aliases(
                             if let Some(symbol) = semantic.symbol_of(binding.node_id()) {
                                 let holder = Holder::Variable(symbol);
                                 stores.add_object_fields(init, holder);
-                                if let Some(source) = stores.source(init)
-                                    && copied(symbol, 0)
-                                {
+                                if let Some(source) = stores.source(init) {
                                     stores.copies.push((holder, source));
                                 }
                                 if let ExprData::Class(class) =
@@ -2810,9 +2799,7 @@ fn add_aliases(
                                 _ => stores.source(init),
                             };
                             if let Some(holder) = holder {
-                                stores.add_pattern_copies(pattern, holder, &|symbol| {
-                                    copied(symbol, 0)
-                                });
+                                stores.add_pattern_copies(pattern, holder);
                             }
                         }
                         _ => {}
@@ -2863,7 +2850,6 @@ fn add_aliases(
                                     stores.add_object_fields(assignment.right(ast), holder);
                                     if assignment.operator(ast) == AssignmentOperator::Assign
                                         && let Some(source) = stores.source(assignment.right(ast))
-                                        && copied(symbol, 1)
                                     {
                                         stores.copies.push((holder, source));
                                     }
@@ -2886,7 +2872,7 @@ fn add_aliases(
                         && assignment.operator(ast) == AssignmentOperator::Assign
                         && let Some(holder) = stores.source(assignment.right(ast))
                     {
-                        stores.add_pattern_copies(pattern, holder, &|symbol| copied(symbol, 1));
+                        stores.add_pattern_copies(pattern, holder);
                     }
                 }
             }
@@ -3309,14 +3295,8 @@ impl<'a> Stores<'a, '_> {
 
     /// Adds the variables that `pattern` binds or assigns to properties of
     /// `holder` as copies of the property values, as `state` in
-    /// `const { state } = holder` and in `const { a: { state } } = holder`,
-    /// when `copied` accepts them.
-    fn add_pattern_copies(
-        &mut self,
-        pattern: ObjectPattern,
-        holder: Holder,
-        copied: &impl Fn(SymbolId) -> bool,
-    ) {
+    /// `const { state } = holder` and in `const { a: { state } } = holder`.
+    fn add_pattern_copies(&mut self, pattern: ObjectPattern, holder: Holder) {
         let (ast, semantic) = (self.ast, self.semantic);
         for id in pattern.properties(ast).iter() {
             let property = ast.get_node_in_sub_range(id);
@@ -3337,14 +3317,12 @@ impl<'a> Stores<'a, '_> {
                 }
                 BindingPatternData::ObjectPattern(nested) => {
                     let value = self.paths.add((holder, name));
-                    self.add_pattern_copies(nested, value, copied);
+                    self.add_pattern_copies(nested, value);
                     continue;
                 }
                 _ => None,
             };
-            if let Some(symbol) = symbol
-                && copied(symbol)
-            {
+            if let Some(symbol) = symbol {
                 let value = self.paths.add((holder, name));
                 self.copies.push((Holder::Variable(symbol), value));
             }

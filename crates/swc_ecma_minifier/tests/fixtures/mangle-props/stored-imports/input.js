@@ -153,3 +153,7 @@ export const fromListPattern = list.ns.listPatternName;
 let assignedList;
 ({ list: assignedList } = listed);
 export const fromAssignedList = assignedList.ns.assignedListName;
+const original = { ns: await import("./dep.js") };
+let active = original;
+if (globalThis.reset) active = {};
+export const fromReassignedCopy = active.ns.reassignedCopyName;
