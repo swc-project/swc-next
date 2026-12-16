@@ -29,6 +29,9 @@ pub enum LexicalError {
     NonTerminatedTemplateLiteral,
     UnterminatedRegexLiteral,
     InvalidRegexLineTerminator,
+    InvalidRegexFlag,
+    DuplicateRegexFlag,
+    IncompatibleRegexFlags,
     InvalidIdentifierStart,
     InvalidIdentifierContinue,
     UnterminatedMultiLineComment,
@@ -77,6 +80,7 @@ pub struct RegexResult {
     pub span: Span,
     pub pattern: Span,
     pub flags: Span,
+    pub flag_error: Option<LexicalError>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1636,6 +1640,55 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         token
     }
 
+    fn scan_regex_flags(&mut self) -> Option<LexicalError> {
+        let mut flags_seen = 0u32;
+        let mut flag_error = None;
+
+        while (self.cursor as usize) < self.source.len() {
+            let flag = self.source[self.cursor as usize];
+            if flag.is_ascii_alphabetic() {
+                if !matches!(flag, b'g' | b'i' | b'm' | b's' | b'u' | b'y' | b'd' | b'v') {
+                    flag_error.get_or_insert(LexicalError::InvalidRegexFlag);
+                } else {
+                    let bit = flag - b'a';
+                    if (flags_seen & (1u32 << bit)) != 0 {
+                        flag_error.get_or_insert(LexicalError::DuplicateRegexFlag);
+                    }
+                    flags_seen |= 1u32 << bit;
+                }
+                self.cursor += 1;
+                continue;
+            }
+
+            if is_ident_continue_ascii(flag) {
+                flag_error.get_or_insert(LexicalError::InvalidRegexFlag);
+                self.cursor += 1;
+                continue;
+            }
+
+            // Let the identifier scanner consume escapes and identifier Unicode fully; its lexical errors win,
+            // and non-identifier Unicode stays outside the flags span.
+            if flag == b'\\' || flag >= 0x80 {
+                let start = self.cursor;
+                if let Err(err) = self.scan_identifier_body(false) {
+                    return Some(err);
+                }
+                if self.cursor > start {
+                    flag_error.get_or_insert(LexicalError::InvalidRegexFlag);
+                }
+            }
+            break;
+        }
+
+        let u_bit = 1u32 << (b'u' - b'a');
+        let v_bit = 1u32 << (b'v' - b'a');
+        if flags_seen & u_bit != 0 && flags_seen & v_bit != 0 {
+            flag_error.get_or_insert(LexicalError::IncompatibleRegexFlags);
+        }
+
+        flag_error
+    }
+
     pub fn re_scan_as_regex(
         &mut self,
         slash_token_start: u32,
@@ -1679,9 +1732,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             if c == b'/' && !in_class {
                 self.cursor += 1;
                 let closing_delimiter_pos = self.cursor;
-                // Preserve the full IdentifierPart sequence, including Unicode
-                // and escapes. Semantic syntax checks validate the raw flags.
-                self.scan_identifier_body(false)?;
+                let flag_error = self.scan_regex_flags();
 
                 let end = self.cursor;
                 return Ok(RegexResult {
@@ -1694,6 +1745,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                         start: closing_delimiter_pos,
                         end,
                     },
+                    flag_error,
                 });
             }
 
@@ -2206,6 +2258,11 @@ pub fn lexical_error_message(error_type: LexicalError) -> &'static str {
         LexicalError::InvalidRegexLineTerminator => {
             "Line terminator not allowed in regular expression literal"
         }
+        LexicalError::InvalidRegexFlag => "Invalid regular expression flag",
+        LexicalError::DuplicateRegexFlag => "Duplicate regular expression flag",
+        LexicalError::IncompatibleRegexFlags => {
+            "The 'u' and 'v' regular expression flags cannot be used together"
+        }
         LexicalError::InvalidIdentifierStart => "Invalid character at start of identifier",
         LexicalError::InvalidIdentifierContinue => "Invalid character in identifier",
         LexicalError::UnterminatedMultiLineComment => "Unterminated multi-line comment",
@@ -2257,6 +2314,15 @@ pub fn lexical_error_help(error_type: LexicalError) -> &'static str {
         }
         LexicalError::InvalidRegexLineTerminator => {
             "Try removing the line break here or escaping it within the regex pattern"
+        }
+        LexicalError::InvalidRegexFlag => {
+            "Valid regex flags are: `g` (global), `i` (ignoreCase), `m` (multiline), `s` (dotAll), `u` (unicode), `y` (sticky), `d` (hasIndices), `v` (setNotation)"
+        }
+        LexicalError::DuplicateRegexFlag => {
+            "Remove the duplicate flag; each flag can only appear once"
+        }
+        LexicalError::IncompatibleRegexFlags => {
+            "The 'u' (unicode) and 'v' (unicodeSets) flags are mutually exclusive; use one or the other"
         }
         LexicalError::InvalidIdentifierStart => {
             "Try starting the identifier here with a letter (a-z, A-Z), underscore (_), or dollar sign ($)"
