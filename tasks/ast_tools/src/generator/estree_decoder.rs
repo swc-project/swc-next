@@ -349,7 +349,7 @@ fn write_node_body(
 
     let layout = &ast.layout;
     let mut fields = Vec::new();
-    let mut call_pure_flag: Option<String> = None;
+    let mut pure_flag: Option<String> = None;
 
     for (field_index, field) in ast.fields.iter().enumerate() {
         let skip = field.attrs.estree_skip;
@@ -389,8 +389,10 @@ fn write_node_body(
                     format!("((bytes[nodeFlags + index] >> {shift}) & {mask})")
                 };
                 if skip {
-                    if ast.name == "CallExpression" && field.name == "pure" {
-                        call_pure_flag = Some(raw);
+                    if matches!(ast.name.as_str(), "CallExpression" | "NewExpression")
+                        && field.name == "pure"
+                    {
+                        pure_flag = Some(raw);
                     }
                     continue;
                 }
@@ -528,7 +530,7 @@ fn write_node_body(
     } else {
         write_generic_node(&mut body, &ast.name, &fields, is_ts);
     }
-    if let Some(pure_raw) = call_pure_flag {
+    if let Some(pure_raw) = pure_flag {
         writeln!(
             body,
             "      if (pureCalls !== undefined && {pure_raw} !== 0) pureCalls.add(result);"

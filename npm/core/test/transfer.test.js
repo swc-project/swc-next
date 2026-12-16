@@ -71,15 +71,16 @@ test("section transfers borrow overlapping read-only views", () => {
 });
 
 test("codec round-trip preserves external source offsets, parameter spans, and pure calls", () => {
-  const source = "function f(a) { return /*#__PURE__*/ g(a); }";
+  const source = "function f(a) { return [/*#__PURE__*/ g(a), /*#__PURE__*/ new C(a)]; }";
   const sourceBytes = new TextEncoder().encode(source);
   const { program } = parseSync(source);
   const fn = program.body[0];
-  const call = fn.body.body[0].argument;
+  const [call, construct] = fn.body.body[0].argument.elements;
 
   const metadata = createRoundtripMetadata({ parameterSpans: true, pureCalls: true });
   metadata.parameterSpans.set(fn.params, [10, 13]);
   metadata.pureCalls.add(call);
+  metadata.pureCalls.add(construct);
   const parts = encode(program, { sourceByteLength: sourceBytes.byteLength, metadata });
   const [header, spans, kinds, flags, payloads, extra, strings] = parts;
   const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
@@ -105,9 +106,11 @@ test("codec round-trip preserves external source offsets, parameter spans, and p
   const decodedMetadata = createRoundtripMetadata({ parameterSpans: true, pureCalls: true });
   const decoded = decode(buffer, source, { sourceBytes, metadata: decodedMetadata });
   const decodedFn = decoded.program.body[0];
-  const decodedCall = decodedFn.body.body[0].argument;
+  const [decodedCall, decodedConstruct] = decodedFn.body.body[0].argument.elements;
   assert.deepEqual(decodedMetadata.parameterSpans.get(decodedFn.params), [10, 13]);
   assert.equal(decodedMetadata.pureCalls.has(decodedCall), true);
+  assert.equal(decodedMetadata.pureCalls.has(decodedConstruct), true);
   assert.equal(decodedFn.id.name, "f");
   assert.equal(decodedCall.callee.name, "g");
+  assert.equal(decodedConstruct.callee.name, "C");
 });

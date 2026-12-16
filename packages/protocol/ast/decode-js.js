@@ -532,6 +532,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
         callee: f_callee,
         arguments: f_arguments,
       };
+      if (pureCalls !== undefined && (bytes[nodeFlags + index] & 1) !== 0) pureCalls.add(result);
       break;
     }
     case 36: {
