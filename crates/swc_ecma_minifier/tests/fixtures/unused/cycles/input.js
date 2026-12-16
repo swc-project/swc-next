@@ -22,3 +22,4 @@ export function expressions(e) { var a = function () { return b() + b() }, b = f
 export function used(e) { function a() { return b() + b() } function b() { return a() + a() } return [a, a] }
 export function classes(e) { class A { m() { return new B } } class B { m() { return new A } } return e }
 export function blocked(e) { class A { static { e() } m() { return b() + b() } } function b() { return new A } function c() { return b() + b() } return e }
+export function bridged(e) { function a() { return t.b() + t.b() } function b() { return a() + a() } const t = { b }; return e }

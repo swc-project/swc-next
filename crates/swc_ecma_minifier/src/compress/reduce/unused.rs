@@ -306,6 +306,11 @@ impl Reduction {
     /// stays. A declaration is declared inside the declarations whose extents
     /// hold it, so its uses are inside them too, and the innermost extent is
     /// enough.
+    ///
+    /// The search starts from functions and classes. A variable that the
+    /// traversal removes whole joins it when its initializer holds a use that
+    /// no declaration in the search covers, as in `const table = { check }`,
+    /// so that the groups that such variables connect go away together.
     fn queue_unused_groups(
         &mut self,
         ast: &Ast<'_>,
@@ -322,74 +327,137 @@ impl Reduction {
         self.groups_blocked = false;
         let semantic = context.semantic;
         let order = context.order;
-        let members: Vec<(SymbolId, Extent)> = self
+        let lazy = |symbol: SymbolId| {
+            matches!(self.unused_states[symbol.index()], UnusedState::Lazy { .. })
+        };
+        // The declarations that the search starts from, then the variables.
+        let mut members: Vec<(SymbolId, Extent)> = self
             .group_members
             .iter()
-            .copied()
-            .filter(|&(symbol, _)| {
-                matches!(self.unused_states[symbol.index()], UnusedState::Lazy { .. })
-            })
+            .filter(|&&(symbol, _, searched)| searched && lazy(symbol))
+            .map(|&(symbol, extent, _)| (symbol, extent))
             .collect();
-        if members.len() < 2 {
+        let searched = members.len();
+        if searched == 0 {
             return false;
         }
+        members.extend(
+            self.group_members
+                .iter()
+                .filter(|&&(symbol, _, searched)| !searched && lazy(symbol))
+                .map(|&(symbol, extent, _)| (symbol, extent)),
+        );
+        let searched_covers = Covers::new(&members[..searched], 0);
+        let variable_covers = Covers::new(&members[searched..], searched as u32);
         // The traversal keeps a declaration without a container, so its
         // extent covers no use.
         let mut blocked = vec![false; members.len()];
         loop {
-            let covers = Covers::new(&members, &blocked);
+            // Whether each member is in the search.
+            let mut active = vec![false; members.len()];
+            active[..searched].fill(true);
+            let mut scan: Vec<u32> = (0..searched as u32)
+                .filter(|&member| !blocked[member as usize])
+                .collect();
+            // Whether the uses of each member were scanned. A variable is
+            // scanned only when a use that it covers can decide a group.
+            let mut scanned = vec![false; members.len()];
+            scanned[..searched].fill(true);
+            // The extents of the variables that joined the search, sorted by
+            // start, with their members.
+            let mut joined: Vec<(Extent, u32)> = Vec::new();
             // `(cover, member)` for each use of `member` that `cover` covers.
             let mut edges: Vec<(u32, u32)> = Vec::new();
-            let mut stays = vec![false; members.len()];
-            let mut queue = Vec::new();
-            for (member, &(symbol, extent)) in members.iter().enumerate() {
-                let write_only = self.write_only.contains(symbol);
-                let first_edge = edges.len();
-                for &id in semantic.uses(symbol) {
-                    if self.is_removed(id) {
-                        continue;
+            // The members with a use that no declaration covers.
+            let mut roots = Vec::new();
+            let mut stays;
+            loop {
+                while let Some(member) = scan.pop() {
+                    let (symbol, extent) = members[member as usize];
+                    let write_only = self.write_only.contains(symbol);
+                    let first_edge = edges.len();
+                    for &id in semantic.uses(symbol) {
+                        if self.is_removed(id) {
+                            continue;
+                        }
+                        let node = semantic.reference(id).node;
+                        let position = order.extent(node);
+                        if extent.end != 0 && extent.contains(position)
+                            || write_only && self.writes.contains_key(&node)
+                        {
+                            continue;
+                        }
+                        let mut cover =
+                            searched_covers.enclosing(position, |cover| !blocked[cover as usize]);
+                        // A variable in the search covers the uses in it. Only
+                        // the last variable that starts before the use is
+                        // checked, which is enough unless variables nest.
+                        if let Some(&(variable_extent, variable)) = joined
+                            .partition_point(|&(extent, _)| extent.start <= position.start)
+                            .checked_sub(1)
+                            .map(|index| &joined[index])
+                            && variable_extent.contains(position)
+                            && cover.is_none_or(|cover| {
+                                members[cover as usize].1.start < variable_extent.start
+                            })
+                        {
+                            cover = Some(variable);
+                        }
+                        // The removal of a declaration in the search removes the
+                        // variables in it too. A variable outside them joins the
+                        // search when the traversal can remove it.
+                        while cover.is_none()
+                            && let Some(variable) = variable_covers
+                                .enclosing(position, |cover| !blocked[cover as usize])
+                        {
+                            if active[variable as usize] {
+                                cover = Some(variable);
+                            } else if self
+                                .container(ast, context, declarations, members[variable as usize].0)
+                                .is_some()
+                            {
+                                active[variable as usize] = true;
+                                let variable_extent = members[variable as usize].1;
+                                let index = joined.partition_point(|&(extent, _)| {
+                                    extent.start < variable_extent.start
+                                });
+                                joined.insert(index, (variable_extent, variable));
+                                cover = Some(variable);
+                            } else {
+                                blocked[variable as usize] = true;
+                            }
+                        }
+                        let Some(cover) = cover else {
+                            roots.push(member);
+                            edges.truncate(first_edge);
+                            break;
+                        };
+                        edges.push((cover, member));
                     }
-                    let node = semantic.reference(id).node;
-                    let position = order.extent(node);
-                    if extent.end != 0 && extent.contains(position)
-                        || write_only && self.writes.contains_key(&node)
-                    {
-                        continue;
+                }
+                stays = stays_with(members.len(), &edges, &roots);
+                // A variable is scanned when it covers a use of a member that
+                // can go away.
+                for &(cover, member) in &edges {
+                    if !scanned[cover as usize] && !stays[member as usize] {
+                        scanned[cover as usize] = true;
+                        scan.push(cover);
                     }
-                    let Some(cover) = covers.innermost(position) else {
-                        stays[member] = true;
-                        queue.push(member as u32);
-                        edges.truncate(first_edge);
-                        break;
-                    };
-                    edges.push((cover, member as u32));
+                }
+                if scan.is_empty() {
+                    break;
                 }
             }
-            // The members whose uses each member covers, grouped by cover.
-            let mut offsets = vec![0u32; members.len() + 1];
-            for &(cover, _) in &edges {
-                offsets[cover as usize + 1] += 1;
-            }
-            for index in 1..offsets.len() {
-                offsets[index] += offsets[index - 1];
-            }
-            let mut covered = vec![0u32; edges.len()];
-            let mut next = offsets.clone();
-            for &(cover, member) in &edges {
-                covered[next[cover as usize] as usize] = member;
-                next[cover as usize] += 1;
-            }
-            while let Some(cover) = queue.pop() {
-                let range = offsets[cover as usize]..offsets[cover as usize + 1];
-                for &member in &covered[range.start as usize..range.end as usize] {
-                    if !stays[member as usize] {
-                        stays[member as usize] = true;
-                        queue.push(member);
-                    }
+            // A variable whose uses were not scanned stays. It covers only
+            // members that stay.
+            for member in searched..members.len() {
+                if active[member] && !scanned[member] {
+                    stays[member] = true;
                 }
             }
+            // The variables in the search have containers already.
             let mut changed = false;
-            for (member, &(symbol, _)) in members.iter().enumerate() {
+            for (member, &(symbol, _)) in members[..searched].iter().enumerate() {
                 if !stays[member]
                     && !blocked[member]
                     && self.container(ast, context, declarations, symbol).is_none()
@@ -404,7 +472,7 @@ impl Reduction {
             }
             let mut queued = false;
             for (member, &(symbol, _)) in members.iter().enumerate() {
-                if !stays[member] && !blocked[member] {
+                if active[member] && !stays[member] && !blocked[member] {
                     self.unused_states[symbol.index()] = UnusedState::Pending;
                     worklist.push(symbol);
                     queued = true;
@@ -900,6 +968,41 @@ impl Reduction {
     }
 }
 
+/// Whether each of `len` members stays: the `roots` stay, and so do the
+/// members whose uses are covered by a member that stays, by `edges` of
+/// `(cover, member)`.
+fn stays_with(len: usize, edges: &[(u32, u32)], roots: &[u32]) -> Vec<bool> {
+    // The members whose uses each member covers, grouped by cover.
+    let mut offsets = vec![0u32; len + 1];
+    for &(cover, _) in edges {
+        offsets[cover as usize + 1] += 1;
+    }
+    for index in 1..offsets.len() {
+        offsets[index] += offsets[index - 1];
+    }
+    let mut covered = vec![0u32; edges.len()];
+    let mut next = offsets.clone();
+    for &(cover, member) in edges {
+        covered[next[cover as usize] as usize] = member;
+        next[cover as usize] += 1;
+    }
+    let mut stays = vec![false; len];
+    let mut queue = roots.to_vec();
+    for &root in roots {
+        stays[root as usize] = true;
+    }
+    while let Some(cover) = queue.pop() {
+        let range = offsets[cover as usize]..offsets[cover as usize + 1];
+        for &member in &covered[range.start as usize..range.end as usize] {
+            if !stays[member as usize] {
+                stays[member as usize] = true;
+                queue.push(member);
+            }
+        }
+    }
+    stays
+}
+
 /// The extents of the declarations that `Reduction::queue_unused_groups`
 /// tracks, in tree order, to find the innermost one that holds a use.
 struct Covers {
@@ -911,14 +1014,15 @@ struct Covers {
 }
 
 impl Covers {
-    /// The extents of `members`, which are sorted by start, except the
-    /// blocked ones and the ones that hold no references.
-    fn new(members: &[(SymbolId, Extent)], blocked: &[bool]) -> Self {
+    /// The extents of `members`, which are sorted by start, except the ones
+    /// that hold no references. The index of each member is `first` plus its
+    /// index in `members`.
+    fn new(members: &[(SymbolId, Extent)], first: u32) -> Self {
         let mut starts = Vec::with_capacity(members.len());
         let mut entries: Vec<(u32, u32, Option<u32>)> = Vec::with_capacity(members.len());
         let mut open: Vec<u32> = Vec::new();
         for (member, &(_, extent)) in members.iter().enumerate() {
-            if blocked[member] || extent.end == 0 {
+            if extent.end == 0 {
                 continue;
             }
             while open
@@ -928,15 +1032,15 @@ impl Covers {
                 open.pop();
             }
             starts.push(extent.start);
-            entries.push((extent.end, member as u32, open.last().copied()));
+            entries.push((extent.end, first + member as u32, open.last().copied()));
             open.push(entries.len() as u32 - 1);
         }
         Self { starts, entries }
     }
 
     /// The index of the declaration with the innermost extent that holds
-    /// `extent`.
-    fn innermost(&self, extent: Extent) -> Option<u32> {
+    /// `extent` among the declarations that `accept` accepts.
+    fn enclosing(&self, extent: Extent, accept: impl Fn(u32) -> bool) -> Option<u32> {
         let mut cover = self
             .starts
             .partition_point(|&start| start <= extent.start)
@@ -944,7 +1048,7 @@ impl Covers {
             .map(|index| index as u32);
         while let Some(index) = cover {
             let (end, member, parent) = self.entries[index as usize];
-            if extent.end <= end {
+            if extent.end <= end && accept(member) {
                 return Some(member);
             }
             cover = parent;

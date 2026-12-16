@@ -224,10 +224,12 @@ pub(super) struct Reduction {
     /// when `pending` was last checked, to skip redundant re-scans when
     /// nothing that affects `container()` / `effects_container()` changed.
     pending_checked: Option<(usize, u32, usize)>,
-    /// The trackable function and class declarations, and the trackable
-    /// declarators of functions and classes, in tree order. These are the
-    /// declarations that `queue_unused_groups` removes together.
-    group_members: Vec<(SymbolId, Extent)>,
+    /// The trackable declarations that `queue_unused_groups` can remove
+    /// together, in tree order, with whether the search starts from them:
+    /// function and class declarations, and declarators of functions and
+    /// classes. Other declarators with references join the search when they
+    /// cover a use of a declaration in it.
+    group_members: Vec<(SymbolId, Extent, bool)>,
     /// The `pending_checked` key when `queue_unused_groups` last ran.
     groups_checked: Option<(usize, u32, usize)>,
     /// Whether a declaration in `UnusedState::Lazy` lost a use outside its
@@ -458,7 +460,7 @@ impl Reduction {
                 match kind {
                     RemovableKind::Trackable { extent } => {
                         reduction.trackable.push((symbol, extent));
-                        reduction.group_members.push((symbol, extent));
+                        reduction.group_members.push((symbol, extent, true));
                     }
                     RemovableKind::TrackableVar {
                         declaration,
@@ -470,8 +472,9 @@ impl Reduction {
                             declarator.extent
                         };
                         reduction.trackable.push((symbol, extent));
-                        if is_function_or_class(ast, declarator.init) {
-                            reduction.group_members.push((symbol, extent));
+                        let searched = is_function_or_class(ast, declarator.init);
+                        if searched || extent.end != 0 {
+                            reduction.group_members.push((symbol, extent, searched));
                         }
                         if check_write_only && declarator.kind == VariableKind::Var {
                             var_statements.insert(symbol);
@@ -492,7 +495,7 @@ impl Reduction {
             }
             reduction
                 .group_members
-                .sort_unstable_by_key(|&(_, extent)| extent.start);
+                .sort_unstable_by_key(|&(_, extent, _)| extent.start);
             if check_write_only {
                 reduction.collect_write_only(context, &var_statements, &declarations.writes);
             }
