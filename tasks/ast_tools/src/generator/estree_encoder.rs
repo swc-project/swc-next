@@ -409,15 +409,7 @@ fn write_struct_encoder(
     }
     for (ty, field_name, local, source, length, location) in fields {
         write_value(
-            output,
-            name,
-            field_name,
-            ty,
-            schema,
-            &local,
-            &source,
-            length,
-            location,
+            output, name, field_name, ty, schema, &local, &source, length, location,
         );
     }
     output.push_str("    return index;\n  }\n\n");
