@@ -28,6 +28,7 @@ Options encoding is not reentrant. Option getters and `Proxy` traps must not cal
 | --- | --- | --- | --- |
 | [`filename`](#filename) | `string` | `undefined` | Infer language and source type, and identify the file in diagnostics, transforms, and source maps. |
 | [`sourceMap`](#sourcemap) | `boolean` | `false` | Emit a Source Map v3 object in `output.map`. |
+| [`inputSourceMap`](#inputsourcemap) | `string` | `undefined` | Compose the generated source map with the Source Map v3 JSON of the input. |
 | [`comments`](#comments) | `"all" \| "none"` | `"all"` | Preserve or strip comments in the generated output. |
 | [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser language, source type, comments, parentheses, or semantic checks. |
 | [`transformer`](#transformer) | [`TransformerConfig`](#transformerconfig) | `{}` | Configure syntax lowering, TypeScript, JSX, decorators, modules, features, assumptions, and polyfills. |
@@ -42,7 +43,7 @@ Used across the pipeline:
 
 - Infers `parser.lang` with [`langFromPath`](/api/javascript/parser#path-helpers) when `parser.lang` is omitted.
 - Infers `parser.sourceType` with [`sourceTypeFromPath`](/api/javascript/parser#path-helpers) when `parser.sourceType` is omitted.
-- Sets the `sources` entry in the generated source map when `sourceMap` is `true` (defaults to `"input.js"` when `filename` is omitted).
+- Sets the `sources` entry in the generated source map when `sourceMap` is `true` (defaults to `"input.js"` when `filename` is omitted). With [`inputSourceMap`](#inputsourcemap), `sources` come from the input source map.
 - Supplies the source filename to transforms such as JSX development metadata unless overridden by [`transformer.filename`](#transformer-filename).
 
 ```js
@@ -69,6 +70,29 @@ const { code, map } = transformSync("const answer: number = 42;", {
   filename: "answer.ts",
   sourceMap: true,
 });
+```
+
+### inputSourceMap
+
+Type: `string`
+
+The Source Map v3 JSON of the input source, for example from an earlier compilation step. When `sourceMap` is `true`, `output.map` is composed with this map and points to its original sources: `sources`, `sourcesContent`, and the original names come from the input source map. An index map is flattened first. Generated code whose input position has no mapping in the input source map has no mapping in `output.map`.
+
+When the value is not a valid Source Map v3 object, `output.diagnostics` contains a warning and `output.map` points to the input source.
+
+```js
+import { transformSync } from "@swc-next/core";
+
+const compiled = transformSync("export const answer: number = 42;", {
+  filename: "answer.ts",
+  sourceMap: true,
+});
+const { map } = transformSync(compiled.code, {
+  sourceMap: true,
+  inputSourceMap: JSON.stringify(compiled.map),
+  transformer: { target: "es2015" },
+});
+// map.sources: ["answer.ts"]
 ```
 
 ### comments
@@ -428,7 +452,7 @@ const output = transformSync("const x = a ?? Object.fromEntries([]);", {
 interface SourceMap {
   version: number;
   sources: string[];
-  sourcesContent: string[];
+  sourcesContent: Array<string | null>;
   names: string[];
   mappings: string;
 }
