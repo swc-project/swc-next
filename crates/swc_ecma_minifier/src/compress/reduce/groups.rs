@@ -291,6 +291,16 @@ impl GroupSearch {
                 && reduction.is_lazy(symbol)
                 && !self.kept(reduction, member)
             {
+                // A member that has another root still stays, and so do the
+                // members whose uses it covers.
+                if self.liveness.stays[member as usize]
+                    && let Some((_, index)) = self.roots[member as usize]
+                    && let Some(root) = self.next_root(reduction, context, member, index + 1)
+                {
+                    self.roots[member as usize] = Some(root);
+                    self.liveness.witnesses[member as usize] = Some((NONE, root.0));
+                    continue;
+                }
                 self.marks[member as usize] = self.epoch;
                 self.touched.push(member);
             }
