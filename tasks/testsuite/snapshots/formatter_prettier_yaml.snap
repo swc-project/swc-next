@@ -1,0 +1,9 @@
+formatter * prettier 3.10.1 * yaml
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document format snapshots (files and snippets)
+Passed: 1627/1627 (100.00%)
+Snapshot matched: 1627/1627
+Mismatched: 0/1627
+Parse errors: 0/1627
+Not idempotent: 0/1627

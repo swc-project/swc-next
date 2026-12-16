@@ -40,7 +40,7 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
-use swc_next_formatter::{json, markdown};
+use swc_next_formatter::{json, markdown, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser::{Document, parse as parse_markdown};
 use swc_next_type_strip::strip_types;
@@ -346,11 +346,25 @@ mod formatter_benches {
         (ast, output)
     }
 
+    #[library_benchmark]
+    #[bench::biome_pull_request_js(BIOME_PULL_REQUEST_JS)]
+    #[bench::csi_hostpath_plugin(CSI_HOSTPATH_PLUGIN)]
+    #[bench::vscode_pr(VSCODE_PR)]
+    pub fn bench_yaml(source: &str) -> String {
+        yaml::format(black_box(source), yaml::FormatOptions::default()).unwrap()
+    }
+
     library_benchmark_group!(
         name = formatter,
         config = LibraryBenchmarkConfig::default()
             .tool(Callgrind::with_args(["--main-stacksize=16777216"])),
-        benchmarks = [bench_javascript, bench_json, bench_jsonc, bench_markdown]
+        benchmarks = [
+            bench_javascript,
+            bench_json,
+            bench_jsonc,
+            bench_markdown,
+            bench_yaml
+        ]
     );
 }
 

@@ -2136,7 +2136,7 @@ fn fence_slots() {
     );
     assert_eq!(slot.language, "short");
     assert_eq!(slot.meta.as_deref(), Some("flags"));
-    assert_eq!(slot.body, "α");
+    assert_eq!(slot.body, "α\n");
     assert_eq!(dispatcher.calls.get(), 0);
     let formatted = fallback.print(context.print_options());
     assert_eq!(

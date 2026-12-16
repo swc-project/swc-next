@@ -1,11 +1,13 @@
 //! Prettier's Jest snapshots contain both file fixtures and inline snippets.
 use std::{
+    fmt::Write,
     fs,
     path::{Path, PathBuf},
 };
 
 use super::{
-    OptionSet, collect_test_dirs_recursive,
+    OptionSet, PRETTIER_COMPATIBILITY_VERSION, PRETTIER_FIXTURE_REVISION,
+    collect_test_dirs_recursive,
     range::{bound_literal, extract_markers},
     validate_fixture_version,
 };
@@ -125,4 +127,55 @@ fn unescape_template(raw: &str) -> String {
         }
     }
     source
+}
+
+#[derive(Default)]
+pub(super) struct Results {
+    pub tested: usize,
+    pub passed: usize,
+    pub idempotence_checks: usize,
+    pub rejected: Vec<String>,
+    pub mismatched: Vec<String>,
+    pub unstable: Vec<String>,
+}
+
+impl Results {
+    pub fn report(&self, language: &str, scope: &str) -> Result<String, String> {
+        let tested = self.tested;
+        if tested == 0 {
+            return Err(format!("no {language} formatting comparisons"));
+        }
+        let formatted = tested - self.rejected.len();
+        let matched = formatted - self.mismatched.len();
+        let rate = 100.0 * self.passed as f64 / tested as f64;
+        let mut report = format!(
+            "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * {language}\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: {scope} (files and snippets)\n"
+        );
+        writeln!(report, "Passed: {}/{tested} ({rate:.2}%)", self.passed).unwrap();
+        writeln!(report, "Snapshot matched: {matched}/{tested}").unwrap();
+        writeln!(report, "Mismatched: {}/{tested}", self.mismatched.len()).unwrap();
+        writeln!(report, "Parse errors: {}/{tested}", self.rejected.len()).unwrap();
+        writeln!(
+            report,
+            "Not idempotent: {}/{}",
+            self.unstable.len(),
+            self.idempotence_checks
+        )
+        .unwrap();
+        for (heading, cases) in [
+            ("Mismatched", &self.mismatched),
+            ("Parse errors", &self.rejected),
+            ("Not idempotent", &self.unstable),
+        ] {
+            if cases.is_empty() {
+                continue;
+            }
+            writeln!(report, "\n# {heading}\n").unwrap();
+            for id in cases {
+                writeln!(report, "- {id}").unwrap();
+            }
+        }
+        println!("{language} passed {}/{tested} ({rate:.2}%)", self.passed);
+        Ok(report)
+    }
 }

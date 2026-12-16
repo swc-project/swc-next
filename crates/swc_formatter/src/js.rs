@@ -32,6 +32,12 @@ fn builtins(options: FormatOptions) -> BuiltinFormatters {
             trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
             ..Default::default()
         },
+        yaml: crate::yaml::SyntaxOptions {
+            bracket_spacing: options.bracket_spacing,
+            single_quote: options.quote_style == formatter::QuoteStyle::Single,
+            trailing_commas: options.trailing_commas != formatter::TrailingCommas::None,
+            ..Default::default()
+        },
         markdown: crate::markdown::SyntaxOptions {
             single_quote: options.quote_style == formatter::QuoteStyle::Single,
             ..Default::default()

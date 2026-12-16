@@ -2559,6 +2559,57 @@ fn json_range_validation() {
     assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
 }
 
+fn format_yaml(source: &str, options: swc_next_formatter::yaml::FormatOptions) -> String {
+    use swc_next_formatter::yaml::format;
+
+    let output = format(source, options).unwrap();
+    assert_eq!(format(&output, options).unwrap(), output);
+    output
+}
+
+#[test]
+fn yaml_flow_mappings() {
+    let output = format_yaml("{? : default, named: override}\n", Default::default());
+    assert_eq!(output, "{ ? : default, named: override }\n");
+}
+
+#[test]
+fn yaml_ignore() {
+    let mut options = swc_next_formatter::yaml::FormatOptions::default();
+    let source = "a:\n    # prettier-ignore\n    - x:   1\n      y: 2\n";
+    let output = format_yaml(source, options);
+    assert_eq!(output, "a:\n  # prettier-ignore\n  - x:   1\n    y: 2\n");
+
+    options.layout.indent_width = 4.try_into().unwrap();
+    let source = "a:\n  # prettier-ignore\n  x: |\n    a\n\n    b\n";
+    let output = format_yaml(source, options);
+    assert_eq!(
+        output,
+        "a:\n    # prettier-ignore\n    x: |\n      a\n\n      b\n"
+    );
+}
+
+#[test]
+fn yaml_scalars() {
+    use swc_next_formatter::yaml::{FormatOptions, ProseWrap};
+
+    let mut options = FormatOptions::default();
+    let output = format_yaml("x: \"hello\\   \n  world\"\n", options);
+    assert_eq!(output, "x: \"hello\\ \n  world\"\n");
+
+    let output = format_yaml("x: \"hello\\\\ \n  world\"\n", options);
+    assert_eq!(output, "x: \"hello\\\\\n  world\"\n");
+
+    options.syntax.prose_wrap = ProseWrap::Always;
+    options.layout.line_width = 15;
+    let output = format_yaml("x: \"hello\\ wonderful world\"\n", options);
+    assert_eq!(output, "x:\n  \"hello\\ wonderful\n  world\"\n");
+
+    let source = "x: >-\n  first\n    more indented long content\n  last\n";
+    let output = format_yaml(source, options);
+    assert_eq!(output, source);
+}
+
 #[test]
 fn markdown_json_fences() {
     use swc_next_formatter::markdown::{FormatOptions, format};
@@ -2578,6 +2629,22 @@ fn markdown_json_fences() {
 
     let source = "```json\n{\"a\":}\n```\n";
     assert_eq!(format(source, options).unwrap(), source);
+}
+
+#[test]
+fn markdown_yaml() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```yaml\nmessage:   |+\n  value\n\n```\n", options).unwrap();
+    assert_eq!(output, "```yaml\nmessage: |+\n  value\n\n```\n");
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let output = format("> ```yaml\n> m:   |+\n>   value  \n> ```\n", options).unwrap();
+    assert_eq!(output, "> ```yaml\n> m: |+\n>   value  \n> ```\n");
+
+    let output = format("---\nmessage:   |+\n  value\n\n---\n", options).unwrap();
+    assert_eq!(output, "---\nmessage: |+\n  value\n\n---\n");
 }
 
 #[test]
@@ -2791,7 +2858,7 @@ fn markdown_range_dispatcher() {
             context: FormatContext<'a, '_>,
             request: TextRequest<'a, '_>,
         ) -> DispatchResult<Doc<'a>> {
-            assert_eq!(request.source, "selected");
+            assert_eq!(request.source, "selected\n");
             let mut writer = Writer::new(context.allocator());
             writer.cursor();
             writer.text("formatted");

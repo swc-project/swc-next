@@ -16,6 +16,7 @@ use swc_next_formatter_json::{
 use swc_next_formatter_markdown::{
     MarkdownDocumentProducer, SyntaxOptions as MarkdownSyntaxOptions,
 };
+use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentProducer};
 
 /// Routes embedded documents to the native formatters and supplies their syntax options.
 #[derive(Clone, Copy, Debug, Default)]
@@ -26,6 +27,23 @@ pub struct BuiltinFormatters {
     pub json: JsonSyntaxOptions,
     /// Options used when the selected producer is Markdown.
     pub markdown: MarkdownSyntaxOptions,
+    /// Options used for YAML fences and front matter.
+    pub yaml: YamlSyntaxOptions,
+}
+
+impl BuiltinFormatters {
+    /// Share quote and prose options with embedded YAML documents.
+    pub fn for_markdown(markdown: MarkdownSyntaxOptions) -> Self {
+        Self {
+            markdown,
+            yaml: YamlSyntaxOptions {
+                single_quote: markdown.single_quote,
+                prose_wrap: markdown.prose_wrap,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
 }
 
 impl EmbeddedDispatcher for BuiltinFormatters {
@@ -48,6 +66,11 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                 let producer = JsonDocumentProducer::new(kind);
                 return Ok(context
                     .produce(&producer, request.source, &self.json)
+                    .map_or(unsupported, DispatchOutcome::Formatted));
+            }
+            "yaml" | "yml" => {
+                return Ok(context
+                    .produce(&YamlDocumentProducer, request.source, &self.yaml)
                     .map_or(unsupported, DispatchOutcome::Formatted));
             }
             "md" | "markdown" => {

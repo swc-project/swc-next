@@ -1,0 +1,303 @@
+use std::borrow::Cow;
+
+use swc_next_formatter_core::Writer;
+use swc_next_yaml_parser::{EventKind as Kind, Scalar, ScalarStyle, span_text};
+
+use crate::{Formatter, Node, ProseWrap, collection::ValuePosition};
+
+impl<'a> Formatter<'a> {
+    pub(super) fn single_line(&self, node: &Node) -> bool {
+        match node.kind {
+            Kind::Alias | Kind::Anchor | Kind::Tag => true,
+            Kind::Scalar(scalar)
+                if self.options.prose_wrap != ProseWrap::Preserve
+                    && scalar.style == ScalarStyle::DoubleQuoted
+                    && scalar.has_escapes
+                    && escaped_break(self.text(node), self.options.prose_wrap) =>
+            {
+                false
+            }
+            Kind::Scalar(scalar) => match self.options.prose_wrap {
+                ProseWrap::Preserve => !scalar.multiline,
+                ProseWrap::Never => {
+                    let raw = self.text(node);
+                    let content = if scalar.style == ScalarStyle::Plain {
+                        raw
+                    } else {
+                        &raw[1..raw.len() - 1]
+                    };
+                    !scalar.multiline
+                        || !content.ends_with('\n')
+                            && content
+                                .lines()
+                                .all(|line| !line.trim().is_empty() && !line.ends_with('\\'))
+                }
+                ProseWrap::Always => !scalar.multiline && !self.text(node).contains(' '),
+            },
+            _ => false,
+        }
+    }
+
+    pub(super) fn scalar(&self, w: &mut Writer<'a>, node: &Node, scalar: Scalar) {
+        let text = self.text(node);
+        // Only scalars that can wrap need a group and a width probe.
+        let fixed = !scalar.multiline && self.options.prose_wrap != ProseWrap::Always;
+        if fixed && scalar.style == ScalarStyle::Plain {
+            w.text(text);
+            return;
+        }
+
+        let (quote, content) = quoted(text, scalar.style, self.options.single_quote);
+        if fixed {
+            // Keep unchanged quotes in the same source slice as the content.
+            if text.starts_with(quote) {
+                w.text(text);
+            } else {
+                w.text(quote);
+                w.text(content);
+                w.text(quote);
+            }
+            return;
+        }
+
+        w.group(false, |w| {
+            w.text(quote);
+            let double = scalar.style == ScalarStyle::DoubleQuoted;
+            let mut lines = content.split('\n').peekable();
+            let mut first = true;
+            let mut join = false;
+            let mut paragraph = String::new();
+            while let Some(line) = lines.next() {
+                let line = if first {
+                    line
+                } else {
+                    line.trim_start_matches([' ', '\t'])
+                };
+                let line = if lines.peek().is_none() {
+                    line
+                } else {
+                    trim_flow_line(line, double)
+                };
+                if join && !line.is_empty() {
+                    paragraph.push(' ');
+                } else if !first {
+                    let preserve = paragraph.ends_with([' ', '\t']);
+                    self.paragraph(w, std::mem::take(&mut paragraph), double);
+                    if preserve {
+                        w.literal_line_with_indent();
+                    } else {
+                        w.hard_line();
+                    }
+                }
+                paragraph.push_str(line);
+                first = false;
+                join = self.options.prose_wrap != ProseWrap::Preserve
+                    && !line.is_empty()
+                    && !(double && ends_with_escape(line));
+            }
+            self.paragraph(w, paragraph, double);
+            w.text(quote);
+        });
+    }
+
+    pub(super) fn block_header(&self, node: &Node) -> &'a str {
+        self.text(node).split_ascii_whitespace().next().unwrap()
+    }
+
+    pub(super) fn block_scalar(&self, w: &mut Writer<'a>, node: &Node, position: ValuePosition) {
+        let Some((body, comments)) = self.tree.children(node).split_last() else {
+            return;
+        };
+        let Kind::BlockBody(info) = body.kind else {
+            return;
+        };
+        let header = self.block_header(node);
+        let literal = header.starts_with('|');
+        let digit = header.bytes().find(u8::is_ascii_digit);
+        let write_header = |w: &mut Writer<'a>| {
+            w.text(&header[..1]);
+            if let Some(digit) = digit {
+                w.text_copied(&char::from(digit).to_string());
+            }
+            if header.contains('+') {
+                w.text("+");
+            } else if header.contains('-') {
+                w.text("-");
+            }
+            for comment in comments {
+                w.space();
+                w.text(self.text(comment));
+            }
+        };
+        // Only the header and its comment determine whether the pair fits.
+        // Keep the body outside the group so it can be written directly.
+        let position = if matches!(position, ValuePosition::AfterColon) {
+            w.group(false, |w| {
+                w.line();
+                write_header(w);
+            });
+            ValuePosition::Aligned(self.width)
+        } else {
+            write_header(w);
+            position
+        };
+        if body.span.is_empty() || node.span.end < body.span.start {
+            return;
+        }
+        let width = digit.map_or(self.width, |n| usize::from(n - b'0'));
+        let write = |w: &mut Writer<'a>| {
+            let mut lines = span_text(self.source, body.span.start..node.span.end)
+                .split('\n')
+                .map(|line| line.get(info.content_indent as usize..).unwrap_or(""));
+            w.hard_line();
+            if literal || self.options.prose_wrap == ProseWrap::Preserve {
+                let first = lines.next().unwrap();
+                w.text(first);
+                let mut empty = first.is_empty();
+                for line in lines {
+                    block_break(w, empty);
+                    w.text(line);
+                    empty = line.is_empty();
+                }
+                return;
+            }
+            // Only ordinary lines fold into paragraphs. Breaks within or
+            // around more-indented content are part of the decoded value.
+            let foldable = |line: &str| !line.is_empty() && !line.starts_with([' ', '\t']);
+            let mut lines = lines.peekable();
+            while let Some(line) = lines.next() {
+                if foldable(line) {
+                    let mut paragraph = line.to_owned();
+                    while !paragraph.ends_with([' ', '\t'])
+                        && let Some(next) = lines.next_if(|next| foldable(next))
+                    {
+                        paragraph.push(' ');
+                        paragraph.push_str(next);
+                    }
+                    self.paragraph(w, paragraph, false);
+                } else {
+                    w.text(line);
+                }
+                if lines.peek().is_some() {
+                    block_break(w, line.is_empty());
+                }
+            }
+        };
+        // A block scalar replaces its enclosing alignment. Keep the current
+        // one when it already has the requested width.
+        if matches!(position, ValuePosition::Aligned(current) if current == width) {
+            write(w);
+        } else {
+            w.dedent(|w| w.align(width, write));
+        }
+    }
+
+    fn paragraph(&self, w: &mut Writer<'a>, text: String, double: bool) {
+        if self.options.prose_wrap != ProseWrap::Always || !text.contains(' ') {
+            w.text(text);
+            return;
+        }
+        // Only single, interior spaces are soft breaks. Replacing a run of
+        // spaces by one folded newline would change the scalar's value.
+        w.fill(|w| {
+            let mut start = 0;
+            for (i, bytes) in text.as_bytes().windows(3).enumerate() {
+                if bytes[1] == b' '
+                    && !bytes[0].is_ascii_whitespace()
+                    && bytes[2] != b' '
+                    && !(double && ends_with_escape(&text[..i + 1]))
+                {
+                    w.fill_entry(|w| w.text_copied(&text[start..i + 1]));
+                    w.fill_entry(Writer::line);
+                    start = i + 2;
+                }
+            }
+            w.fill_entry(|w| w.text_copied(&text[start..]));
+        });
+    }
+}
+
+// An odd run of backslashes escapes the next character in a double-quoted scalar.
+fn ends_with_escape(text: &str) -> bool {
+    text.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+}
+
+fn trim_flow_line(line: &str, double: bool) -> &str {
+    let trimmed = line.trim_end_matches([' ', '\t']);
+    if double && trimmed.len() < line.len() && ends_with_escape(trimmed) {
+        &line[..trimmed.len() + 1]
+    } else {
+        trimmed
+    }
+}
+
+// For layout, only decoded line feeds and (when wrapping) spaces matter.
+// Consume whole escapes so that a literal backslash before 'n' stays literal.
+fn escaped_break(text: &str, wrap: ProseWrap) -> bool {
+    let mut chars = text.chars();
+    while chars.any(|c| c == '\\') {
+        let digits = match chars.next() {
+            Some('n') => return true,
+            Some('x') => 2,
+            Some('u') => 4,
+            Some('U') => 8,
+            _ => continue,
+        };
+        let Some(hex) = chars.as_str().get(..digits) else {
+            break;
+        };
+        if let Ok(value) = u32::from_str_radix(hex, 16)
+            && (value == u32::from('\n') || wrap == ProseWrap::Always && value == u32::from(' '))
+        {
+            return true;
+        }
+        chars.nth(digits - 1);
+    }
+    false
+}
+
+fn block_break(w: &mut Writer<'_>, empty: bool) {
+    if empty {
+        w.hard_line();
+    } else {
+        w.literal_line_with_indent();
+    }
+}
+
+fn quoted(text: &str, style: ScalarStyle, single: bool) -> (&'static str, Cow<'_, str>) {
+    if style == ScalarStyle::Plain {
+        return ("", text.into());
+    }
+    let raw = &text[1..text.len() - 1];
+    let double = style == ScalarStyle::DoubleQuoted;
+    if double
+        && raw
+            .as_bytes()
+            .windows(2)
+            .any(|p| p[0] == b'\\' && p[1] != b'"')
+    {
+        return ("\"", raw.into());
+    }
+    if !double && raw.contains('\\') {
+        return ("'", raw.into());
+    }
+    if raw.contains('"') {
+        let content = if double {
+            raw.replace("\\\"", "\"").replace('\'', "''").into()
+        } else {
+            raw.into()
+        };
+        return ("'", content);
+    }
+    if raw.contains('\'') {
+        return (
+            "\"",
+            if double {
+                raw.into()
+            } else {
+                raw.replace("''", "'").into()
+            },
+        );
+    }
+    (if single { "'" } else { "\"" }, raw.into())
+}

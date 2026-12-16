@@ -16,6 +16,7 @@ const components = {
     "json/native",
     "markdown/index",
     "markdown/native",
+    "yaml/index",
   ],
 };
 

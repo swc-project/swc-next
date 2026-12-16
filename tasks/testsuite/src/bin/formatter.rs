@@ -4,7 +4,7 @@ use clap::Parser;
 use testsuite::{
     formatter::{
         ConformanceConfig, JAVASCRIPT, TYPESCRIPT, run_conformance, run_json_conformance,
-        run_markdown_conformance,
+        run_markdown_conformance, run_yaml_conformance,
     },
     util::crate_root,
 };
@@ -18,11 +18,14 @@ struct Args {
     /// Run only the Markdown conformance suite.
     #[arg(long, alias = "markdown-prettier-fences")]
     markdown: bool,
+    /// Run only the YAML conformance suite.
+    #[arg(long)]
+    yaml: bool,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let all = !args.json && !args.markdown;
+    let all = !args.json && !args.markdown && !args.yaml;
     let mut failed = false;
     if all {
         for config in [JAVASCRIPT, TYPESCRIPT] {
@@ -33,7 +36,10 @@ fn main() -> ExitCode {
         failed |= update_json_snapshots();
     }
     if all || args.markdown {
-        failed |= update_markdown_snapshot();
+        failed |= update_report("markdown", run_markdown_conformance());
+    }
+    if all || args.yaml {
+        failed |= update_report("yaml", run_yaml_conformance());
     }
     ExitCode::from(u8::from(failed))
 }
@@ -53,9 +59,9 @@ fn update_json_snapshots() -> bool {
     failed
 }
 
-fn update_markdown_snapshot() -> bool {
-    match run_markdown_conformance() {
-        Ok(Some(report)) => write_report("markdown", report),
+fn update_report(language: &str, result: Result<Option<String>, String>) -> bool {
+    match result {
+        Ok(Some(report)) => write_report(language, report),
         Ok(None) => false,
         Err(error) => {
             eprintln!("{error}");

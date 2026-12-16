@@ -10,11 +10,11 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, ValueEnum};
 use swc_next_ecma_ast::{Lang, Severity, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter::{js, json, markdown};
+use swc_next_formatter::{js, json, markdown, yaml};
 use tempfile::NamedTempFile;
 
 #[derive(Parser)]
-#[command(about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, or Markdown")]
+#[command(about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, Markdown, or YAML")]
 struct Args {
     /// Files to format. With no files, read stdin.
     #[arg(required_unless_present_any = ["stdin_filepath", "parser"])]
@@ -55,12 +55,15 @@ enum InputParser {
     JsonStringify,
     #[value(alias = "md")]
     Markdown,
+    #[value(alias = "yml")]
+    Yaml,
 }
 
 enum InputFormat {
     Ecma(ParserOptions),
     Json(json::SourceKind),
     Markdown,
+    Yaml,
 }
 
 impl InputFormat {
@@ -85,6 +88,7 @@ impl InputFormat {
                     _ => json::SourceKind::JsonStringify,
                 }));
             }
+            (Some(InputParser::Yaml), _) | (None, Some("yaml" | "yml")) => return Ok(Self::Yaml),
             (Some(InputParser::Markdown), _)
             | (
                 None,
@@ -119,6 +123,7 @@ impl InputFormat {
                 Ok(json::format(source, kind, options)?)
             }
             Self::Markdown => Ok(markdown::format(source, Default::default())?),
+            Self::Yaml => Ok(yaml::format(source, Default::default())?),
         }
     }
 }

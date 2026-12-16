@@ -10,12 +10,21 @@ export async function embedBlock(block, options, textToDoc) {
   if (frontMatter && !block.body) return printFrontMatter(block, "");
   const child =
     frontMatter && block.language === "yaml"
-      ? { parser: "yaml" }
+      ? {
+          parser: options.plugins.some((plugin) => plugin.parsers?.["swc-yaml"])
+            ? "swc-yaml"
+            : "yaml",
+        }
       : resolveEmbeddedLanguage(block.language, options.plugins);
   if (!child) return;
 
   try {
-    const doc = await textToDoc(block.body, {
+    // SWC YAML formats a complete document. Prettier fence parsers expect
+    // the Markdown AST value without its last physical line terminator.
+    const complete = child.parser === "swc-yaml";
+    const source =
+      frontMatter || complete ? block.body : block.body.replace(/\n$/u, "");
+    const doc = await textToDoc(source, {
       ...child,
       printWidth: block.bodyWidth ?? options.printWidth,
       // The guest formats its own source, independently of the Markdown selection.
@@ -29,7 +38,12 @@ export async function embedBlock(block, options, textToDoc) {
         ...options,
         endOfLine: "lf",
       });
-      return printFrontMatter(block, formatted);
+      // textToDoc stripped the document's layout line. Earlier newlines
+      // belong to the body, even when the last line is empty.
+      return printFrontMatter(
+        block,
+        complete && formatted ? formatted + "\n" : formatted,
+      );
     }
     // The first label is the opening delimiter. Its default text supplies
     // both the marker and minimum length for the two matching delimiters.
@@ -37,10 +51,14 @@ export async function embedBlock(block, options, textToDoc) {
       "delimiter",
       "body",
     ]);
+    // Prettier guests expect the fence's hardline to trim the last row.
+    // The shared template uses a literal line to retain guest content.
+    const body =
+      block.blankLines === "trim" && !complete ? [doc, builders.trim] : doc;
     let replacements;
     return utils.mapDoc(template, (part) => {
       if (part.type !== "label") return part;
-      replacements ??= prepareFence(doc, part.contents, block, options);
+      replacements ??= prepareFence(body, part.contents, block, options);
       return replacements[part.label];
     });
   } catch {
@@ -99,6 +117,7 @@ function printedLines(formatted) {
     if (index < lines.length - 1)
       parts.push(line ? builders.literalline : builders.hardline);
   }
+  if (parts.at(-1) === "") parts.push(builders.trim);
   return parts;
 }
 

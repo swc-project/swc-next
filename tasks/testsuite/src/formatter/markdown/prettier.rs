@@ -236,7 +236,10 @@ impl<'a> Dispatcher<'a> {
 
     fn next_fence(&self, language: &str, source: &str) -> Option<(usize, &Fence)> {
         let parent = self.parent.get()?;
-        let group = self.groups.get(&(parent, language, source))?;
+        // Prettier identifies a block by the logical lines before the
+        // closing separator. The native request carries the full document.
+        let key = source.strip_suffix('\n').unwrap_or(source);
+        let group = self.groups.get(&(parent, language, key))?;
         let index = group.visited.get();
         group.visited.set(index + 1);
         group.occurrences.get(index).copied()

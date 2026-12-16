@@ -14,6 +14,7 @@ const suiteNames: Record<string, string> = {
   prettier_jsonc: "Prettier JSONC",
   "prettier_json-stringify": "Prettier JSON.stringify",
   prettier_markdown: "Prettier Markdown",
+  prettier_yaml: "Prettier YAML",
 };
 const suiteOrder = Object.keys(suiteNames);
 

@@ -29,7 +29,7 @@ Run `pnpm install` before running the formatter or JavaScript suites.
 cargo run --locked -p testsuite --bin formatter --profile conformance
 ```
 
-The runner compares JavaScript, TypeScript, JSON, JSONC, and Markdown output against the
+The runner compares JavaScript, TypeScript, JSON, JSONC, Markdown, and YAML output against the
 pinned Prettier snapshots. Range fixtures exercise the source and available
 AST range APIs and compare the complete file after applying the edit. The runner checks
 source and AST output parity, JS/TS parsing and comment retention, and whole-file
@@ -48,6 +48,10 @@ registers the pinned Prettier JavaScript printer’s `embed` hook and guest plug
 with the native JS formatter. Node returns guest Docs with numbered slots. Rust
 inserts its `${…}` Docs, selects the enclosing JS layout, and prints the result
 at the fixture’s line width. The package tests exercise the Prettier host.
+
+Append `-- --yaml` for the [YAML report](snapshots/formatter_prettier_yaml.snap).
+It checks whole-stream formatting and idempotence against Prettier's file and
+snippet snapshots, excluding diagnostics without formatted output.
 
 Append `-- --markdown` to run only Markdown. Set `PRETTIER_FILTER` to a fixture
 path substring to inspect detailed diffs without rewriting reports.

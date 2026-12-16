@@ -1,6 +1,6 @@
 //! JSON, JSONC and JSON.stringify formatting against Prettier's JSON suite.
 
-use std::{env, fmt::Write, fs};
+use std::{env, fs};
 
 use swc_next_formatter::json::{
     self, FormatOptions, JsonDocumentProducer, SourceKind, SyntaxOptions,
@@ -9,23 +9,12 @@ use swc_next_formatter_host::FormatSession;
 use swc_next_formatter_js::{ObjectWrap, TrailingCommas};
 
 use super::{
-    PRETTIER_COMPATIBILITY_VERSION, PRETTIER_FIXTURE_REVISION, SNAPSHOT_DIR_NAME,
-    SNAPSHOT_FILE_NAME,
+    SNAPSHOT_DIR_NAME, SNAPSHOT_FILE_NAME,
     options::format_options,
     print_text_diff,
     range::{FixtureRange, format_selection, strip_snapshot_gutter},
-    snapshot::{Snapshot, snapshot_dirs},
+    snapshot::{Results, Snapshot, snapshot_dirs},
 };
-
-#[derive(Default)]
-struct Results {
-    tested: usize,
-    passed: usize,
-    idempotence_checks: usize,
-    rejected: Vec<String>,
-    mismatched: Vec<String>,
-    unstable: Vec<String>,
-}
 
 impl Results {
     fn compare(
@@ -121,45 +110,6 @@ impl Results {
         }
         Ok(())
     }
-
-    fn report(&self, language: &str) -> Result<String, String> {
-        let tested = self.tested;
-        if tested == 0 {
-            return Err(format!("no {language} formatting comparisons"));
-        }
-        let formatted = tested - self.rejected.len();
-        let matched = formatted - self.mismatched.len();
-        let rate = 100.0 * self.passed as f64 / tested as f64;
-        let mut report = format!(
-            "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * {language}\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: whole-document and range format snapshots (files and snippets)\n"
-        );
-        writeln!(report, "Passed: {}/{tested} ({rate:.2}%)", self.passed).unwrap();
-        writeln!(report, "Snapshot matched: {matched}/{tested}").unwrap();
-        writeln!(report, "Mismatched: {}/{tested}", self.mismatched.len()).unwrap();
-        writeln!(report, "Parse errors: {}/{tested}", self.rejected.len()).unwrap();
-        writeln!(
-            report,
-            "Not idempotent: {}/{}",
-            self.unstable.len(),
-            self.idempotence_checks
-        )
-        .unwrap();
-        for (heading, cases) in [
-            ("Mismatched", &self.mismatched),
-            ("Parse errors", &self.rejected),
-            ("Not idempotent", &self.unstable),
-        ] {
-            if cases.is_empty() {
-                continue;
-            }
-            writeln!(report, "\n# {heading}\n").unwrap();
-            for id in cases {
-                writeln!(report, "- {id}").unwrap();
-            }
-        }
-        println!("{language} passed {}/{tested} ({rate:.2}%)", self.passed);
-        Ok(report)
-    }
 }
 
 /// The parsers share a fixture tree. A single file can have different reference
@@ -203,9 +153,10 @@ pub fn run_json_conformance() -> Result<Vec<(&'static str, String)>, String> {
     if filter.is_some() {
         return Ok(Vec::new());
     }
+    let scope = "whole-document and range format snapshots";
     Ok(vec![
-        ("json", json.report("json")?),
-        ("jsonc", jsonc.report("jsonc")?),
-        ("json-stringify", stringify.report("json-stringify")?),
+        ("json", json.report("json", scope)?),
+        ("jsonc", jsonc.report("jsonc", scope)?),
+        ("json-stringify", stringify.report("json-stringify", scope)?),
     ])
 }

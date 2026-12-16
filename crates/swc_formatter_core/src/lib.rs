@@ -22,7 +22,9 @@ pub use document::{
     LabelId, LineMode, LineOptions, NeutralFragment, PrintResult, RecordedGroup, Writer,
 };
 pub use number::format_number;
-pub use options::{IndentStyle, IndentWidth, InvalidIndentWidth, LineEnding, PrintOptions};
+pub use options::{
+    IndentStyle, IndentWidth, InvalidIndentWidth, LineEnding, PrintOptions, ProseWrap,
+};
 
 /// Measures displayed columns using Unicode string width in a non-CJK context.
 ///
