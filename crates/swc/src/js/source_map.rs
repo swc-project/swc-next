@@ -231,8 +231,9 @@ const EXTENSION_FIELDS: [&str; 4] = [
 ///   rejects valid forms of them such as `null` entries. ECMA-426 lets
 ///   consumers ignore extension fields.
 /// - Use the deprecated `x_google_ignoreList` as `ignoreList` when the map has
-///   no `ignoreList`, as ECMA-426 and browsers do. MagicString still emits only
-///   `x_google_ignoreList`, and `sourcemap` does not decode it.
+///   no `ignoreList` or a `null` one, as ECMA-426 and browsers do. MagicString
+///   still emits only `x_google_ignoreList`, and `sourcemap` does not decode
+///   it.
 fn normalize_extensions(map: &mut serde_json::Value) {
     let Some(map) = map.as_object_mut() else {
         return;
@@ -240,8 +241,10 @@ fn normalize_extensions(map: &mut serde_json::Value) {
     for field in &EXTENSION_FIELDS[..3] {
         map.remove(*field);
     }
-    if let Some(ignore_list) = map.remove("x_google_ignoreList") {
-        map.entry("ignoreList").or_insert(ignore_list);
+    if let Some(ignore_list) = map.remove("x_google_ignoreList")
+        && map.get("ignoreList").is_none_or(serde_json::Value::is_null)
+    {
+        map.insert("ignoreList".into(), ignore_list);
     }
     if let Some(sections) = map
         .get_mut("sections")
@@ -901,6 +904,9 @@ mod tests {
 
         // The deprecated `x_google_ignoreList` is used when `ignoreList` is absent.
         let google = r#"{"version":3,"sources":["a.ts","b.ts"],"names":[],"mappings":"AAAA,MCAA","x_google_ignoreList":[1]}"#;
+        assert_eq!(minify("foo();bar();", google).ignore_list, [1]);
+
+        let google = r#"{"version":3,"sources":["a.ts","b.ts"],"names":[],"mappings":"AAAA,MCAA","ignoreList":null,"x_google_ignoreList":[1]}"#;
         assert_eq!(minify("foo();bar();", google).ignore_list, [1]);
 
         // The nested index map starts at `helper();`, but its first section
