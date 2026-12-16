@@ -31,7 +31,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::{
-    booleans::{Branches, negate},
+    booleans::{Branches, negate, negation_cost_in},
     conditionals::{join_returns, merge_if_returns},
     dead_code::is_lexical,
     effects::may_have_side_effects,
@@ -76,6 +76,10 @@ pub(super) struct StatementList {
     /// absorbed expressions into a lexical `for...in` head, which may create
     /// a new collapsing opportunity in a leading sequence.
     pub(super) exposed_sequence_candidate: bool,
+    /// The number of `if` statements whose block statements `compress` moved
+    /// after the `if`; see `swap_exit_if`. They can end a function body now,
+    /// where its tail rewrite applies to them.
+    pub(super) swapped_exit_ifs: u32,
     /// Whether function declarations of the list move before an open run;
     /// see `compress`.
     hoist_functions: bool,
@@ -489,6 +493,24 @@ impl StatementList {
                                 self.pop_last(ast);
                                 self.joined = None;
                                 statement = joined;
+                            }
+                            if options.conditionals
+                                && options.blocks
+                                && let Some(previous) = self.last_stmt
+                                && let Some((swapped, body)) =
+                                    swap_exit_if(ast, previous, statement)
+                            {
+                                self.pop_last(ast);
+                                self.joined = None;
+                                self.swapped_exit_ifs += 1;
+                                // The swapped `if` can merge with an `if`
+                                // before it that returns the same value.
+                                self.push(ast, options, branches, swapped);
+                                for id in body.iter() {
+                                    let statement = ast.get_node_in_sub_range(id);
+                                    self.push(ast, options, branches, statement);
+                                }
+                                return;
                             }
                         }
                         _ => {}
@@ -1277,6 +1299,89 @@ impl<'a> Visit<'a> for NameReads<'a, '_> {
     fn visit_function(&mut self, _node: Function) {}
 
     fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
+}
+
+/// Rewrites `if (a) { b; return c; } return d;`, whose block always ends in
+/// a `return` or `throw`, as `if (!a) return d; b; return c;` when negating
+/// `a` does not make it longer, so that removing the braces and adding a `;`
+/// shortens the list. Returns the new `if` and the statements of the block,
+/// which follow it in the list. `exit` is the `return` or `throw` statement
+/// that follows `previous`.
+///
+/// The block must not declare block-scoped names, which would move to the
+/// enclosing list.
+fn swap_exit_if(ast: &mut Ast<'_>, previous: Stmt, exit: Stmt) -> Option<(Stmt, SubRange<Stmt>)> {
+    let (test, body) = exit_if_parts(ast, previous, exit)?;
+    let test = negate(ast, test, true);
+    let span = Span::new(previous.span(ast).start, exit.span(ast).end);
+    Some((ast.stmt_if_statement(span, test, exit, None), body))
+}
+
+/// Whether the last two statements of `list` are an `if` and a `return` or
+/// `throw` that `swap_exit_if` rewrites.
+pub(super) fn ends_in_exit_if(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
+    let mut iter = list.iter();
+    let (Some(exit), Some(previous)) = (iter.next_back(), iter.next_back()) else {
+        return false;
+    };
+    exit_if_parts(
+        ast,
+        ast.get_node_in_sub_range(previous),
+        ast.get_node_in_sub_range(exit),
+    )
+    .is_some()
+}
+
+/// The test and the block statements of the `if` statement `previous` for
+/// `swap_exit_if`.
+fn exit_if_parts(ast: &Ast<'_>, previous: Stmt, exit: Stmt) -> Option<(Expr, SubRange<Stmt>)> {
+    if !matches!(
+        ast.kind_data(exit.node_id()),
+        NodeKindData::ReturnStatement(_) | NodeKindData::ThrowStatement(_)
+    ) {
+        return None;
+    }
+    let NodeKindData::IfStatement(branch) = ast.kind_data(previous.node_id()) else {
+        return None;
+    };
+    if branch.alternate(ast).is_some() {
+        return None;
+    }
+    let NodeKindData::BlockStatement(block) = ast.kind_data(branch.consequent(ast).node_id())
+    else {
+        return None;
+    };
+    let body = block.body(ast);
+    let last = ast.get_node_in_sub_range(body.iter().next_back()?);
+    if body.len() < 2
+        || !matches!(
+            ast.kind_data(last.node_id()),
+            NodeKindData::ReturnStatement(_) | NodeKindData::ThrowStatement(_)
+        )
+        || declares_lexical(ast, block)
+        || declares_var(ast, body)
+    {
+        return None;
+    }
+    let test = branch.test(ast);
+    // The braces of the block are removed, and a `;` ends the moved exit.
+    if negation_cost_in(ast, test, true, None, None) >= 1 {
+        return None;
+    }
+    Some((test, body))
+}
+
+/// Whether `statements` include a `var` declaration. The reduce passes run
+/// before statements are rebuilt and leave a `var` in a nested block alone, so
+/// moving it out of the block would leave work for a second pass.
+fn declares_var(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
+    statements.iter().any(|id| {
+        matches!(
+            ast.kind_data(ast.get_node_in_sub_range(id).node_id()),
+            NodeKindData::VariableDeclaration(declaration)
+                if declaration.kind(ast) == VariableKind::Var
+        )
+    })
 }
 
 /// Whether a block's statements declare block-scoped names.

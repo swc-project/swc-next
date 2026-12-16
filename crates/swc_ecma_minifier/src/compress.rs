@@ -106,6 +106,10 @@ use statements::StatementList;
 use value::Value;
 pub(crate) use value::{skip_parentheses, skip_parentheses_data};
 
+/// The most times a function body is compressed again after a swapped `if`
+/// exposed statements at its end; see `StatementList::swapped_exit_ifs`.
+const MAX_TAIL_ROUNDS: u32 = 4;
+
 pub(super) fn compress(
     ast: &mut AstCtx<'_>,
     mut options: CompressOptions,
@@ -1094,6 +1098,34 @@ impl Compressor {
         statements::unwrap_block(ast, body)
     }
 
+    /// Compresses the body of the loop `node` as `compress_body` does.
+    fn compress_loop_body(&mut self, ast: &mut Ast<'_>, node: Stmt, body: Stmt) -> Stmt {
+        if let NodeKindData::BlockStatement(block) = ast.kind_data(body.node_id()) {
+            self.compress_held_loop_block(ast, node, block);
+        }
+        statements::unwrap_block(ast, body)
+    }
+
+    /// Compresses the block that is the body of the loop `node`. The loop
+    /// tail rewrite ran before, so when an `if` that the list swapped exposed
+    /// statements at its end, the rewrite runs again and the block is
+    /// compressed again; see `statements::swap_exit_if`.
+    fn compress_held_loop_block(&mut self, ast: &mut Ast<'_>, node: Stmt, block: BlockStatement) {
+        let mut swaps = self.statement_list.swapped_exit_ifs;
+        self.compress_held_block(ast, block);
+        if !self.options.if_return {
+            return;
+        }
+        for _ in 0..MAX_TAIL_ROUNDS {
+            if self.statement_list.swapped_exit_ifs == swaps {
+                break;
+            }
+            swaps = self.statement_list.swapped_exit_ifs;
+            self.compress_loop_tail(ast, node);
+            self.compress_held_block(ast, block);
+        }
+    }
+
     /// Enters a function, or a class static block when `function` is false.
     #[inline]
     fn enter_function_scope(&mut self, function: bool) -> usize {
@@ -1673,7 +1705,7 @@ impl Compressor {
             self.compress_loop_tail(ast, node);
         }
         if self.options.blocks {
-            let body = self.compress_body(ast, statement.body(ast));
+            let body = self.compress_loop_body(ast, node, statement.body(ast));
             statement.set_body(ast, body);
         }
         if self.options.loops {
@@ -1713,7 +1745,7 @@ impl Compressor {
             self.compress_loop_tail(ast, node);
         }
         if self.options.blocks {
-            let body = self.compress_body(ast, statement.body(ast));
+            let body = self.compress_loop_body(ast, node, statement.body(ast));
             statement.set_body(ast, body);
         }
         if self.options.loops {
@@ -1751,7 +1783,7 @@ impl Compressor {
             && let NodeKindData::BlockStatement(block) =
                 ast.kind_data(statement.body(ast).node_id())
         {
-            self.compress_held_block(ast, block);
+            self.compress_held_loop_block(ast, node, block);
         }
         if self.options.loops {
             return self.compress_loop(ast, node);
@@ -1785,7 +1817,7 @@ impl Compressor {
             self.hoist_loop_head(ast, node, statement.left(ast));
         }
         if self.options.blocks {
-            let body = self.compress_body(ast, statement.body(ast));
+            let body = self.compress_loop_body(ast, node, statement.body(ast));
             statement.set_body(ast, body);
         }
         None
@@ -1817,7 +1849,7 @@ impl Compressor {
             self.hoist_loop_head(ast, node, statement.left(ast));
         }
         if self.options.blocks {
-            let body = self.compress_body(ast, statement.body(ast));
+            let body = self.compress_loop_body(ast, node, statement.body(ast));
             statement.set_body(ast, body);
         }
         None
@@ -2155,6 +2187,7 @@ impl Compressor {
             body = new_body;
         }
         let mut removed = self.removed_reads.borrow().len();
+        let swaps = self.statement_list.swapped_exit_ifs;
         if self.options.if_return
             && let Some(new_body) = self.compress_tail(ast, body, tails::Jump::Return)
         {
@@ -2163,6 +2196,9 @@ impl Compressor {
             self.collapse_exposed_block = true;
         }
         body = self.compress_function_statements(ast, node, body);
+        if self.options.if_return {
+            body = self.compress_swapped_tail(ast, node, body, swaps);
+        }
         while let Some(new_body) = self.collapse_again(ast, body, true, removed) {
             node.set_body(ast, new_body);
             body = new_body;
@@ -4435,6 +4471,41 @@ impl Compressor {
             }
             _ => false,
         }
+    }
+
+    /// Compresses a function body again when an `if` that a statement list
+    /// of the body swapped exposed statements at its end, where the tail
+    /// rewrite applies to them, or when joining its trailing returns made a
+    /// list that ends in an `if` to swap; see `statements::swap_exit_if`.
+    /// `swaps` is the number of swapped `if` statements before the body was
+    /// compressed.
+    fn compress_swapped_tail(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: FunctionBody,
+        mut body: SubRange<Stmt>,
+        mut swaps: u32,
+    ) -> SubRange<Stmt> {
+        for _ in 0..MAX_TAIL_ROUNDS {
+            let swapped = self.statement_list.swapped_exit_ifs != swaps;
+            swaps = self.statement_list.swapped_exit_ifs;
+            let tail = if swapped {
+                self.compress_tail(ast, body, tails::Jump::Return)
+            } else {
+                None
+            };
+            if let Some(new_body) = tail {
+                node.set_body(ast, new_body);
+                body = new_body;
+            } else if !(self.options.conditionals
+                && self.options.blocks
+                && statements::ends_in_exit_if(ast, body))
+            {
+                break;
+            }
+            body = self.compress_function_statements(ast, node, body);
+        }
+        body
     }
 
     /// Compresses the statement list of a function body, and joins the
