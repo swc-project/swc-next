@@ -879,6 +879,10 @@ mod tests {
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
 
+        // The input map names the renamed `a` as `answer`.
+        let named = r#"{"version":3,"sources":["a.ts"],"names":["answer"],"mappings":"AAAAA"}"#;
+        assert_eq!(minify("a();", named).map.unwrap().names, ["answer"]);
+
         assert_direct(minify(&compiled.code, "{"));
 
         assert_direct(minify(&compiled.code, "{}"));
