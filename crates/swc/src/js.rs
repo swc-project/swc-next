@@ -196,7 +196,8 @@ pub struct JsOutput {
     /// that source.
     pub sources_content: Option<Vec<Option<String>>>,
     /// Indexes in `map.sources` of the sources that debuggers should ignore,
-    /// from the `ignoreList` of an input source map.
+    /// from the `ignoreList` of an input source map, or from its deprecated
+    /// `x_google_ignoreList` when it has no `ignoreList`.
     pub ignore_list: Vec<u32>,
     /// Legal comments when `comments.legal` is `"external"`.
     pub legal_comments: Option<Vec<String>>,

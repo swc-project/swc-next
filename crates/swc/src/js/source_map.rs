@@ -83,8 +83,8 @@ struct Composed {
 }
 
 fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
-    // `sourcemap` rejects valid forms of some extension fields, so rewrite them
-    // before decoding.
+    // `sourcemap` rejects or does not decode some extension fields that
+    // composition handles, so rewrite them before decoding.
     let normalized;
     let input = if EXTENSION_FIELDS
         .iter()
@@ -211,22 +211,31 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
 }
 
 /// The extension fields that [`normalize_extensions`] rewrites.
-const EXTENSION_FIELDS: [&str; 3] = [
+const EXTENSION_FIELDS: [&str; 4] = [
     "x_facebook_offsets",
     "x_facebook_sources",
     "x_metro_module_paths",
+    "x_google_ignoreList",
 ];
 
-/// Remove the Metro fields `x_facebook_offsets`, `x_facebook_sources`, and
-/// `x_metro_module_paths` from `map` and from the maps of its sections.
-/// Composition does not use them, and `sourcemap` rejects valid forms of them
-/// such as `null` entries. ECMA-426 lets consumers ignore extension fields.
+/// Rewrite the extension fields of `map` and of the maps of its sections:
+///
+/// - Remove the Metro fields `x_facebook_offsets`, `x_facebook_sources`, and
+///   `x_metro_module_paths`. Composition does not use them, and `sourcemap`
+///   rejects valid forms of them such as `null` entries. ECMA-426 lets
+///   consumers ignore extension fields.
+/// - Use the deprecated `x_google_ignoreList` as `ignoreList` when the map has
+///   no `ignoreList`, as ECMA-426 and browsers do. MagicString still emits only
+///   `x_google_ignoreList`, and `sourcemap` does not decode it.
 fn normalize_extensions(map: &mut serde_json::Value) {
     let Some(map) = map.as_object_mut() else {
         return;
     };
-    for field in EXTENSION_FIELDS {
-        map.remove(field);
+    for field in &EXTENSION_FIELDS[..3] {
+        map.remove(*field);
+    }
+    if let Some(ignore_list) = map.remove("x_google_ignoreList") {
+        map.entry("ignoreList").or_insert(ignore_list);
     }
     if let Some(sections) = map
         .get_mut("sections")
@@ -883,6 +892,10 @@ mod tests {
         let output = minify("foo();bar();", ignored);
         assert_eq!(output.map.unwrap().sources, ["a.ts", "b.ts"]);
         assert_eq!(output.ignore_list, [1]);
+
+        // The deprecated `x_google_ignoreList` is used when `ignoreList` is absent.
+        let google = r#"{"version":3,"sources":["a.ts","b.ts"],"names":[],"mappings":"AAAA,MCAA","x_google_ignoreList":[1]}"#;
+        assert_eq!(minify("foo();bar();", google).ignore_list, [1]);
 
         // The nested index map starts at `helper();`, but its first section
         // starts at `bar();`.
