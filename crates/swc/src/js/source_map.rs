@@ -279,12 +279,13 @@ fn collect_sections<'a>(
             // takes precedence.
             sections.push((start, None));
             // A section offset is relative to the start of the enclosing
-            // section.
+            // section. A position past `u32::MAX` is after all generated
+            // code, so saturating keeps the section after it.
             let absolute = |(line, column): (u32, u32)| {
                 if line == 0 {
-                    (start.0, start.1 + column)
+                    (start.0, start.1.saturating_add(column))
                 } else {
-                    (start.0 + line, column)
+                    (start.0.saturating_add(line), column)
                 }
             };
             let mut children = index.sections().peekable();
@@ -889,6 +890,10 @@ mod tests {
         assert_eq!(output.map.as_ref().unwrap().sources, ["a.ts", "b.ts"]);
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((0, 0)));
+
+        // Nested offsets past `u32::MAX` do not overflow.
+        let far = r#"{"version":3,"sections":[{"offset":{"line":4294967295,"column":0},"map":{"version":3,"sections":[{"offset":{"line":4294967295,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}}]}}]}"#;
+        assert_eq!(original_position(&minify("foo();", far), "foo"), None);
 
         // An index map can contain index maps.
         let nested = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}},{"offset":{"line":0,"column":6},"map":{"version":3,"sources":["b.ts"],"names":[],"mappings":"AAAA"}}]}}]}"#;
