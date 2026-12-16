@@ -42,3 +42,8 @@ const { hasOwn: hasItem } = Object;
 export const stocked = (hasItem || (() => false))(items, "_stock");
 export const rows = { _row: 1 };
 export const hasRow = (Object.hasOwn || ((object, key) => Object.prototype.hasOwnProperty.call(object, key)))(rows, "_row");
+export const users = { _admin: true };
+export const admin = (Object.hasOwn ? Object.hasOwn.bind(null, users) : Reflect.has.bind(null, users))("_admin");
+export const groups = { _staff: true };
+const hasGroup = Reflect.has.bind(null, groups);
+export const staff = (!Object.hasOwn ? hasGroup : Reflect.has)(groups, "_staff");

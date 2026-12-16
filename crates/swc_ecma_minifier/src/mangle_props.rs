@@ -495,21 +495,16 @@ impl PropertyRenames {
                             }
                         }
                     }
-                    // An alias whose arms take the name second and first, as
-                    // `has` in `const has = c ? Reflect.has : Reflect.has.bind(null, a)`,
-                    // may read the first argument as a name too.
-                    if let ExprData::IdentifierReference(callee) = ast.expr_data(call.callee(ast))
-                        && functions.functions.contains(callee.node_id())
-                        && functions.bound.contains_key(&callee.node_id())
-                        && let Some(id) = call.arguments(ast).iter().next()
-                        && let ArgumentData::Expr(name) =
-                            ast.argument_data(ast.get_node_in_sub_range(id))
-                    {
-                        occurrences.strings(ast, name, true, index);
-                    }
                     if let Some(prop_call) =
                         property_name_arguments(ast, call, undeclared, functions)
                     {
+                        // A callee whose arms take the name second and first,
+                        // as `has` in
+                        // `const has = c ? Reflect.has : Reflect.has.bind(null, a)`,
+                        // may read the first argument as a name too.
+                        if let Some(name) = prop_call.first_name {
+                            occurrences.strings(ast, name, true, index);
+                        }
                         // A method can be defined by name, as in
                         // `Object.defineProperty(a, "hasOwnProperty", b)`.
                         for_each_name(ast, prop_call.name, &constants.reads, &mut |name, _, _| {
@@ -770,6 +765,9 @@ struct PropertyNameCall {
     /// Whether the callee goes through an alias that external code or dynamic
     /// scopes (`eval`/`with`) may reassign.
     uncertain: bool,
+    /// The first argument when the callee may also take the name first, as
+    /// `c ? Reflect.has : Reflect.has.bind(null, a)` may. It is kept.
+    first_name: Option<Expr>,
 }
 
 /// The object `a`, the property name `"b"`, and the index of the name
@@ -800,58 +798,66 @@ fn property_name_arguments(
         ArgumentData::Expr(expr) => Some(expr),
         ArgumentData::SpreadElement(_) => None,
     };
+    // A call of a function that takes an object and then a name, when
+    // `function`, or of a function with the object `bound`, which takes the
+    // name first. A callee that may be either, as
+    // `c ? Reflect.has : Reflect.has.bind(null, a)`, takes the name second
+    // when it gets two arguments, and the first argument may be a name too.
+    let function_call = |function: bool, bound: Option<Expr>, uncertain: bool| {
+        if function && let Some(name) = argument(1) {
+            return Some(PropertyNameCall {
+                object: argument(0)?,
+                name,
+                argument: 1,
+                method: false,
+                uncertain,
+                first_name: bound.and(argument(0)),
+            });
+        }
+        Some(PropertyNameCall {
+            object: bound?,
+            name: argument(0)?,
+            argument: 0,
+            method: false,
+            uncertain,
+            first_name: None,
+        })
+    };
     let member = match ast.expr_data(call.callee(ast)) {
         ExprData::MemberExpression(member) => member,
         // A variable that holds such a function, as `get` in
         // `const get = Reflect.get`, or one with the object bound, as `has`
         // in `const has = Function.call.bind(hasOwn, a)`.
         ExprData::IdentifierReference(callee) => {
-            let uncertain = aliases.uncertain.contains(callee.node_id());
-            if aliases.functions.contains(callee.node_id()) {
-                return Some(PropertyNameCall {
-                    object: argument(0)?,
-                    name: argument(1)?,
-                    argument: 1,
-                    method: false,
-                    uncertain,
-                });
-            }
-            let &object = aliases.bound.get(&callee.node_id())?;
-            return Some(PropertyNameCall {
-                object,
-                name: argument(0)?,
-                argument: 0,
-                method: false,
-                uncertain,
-            });
+            let node = callee.node_id();
+            return function_call(
+                aliases.functions.contains(node),
+                aliases.bound.get(&node).copied(),
+                aliases.uncertain.contains(node),
+            );
         }
         // Such a function called where `bind` makes it, as in
-        // `Function.call.bind(hasOwn)(a, "b")`, or with a fallback, as in
-        // `(Object.hasOwn || hasOwn)(a, "b")`, which is uncertain.
-        callee @ (ExprData::CallExpression(_)
-        | ExprData::LogicalExpression(_)
-        | ExprData::ConditionalExpression(_)) => {
-            let (alias, uncertain) = match callee {
-                ExprData::CallExpression(bind) => bound_alias(ast, bind, aliases, undeclared)?,
-                _ => classify(ast, call.callee(ast), aliases, undeclared)
-                    .filter(|(alias, _)| matches!(alias, Alias::Function | Alias::Bound(_)))?,
+        // `Function.call.bind(hasOwn)(a, "b")`.
+        ExprData::CallExpression(bind) => {
+            return match bound_alias(ast, bind, aliases, undeclared)? {
+                (Alias::Bound(object), uncertain) => function_call(false, Some(object), uncertain),
+                (_, uncertain) => function_call(true, None, uncertain),
             };
-            return match alias {
-                Alias::Bound(object) => Some(PropertyNameCall {
-                    object,
-                    name: argument(0)?,
-                    argument: 0,
-                    method: false,
-                    uncertain,
-                }),
-                _ => Some(PropertyNameCall {
-                    object: argument(0)?,
-                    name: argument(1)?,
-                    argument: 1,
-                    method: false,
-                    uncertain,
-                }),
-            };
+        }
+        // Such a function with a fallback, as in
+        // `(Object.hasOwn || hasOwn)(a, "b")`, which is uncertain. Each arm
+        // is classified as the value of a variable is, so an arm that `bind`
+        // makes is found too, as in `(c ? Reflect.has.bind(null, a) : f)("b")`.
+        ExprData::LogicalExpression(_) | ExprData::ConditionalExpression(_) => {
+            let (mut function, mut bound) = (false, None);
+            for (alias, _) in arm_kinds(ast, call.callee(ast), aliases, undeclared) {
+                match alias {
+                    Alias::Function => function = true,
+                    Alias::Bound(object) => bound = bound.or(Some(object)),
+                    Alias::Method | Alias::Object(_) => {}
+                }
+            }
+            return function_call(function, bound, true);
         }
         _ => return None,
     };
@@ -863,6 +869,7 @@ fn property_name_arguments(
             argument: 0,
             method: true,
             uncertain: false,
+            first_name: None,
         });
     }
     // A method or function that `bind` binds the object and the name to, as
@@ -876,6 +883,7 @@ fn property_name_arguments(
             argument: start + 1,
             method: false,
             uncertain,
+            first_name: None,
         });
     }
     if function == "call" {
@@ -890,6 +898,7 @@ fn property_name_arguments(
                     argument: 1,
                     method: !builtin,
                     uncertain: false,
+                    first_name: None,
                 });
             }
             ExprData::IdentifierReference(method) if aliases.methods.contains(method.node_id()) => {
@@ -899,6 +908,7 @@ fn property_name_arguments(
                     argument: 1,
                     method: false,
                     uncertain: aliases.uncertain.contains(method.node_id()),
+                    first_name: None,
                 });
             }
             _ => {}
@@ -912,6 +922,7 @@ fn property_name_arguments(
         argument: 1,
         method: false,
         uncertain: uncertain || replaced,
+        first_name: None,
     })
 }
 
@@ -1164,6 +1175,30 @@ fn for_each_arm(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
     }
 }
 
+/// Each kind of value that each arm of `value` may hold, as the function and
+/// the bound function in `c ? Reflect.has : Reflect.has.bind(null, a)`.
+fn arm_kinds(
+    ast: &Ast<'_>,
+    value: Expr,
+    aliases: &FunctionAliases,
+    undeclared: &IdSet<NodeId>,
+) -> Vec<(Alias, bool)> {
+    let mut kinds = Vec::new();
+    for_each_arm(ast, value, &mut |arm| {
+        let start = kinds.len();
+        // A copy of an alias holds each kind of value that the alias may
+        // hold, as `copy` in `const copy = has` takes the name second or
+        // first when `has` does.
+        if let ExprData::IdentifierReference(source) = ast.expr_data(arm) {
+            kinds.extend(aliases.kinds(source.node_id()));
+        }
+        if kinds.len() == start {
+            kinds.extend(classify_value(ast, arm, aliases, undeclared));
+        }
+    });
+    kinds
+}
+
 /// Finds the variables that hold a function that names a property, as `get`
 /// in `const get = Reflect.get` and `const { get } = Reflect`, and
 /// `hasOwnProperty` in `const { hasOwnProperty } = Object.prototype`, also
@@ -1341,23 +1376,6 @@ fn function_aliases<'a>(
             _ => {}
         }
     }
-    // Each kind of value that each arm of `value` may hold.
-    let arm_kinds = |aliases: &FunctionAliases<'a>, value: Expr| {
-        let mut kinds = Vec::new();
-        for_each_arm(ast, value, &mut |arm| {
-            let start = kinds.len();
-            // A copy of an alias holds each kind of value that the alias may
-            // hold, as `copy` in `const copy = has` takes the name second or
-            // first when `has` does.
-            if let ExprData::IdentifierReference(source) = ast.expr_data(arm) {
-                kinds.extend(aliases.kinds(source.node_id()));
-            }
-            if kinds.len() == start {
-                kinds.extend(classify_value(ast, arm, aliases, undeclared));
-            }
-        });
-        kinds
-    };
     // A copy of a copy is an alias too, and an alias that is declared later
     // can give a variable another kind, as `fallback` does for `call` in
     // `const call = c ? Reflect.has : fallback` before
@@ -1401,7 +1419,7 @@ fn function_aliases<'a>(
                         changed |= add(aliases, variable, Alias::Method, default.is_some());
                     }
                     if let Some(default) = default {
-                        for (alias, _) in arm_kinds(aliases, default) {
+                        for (alias, _) in arm_kinds(ast, default, aliases, undeclared) {
                             changed |= add(aliases, variable, alias, true);
                         }
                     }
@@ -1417,7 +1435,7 @@ fn function_aliases<'a>(
                     ast.expr_data(init),
                     ExprData::LogicalExpression(_) | ExprData::ConditionalExpression(_)
                 );
-                let mut kinds = arm_kinds(aliases, init);
+                let mut kinds = arm_kinds(ast, init, aliases, undeclared);
                 if objects {
                     kinds.retain(|&(alias, _)| matches!(alias, Alias::Object(_)));
                 }
