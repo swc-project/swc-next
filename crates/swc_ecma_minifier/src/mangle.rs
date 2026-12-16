@@ -145,6 +145,18 @@ impl Alphabet {
     #[inline]
     fn rest_scores_small(source: &[u8], renamed_chars: &[i64; 256]) -> [i64; 64] {
         debug_assert!(source.len() < SAMPLE_BLOCK);
+        let mut scores = [0i64; 64];
+        if source.len() < 256 {
+            let mut table = [0u8; 128];
+            for &byte in source {
+                table[usize::from(byte.min(127))] += 1;
+            }
+            for (score, &byte) in scores.iter_mut().zip(REST) {
+                let index = usize::from(byte);
+                *score = i64::from(table[index]) - renamed_chars[index];
+            }
+            return scores;
+        }
         let mut table = [0u16; 256];
         let (chunks, remainder) = source.as_chunks::<8>();
         for &chunk in chunks {
@@ -161,7 +173,6 @@ impl Alphabet {
         for &byte in remainder {
             table[usize::from(byte)] += 1;
         }
-        let mut scores = [0i64; 64];
         for (score, &byte) in scores.iter_mut().zip(REST) {
             let index = usize::from(byte);
             *score = i64::from(table[index]) - renamed_chars[index];
@@ -170,7 +181,7 @@ impl Alphabet {
     }
 
     /// Computes character frequency scores for medium sources
-    /// (`SAMPLE_BLOCK <= len < 256 KiB`), where `stride == 1`.
+    /// (`SAMPLE_BLOCK <= len < 32 KiB`), where `stride == 1`.
     #[inline(never)]
     fn rest_scores_medium(source: &[u8], renamed_chars: &[i64; 256]) -> [i64; 64] {
         // Four independent tables unrolled 8-way stay within 4 KB while
@@ -206,7 +217,7 @@ impl Alphabet {
         scores
     }
 
-    /// Computes character frequency scores for large sources (`len >= 256 KiB`).
+    /// Computes character frequency scores for large sources (`len >= 32 KiB`).
     #[inline(never)]
     fn rest_scores_large(source: &[u8], renamed_chars: &[i64; 256]) -> [i64; 64] {
         let blocks = source.len().div_ceil(SAMPLE_BLOCK);
@@ -215,8 +226,8 @@ impl Alphabet {
         // Eight padded tables eliminate both 4-byte repeated-byte forwarding
         // stalls (e.g. indentation) and 4K cache aliasing on large inputs.
         let mut tables = [[0u32; 272]; 8];
-        for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
-            let (chunks, remainder) = block.as_chunks::<8>();
+        if stride == 1 {
+            let (chunks, remainder) = source.as_chunks::<8>();
             for &chunk in chunks {
                 let w = u64::from_le_bytes(chunk);
                 tables[0][(w as u8) as usize] += 1;
@@ -230,6 +241,24 @@ impl Alphabet {
             }
             for &byte in remainder {
                 tables[0][usize::from(byte)] += 1;
+            }
+        } else {
+            for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
+                let (chunks, remainder) = block.as_chunks::<8>();
+                for &chunk in chunks {
+                    let w = u64::from_le_bytes(chunk);
+                    tables[0][(w as u8) as usize] += 1;
+                    tables[1][((w >> 8) as u8) as usize] += 1;
+                    tables[2][((w >> 16) as u8) as usize] += 1;
+                    tables[3][((w >> 24) as u8) as usize] += 1;
+                    tables[4][((w >> 32) as u8) as usize] += 1;
+                    tables[5][((w >> 40) as u8) as usize] += 1;
+                    tables[6][((w >> 48) as u8) as usize] += 1;
+                    tables[7][((w >> 56) as u8) as usize] += 1;
+                }
+                for &byte in remainder {
+                    tables[0][usize::from(byte)] += 1;
+                }
             }
         }
         let mut scores = [0i64; 64];
@@ -258,7 +287,7 @@ impl Alphabet {
     fn from_bytes(source: &[u8], renamed_chars: &[i64; 256]) -> Self {
         let scores = if source.len() < SAMPLE_BLOCK {
             Self::rest_scores_small(source, renamed_chars)
-        } else if source.len() < 256 * 1024 {
+        } else if source.len() < 32 * 1024 {
             Self::rest_scores_medium(source, renamed_chars)
         } else {
             Self::rest_scores_large(source, renamed_chars)
@@ -534,9 +563,9 @@ struct OwnSymbol {
 }
 
 #[derive(Clone, Copy)]
-struct EnclosingEntry {
+struct EnclosingPair<I: ScopeIdx> {
     symbol_idx: u32,
-    prev: u32,
+    scope: I,
 }
 
 impl Renames {
@@ -549,13 +578,44 @@ impl Renames {
         dynamic: &DynamicScopes,
         options: &MangleOptions,
     ) -> Self {
+        let scope_cap = semantic.iter_scopes().size_hint().1.unwrap_or(0);
+        let sym_count = semantic.iter_symbols().len();
+        if scope_cap < 16
+            && sym_count <= 16
+            && ast.source().len() < SAMPLE_BLOCK
+            && options.reserved.is_empty()
+            && !options.keep_fn_names
+            && !options.keep_class_names
+            && dynamic.is_empty()
+            && !ast.is_ts()
+            && semantic.jsx_usages().is_empty()
+            && semantic
+                .iter_references()
+                .size_hint()
+                .1
+                .unwrap_or(usize::MAX)
+                < 4096
+            && let Some(renames) = try_build_tiny(ast, semantic, options, scope_cap, sym_count)
+        {
+            return renames;
+        }
+        Self::build_full(ast, semantic, dynamic, options, scope_cap)
+    }
+
+    #[inline(never)]
+    fn build_full(
+        ast: &mut Ast<'_>,
+        semantic: &Semantic<'_>,
+        dynamic: &DynamicScopes,
+        options: &MangleOptions,
+        scope_cap: usize,
+    ) -> Self {
         let program = ast.root_program().node_id();
         let mut reserved = Reserved::default();
         for name in &options.reserved {
             reserved.insert_short(name.as_bytes());
         }
 
-        let scope_cap = semantic.iter_scopes().size_hint().1.unwrap_or(0);
         let char_freq = options.char_freq;
         let is_ts = ast.is_ts();
         let mut renamed_chars = [0i64; 256];
@@ -813,29 +873,41 @@ impl Renames {
         }
         let slots = self.slots.as_slice();
         let names = self.names.as_slice();
+        assert_eq!(slots.len(), semantic.iter_symbols().len());
         for entry in semantic.iter_declarations() {
-            let slot = slots[entry.declaration.symbol.index()];
+            let sym_idx = entry.declaration.symbol.index();
+            // SAFETY: `slots.len() == semantic.iter_symbols().len()` and every
+            // `SymbolId` in `semantic` is in bounds of `semantic`'s symbol table.
+            let slot = unsafe { *slots.get_unchecked(sym_idx) };
             if slot != KEPT {
                 let node = entry.declaration.node;
                 debug_assert_eq!(ast.node_kind(node), NodeKind::BindingIdentifier);
+                debug_assert!((slot as usize) < names.len());
                 // SAFETY: `Renames::build` keeps every symbol with a non-
-                // `BindingIdentifier` declaration, and no AST node kinds change
+                // `BindingIdentifier` declaration, writes only `KEPT` or
+                // `0..names.len()` into `slots`, and no AST node kinds change
                 // before `Renames::apply`.
                 let binding = unsafe { BindingIdentifier::from_node_id_unchecked(node) };
-                binding.set_name(ast, names[slot as usize]);
+                let name = unsafe { *names.get_unchecked(slot as usize) };
+                binding.set_name(ast, name);
             }
         }
         for entry in semantic.iter_references() {
             if let Some(symbol) = entry.reference.symbol {
-                let slot = slots[symbol.index()];
+                // SAFETY: `slots.len() == semantic.iter_symbols().len()` and every
+                // `SymbolId` in `semantic` is in bounds of `semantic`'s symbol table.
+                let slot = unsafe { *slots.get_unchecked(symbol.index()) };
                 if slot != KEPT {
                     let node = entry.reference.node;
                     debug_assert_eq!(ast.node_kind(node), NodeKind::IdentifierReference);
+                    debug_assert!((slot as usize) < names.len());
                     // SAFETY: `Renames::build` demotes every symbol with a non-
-                    // `IdentifierReference` reference, and no AST node kinds
+                    // `IdentifierReference` reference, writes only `KEPT` or
+                    // `0..names.len()` into `slots`, and no AST node kinds
                     // change before `Renames::apply`.
                     let ident = unsafe { IdentifierReference::from_node_id_unchecked(node) };
-                    ident.set_name(ast, names[slot as usize]);
+                    let name = unsafe { *names.get_unchecked(slot as usize) };
+                    ident.set_name(ast, name);
                 }
             }
         }
@@ -955,6 +1027,330 @@ fn handle_mangled_annex_b<I: ScopeIdx>(
     AnnexBResult::HoistTarget
 }
 
+/// Stack-allocated fast path for tiny single-active-scope JS inputs (`< 16`
+/// scopes, `<= 16` symbols, `< 4 KiB` source, no dynamic/TS/JSX/reserved
+/// options). Avoids temporary heap allocations and the 2 KiB `renamed_chars`
+/// stack array. Returns `None` to fall back to `Renames::build_full`.
+#[inline]
+fn try_build_tiny(
+    ast: &mut Ast<'_>,
+    semantic: &Semantic<'_>,
+    options: &MangleOptions,
+    scope_cap: usize,
+    sym_count: usize,
+) -> Option<Renames> {
+    if sym_count == 0 {
+        return Some(Renames::default());
+    }
+    let program = ast.root_program().node_id();
+    let mut scopes = [ScopeHot::<u16> {
+        parent: 0,
+        subtree_len: 0,
+        enclosing_head: 0,
+    }; 16];
+    let mut scope_meta = [NO_SYM; 16];
+    let mut scope_len = 1usize;
+    let mut program_scope_0 = None;
+    let mut program_scope_1 = None;
+    let mut extra_program_scopes = false;
+    let mut is_dfs_preorder = true;
+    let mut open_scope = 0u16;
+    for entry in semantic.iter_scopes() {
+        let id1 = (entry.id.index() + 1) as u16;
+        if (id1 as usize) != scope_len || scope_len >= 16 {
+            return None;
+        }
+        if entry.scope.node == program {
+            if program_scope_0.is_none() {
+                program_scope_0 = Some(entry.id);
+            } else if program_scope_1.is_none() {
+                program_scope_1 = Some(entry.id);
+            } else {
+                extra_program_scopes = true;
+            }
+        }
+        let parent1 = entry
+            .scope
+            .parent
+            .map_or(0u16, |id| (id.index() + 1) as u16);
+        if is_dfs_preorder {
+            if id1 == 1 {
+                if parent1 != 0 {
+                    is_dfs_preorder = false;
+                } else {
+                    open_scope = 1;
+                }
+            } else if parent1 != 0 {
+                let mut cur = open_scope;
+                while cur != parent1 {
+                    if cur < parent1 {
+                        is_dfs_preorder = false;
+                        break;
+                    }
+                    scopes[cur as usize].subtree_len = id1 - cur;
+                    cur = scopes[cur as usize].parent;
+                }
+                open_scope = id1;
+            } else {
+                is_dfs_preorder = false;
+            }
+        } else {
+            assert!(parent1 < id1);
+        }
+        let flags = match entry.scope.kind {
+            ScopeKind::Global
+            | ScopeKind::Module
+            | ScopeKind::Function
+            | ScopeKind::StaticBlock
+            | ScopeKind::TsModule
+            | ScopeKind::FunctionBody => NO_SYM | SCOPE_HOIST_TARGET,
+            _ => NO_SYM,
+        };
+        scopes[scope_len] = ScopeHot {
+            parent: parent1,
+            subtree_len: 0,
+            enclosing_head: 0,
+        };
+        scope_meta[scope_len] = flags;
+        scope_len += 1;
+    }
+    if is_dfs_preorder && scope_len > 1 {
+        let total = scope_len as u16;
+        let mut cur = open_scope;
+        while cur != 0 {
+            scopes[cur as usize].subtree_len = total - cur;
+            cur = scopes[cur as usize].parent;
+        }
+    }
+    debug_assert!(scope_len <= scope_cap + 1);
+
+    let top_level = options.top_level;
+    let char_freq = options.char_freq;
+    let mut one_byte_reserved = 0u128;
+    let mut renamed_chars = [0i32; 128];
+    let mut slots_buf = [0u32; 16];
+    let mut own_symbols = [OwnSymbol {
+        tagged_id: 0,
+        count: 0,
+        prev: NO_SYM,
+    }; 16];
+    let mut own_len = 0usize;
+    let mut active_scope = 0u16;
+    const ANNEX_B_FUNC_MASK: u32 = SymbolFlags::FUNCTION.bits()
+        | SymbolFlags::FUNCTION_EXPRESSION.bits()
+        | SymbolFlags::NON_ANNEX_B_FUNCTION.bits();
+    const LINKABLE_FLAGS: SymbolFlags = SymbolFlags::FUNCTION_SCOPED_VAR
+        .union(SymbolFlags::CATCH_VAR)
+        .union(SymbolFlags::PARAMETER)
+        .union(SymbolFlags::FUNCTION);
+
+    for entry in semantic.iter_symbols() {
+        let id = entry.id;
+        let sym_idx = id.index();
+        let first_decl = semantic.declaration(entry.symbol.declaration);
+        let home = first_decl.scope;
+        let home1 = (home.index() + 1) as u16;
+        let flags = entry.symbol.flags;
+        let name_id = entry.symbol.name;
+        debug_assert_eq!(ast.node_kind(first_decl.node), NodeKind::BindingIdentifier);
+
+        let is_program = Some(home) == program_scope_0
+            || Some(home) == program_scope_1
+            || (extra_program_scopes && semantic.scope(home).node == program);
+        let is_kept = (is_program && (!top_level || flags.contains(SymbolFlags::EXPORTED)))
+            || (name_id.len() == 9
+                && matches!(
+                    ast.get_wtf8(name_id).as_bytes(),
+                    b"arguments" | b"__proto__"
+                ))
+            || (flags.intersects(LINKABLE_FLAGS) && semantic.linked_symbols(id).nth(1).is_some());
+        if is_kept {
+            if !top_level
+                && (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
+                && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                    || (scope_meta[home1 as usize] & SCOPE_HOIST_TARGET) == 0)
+            {
+                return None;
+            }
+            if name_id.len() == 1 {
+                let b0 = ast.get_wtf8(name_id).as_bytes()[0];
+                if b0 < 128 {
+                    one_byte_reserved |= 1u128 << b0;
+                }
+            }
+            slots_buf[sym_idx] = KEPT;
+            continue;
+        }
+        if semantic.declarations(id).len() > 1 {
+            return None;
+        }
+        if (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
+            && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                || (scope_meta[home1 as usize] & SCOPE_HOIST_TARGET) == 0)
+        {
+            return None;
+        }
+        if active_scope == 0 {
+            active_scope = home1;
+        } else if active_scope != home1 {
+            return None;
+        }
+        let count = 1 + semantic.uses(id).len() as u32;
+        let h32 = u32::from(home1);
+        slots_buf[sym_idx] = h32 | (h32 << 16);
+        if char_freq {
+            let c = count as i32;
+            for &byte in ast.get_wtf8(name_id).as_bytes() {
+                renamed_chars[usize::from(byte.min(127))] += c;
+            }
+        }
+        let last = flags.contains(SymbolFlags::FUNCTION_EXPRESSION);
+        own_symbols[own_len] = OwnSymbol {
+            tagged_id: (sym_idx as u32) | if last { LAST_FLAG } else { 0 },
+            count,
+            prev: NO_SYM,
+        };
+        own_len += 1;
+    }
+    if own_len == 0 {
+        return Some(Renames::default());
+    }
+
+    for entry in semantic.iter_references() {
+        let reference = entry.reference;
+        let Some(symbol) = reference.symbol else {
+            let name = semantic.reference_names()[entry.id];
+            if name.len() == 1 {
+                let b0 = ast.get_utf8(name).as_bytes()[0];
+                if b0 < 128 {
+                    one_byte_reserved |= 1u128 << b0;
+                }
+            }
+            continue;
+        };
+        let packed = slots_buf[symbol.index()];
+        if packed == KEPT {
+            continue;
+        }
+        if reference.flags.space != ReferenceSpace::Value
+            && ast.node_kind(reference.node) != NodeKind::IdentifierReference
+        {
+            return None;
+        }
+        let home1 = (packed >> 16) as u16;
+        let ref1 = (reference.scope.index() + 1) as u16;
+        if ref1 != home1 && !is_ancestor(home1, ref1, is_dfs_preorder, &scopes[..scope_len]) {
+            return None;
+        }
+    }
+
+    let mut slot_count = 0usize;
+    let mut deferred_last: Option<usize> = None;
+    for item in &own_symbols[..own_len] {
+        let id_idx = (item.tagged_id & ID_MASK) as usize;
+        if (item.tagged_id & LAST_FLAG) != 0 {
+            debug_assert!(deferred_last.is_none());
+            deferred_last = Some(id_idx);
+            continue;
+        }
+        slots_buf[id_idx] = slot_count as u32;
+        slot_count += 1;
+    }
+    if let Some(id_idx) = deferred_last {
+        slots_buf[id_idx] = slot_count as u32;
+        slot_count += 1;
+    }
+    if slot_count == 0 {
+        return Some(Renames::default());
+    }
+    if slot_count > 8 || slot_count + (one_byte_reserved.count_ones() as usize) > FIRST.len() {
+        return None;
+    }
+
+    let mut generated = Vec::with_capacity(slot_count);
+    if char_freq {
+        let source_bytes = ast.source().as_bytes();
+        let mut scores = [0i32; 54];
+        if source_bytes.len() < 256 {
+            let mut table = [0u8; 128];
+            for &byte in source_bytes {
+                table[usize::from(byte.min(127))] += 1;
+            }
+            for (score, &byte) in scores.iter_mut().zip(FIRST) {
+                let index = usize::from(byte);
+                *score = i32::from(table[index]) - renamed_chars[index];
+            }
+        } else {
+            let mut table = [0u16; 128];
+            for &byte in source_bytes {
+                table[usize::from(byte.min(127))] += 1;
+            }
+            for (score, &byte) in scores.iter_mut().zip(FIRST) {
+                let index = usize::from(byte);
+                *score = i32::from(table[index]) - renamed_chars[index];
+            }
+        }
+        let mut used_mask = 0u64;
+        while generated.len() < slot_count {
+            let mut best_idx = 0usize;
+            let mut best_score = i32::MIN;
+            for (i, &score) in scores.iter().enumerate() {
+                if (used_mask & (1u64 << i)) == 0 && score > best_score {
+                    best_score = score;
+                    best_idx = i;
+                }
+            }
+            used_mask |= 1u64 << best_idx;
+            let b0 = FIRST[best_idx];
+            if (one_byte_reserved & (1u128 << b0)) == 0 {
+                let buf = [b0];
+                let name = std::str::from_utf8(&buf).expect("generated names are ASCII");
+                generated.push(ast.add_utf8(name));
+            }
+        }
+    } else {
+        for &b0 in FIRST {
+            if (one_byte_reserved & (1u128 << b0)) == 0 {
+                let buf = [b0];
+                let name = std::str::from_utf8(&buf).expect("generated names are ASCII");
+                generated.push(ast.add_utf8(name));
+                if generated.len() == slot_count {
+                    break;
+                }
+            }
+        }
+    }
+    Some(Renames {
+        slots: slots_buf[..sym_count].to_vec(),
+        names: generated,
+    })
+}
+
+/// Accumulates `count` for each byte of a renamed identifier into
+/// `renamed_chars` using a branchless 1..=4-byte tail (routing unused lanes to
+/// byte `0`, which is never in `REST`).
+#[inline(always)]
+fn add_renamed_chars(mut bytes: &[u8], count: i64, renamed_chars: &mut [i64; 256]) {
+    while bytes.len() > 4 {
+        renamed_chars[usize::from(bytes[0])] += count;
+        renamed_chars[usize::from(bytes[1])] += count;
+        renamed_chars[usize::from(bytes[2])] += count;
+        renamed_chars[usize::from(bytes[3])] += count;
+        bytes = &bytes[4..];
+    }
+    let len = bytes.len();
+    if len > 0 {
+        let b0 = bytes[0];
+        let b1 = bytes[usize::from(len > 1)];
+        let b2 = bytes[if len > 2 { 2 } else { 0 }];
+        let b3 = bytes[if len > 3 { 3 } else { 0 }];
+        renamed_chars[usize::from(b0)] += count;
+        renamed_chars[if len > 1 { usize::from(b1) } else { 0 }] += count;
+        renamed_chars[if len > 2 { usize::from(b2) } else { 0 }] += count;
+        renamed_chars[if len > 3 { usize::from(b3) } else { 0 }] += count;
+    }
+}
+
 #[inline(never)]
 #[expect(clippy::too_many_arguments)]
 fn collect_and_assign_u16(
@@ -975,7 +1371,7 @@ fn collect_and_assign_u16(
     scopes.push(ScopeHot {
         parent: 0,
         subtree_len: 0,
-        enclosing_head: KEPT,
+        enclosing_head: 0,
     });
     scope_meta.push(NO_SYM);
     let mut program_scope_0 = None;
@@ -1016,18 +1412,18 @@ fn collect_and_assign_u16(
                         is_dfs_preorder = false;
                         break;
                     }
-                    scopes[cur as usize].subtree_len = id1 - cur;
-                    let next = scopes[cur as usize].parent;
-                    if next == 0 {
-                        is_dfs_preorder = false;
-                        break;
-                    }
-                    cur = next;
+                    // SAFETY: `cur` is a previously pushed 1-based scope index
+                    // `< id1 == scopes.len()`.
+                    let state = unsafe { scopes.get_unchecked_mut(cur as usize) };
+                    state.subtree_len = id1 - cur;
+                    cur = state.parent;
                 }
                 open_scope = id1;
             } else {
                 is_dfs_preorder = false;
             }
+        } else {
+            assert!(parent1 < id1);
         }
         let flags = match entry.scope.kind {
             ScopeKind::Global
@@ -1045,7 +1441,7 @@ fn collect_and_assign_u16(
         scopes.push(ScopeHot {
             parent: parent1,
             subtree_len: 0,
-            enclosing_head: KEPT,
+            enclosing_head: 0,
         });
         scope_meta.push(flags);
     }
@@ -1084,6 +1480,7 @@ fn collect_and_assign_u16(
     const ANNEX_B_FUNC_MASK: u32 = SymbolFlags::FUNCTION.bits()
         | SymbolFlags::FUNCTION_EXPRESSION.bits()
         | SymbolFlags::NON_ANNEX_B_FUNCTION.bits();
+    assert_eq!(scope_meta.len(), scope_cap + 1);
 
     for entry in semantic.iter_symbols() {
         let id = entry.id;
@@ -1199,7 +1596,8 @@ fn collect_and_assign_u16(
             }
         }
         let count = decl_count + semantic.uses(id).len() as u32;
-        let home_hf_val = scope_meta[home1 as usize];
+        // SAFETY: `home1 <= scope_cap < scope_meta.len()` was asserted above.
+        let home_hf_val = unsafe { *scope_meta.get_unchecked(home1 as usize) };
         let has_annex_b = if (flags.bits() & ANNEX_B_FUNC_MASK) == SymbolFlags::FUNCTION.bits()
             && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
                 || (home_hf_val & SCOPE_HOIST_TARGET) == 0)
@@ -1237,10 +1635,11 @@ fn collect_and_assign_u16(
         let h32 = u32::from(home1);
         slots.push(h32 | (h32 << 16));
         if char_freq {
-            let c = i64::from(count);
-            for &byte in ast.get_wtf8(name_id).as_bytes() {
-                renamed_chars[usize::from(byte)] += c;
-            }
+            add_renamed_chars(
+                ast.get_wtf8(name_id).as_bytes(),
+                i64::from(count),
+                renamed_chars,
+            );
         }
         all_mangled_flags |= flags;
         // The name of a function expression is declared first but takes a
@@ -1263,7 +1662,11 @@ fn collect_and_assign_u16(
             count,
             prev: old_head,
         });
-        scope_meta[home1 as usize] = ((home_hf_val & !SYM_HEAD_MASK) | extra_flags) | own_idx;
+        // SAFETY: `home1 <= scope_cap < scope_meta.len()`.
+        unsafe {
+            *scope_meta.get_unchecked_mut(home1 as usize) =
+                ((home_hf_val & !SYM_HEAD_MASK) | extra_flags) | own_idx;
+        }
     }
     if own_symbols.is_empty() {
         return (Vec::new(), Vec::new());
@@ -1421,38 +1824,60 @@ fn shortcut_empty_scopes<I: ScopeIdx>(
     scopes: &mut [ScopeHot<I>],
     scope_meta: &mut [u32],
 ) -> (Vec<I>, Vec<I>) {
+    assert_eq!(scopes.len(), scope_meta.len());
     let scope_count = scopes.len() - 1;
     let mut nearest_active: Vec<I> = Vec::with_capacity(scopes.len());
     nearest_active.push(I::NONE);
-    let mut active_scopes: Vec<I> = vec![I::NONE; active_scope_count + 1];
+    let mut active_scopes: Vec<I> = Vec::with_capacity(active_scope_count + 1);
+    let active_ptr = active_scopes.as_mut_ptr();
+    let nearest_ptr = nearest_active.as_mut_ptr();
     let mut active_len = 0usize;
     if !check_separates_params {
         for i in 1..=scope_count {
             let idx = I::from_usize(i);
-            let head = scope_meta[i] & SYM_HEAD_MASK;
-            let is_active = head != NO_SYM;
-            let has_own = head < ANNEX_B_EMPTY;
-            let old_p = scopes[i].parent;
-            let active_p = nearest_active[old_p.to_usize()];
-            nearest_active.push(if is_active { idx } else { active_p });
-            scopes[i].parent = active_p;
-            active_scopes[active_len] = idx;
-            active_len += usize::from(has_own);
+            // SAFETY: `i < scopes.len() == scope_meta.len()`, `old_p < i`
+            // (parent scopes are created before children), `nearest_active`
+            // has capacity `scopes.len()`, and `active_len <= active_scope_count`.
+            unsafe {
+                let head = *scope_meta.get_unchecked(i) & SYM_HEAD_MASK;
+                let is_active = head != NO_SYM;
+                let has_own = head < ANNEX_B_EMPTY;
+                let state = scopes.get_unchecked_mut(i);
+                let old_p = state.parent.to_usize();
+                debug_assert!(old_p < i);
+                let active_p = *nearest_ptr.add(old_p);
+                nearest_ptr
+                    .add(i)
+                    .write(if is_active { idx } else { active_p });
+                state.parent = active_p;
+                debug_assert!(active_len <= active_scope_count);
+                active_ptr.add(active_len).write(idx);
+                active_len += usize::from(has_own);
+            }
         }
     } else {
         for i in 1..=scope_count {
             let idx = I::from_usize(i);
-            let hf = scope_meta[i];
-            let head = hf & SYM_HEAD_MASK;
-            let is_active = head != NO_SYM;
-            let has_own = head < ANNEX_B_EMPTY;
-            let old_p = scopes[i].parent;
-            let active_p = nearest_active[old_p.to_usize()];
-            nearest_active.push(if is_active { idx } else { active_p });
-            scopes[i].parent = active_p;
-            active_scopes[active_len] = idx;
-            active_len += usize::from(has_own);
-            let p_hf = scope_meta[old_p.to_usize()];
+            // SAFETY: same invariants as above; `old_p < i < scope_meta.len()`.
+            let (hf, has_own, old_p, p_hf) = unsafe {
+                let hf = *scope_meta.get_unchecked(i);
+                let head = hf & SYM_HEAD_MASK;
+                let is_active = head != NO_SYM;
+                let has_own = head < ANNEX_B_EMPTY;
+                let state = scopes.get_unchecked_mut(i);
+                let old_p = state.parent.to_usize();
+                debug_assert!(old_p < i);
+                let active_p = *nearest_ptr.add(old_p);
+                nearest_ptr
+                    .add(i)
+                    .write(if is_active { idx } else { active_p });
+                state.parent = active_p;
+                debug_assert!(active_len <= active_scope_count);
+                active_ptr.add(active_len).write(idx);
+                active_len += usize::from(has_own);
+                let p_hf = *scope_meta.get_unchecked(old_p);
+                (hf, has_own, old_p, p_hf)
+            };
             // Combine `SCOPE_FUNCTION_BODY` and `(SCOPE_BLOCK && parent CATCH_VAR)`
             // into a single rarely-taken branch (avoiding a 50/50 branch on
             // `SCOPE_BLOCK`).
@@ -1461,19 +1886,25 @@ fn shortcut_empty_scopes<I: ScopeIdx>(
                     && (p_hf & SYM_HEAD_MASK) < ANNEX_B_EMPTY
                     && ((hf & SCOPE_FUNCTION_BODY) != 0
                         || matches!(
-                            ast.kind_data(
-                                semantic.scope(ScopeId::from_usize(old_p.to_usize() - 1)).node
-                            ),
+                            ast.kind_data(semantic.scope(ScopeId::from_usize(old_p - 1)).node),
                             NodeKindData::CatchClause(catch)
                                 if catch.body(ast).node_id()
                                     == semantic.scope(ScopeId::from_usize(i - 1)).node
                         ));
-                scope_meta[i] = (hf & !SCOPE_FUNCTION_BODY)
-                    | if separates { SCOPE_SEPARATES_PARAMS } else { 0 };
+                // SAFETY: `i < scope_meta.len()`.
+                unsafe {
+                    *scope_meta.get_unchecked_mut(i) = (hf & !SCOPE_FUNCTION_BODY)
+                        | if separates { SCOPE_SEPARATES_PARAMS } else { 0 };
+                }
             }
         }
     }
-    active_scopes.truncate(active_len);
+    // SAFETY: `nearest_active[0]` was pushed and `1..=scope_count` were written;
+    // `active_scopes[0..active_len]` were written above.
+    unsafe {
+        nearest_active.set_len(scopes.len());
+        active_scopes.set_len(active_len);
+    }
     (nearest_active, active_scopes)
 }
 
@@ -1510,7 +1941,7 @@ fn mark_and_assign_slots_u16(
     // 0-based slice mapping `ScopeId::index() -> nearest active 1-based scope`.
     let raw_to_act = &nearest_active[1..];
 
-    let mut enclosing_values: Vec<EnclosingEntry> = if own_symbols.len() >= 64 {
+    let mut enclosing_pairs: Vec<EnclosingPair<u16>> = if own_symbols.len() >= 64 {
         Vec::with_capacity(own_symbols.len() * 2)
     } else {
         Vec::new()
@@ -1533,7 +1964,7 @@ fn mark_and_assign_slots_u16(
             id.index() as u32,
             is_dfs_preorder,
             scopes,
-            &mut enclosing_values,
+            &mut enclosing_pairs,
         );
         debug_assert!(ok);
         slots[id.index()] = (packed & 0xFFFF_0000) | u32::from(act);
@@ -1548,7 +1979,7 @@ fn mark_and_assign_slots_u16(
             raw_to_act,
             scopes,
             slots,
-            &mut enclosing_values,
+            &mut enclosing_pairs,
             reserved,
             renamed_chars.as_deref_mut(),
             &mut any_demoted,
@@ -1594,7 +2025,7 @@ fn mark_and_assign_slots_u16(
                 symbol.index() as u32,
                 is_dfs_preorder,
                 scopes,
-                &mut enclosing_values,
+                &mut enclosing_pairs,
             ) {
                 slots[symbol.index()] = (packed & 0xFFFF_0000) | u32::from(act);
             } else {
@@ -1610,6 +2041,7 @@ fn mark_and_assign_slots_u16(
             }
         }
     }
+    let enclosing_flat = flatten_enclosing_pairs(scopes, enclosing_pairs);
     assign_slots(
         semantic,
         any_demoted,
@@ -1619,7 +2051,7 @@ fn mark_and_assign_slots_u16(
         scopes,
         scope_meta,
         own_symbols,
-        &enclosing_values,
+        &enclosing_flat,
         slots,
     )
 }
@@ -1642,7 +2074,7 @@ fn collect_and_assign_u32(
     scopes.push(ScopeHot {
         parent: 0,
         subtree_len: 0,
-        enclosing_head: KEPT,
+        enclosing_head: 0,
     });
     scope_meta.push(NO_SYM);
     let mut program_scope_0 = None;
@@ -1682,18 +2114,18 @@ fn collect_and_assign_u32(
                         is_dfs_preorder = false;
                         break;
                     }
-                    scopes[cur as usize].subtree_len = id1 - cur;
-                    let next = scopes[cur as usize].parent;
-                    if next == 0 {
-                        is_dfs_preorder = false;
-                        break;
-                    }
-                    cur = next;
+                    // SAFETY: `cur` is a previously pushed 1-based scope index
+                    // `< id1 == scopes.len()`.
+                    let state = unsafe { scopes.get_unchecked_mut(cur as usize) };
+                    state.subtree_len = id1 - cur;
+                    cur = state.parent;
                 }
                 open_scope = id1;
             } else {
                 is_dfs_preorder = false;
             }
+        } else {
+            assert!(parent1 < id1);
         }
         let flags = match entry.scope.kind {
             ScopeKind::Global
@@ -1708,7 +2140,7 @@ fn collect_and_assign_u32(
         scopes.push(ScopeHot {
             parent: parent1,
             subtree_len: 0,
-            enclosing_head: KEPT,
+            enclosing_head: 0,
         });
         scope_meta.push(flags);
     }
@@ -1958,7 +2390,7 @@ fn collect_and_assign_u32(
         &mut scope_meta,
     );
     let raw_to_act = &nearest_active[1..];
-    let mut enclosing_values: Vec<EnclosingEntry> = Vec::with_capacity(own_symbols.len() * 2);
+    let mut enclosing_pairs: Vec<EnclosingPair<u32>> = Vec::with_capacity(own_symbols.len() * 2);
     for (decl1, id) in extra_decl_sites {
         let mark = &mut sym_marks[id.index()];
         if mark.last_scope == 0 {
@@ -1975,7 +2407,7 @@ fn collect_and_assign_u32(
             id.index() as u32,
             is_dfs_preorder,
             &mut scopes,
-            &mut enclosing_values,
+            &mut enclosing_pairs,
         );
         debug_assert!(ok);
         mark.last_scope = act;
@@ -2024,7 +2456,7 @@ fn collect_and_assign_u32(
             symbol.index() as u32,
             is_dfs_preorder,
             &mut scopes,
-            &mut enclosing_values,
+            &mut enclosing_pairs,
         ) {
             mark.last_scope = act;
         } else {
@@ -2041,6 +2473,7 @@ fn collect_and_assign_u32(
         }
     }
     drop(sym_marks);
+    let enclosing_flat = flatten_enclosing_pairs(&mut scopes, enclosing_pairs);
     let frequencies = assign_slots(
         semantic,
         any_demoted,
@@ -2050,31 +2483,122 @@ fn collect_and_assign_u32(
         &scopes,
         &scope_meta,
         &own_symbols,
-        &enclosing_values,
+        &enclosing_flat,
         &mut slots,
     );
     (slots, frequencies)
 }
 
+/// Converts per-scope enclosing counts in `scopes[*].enclosing_head` and the
+/// flat list of `(symbol_idx, scope)` pairs into a contiguous CSR array so
+/// `assign_slots` reads each scope's enclosing symbols sequentially without
+/// linked-list pointer chasing.
+///
+/// After this call, scope `i` (`1 <= i < scopes.len()`) owns the slice
+/// `flat[scopes[i - 1].enclosing_head as usize .. scopes[i].enclosing_head as usize]`.
+fn flatten_enclosing_pairs<I: ScopeIdx>(
+    scopes: &mut [ScopeHot<I>],
+    enclosing_pairs: Vec<EnclosingPair<I>>,
+) -> Vec<u32> {
+    if enclosing_pairs.is_empty() {
+        return Vec::new();
+    }
+    let mut total = 0u32;
+    for state in &mut scopes[1..] {
+        let count = state.enclosing_head;
+        state.enclosing_head = total;
+        total += count;
+    }
+    debug_assert_eq!(total as usize, enclosing_pairs.len());
+    let mut flat: Vec<u32> = Vec::with_capacity(total as usize);
+    let flat_ptr = flat.as_mut_ptr();
+    for pair in &enclosing_pairs {
+        let idx = pair.scope.to_usize();
+        debug_assert!(idx > 0 && idx < scopes.len());
+        // SAFETY: `pair.scope` is a valid 1-based scope index `< scopes.len()`,
+        // and each scope's cursor advances strictly within its disjoint prefix
+        // slice `[start_i, start_i + count_i)` inside `0..total`.
+        unsafe {
+            let cursor = &mut scopes.get_unchecked_mut(idx).enclosing_head;
+            let pos = *cursor as usize;
+            *cursor = (pos + 1) as u32;
+            flat_ptr.add(pos).write(pair.symbol_idx);
+        }
+    }
+    // SAFETY: Every element in `0..total` was initialized exactly once above.
+    unsafe {
+        flat.set_len(total as usize);
+    }
+    flat
+}
+
 #[inline(never)]
-fn block_hoisting_declarations(
+fn block_hoisting_declarations_bits(
     semantic: &Semantic<'_>,
     scope_idx: usize,
-    stamp: u32,
-    freq_len: usize,
     slots: &[u32],
-    blocked: &mut Vec<u32>,
-    has_blocked: &mut bool,
+    blocked_lo: &mut u64,
+    hi_or: &mut u32,
 ) {
     let scope_id = ScopeId::from_usize(scope_idx - 1);
     for declaration in semantic.hoisting_declarations(scope_id) {
         let slot = slots[semantic.declaration(declaration).symbol.index()];
         if slot != KEPT {
-            if blocked.len() < freq_len {
-                blocked.resize(freq_len, KEPT);
-            }
+            *blocked_lo |= u64::from(slot < 64) << (slot & 63);
+            *hi_or |= slot;
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+#[expect(clippy::too_many_arguments)]
+fn populate_blocked_hi<I: ScopeIdx>(
+    semantic: &Semantic<'_>,
+    scope: usize,
+    hf: u32,
+    state: ScopeHot<I>,
+    enc_start: usize,
+    enc_end: usize,
+    stamp: u32,
+    freq_len: usize,
+    has_mangled_var: bool,
+    scope_meta: &[u32],
+    own_symbols: &[OwnSymbol],
+    enclosing_flat: &[u32],
+    slots: &[u32],
+    blocked: &mut Vec<u32>,
+) {
+    if blocked.len() < freq_len {
+        blocked.resize(freq_len, KEPT);
+    }
+    for &sym_idx in &enclosing_flat[enc_start..enc_end] {
+        let slot = slots[sym_idx as usize];
+        if slot != KEPT && slot >= 64 {
             blocked[slot as usize] = stamp;
-            *has_blocked = true;
+        }
+    }
+    if has_mangled_var && (hf & SCOPE_HOIST_TARGET) == 0 {
+        let scope_id = ScopeId::from_usize(scope - 1);
+        for declaration in semantic.hoisting_declarations(scope_id) {
+            let slot = slots[semantic.declaration(declaration).symbol.index()];
+            if slot != KEPT && slot >= 64 {
+                blocked[slot as usize] = stamp;
+            }
+        }
+    }
+    if (hf & SCOPE_SEPARATES_PARAMS) != 0 {
+        let parent_head = scope_meta[state.parent.to_usize()] & SYM_HEAD_MASK;
+        if parent_head < ANNEX_B_EMPTY {
+            let mut next = parent_head;
+            while next < ANNEX_B_EMPTY {
+                let item = own_symbols[next as usize];
+                let slot = slots[(item.tagged_id & ID_MASK) as usize];
+                if slot != KEPT && slot >= 64 {
+                    blocked[slot as usize] = stamp;
+                }
+                next = item.prev;
+            }
         }
     }
 }
@@ -2090,49 +2614,57 @@ fn assign_slots<I: ScopeIdx>(
     scopes: &[ScopeHot<I>],
     scope_meta: &[u32],
     own_symbols: &[OwnSymbol],
-    enclosing_values: &[EnclosingEntry],
+    enclosing_flat: &[u32],
     slots: &mut [u32],
 ) -> Vec<u32> {
     // Each symbol takes the lowest slot that no symbol of its scope and no
     // enclosed symbol uses. Active scopes are in topological id order, so
     // ancestor symbols have slots already.
+    //
+    // Slots `< 64` are tracked in a register bitmask (`blocked_lo`). Slots
+    // `>= 64` only set a flag bit in `hi_or` and lazily populate `blocked` in
+    // the rare event a scope exhausts all 64 low slots.
     let mut blocked: Vec<u32> = Vec::new();
     let mut frequencies: Vec<u32> = Vec::new();
     let mut own: Vec<(u32, u32)> = Vec::new();
     // The slots that the names visible in an Annex B hoist target use.
     let mut hoisted: Option<(ScopeId, Vec<u32>)> = None;
+    assert_eq!(slots.len(), semantic.iter_symbols().len());
+    assert_eq!(scopes.len(), scope_meta.len());
     for &scope_idx in active_scopes {
         let scope = scope_idx.to_usize();
-        let hf = scope_meta[scope];
+        debug_assert!(scope > 0 && scope < scopes.len());
+        // SAFETY: `active_scopes` only holds valid 1-based scope indices `< scopes.len()`.
+        let hf = unsafe { *scope_meta.get_unchecked(scope) };
         let symbol_head = hf & SYM_HEAD_MASK;
         debug_assert!(symbol_head < ANNEX_B_EMPTY);
-        let state = scopes[scope];
+        // SAFETY: `scope > 0 && scope < scopes.len()`.
+        let enc_start = unsafe { scopes.get_unchecked(scope - 1).enclosing_head } as usize;
+        let state = unsafe { *scopes.get_unchecked(scope) };
+        let enc_end = state.enclosing_head as usize;
         let stamp = scope as u32;
-        let mut has_blocked = false;
-        if state.enclosing_head != KEPT {
-            if blocked.len() < frequencies.len() {
-                blocked.resize(frequencies.len(), KEPT);
-            }
-            let blocked_slice = blocked.as_mut_slice();
-            let mut next = state.enclosing_head;
+        let mut blocked_lo = 0u64;
+        let mut hi_or = 0u32;
+        if enc_start != enc_end {
+            debug_assert!(enc_start <= enc_end && enc_end <= enclosing_flat.len());
+            // SAFETY: `flatten_enclosing_pairs` guarantees `enc_start..enc_end`
+            // is in bounds of `enclosing_flat`, and every stored `sym_idx` is
+            // `< slots.len()`.
+            let enc_syms = unsafe { enclosing_flat.get_unchecked(enc_start..enc_end) };
             if !any_demoted {
-                while next != KEPT {
-                    let enclosing_entry = enclosing_values[next as usize];
-                    let slot = slots[enclosing_entry.symbol_idx as usize];
+                for &sym_idx in enc_syms {
+                    let slot = unsafe { *slots.get_unchecked(sym_idx as usize) };
                     debug_assert_ne!(slot, KEPT);
-                    blocked_slice[slot as usize] = stamp;
-                    next = enclosing_entry.prev;
+                    blocked_lo |= u64::from(slot < 64) << (slot & 63);
+                    hi_or |= slot;
                 }
-                has_blocked = true;
             } else {
-                while next != KEPT {
-                    let enclosing_entry = enclosing_values[next as usize];
-                    let slot = slots[enclosing_entry.symbol_idx as usize];
+                for &sym_idx in enc_syms {
+                    let slot = unsafe { *slots.get_unchecked(sym_idx as usize) };
                     if slot != KEPT {
-                        blocked_slice[slot as usize] = stamp;
-                        has_blocked = true;
+                        blocked_lo |= u64::from(slot < 64) << (slot & 63);
+                        hi_or |= slot;
                     }
-                    next = enclosing_entry.prev;
                 }
             }
         }
@@ -2141,15 +2673,7 @@ fn assign_slots<I: ScopeIdx>(
         // `{ let a; var a }`. Its home scope is an ancestor hoist target, so
         // its slot is already assigned.
         if has_mangled_var && (hf & SCOPE_HOIST_TARGET) == 0 {
-            block_hoisting_declarations(
-                semantic,
-                scope,
-                stamp,
-                frequencies.len(),
-                slots,
-                &mut blocked,
-                &mut has_blocked,
-            );
+            block_hoisting_declarations_bits(semantic, scope, slots, &mut blocked_lo, &mut hi_or);
         }
         // A lexical declaration of a function body or a `catch` block cannot
         // redeclare a parameter even in a separate scope, and the `var`
@@ -2158,17 +2682,14 @@ fn assign_slots<I: ScopeIdx>(
         if (hf & SCOPE_SEPARATES_PARAMS) != 0 {
             let parent_head = scope_meta[state.parent.to_usize()] & SYM_HEAD_MASK;
             if parent_head < ANNEX_B_EMPTY {
-                if blocked.len() < frequencies.len() {
-                    blocked.resize(frequencies.len(), KEPT);
-                }
                 let mut next = parent_head;
                 while next < ANNEX_B_EMPTY {
                     let item = own_symbols[next as usize];
                     let id = (item.tagged_id & ID_MASK) as usize;
                     let slot = slots[id];
                     if slot != KEPT {
-                        blocked[slot as usize] = stamp;
-                        has_blocked = true;
+                        blocked_lo |= u64::from(slot < 64) << (slot & 63);
+                        hi_or |= slot;
                     }
                     next = item.prev;
                 }
@@ -2176,13 +2697,56 @@ fn assign_slots<I: ScopeIdx>(
         }
         // Symbols take slots in declaration order, so the parameters of
         // different functions get the same names, which compresses better.
+        debug_assert!((symbol_head as usize) < own_symbols.len());
+        // SAFETY: `symbol_head < ANNEX_B_EMPTY` is an index pushed into `own_symbols`.
+        let first_item = unsafe { *own_symbols.get_unchecked(symbol_head as usize) };
+        if !has_annex_b_any && !any_demoted && first_item.prev >= ANNEX_B_EMPTY {
+            let free_lo = !blocked_lo;
+            let chosen = if free_lo != 0 {
+                free_lo.trailing_zeros() as usize
+            } else {
+                let mut hi_slot = 64usize;
+                if hi_or >= 64 {
+                    populate_blocked_hi(
+                        semantic,
+                        scope,
+                        hf,
+                        state,
+                        enc_start,
+                        enc_end,
+                        stamp,
+                        frequencies.len(),
+                        has_mangled_var,
+                        scope_meta,
+                        own_symbols,
+                        enclosing_flat,
+                        slots,
+                        &mut blocked,
+                    );
+                    while blocked.get(hi_slot) == Some(&stamp) {
+                        hi_slot += 1;
+                    }
+                }
+                hi_slot
+            };
+            if let Some(freq) = frequencies.get_mut(chosen) {
+                *freq += first_item.count;
+            } else {
+                frequencies.push(first_item.count);
+            }
+            // SAFETY: `tagged_id & ID_MASK` is a valid `SymbolId::index() < slots.len()`.
+            unsafe {
+                *slots.get_unchecked_mut((first_item.tagged_id & ID_MASK) as usize) = chosen as u32;
+            }
+            continue;
+        }
         let small: [(u32, u32); 2];
-        let first_item = own_symbols[symbol_head as usize];
         let scope_symbols: &[(u32, u32)] = if first_item.prev >= ANNEX_B_EMPTY {
             small = [(first_item.tagged_id, first_item.count), (0, 0)];
             &small[..1]
         } else {
-            let second_item = own_symbols[first_item.prev as usize];
+            // SAFETY: `prev < ANNEX_B_EMPTY` is a valid `own_symbols` index.
+            let second_item = unsafe { *own_symbols.get_unchecked(first_item.prev as usize) };
             if second_item.prev >= ANNEX_B_EMPTY {
                 // Two symbols in reverse declaration order: `(second_item, first_item)`.
                 if (second_item.tagged_id & LAST_FLAG) != 0
@@ -2207,7 +2771,8 @@ fn assign_slots<I: ScopeIdx>(
                     ((first_item.tagged_id | second_item.tagged_id) & LAST_FLAG) != 0;
                 let mut next = second_item.prev;
                 while next < ANNEX_B_EMPTY {
-                    let item = own_symbols[next as usize];
+                    // SAFETY: `next < ANNEX_B_EMPTY` is a valid `own_symbols` index.
+                    let item = unsafe { *own_symbols.get_unchecked(next as usize) };
                     has_last |= (item.tagged_id & LAST_FLAG) != 0;
                     own.push((item.tagged_id, item.count));
                     next = item.prev;
@@ -2236,42 +2801,96 @@ fn assign_slots<I: ScopeIdx>(
             }
         };
         if !has_annex_b_any && !any_demoted {
-            if !has_blocked {
-                for (slot, &(tagged_id, count)) in scope_symbols.iter().enumerate() {
-                    if slot == frequencies.len() {
-                        frequencies.push(count);
-                    } else {
-                        frequencies[slot] += count;
+            let mut free_lo = !blocked_lo;
+            let mut hi_slot = 64usize;
+            let mut hi_populated = false;
+            for &(tagged_id, count) in scope_symbols {
+                let chosen = if free_lo != 0 {
+                    let s = free_lo.trailing_zeros() as usize;
+                    free_lo &= free_lo - 1;
+                    s
+                } else {
+                    if hi_or >= 64 && !hi_populated {
+                        populate_blocked_hi(
+                            semantic,
+                            scope,
+                            hf,
+                            state,
+                            enc_start,
+                            enc_end,
+                            stamp,
+                            frequencies.len(),
+                            has_mangled_var,
+                            scope_meta,
+                            own_symbols,
+                            enclosing_flat,
+                            slots,
+                            &mut blocked,
+                        );
+                        hi_populated = true;
                     }
-                    slots[(tagged_id & ID_MASK) as usize] = slot as u32;
+                    if hi_populated {
+                        while blocked.get(hi_slot) == Some(&stamp) {
+                            hi_slot += 1;
+                        }
+                    }
+                    let s = hi_slot;
+                    hi_slot += 1;
+                    s
+                };
+                if let Some(freq) = frequencies.get_mut(chosen) {
+                    *freq += count;
+                } else {
+                    frequencies.push(count);
                 }
-            } else {
-                let blocked_slice = blocked.as_slice();
-                let mut slot = 0;
-                for &(tagged_id, count) in scope_symbols {
-                    while blocked_slice.get(slot) == Some(&stamp) {
-                        slot += 1;
-                    }
-                    if slot == frequencies.len() {
-                        frequencies.push(count);
-                    } else {
-                        frequencies[slot] += count;
-                    }
-                    slots[(tagged_id & ID_MASK) as usize] = slot as u32;
-                    slot += 1;
+                // SAFETY: `tagged_id & ID_MASK` is a valid `SymbolId::index() < slots.len()`.
+                unsafe {
+                    *slots.get_unchecked_mut((tagged_id & ID_MASK) as usize) = chosen as u32;
                 }
             }
             continue;
         }
-        let mut slot = 0;
+        let mut slot = 0usize;
+        let mut hi_populated = false;
+        let mut has_hi_blocked = false;
         for &(tagged_id, count) in scope_symbols {
             let id_idx = (tagged_id & ID_MASK) as usize;
             if any_demoted && slots[id_idx] == KEPT {
                 continue;
             }
-            if has_blocked {
-                while blocked.get(slot) == Some(&stamp) {
-                    slot += 1;
+            if slot < 64 {
+                let avail = (!blocked_lo) >> slot;
+                if avail != 0 {
+                    slot += avail.trailing_zeros() as usize;
+                } else {
+                    slot = 64;
+                }
+            }
+            if slot >= 64 {
+                if hi_or >= 64 && !hi_populated {
+                    populate_blocked_hi(
+                        semantic,
+                        scope,
+                        hf,
+                        state,
+                        enc_start,
+                        enc_end,
+                        stamp,
+                        frequencies.len(),
+                        has_mangled_var,
+                        scope_meta,
+                        own_symbols,
+                        enclosing_flat,
+                        slots,
+                        &mut blocked,
+                    );
+                    hi_populated = true;
+                    has_hi_blocked = true;
+                }
+                if has_hi_blocked {
+                    while blocked.get(slot) == Some(&stamp) {
+                        slot += 1;
+                    }
                 }
             }
             let mut chosen = slot;
@@ -2300,22 +2919,47 @@ fn assign_slots<I: ScopeIdx>(
                                 }
                                 next = item.prev;
                             }
-                            let mut next = scopes[target_idx].enclosing_head;
-                            while next != KEPT {
-                                let item = enclosing_values[next as usize];
-                                let s = slots[item.symbol_idx as usize];
+                            let t_start = scopes[target_idx - 1].enclosing_head as usize;
+                            let t_end = scopes[target_idx].enclosing_head as usize;
+                            for &sym_idx in &enclosing_flat[t_start..t_end] {
+                                let s = slots[sym_idx as usize];
                                 if s != KEPT {
                                     avoided.push(s);
                                 }
-                                next = item.prev;
                             }
                             avoided.sort_unstable();
                             &mut hoisted.insert((target, avoided)).1
                         }
                     };
-                    while (has_blocked && blocked.get(chosen) == Some(&stamp))
-                        || avoided.binary_search(&(chosen as u32)).is_ok()
-                    {
+                    loop {
+                        let is_blocked = if chosen < 64 {
+                            (blocked_lo & (1u64 << chosen)) != 0
+                        } else {
+                            if hi_or >= 64 && !hi_populated {
+                                populate_blocked_hi(
+                                    semantic,
+                                    scope,
+                                    hf,
+                                    state,
+                                    enc_start,
+                                    enc_end,
+                                    stamp,
+                                    frequencies.len(),
+                                    has_mangled_var,
+                                    scope_meta,
+                                    own_symbols,
+                                    enclosing_flat,
+                                    slots,
+                                    &mut blocked,
+                                );
+                                hi_populated = true;
+                                has_hi_blocked = true;
+                            }
+                            has_hi_blocked && blocked.get(chosen) == Some(&stamp)
+                        };
+                        if !is_blocked && avoided.binary_search(&(chosen as u32)).is_err() {
+                            break;
+                        }
                         chosen += 1;
                     }
                 }
@@ -2327,12 +2971,33 @@ fn assign_slots<I: ScopeIdx>(
             slots[id_idx] = chosen as u32;
             if chosen == slot {
                 slot += 1;
+            } else if chosen < 64 {
+                blocked_lo |= 1u64 << chosen;
             } else {
+                if hi_or >= 64 && !hi_populated {
+                    populate_blocked_hi(
+                        semantic,
+                        scope,
+                        hf,
+                        state,
+                        enc_start,
+                        enc_end,
+                        stamp,
+                        frequencies.len(),
+                        has_mangled_var,
+                        scope_meta,
+                        own_symbols,
+                        enclosing_flat,
+                        slots,
+                        &mut blocked,
+                    );
+                    hi_populated = true;
+                }
                 if blocked.len() <= chosen {
                     blocked.resize(chosen + 1, KEPT);
                 }
                 blocked[chosen] = stamp;
-                has_blocked = true;
+                has_hi_blocked = true;
             }
         }
     }
@@ -2351,25 +3016,32 @@ fn scan_references_chunked_u16(
     raw_to_act: &[u16],
     scopes: &mut [ScopeHot<u16>],
     slots: &mut [u32],
-    enclosing_values: &mut Vec<EnclosingEntry>,
+    enclosing_pairs: &mut Vec<EnclosingPair<u16>>,
     reserved: &mut Reserved<'_>,
     mut renamed_chars: Option<&mut [i64; 256]>,
     any_demoted: &mut bool,
 ) {
-    const CHUNK: usize = 64;
+    assert_eq!(slots.len(), semantic.iter_symbols().len());
+    assert_eq!(raw_to_act.len() + 1, scopes.len());
+    assert_eq!(
+        raw_to_act.len(),
+        semantic.iter_scopes().size_hint().1.unwrap_or(0)
+    );
+    const CHUNK: usize = 32;
     let mut buf = [(0u32, 0u16); CHUNK];
     let mut buf_len = 0usize;
 
     let flush = |slice: &[(u32, u16)],
                  scopes: &mut [ScopeHot<u16>],
-                 enclosing_values: &mut Vec<EnclosingEntry>,
+                 enclosing_pairs: &mut Vec<EnclosingPair<u16>>,
                  slots: &mut [u32],
                  reserved: &mut Reserved<'_>,
                  renamed_chars: &mut Option<&mut [i64; 256]>,
                  any_demoted: &mut bool| {
         if is_dfs_preorder {
             for &(sym_idx, act) in slice {
-                let packed = slots[sym_idx as usize];
+                // SAFETY: `sym_idx` is a valid `SymbolId::index() < slots.len()`.
+                let packed = unsafe { *slots.get_unchecked(sym_idx as usize) };
                 if packed == KEPT {
                     continue;
                 }
@@ -2378,8 +3050,12 @@ fn scan_references_chunked_u16(
                     continue;
                 }
                 let home = (packed >> 16) as u16;
-                if mark_enclosing_path(act, home, last, sym_idx, true, scopes, enclosing_values) {
-                    slots[sym_idx as usize] = (packed & 0xFFFF_0000) | u32::from(act);
+                if mark_enclosing_path_dfs_u16(act, home, last, sym_idx, scopes, enclosing_pairs) {
+                    // SAFETY: `sym_idx < slots.len()`.
+                    unsafe {
+                        *slots.get_unchecked_mut(sym_idx as usize) =
+                            (packed & 0xFFFF_0000) | u32::from(act);
+                    }
                 } else {
                     *any_demoted = true;
                     demote_symbol_in_slots(
@@ -2394,7 +3070,8 @@ fn scan_references_chunked_u16(
             }
         } else {
             for &(sym_idx, act) in slice {
-                let packed = slots[sym_idx as usize];
+                // SAFETY: `sym_idx` is a valid `SymbolId::index() < slots.len()`.
+                let packed = unsafe { *slots.get_unchecked(sym_idx as usize) };
                 if packed == KEPT {
                     continue;
                 }
@@ -2403,8 +3080,12 @@ fn scan_references_chunked_u16(
                     continue;
                 }
                 let home = (packed >> 16) as u16;
-                if mark_enclosing_path(act, home, last, sym_idx, false, scopes, enclosing_values) {
-                    slots[sym_idx as usize] = (packed & 0xFFFF_0000) | u32::from(act);
+                if mark_enclosing_path(act, home, last, sym_idx, false, scopes, enclosing_pairs) {
+                    // SAFETY: `sym_idx < slots.len()`.
+                    unsafe {
+                        *slots.get_unchecked_mut(sym_idx as usize) =
+                            (packed & 0xFFFF_0000) | u32::from(act);
+                    }
                 } else {
                     *any_demoted = true;
                     demote_symbol_in_slots(
@@ -2436,7 +3117,7 @@ fn scan_references_chunked_u16(
                 flush(
                     &buf[..buf_len],
                     scopes,
-                    enclosing_values,
+                    enclosing_pairs,
                     slots,
                     reserved,
                     &mut renamed_chars,
@@ -2459,8 +3140,10 @@ fn scan_references_chunked_u16(
         }
         debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
         let sym_idx = symbol.index();
-        let packed = slots[sym_idx];
-        let act = raw_to_act[reference.scope.index()];
+        // SAFETY: `slots.len() == semantic.iter_symbols().len()` and
+        // `raw_to_act.len() == total scope slots` were asserted above.
+        let packed = unsafe { *slots.get_unchecked(sym_idx) };
+        let act = unsafe { *raw_to_act.get_unchecked(reference.scope.index()) };
         let last = packed as u16;
         let home = (packed >> 16) as u16;
         let keep = (packed != KEPT) & (act != home) & (act != last);
@@ -2470,7 +3153,7 @@ fn scan_references_chunked_u16(
             flush(
                 &buf,
                 scopes,
-                enclosing_values,
+                enclosing_pairs,
                 slots,
                 reserved,
                 &mut renamed_chars,
@@ -2483,13 +3166,60 @@ fn scan_references_chunked_u16(
         flush(
             &buf[..buf_len],
             scopes,
-            enclosing_values,
+            enclosing_pairs,
             slots,
             reserved,
             &mut renamed_chars,
             any_demoted,
         );
     }
+}
+
+/// Unchecked DFS-preorder specialization of `mark_enclosing_path` for `u16`
+/// scope indices (`scope` and all `scopes[i].parent` must be `< scopes.len()`).
+#[inline]
+fn mark_enclosing_path_dfs_u16(
+    scope: u16,
+    home: u16,
+    last_scope: u16,
+    symbol_idx: u32,
+    scopes: &mut [ScopeHot<u16>],
+    enclosing_pairs: &mut Vec<EnclosingPair<u16>>,
+) -> bool {
+    let mut cur = scope;
+    if cur > home {
+        debug_assert!((cur as usize) < scopes.len());
+        // SAFETY: `cur` comes from `raw_to_act` (1..scopes.len()) and each
+        // `parent` is strictly smaller (`< scopes.len()`).
+        let state = unsafe { scopes.get_unchecked_mut(cur as usize) };
+        if last_scope.wrapping_sub(cur) < state.subtree_len {
+            return true;
+        }
+        state.enclosing_head += 1;
+        enclosing_pairs.push(EnclosingPair {
+            symbol_idx,
+            scope: cur,
+        });
+        cur = state.parent;
+        if cur == home {
+            return true;
+        }
+        while cur > home {
+            debug_assert!((cur as usize) < scopes.len());
+            // SAFETY: `cur` is a `parent` link in `0..scopes.len()`.
+            let state = unsafe { scopes.get_unchecked_mut(cur as usize) };
+            if last_scope.wrapping_sub(cur) < state.subtree_len {
+                return true;
+            }
+            state.enclosing_head += 1;
+            enclosing_pairs.push(EnclosingPair {
+                symbol_idx,
+                scope: cur,
+            });
+            cur = state.parent;
+        }
+    }
+    cur == home
 }
 
 #[inline]
@@ -2527,7 +3257,7 @@ fn mark_enclosing_path<I: ScopeIdx>(
     symbol_idx: u32,
     is_dfs_preorder: bool,
     scopes: &mut [ScopeHot<I>],
-    enclosing_values: &mut Vec<EnclosingEntry>,
+    enclosing_pairs: &mut Vec<EnclosingPair<I>>,
 ) -> bool {
     let mut cur = scope;
     if is_dfs_preorder {
@@ -2538,9 +3268,11 @@ fn mark_enclosing_path<I: ScopeIdx>(
             if last_scope.wrapping_sub(cur) < state.subtree_len {
                 return true;
             }
-            let prev = state.enclosing_head;
-            state.enclosing_head = enclosing_values.len() as u32;
-            enclosing_values.push(EnclosingEntry { symbol_idx, prev });
+            state.enclosing_head += 1;
+            enclosing_pairs.push(EnclosingPair {
+                symbol_idx,
+                scope: cur,
+            });
             cur = state.parent;
             if cur == home {
                 return true;
@@ -2550,18 +3282,22 @@ fn mark_enclosing_path<I: ScopeIdx>(
                 if last_scope.wrapping_sub(cur) < state.subtree_len {
                     return true;
                 }
-                let prev = state.enclosing_head;
-                state.enclosing_head = enclosing_values.len() as u32;
-                enclosing_values.push(EnclosingEntry { symbol_idx, prev });
+                state.enclosing_head += 1;
+                enclosing_pairs.push(EnclosingPair {
+                    symbol_idx,
+                    scope: cur,
+                });
                 cur = state.parent;
             }
         }
     } else {
         while cur > home {
             let state = &mut scopes[cur.to_usize()];
-            let prev = state.enclosing_head;
-            state.enclosing_head = enclosing_values.len() as u32;
-            enclosing_values.push(EnclosingEntry { symbol_idx, prev });
+            state.enclosing_head += 1;
+            enclosing_pairs.push(EnclosingPair {
+                symbol_idx,
+                scope: cur,
+            });
             cur = state.parent;
         }
     }
@@ -2646,9 +3382,13 @@ fn keeps_name(
             return true;
         }
     }
+    const LINKABLE_FLAGS: SymbolFlags = SymbolFlags::FUNCTION_SCOPED_VAR
+        .union(SymbolFlags::CATCH_VAR)
+        .union(SymbolFlags::PARAMETER)
+        .union(SymbolFlags::FUNCTION);
     (has_named && named.contains(&id))
         // Linked symbols share one name across scopes.
-        || semantic.linked_symbols(id).nth(1).is_some()
+        || (flags.intersects(LINKABLE_FLAGS) && semantic.linked_symbols(id).nth(1).is_some())
 }
 
 /// The symbols whose bindings give their names to anonymous functions or
