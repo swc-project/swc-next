@@ -5495,6 +5495,11 @@ mod tests {
             "function f(n){let t=t=>t+n.k,_;return/*@__NOINLINE__*/(_=t)(1)}"
         );
 
+        let output = minify_with_comments(
+            "function f(){const g=()=>h();let a;function q(){return/*@__NOINLINE__*/a()}a=g;return q()}",
+        );
+        assert!(output.contains("let n=()=>h(),"));
+
         let output = minify_with_comments("function f(){const g=()=>h();const a=g;return a()}");
         assert_eq!(output, "function f(){return h()}");
 

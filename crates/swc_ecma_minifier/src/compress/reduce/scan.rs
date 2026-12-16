@@ -140,6 +140,8 @@ struct Scan<'a, 'b> {
     /// entering the enclosing expression statement or sequence so each sits on
     /// top when its assignment exits.
     unused_assignments: Vec<NodeId>,
+    /// Callees that `record_noinline` recorded, for `resolve_noinline`.
+    noinline_callees: Vec<NodeId>,
     declarations: Declarations,
 }
 
@@ -158,61 +160,69 @@ impl Scan<'_, '_> {
     }
 
     /// Records `callee`, the callee of a call annotated with
-    /// `/*@__NOINLINE__*/`, and the values of the aliases that it reads in
-    /// `const g = f` or `let g; g = f`, so that no function moves into the
-    /// call through an alias.
+    /// `/*@__NOINLINE__*/`. `resolve_noinline` follows its aliases after the
+    /// walk.
     #[cold]
     #[inline(never)]
-    fn record_noinline(&mut self, mut callee: NodeId) {
+    fn record_noinline(&mut self, callee: NodeId) {
+        if self.declarations.noinline.insert(callee) {
+            self.noinline_callees.push(callee);
+        }
+    }
+
+    /// Records the values of the aliases that the callees of
+    /// `record_noinline` read in `const g = f` or `let g; g = f`, so that no
+    /// function moves into such a call through an alias. It runs after the
+    /// walk, which has then passed all declarators and writes, also those
+    /// after a call in a hoisted function.
+    #[cold]
+    #[inline(never)]
+    fn resolve_noinline(&mut self) {
+        for mut callee in std::mem::take(&mut self.noinline_callees) {
+            while let Some(value) = self.alias_value(callee)
+                && self.declarations.noinline.insert(value)
+            {
+                callee = value;
+            }
+        }
+    }
+
+    /// The reference that `reference` reads through an alias: the
+    /// initializer of `const g = f` or the value of the only write `g = f`.
+    fn alias_value(&self, reference: NodeId) -> Option<NodeId> {
         let ast = self.ast;
         let semantic = self.semantic;
-        while self.declarations.noinline.insert(callee) {
-            let Some(symbol) = semantic
-                .reference_of(callee)
-                .and_then(|id| semantic.reference(id).symbol)
-            else {
-                return;
-            };
-            let binding = semantic
-                .declaration(semantic.symbol(symbol).declaration)
-                .node;
-            let Some(declarator) = self.declarations.declarator(symbol, binding) else {
-                return;
-            };
-            let init = match declarator.init {
-                Some(init) => init,
-                None => {
-                    // The value of the only write `g = f` that the walk has
-                    // already passed.
-                    let mut writes = semantic
-                        .uses(symbol)
-                        .iter()
-                        .map(|&id| semantic.reference(id))
-                        .filter(|reference| reference.flags.is_write());
-                    let (Some(write), None) = (writes.next(), writes.next()) else {
-                        return;
-                    };
-                    if write.flags.is_read() {
-                        return;
-                    }
-                    let Some((_, write)) = self
-                        .declarations
-                        .writes
-                        .iter()
-                        .rev()
-                        .find(|(node, _)| *node == write.node)
-                    else {
-                        return;
-                    };
-                    write.assignment.right(ast)
+        let symbol = semantic
+            .reference(semantic.reference_of(reference)?)
+            .symbol?;
+        let binding = semantic
+            .declaration(semantic.symbol(symbol).declaration)
+            .node;
+        let declarator = self.declarations.declarator(symbol, binding)?;
+        let value = match declarator.init {
+            Some(init) => init,
+            None => {
+                let mut writes = semantic
+                    .uses(symbol)
+                    .iter()
+                    .map(|&id| semantic.reference(id))
+                    .filter(|reference| reference.flags.is_write());
+                let (Some(write), None) = (writes.next(), writes.next()) else {
+                    return None;
+                };
+                if write.flags.is_read() {
+                    return None;
                 }
-            };
-            let init = unwrap_parens(ast, init);
-            if ast.node_kind(init.node_id()) != NodeKind::IdentifierReference {
-                return;
+                let (_, write) = self
+                    .declarations
+                    .writes
+                    .iter()
+                    .find(|(node, _)| *node == write.node)?;
+                write.assignment.right(ast)
             }
-            callee = init.node_id();
-        }
+        };
+        let value = unwrap_parens(ast, value);
+        (ast.node_kind(value.node_id()) == NodeKind::IdentifierReference).then(|| value.node_id())
     }
 
     #[inline]
@@ -2650,7 +2660,7 @@ impl Declarations {
         if options.inline {
             flags |= SCAN_INLINE;
         }
-        // `record_noinline` follows the aliases that a plain assignment
+        // `resolve_noinline` follows the aliases that a plain assignment
         // writes.
         if collect_writes || has_noinline {
             flags |= SCAN_WRITES;
@@ -2690,9 +2700,13 @@ impl Declarations {
             async_generator: false,
             enclosing_fn: None,
             unused_assignments: Vec::new(),
+            noinline_callees: Vec::new(),
             declarations,
         };
         scan.walk_program(ast.root_program());
+        if !scan.noinline_callees.is_empty() {
+            scan.resolve_noinline();
+        }
         debug_assert!(scan.unused_assignments.is_empty());
         debug_assert!(!scan.async_generator);
         debug_assert!(scan.enclosing_fn.is_none());
