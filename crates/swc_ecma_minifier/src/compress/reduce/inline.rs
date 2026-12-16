@@ -610,6 +610,18 @@ impl Reduction {
                 write += 1;
                 continue;
             }
+            // A read outside the block keeps the candidate pending, without
+            // evaluating its initializer; see `var_block`.
+            if let Some(block) = within {
+                let block = context.order.extent(block);
+                if !self.live_uses(semantic, symbol).all(|id| {
+                    block.contains_start(context.order.start(semantic.reference(id).node))
+                }) {
+                    candidates[write] = candidate;
+                    write += 1;
+                    continue;
+                }
+            }
             // Cheap checks first: most initializers are not constant.
             // When `dead_code` is enabled, `inline_candidate_reads` avoids
             // touching `Semantic` per identifier; any candidate depending on an
@@ -653,16 +665,6 @@ impl Reduction {
             };
             if live.is_empty() {
                 continue;
-            }
-            if let Some(block) = within {
-                let block = context.order.extent(block);
-                if !live.iter().all(|&id| {
-                    block.contains_start(context.order.start(semantic.reference(id).node))
-                }) {
-                    candidates[write] = candidate;
-                    write += 1;
-                    continue;
-                }
             }
             debug_assert!(
                 live.iter()
