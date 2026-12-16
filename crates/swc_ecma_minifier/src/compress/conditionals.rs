@@ -645,7 +645,12 @@ fn simplify_after_choice(
     }
     let test = negate(ast, test, true);
     // The negated test can make a constant branch removable or expose a
-    // mergeable nested conditional.
+    // mergeable nested conditional or guard.
+    if let ExprData::LogicalExpression(guarded) = cons_data
+        && let Some(expr) = merge_guard(ast, branches, span, test, alternate, guarded, unused)
+    {
+        return Some(expr);
+    }
     if let Some(expr) = branches.rewrite_parts(
         ast,
         span,
@@ -1614,6 +1619,12 @@ mod tests {
 
     #[test]
     fn conditional_guards() {
+        let output = minify_no_mangle("function f(a,b){return!a?b&&g():g()}");
+        assert_eq!(output, "function f(a,b){return(a||b)&&g()}");
+
+        let output = minify_no_mangle("function f(a,b){!a?b&&g():g()}");
+        assert_eq!(output, "function f(a,b){(a||b)&&g()}");
+
         let output = minify_no_mangle(
             "function choose(state,gesture){if(state)return\"waiting\";if(!gesture.swipeLength)return\"waiting\";return\"ready\"}",
         );
