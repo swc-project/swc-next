@@ -2486,8 +2486,9 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// `ns = require("a")`, a private field, as `this.#ns`, and a static field
 /// that the name of the class reads, as `App.ns` in
 /// `class App { static ns = require("a") }`. The instances that `new` makes
-/// have such properties too, as `new App().ns` and `app.ns` after
-/// `const app = new App()`, and so do the classes that extend the class
+/// have such properties too, as `new App().ns`, `ns` in
+/// `const { ns } = new App()`, and `app.ns` after `const app = new App()`,
+/// and so do the classes that extend the class
 /// through a class binding and their instances, as `this.ns` in a method of
 /// `class Derived extends App {}`. A copy of a variable that holds such a
 /// property holds the same property, as `alias.ns` in `const alias = holder`
@@ -2910,10 +2911,15 @@ enum Holder {
 }
 
 /// The holder whose properties a pattern that destructures `init` reads, as
-/// `holder` in `const { ns } = holder`.
+/// `holder` in `const { ns } = holder`, and the constructor in
+/// `const { ns } = new App()`, whose instance has the properties of `App`.
 fn destructured_holder(ast: &Ast<'_>, semantic: &Semantic<'_>, init: Expr) -> Option<Holder> {
     let init = skip_parentheses(ast, init);
-    match ast.expr_data(init) {
+    let object = match ast.expr_data(init) {
+        ExprData::NewExpression(new) => new.callee(ast),
+        _ => init,
+    };
+    match ast.expr_data(object) {
         ExprData::IdentifierReference(reference) => Some(Holder::Variable(
             semantic
                 .reference(semantic.reference_of(reference.node_id())?)

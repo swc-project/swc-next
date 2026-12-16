@@ -89,3 +89,5 @@ const service = new Service();
 export const fromInstanceBinding = service.ns.instanceBindingName;
 class DerivedStatic extends StaticField {}
 export const fromStaticSubclass = DerivedStatic.ns.inheritedStaticName;
+const { ns: created } = new Field();
+export const fromNew = created.newPatternName;
