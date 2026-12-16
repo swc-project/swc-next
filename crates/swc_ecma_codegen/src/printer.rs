@@ -215,7 +215,8 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 /// printer adds no outer parentheses. A parenthesized expression node keeps its
 /// parentheses; parse with `preserve_parens: false` to remove them. The source
 /// map contains only the mappings of `expr`, and its generated positions start
-/// at the start of the code.
+/// at the start of the code. To build the source map, each call scans the whole
+/// source of `ast`, as [`generate`] does.
 ///
 /// Only the comments inside `expr` and the leading comments attached to it are
 /// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
