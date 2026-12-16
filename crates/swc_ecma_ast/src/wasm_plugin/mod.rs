@@ -12,13 +12,21 @@ use ast::{encode_span, pack, unpack};
 /// The callback has signature `for<'a> fn(&'a Allocator, &mut AstCtx<'a>)`.
 /// Use the supplied allocator to create ASTs and allocate temporary data.
 ///
-/// Enable the `wasm_plugin` feature and build the plugin as a
-/// `wasm32-unknown-unknown` cdylib. Build the matching provider separately
-/// without this feature.
+/// Enable the `wasm_plugin` feature on `swc_next_ecma_ast` and build the plugin as
+/// a position-independent side module. From the plugin crate, with nightly and
+/// `rust-src` installed, rebuild the target standard library as PIC:
 ///
-/// Pass `-C link-arg=--global-base=1114112` to leave room for the provider's
-/// static data. If the plugin has no active data, also pass
-/// `-C link-arg=--export=__heap_base`.
+/// ```sh
+/// cargo +nightly rustc -Zbuild-std=std,panic_abort --locked --lib --crate-type cdylib \
+///   --target wasm32-unknown-unknown --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+///   --profile wasm-release -- -Clink-arg=--shared \
+///   -Clink-arg=-Bsymbolic -Clink-arg=--export-if-defined=__wasm_call_ctors
+/// ```
+///
+/// `wasm-release` is this workspace's fat-LTO profile. In another workspace,
+/// use `--release` with `lto = "fat"` in `[profile.release]`. The linker flags apply
+/// only to the final guest cdylib. Export the optional constructor entry so the
+/// linked module can call it once on startup, after data relocations.
 ///
 /// The final context, including any replacement, must have a valid `Program`
 /// root and preserve the exact input source bytes. The host keeps the original
@@ -27,46 +35,12 @@ use ast::{encode_span, pack, unpack};
 macro_rules! wasm_plugin {
     ($transform:path) => {
         #[unsafe(no_mangle)]
-        unsafe extern "C" fn swc_ast_transform(
-            reserved_input: u32,
-            root: u32,
-            flags: u32,
-            result_descriptor: u32,
+        unsafe extern "C" fn swc_ast_transform_ctx(
+            ast: u32,
+            arena: $crate::__private::Allocator,
         ) -> u32 {
-            // SAFETY: The host initialized the reserved tables and supplies
-            // the result descriptor storage.
-            unsafe {
-                $crate::__private::run_wasm_plugin(
-                    reserved_input,
-                    root,
-                    flags,
-                    result_descriptor,
-                    $transform,
-                )
-            }
-        }
-
-        #[unsafe(no_mangle)]
-        unsafe extern "C" fn swc_ast_guest_alloc(size: usize, align: usize) -> *mut u8 {
-            let layout = ::std::alloc::Layout::from_size_align(size, align).unwrap();
-            unsafe { ::std::alloc::alloc(layout) }
-        }
-
-        #[unsafe(no_mangle)]
-        unsafe extern "C" fn swc_ast_guest_dealloc(ptr: *mut u8, size: usize, align: usize) {
-            let layout = ::std::alloc::Layout::from_size_align(size, align).unwrap();
-            unsafe { ::std::alloc::dealloc(ptr, layout) };
-        }
-
-        #[unsafe(no_mangle)]
-        unsafe extern "C" fn swc_ast_guest_realloc(
-            ptr: *mut u8,
-            size: usize,
-            align: usize,
-            new_size: usize,
-        ) -> *mut u8 {
-            let layout = ::std::alloc::Layout::from_size_align(size, align).unwrap();
-            unsafe { ::std::alloc::realloc(ptr, layout, new_size) }
+            // SAFETY: The linker passes the live AST and its borrowed arena.
+            unsafe { $crate::__private::run_wasm_plugin(ast, arena, $transform) }
         }
     };
 }

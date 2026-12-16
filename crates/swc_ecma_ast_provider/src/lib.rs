@@ -1,6 +1,6 @@
 //! WebAssembly exports for the SWC Next plugin AST.
 //!
-//! Build with `cargo build -p swc_next_ecma_ast_provider --target wasm32-unknown-unknown --profile wasm-release`.
+//! Regenerate the bundled Wasm main module with `cargo run --locked -p ast_tools`.
 
 #[cfg(target_endian = "little")]
 #[doc(hidden)]

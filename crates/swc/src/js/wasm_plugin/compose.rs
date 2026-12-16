@@ -1,106 +1,186 @@
 use std::{collections::HashMap, convert::Infallible};
 
+use sha2::{Digest, Sha256};
 use wasm_encoder::{
-    CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, ExportKind,
-    ExportSection, FunctionSection, GlobalSection, GlobalType, MemorySection, MemoryType, Module,
-    NameMap, NameSection, TableSection, TypeSection, ValType,
-    reencode::{Error, Reencode},
+    CodeSection, ConstExpr, DataCountSection, DataSection, ElementSection, EntityType, ExportKind,
+    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, ImportSection,
+    Instruction, MemorySection, Module, NameMap, NameSection, StartSection, TableSection,
+    TypeSection, ValType,
+    reencode::{self, Error, Reencode},
 };
 use wasmparser::{
-    DataKind, Encoding, ExternalKind, FuncType, KnownCustom, Name, Operator, Parser, Payload,
-    TypeRef,
+    Encoding, ExternalKind, FuncType, KnownCustom, Name, Operator, Parser, Payload, TypeRef,
 };
 use wasmtime::{Result, bail, ensure, error::Context};
 
-use self::inline::Accessors;
+use self::{
+    inline::Accessors,
+    layout::{Binding, SideModule},
+    library::Library,
+};
 
 mod inline;
+mod layout;
+mod library;
+
+pub(super) use layout::Allocation;
+pub(super) const PRIMARY: &str = "swc_main";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Role {
+    Main,
+    Side,
+}
+
+impl Role {
+    pub fn at(index: usize) -> Self {
+        if index == 0 { Self::Main } else { Self::Side }
+    }
+}
+
+pub(super) fn allocation(guest: &[u8]) -> Result<Allocation> {
+    Ok(SideModule::read_header(guest)?.allocation())
+}
 
 pub(super) struct Prepared {
     bytes: &'static [u8],
     info: ModuleInfo,
+    stack_pointer: u32,
+    heap: HeapExports,
+    library: Library,
+    // Local provider code uses absolute addresses into the first module's statics.
+    // Import its stack under a fingerprinted name so even a loader of saved .wasm
+    // files cannot accidentally bind to another build with a different layout.
+    stack_export: String,
+}
+
+// Bound once for the whole chain, including allocator functions the first
+// guest may not import. Later guests alias these indices, not guest wrappers.
+struct HeapExports {
+    alloc: u32,
+    dealloc: u32,
+    realloc: u32,
 }
 
 pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
+    let info = ModuleInfo::read(bytes, None)?;
+    ensure!(
+        info.imports.is_empty(),
+        "the main AST provider must be self-contained"
+    );
+    let stack_pointer = info
+        .stack_pointer
+        .context("missing provider __stack_pointer")?;
+    let heap = HeapExports {
+        alloc: info.defined_export("swc_ast_alloc")?,
+        dealloc: info.defined_export("swc_ast_dealloc")?,
+        realloc: info.defined_export("swc_ast_realloc")?,
+    };
+    let library = Library::read(bytes, &heap, stack_pointer)?;
     Ok(Prepared {
-        info: ModuleInfo::read(bytes)?,
+        library,
+        stack_export: format!("__swc_stack_{:x}", Sha256::digest(bytes)),
+        heap,
+        info,
         bytes,
+        stack_pointer,
     })
 }
 
-pub(super) fn compose(provider: &Prepared, guest_bytes: &[u8]) -> Result<Vec<u8>> {
-    let guest = ModuleInfo::read(guest_bytes).context("preparing the plugin")?;
-    let (memory, stack) = shared_layout(&provider.info, &guest)?;
-    let provider_info = &provider.info;
-    let guest_base = provider_info.functions.len() as u32;
-
-    let mut provider_map = Indices {
-        imports: resolve(provider_info, &guest, guest_base, true)?,
-        ..Indices::default()
-    };
-    let mut guest_map = Indices {
-        imports: resolve(&guest, provider_info, 0, false)?,
-        functions: guest_base,
-        types: provider_info.types.len() as u32,
-        tables: provider_info.tables,
-        globals: provider_info.globals - 1,
-        data: provider_info.data,
-        elements: provider_info.elements,
-    };
+pub(super) fn relink(provider: &Prepared, bytes: &[u8], role: Role) -> Result<Vec<u8>> {
+    let main = &provider.info;
+    let mut side = SideModule::read_header(bytes).context("expected a PIC Wasm side module")?;
+    let guest = ModuleInfo::read(bytes, Some(&mut side))?;
+    let roots = resolve(&guest, provider)?;
+    let entry = guest.defined_export("swc_ast_transform_ctx")?;
+    let ty = guest.function_type(entry)?;
+    ensure!(
+        ty.params() == [wasmparser::ValType::I32; 2] && ty.results() == [wasmparser::ValType::I32],
+        "invalid swc_ast_transform_ctx signature"
+    );
+    ensure!(
+        main.memory
+            .initial
+            .max(u64::from(side.size).div_ceil(65536))
+            >= guest.memory.initial
+            && guest
+                .memory
+                .maximum
+                .is_none_or(|max| main.memory.maximum.is_some_and(|n| n <= max)),
+        "incompatible plugin memory limits"
+    );
+    ensure!(
+        side.table.is_some() || side.allocation().table_size == 0,
+        "missing plugin table import"
+    );
+    ensure!(
+        side.table.is_none_or(|t| t.maximum.is_none()),
+        "plugin must accept a growable table"
+    );
 
     let mut sections = Sections::default();
-    sections.globals.global(
-        GlobalType {
-            val_type: ValType::I32,
-            mutable: true,
-            shared: false,
-        },
-        &ConstExpr::i32_const(stack),
-    );
-    let accessors = Accessors::find(
-        provider_info,
-        provider.bytes,
-        guest_bytes,
-        &guest_map.imports,
-    )?;
+    let mut init = Function::new([]);
+    let (mut map, external_funcs) = match role {
+        Role::Main => (
+            sections.main_indices(provider, &side, &roots, &mut init)?,
+            0,
+        ),
+        Role::Side => sections.side_indices(provider, &guest, &side, &roots)?,
+    };
+    let accessors = Accessors::find(provider, bytes, &roots, &map.imports, external_funcs)?;
+    // In a secondary module immutable base imports remain valid in native Wasm
+    // constant expressions. Only the owner allocates its own statics during start.
     sections.add(
-        provider_info,
-        provider.bytes,
-        &mut provider_map,
-        &Accessors::default(),
+        &guest,
+        bytes,
+        &mut map,
+        &accessors,
+        (role == Role::Main).then_some(&mut init),
     )?;
-    sections.add(&guest, guest_bytes, &mut guest_map, &accessors)?;
-
-    let mut memories = MemorySection::new();
-    memories.memory(memory);
-    let mut exports = ExportSection::new();
-    exports.export("memory", ExportKind::Memory, 0);
-    for name in [
-        "swc_ast_abi",
-        "swc_ast_allocate_descriptor",
-        "swc_ast_reserve",
-    ] {
-        exports.export(name, ExportKind::Func, provider_info.defined_export(name)?);
+    for index in [
+        guest.start,
+        guest.exports.get("__wasm_apply_data_relocs").copied(),
+        guest.exports.get("__wasm_call_ctors").copied(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        map.call_init(&mut init, &guest, index)?;
     }
-    exports.export(
-        "swc_ast_transform",
+    let start = StartSection {
+        function_index: external_funcs + sections.function(init, &[], &[]),
+    };
+    sections.exports.export(
+        "swc_ast_transform_ctx",
         ExportKind::Func,
-        guest_base + guest.defined_export("swc_ast_transform")?,
+        map.functions + entry,
     );
     let mut names = NameSection::new();
     names.functions(&sections.names);
     let mut module = Module::new();
+    if role == Role::Side {
+        // Preserve allocation requirements, not stale input import/export metadata.
+        module.section(&side.allocation().header());
+    }
+    module.section(&sections.types);
+    if !sections.imports.is_empty() {
+        module.section(&sections.imports);
+    }
+    module.section(&sections.functions);
+    if !sections.tables.is_empty() {
+        module.section(&sections.tables);
+    }
+    if !sections.memories.is_empty() {
+        module.section(&sections.memories);
+    }
     module
-        .section(&sections.types)
-        .section(&sections.functions)
-        .section(&sections.tables)
-        .section(&memories)
         .section(&sections.globals)
-        .section(&exports)
+        .section(&sections.exports)
+        .section(&start)
         .section(&sections.elements);
-    if provider_info.needs_data_count || guest.needs_data_count {
+    if sections.needs_data_count {
         module.section(&DataCountSection {
-            count: provider_info.data + guest.data,
+            count: sections.data.len(),
         });
     }
     module
@@ -121,30 +201,25 @@ struct ModuleInfo {
     exports: HashMap<Box<str>, u32>,
     types: Vec<FuncType>,
     functions: Vec<u32>,
-    tables: u32,
-    globals: u32,
-    elements: u32,
-    data: u32,
+    table: Option<wasmparser::TableType>,
     needs_data_count: bool,
+    stack_pointer: Option<u32>,
     memory: wasmparser::MemoryType,
-    stack: i32,
-    data_start: u32,
-    data_end: u32,
+    start: Option<u32>,
 }
 
 impl ModuleInfo {
-    fn read(bytes: &[u8]) -> Result<Self> {
+    fn read(bytes: &[u8], mut side: Option<&mut SideModule>) -> Result<Self> {
         let mut imports = Vec::new();
         let mut exports = HashMap::new();
         let mut types = Vec::new();
         let mut functions = Vec::new();
-        let (mut tables, mut globals, mut elements, mut data) = (0, 0, 0, 0);
-        let mut needs_data_count = false;
+        let mut globals = None;
+        let mut stack_pointer = None;
+        let mut table = None;
         let mut memory = None;
-        let mut stack = None;
-        let mut heap_base = None;
-        let mut data_start = None;
-        let mut data_end = 0;
+        let mut needs_data_count = false;
+        let mut start = None;
         for payload in Parser::new(0).parse_all(bytes) {
             match payload? {
                 Payload::Version { encoding, .. } => {
@@ -159,7 +234,20 @@ impl ModuleInfo {
                     for import in section.into_imports() {
                         let import = import?;
                         let TypeRef::Func(ty) = import.ty else {
-                            bail!("unsupported core import {}.{}", import.module, import.name);
+                            let layout = side.as_deref_mut().with_context(|| {
+                                format!(
+                                    "unsupported provider import {}.{}",
+                                    import.module, import.name
+                                )
+                            })?;
+                            if let ("env", "memory", TypeRef::Memory(ty)) =
+                                (import.module, import.name, import.ty)
+                            {
+                                ensure!(memory.replace(ty).is_none(), "multiple plugin memories");
+                            } else {
+                                layout.import(import)?;
+                            }
+                            continue;
                         };
                         imports.push(Import {
                             module: import.module.into(),
@@ -171,203 +259,171 @@ impl ModuleInfo {
                 Payload::FunctionSection(section) => {
                     functions = section.into_iter().collect::<std::result::Result<_, _>>()?
                 }
-                Payload::TableSection(section) => tables = section.count(),
+                Payload::TableSection(s) => {
+                    ensure!(
+                        side.is_none() && s.count() == 1,
+                        "expected a single provider table"
+                    );
+                    let t = s.into_iter().next().unwrap()?;
+                    ensure!(
+                        !t.ty.table64
+                            && !t.ty.shared
+                            && t.ty.element_type == wasmparser::RefType::FUNCREF
+                            && matches!(t.init, wasmparser::TableInit::RefNull),
+                        "expected an ordinary provider funcref table"
+                    );
+                    table = Some(t.ty);
+                }
                 Payload::MemorySection(section) => {
-                    ensure!(section.count() == 1, "expected one Wasm memory");
-                    let ty = section.into_iter().next().unwrap()?;
                     ensure!(
-                        !ty.memory64 && !ty.shared && ty.page_size_log2.is_none(),
-                        "expected an ordinary wasm32 linear memory"
+                        side.is_none() && section.count() == 1,
+                        "expected one provider memory"
                     );
-                    memory = Some(ty);
+                    memory = section.into_iter().next().transpose()?;
                 }
-                Payload::GlobalSection(section) => {
-                    globals = section.count();
-                    let first = section
-                        .clone()
-                        .into_iter()
-                        .next()
-                        .context("missing Wasm stack pointer")??;
-                    ensure!(
-                        first.ty.content_type == wasmparser::ValType::I32
-                            && first.ty.mutable
-                            && !first.ty.shared,
-                        "expected the stack pointer as the first Wasm global"
-                    );
-                    stack = Some((constant_i32(first.init_expr)?, section));
-                }
+                Payload::GlobalSection(section) => globals = Some(section),
                 Payload::ExportSection(section) => {
                     for export in section {
                         let export = export?;
                         if export.kind == ExternalKind::Func {
                             exports.insert(export.name.into(), export.index);
-                        } else if export.kind == ExternalKind::Global
-                            && export.name == "__heap_base"
+                        } else if side.is_none()
+                            && export.kind == ExternalKind::Global
+                            && export.name == "__stack_pointer"
                         {
-                            heap_base = Some(export.index);
+                            stack_pointer = Some(export.index);
                         }
                     }
                 }
-                Payload::ElementSection(section) => elements = section.count(),
+                Payload::ElementSection(section) => {
+                    if let Some(side) = side.as_deref() {
+                        for element in section {
+                            side.elements(element?)?;
+                        }
+                    }
+                }
                 Payload::DataCountSection { .. } => needs_data_count = true,
                 Payload::DataSection(section) => {
-                    data = section.count();
-                    for segment in section {
-                        let segment = segment?;
-                        if let DataKind::Active {
-                            memory_index,
-                            offset_expr,
-                        } = segment.kind
-                            && !segment.data.is_empty()
-                        {
-                            ensure!(
-                                memory_index == 0,
-                                "expected static data in the only Wasm memory"
-                            );
-                            let start = constant_i32(offset_expr)? as u32;
-                            let end = start
-                                .checked_add(u32::try_from(segment.data.len())?)
-                                .context("Wasm static data overflow")?;
-                            data_start = Some(data_start.map_or(start, |old: u32| old.min(start)));
-                            data_end = data_end.max(end);
+                    if let Some(layout) = side.as_deref_mut() {
+                        needs_data_count |= section.count() != 0;
+                        for (i, segment) in section.into_iter().enumerate() {
+                            layout.data(i as u32, segment?)?;
                         }
                     }
                 }
                 Payload::TagSection(_) => bail!("plugin modules cannot define exception tags"),
-                Payload::StartSection { .. } => {
-                    bail!("plugin modules must use swc_ast_transform as their entry point")
-                }
+                Payload::StartSection { func, .. } => start = Some(func),
                 _ => {}
             }
         }
-        let (stack, global_section) = stack.context("missing Wasm stack pointer")?;
-        let data_start = match data_start {
-            Some(start) => start,
-            None => {
-                let index = heap_base
-                    .context("Wasm modules without static data must export __heap_base")?;
-                let global = global_section
-                    .into_iter()
-                    .nth(index as usize)
-                    .context("missing Wasm __heap_base global")??;
-                ensure!(
-                    global.ty.content_type == wasmparser::ValType::I32
-                        && !global.ty.mutable
-                        && !global.ty.shared,
-                    "expected __heap_base to be a constant wasm32 address"
-                );
-                constant_i32(global.init_expr)? as u32
-            }
-        };
+        if let Some(i) = stack_pointer {
+            let ty = globals
+                .context("missing provider globals")?
+                .into_iter()
+                .nth(i as usize)
+                .context("invalid provider stack pointer")??
+                .ty;
+            ensure!(
+                ty.content_type == wasmparser::ValType::I32 && ty.mutable && !ty.shared,
+                "expected mutable wasm32 __stack_pointer"
+            );
+        }
+        let memory = memory.context("missing Wasm memory")?;
         ensure!(
-            stack > 0 && data_start >= stack as u32,
-            "the Wasm stack must precede static data and the heap"
+            !memory.memory64 && !memory.shared && memory.page_size_log2.is_none(),
+            "expected an ordinary wasm32 linear memory"
         );
         Ok(Self {
             imports,
             exports,
             types,
             functions,
-            tables,
-            globals,
-            elements,
-            data,
+            table,
             needs_data_count,
-            memory: memory.context("missing Wasm memory")?,
-            stack,
-            data_start,
-            data_end,
+            stack_pointer,
+            memory,
+            start,
         })
     }
 
+    fn function_type(&self, defined: u32) -> Result<&FuncType> {
+        self.functions
+            .get(defined as usize)
+            .and_then(|i| self.types.get(*i as usize))
+            .context("missing function type")
+    }
+
     fn defined_export(&self, name: &str) -> Result<u32> {
-        let index = *self
+        let index = self
             .exports
             .get(name)
-            .with_context(|| format!("missing export {name}"))?;
-        index
+            .with_context(|| format!("missing export {name}"))?
             .checked_sub(self.imports.len() as u32)
-            .context("re-exported imports are not supported")
+            .context("re-exported imports are not supported")?;
+        self.function_type(index)?;
+        Ok(index)
     }
 }
 
-fn shared_layout(provider: &ModuleInfo, guest: &ModuleInfo) -> Result<(MemoryType, i32)> {
-    ensure!(
-        provider.stack == guest.stack,
-        "the AST provider and plugin must use the same stack size"
-    );
-    // Keep the provider before the guest's static data and heap.
-    ensure!(
-        provider.data_end <= guest.data_start,
-        "plugin data or heap overlaps the AST provider (link the plugin with --global-base=1114112)"
-    );
-    let initial = provider.memory.initial.max(guest.memory.initial);
-    let maximum = match (provider.memory.maximum, guest.memory.maximum) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    };
-    ensure!(
-        maximum.is_none_or(|max| initial <= max),
-        "incompatible AST provider and plugin memory sizes"
-    );
-    Ok((
-        MemoryType {
-            minimum: initial,
-            maximum,
-            ..guest.memory.into()
-        },
-        guest.stack,
-    ))
-}
-
-fn resolve(
-    source: &ModuleInfo,
-    target: &ModuleInfo,
-    target_base: u32,
-    from_provider: bool,
-) -> Result<Vec<u32>> {
-    source
+fn resolve(guest: &ModuleInfo, provider: &Prepared) -> Result<Vec<u32>> {
+    guest
         .imports
         .iter()
         .map(|import| {
-            let export = match (from_provider, import.module.as_ref(), import.name.as_ref()) {
-                (false, "swc_ast", name) => name,
-                (true, "swc_ast_allocator", "alloc") => "swc_ast_guest_alloc",
-                (true, "swc_ast_allocator", "dealloc") => "swc_ast_guest_dealloc",
-                (true, "swc_ast_allocator", "realloc") => "swc_ast_guest_realloc",
-                _ => bail!("unresolved import {}.{}", import.module, import.name),
-            };
-            let index = target.defined_export(export)?;
-            let source_ty = &source.types[import.ty as usize];
-            let target_ty = &target.types[target.functions[index as usize] as usize];
             ensure!(
-                source_ty == target_ty
-                    && source_ty
-                        .params()
-                        .iter()
-                        .chain(source_ty.results())
-                        .all(|ty| !ty.is_reference_type()),
-                "incompatible signature for {}.{}",
+                import.module.as_ref() == "swc_ast",
+                "unresolved import {}.{}",
                 import.module,
                 import.name
             );
-            Ok(target_base + index)
+            let index = match import.name.as_ref() {
+                "swc_ast_alloc" => provider.heap.alloc,
+                "swc_ast_dealloc" => provider.heap.dealloc,
+                "swc_ast_realloc" => provider.heap.realloc,
+                name => provider.info.defined_export(name)?,
+            };
+            let ty = provider.info.function_type(index)?;
+            ensure!(
+                Some(ty) == guest.types.get(import.ty as usize)
+                    && ty
+                        .params()
+                        .iter()
+                        .chain(ty.results())
+                        .all(|t| !t.is_reference_type()),
+                "incompatible signature for {}",
+                import.name
+            );
+            Ok(index)
         })
         .collect()
 }
 
+#[derive(Clone, Copy)]
+enum TableBase {
+    Fixed(u32),
+    Imported(u32),
+}
+impl Default for TableBase {
+    fn default() -> Self {
+        Self::Fixed(0)
+    }
+}
+
 #[derive(Default)]
-struct Indices {
+struct Indices<'a> {
+    bindings: &'a [Binding],
+    memory_base: u32,
+    stack_pointer: u32,
+    table_base: TableBase,
     imports: Vec<u32>,
     functions: u32,
     types: u32,
-    tables: u32,
     globals: u32,
     data: u32,
     elements: u32,
 }
 
-impl Reencode for Indices {
+impl Reencode for Indices<'_> {
     type Error = Infallible;
 
     fn function_index(&mut self, i: u32) -> Result<u32, Error<Self::Error>> {
@@ -381,11 +437,24 @@ impl Reencode for Indices {
     fn type_index(&mut self, i: u32) -> Result<u32, Error<Self::Error>> {
         Ok(self.types + i)
     }
-    fn table_index(&mut self, i: u32) -> Result<u32, Error<Self::Error>> {
-        Ok(self.tables + i)
-    }
     fn global_index(&mut self, i: u32) -> Result<u32, Error<Self::Error>> {
-        Ok(if i == 0 { 0 } else { self.globals + i })
+        match self.bindings.get(i as usize) {
+            Some(Binding::Stack) => Ok(self.stack_pointer),
+            Some(Binding::MemoryBase) => Ok(self.memory_base),
+            Some(_) => Err(Error::InvalidConstExpr),
+            None => Ok(self.globals + (i - self.bindings.len() as u32)),
+        }
+    }
+    fn instruction<'a>(&mut self, op: Operator<'a>) -> Result<Instruction<'a>, Error<Self::Error>> {
+        if let Operator::GlobalGet { global_index } = op
+            && self.bindings.get(global_index as usize) == Some(&Binding::TableBase)
+        {
+            return Ok(match self.table_base {
+                TableBase::Fixed(base) => Instruction::I32Const(base as i32),
+                TableBase::Imported(i) => Instruction::GlobalGet(i),
+            });
+        }
+        reencode::utils::instruction(self, op)
     }
     fn data_index(&mut self, i: u32) -> Result<u32, Error<Self::Error>> {
         Ok(self.data + i)
@@ -397,6 +466,10 @@ impl Reencode for Indices {
 
 #[derive(Default)]
 struct Sections {
+    imports: ImportSection,
+    exports: ExportSection,
+    memories: MemorySection,
+    needs_data_count: bool,
     types: TypeSection,
     functions: FunctionSection,
     tables: TableSection,
@@ -407,14 +480,166 @@ struct Sections {
     names: NameMap,
 }
 
+fn i32_global(mutable: bool) -> GlobalType {
+    GlobalType {
+        val_type: ValType::I32,
+        mutable,
+        shared: false,
+    }
+}
+
 impl Sections {
+    fn main_indices<'a>(
+        &mut self,
+        provider: &Prepared,
+        side: &'a SideModule,
+        roots: &[u32],
+        init: &mut Function,
+    ) -> Result<Indices<'a>> {
+        let main = &provider.info;
+        self.add(
+            main,
+            provider.bytes,
+            &mut Indices::default(),
+            &Accessors::default(),
+            None,
+        )?;
+        self.memories.memory(main.memory.into());
+        let (table, table_base) = side.main_table(main.table)?;
+        self.tables.table(table);
+        self.exports.export("memory", ExportKind::Memory, 0);
+        self.exports.export(
+            &provider.stack_export,
+            ExportKind::Global,
+            provider.stack_pointer,
+        );
+        self.exports
+            .export("__indirect_function_table", ExportKind::Table, 0);
+        for name in [
+            "swc_ast_abi",
+            "swc_ast_allocate_descriptor",
+            "swc_ast_reserve",
+            "swc_ast_init_from_input_tables",
+            "swc_ast_write_result_descriptor",
+        ] {
+            self.exports
+                .export(name, ExportKind::Func, main.defined_export(name)?);
+        }
+        provider
+            .library
+            .export_shared(&mut self.exports, &provider.heap);
+        if let Some(start) = main.start {
+            Indices::default().call_init(init, main, start)?;
+        }
+        let base = self.globals.len();
+        self.globals
+            .global(i32_global(true), &ConstExpr::i32_const(0));
+        side.initialize(init, provider.heap.alloc, base, self.data.len());
+        Ok(Indices {
+            bindings: &side.bindings,
+            memory_base: base,
+            stack_pointer: provider.stack_pointer,
+            table_base: TableBase::Fixed(table_base),
+            globals: self.globals.len(),
+            functions: self.functions.len(),
+            types: self.types.len(),
+            data: self.data.len(),
+            elements: self.elements.len(),
+            imports: roots.to_vec(),
+        })
+    }
+
+    fn side_indices<'a>(
+        &mut self,
+        provider: &Prepared,
+        guest: &ModuleInfo,
+        side: &'a SideModule,
+        roots: &[u32],
+    ) -> Result<(Indices<'a>, u32)> {
+        self.imports
+            .import(PRIMARY, "memory", EntityType::Memory(guest.memory.into()));
+        self.imports.import(
+            PRIMARY,
+            "__indirect_function_table",
+            EntityType::Table(wasm_encoder::TableType {
+                element_type: wasm_encoder::RefType::FUNCREF,
+                table64: false,
+                minimum: side.table.map_or(0, |t| t.initial),
+                maximum: None,
+                shared: false,
+            }),
+        );
+        self.imports
+            .import(PRIMARY, &provider.stack_export, i32_global(true));
+        self.imports
+            .import("env", "__memory_base", i32_global(false));
+        self.imports
+            .import("env", "__table_base", i32_global(false));
+        let bindings = provider.library.link(provider, roots, self)?;
+        Ok((
+            Indices {
+                bindings: &side.bindings,
+                stack_pointer: 0,
+                memory_base: 1,
+                table_base: TableBase::Imported(2),
+                globals: 3,
+                functions: bindings.first_guest,
+                types: self.types.len(),
+                imports: bindings.imports,
+                ..Indices::default()
+            },
+            bindings.imported,
+        ))
+    }
+    // A side module may initialize a global from __memory_base. After linking,
+    // that base is assigned by the allocator, not a valid Wasm constant expression.
+    fn relocated_global(
+        &mut self,
+        map: &mut Indices,
+        g: wasmparser::Global<'_>,
+        init: &mut Function,
+    ) -> Result<()> {
+        let mut ty = map.global_type(g.ty)?;
+        let zero = match ty.val_type {
+            ValType::I32 => ConstExpr::i32_const(0),
+            ValType::I64 => ConstExpr::i64_const(0),
+            ValType::F32 => ConstExpr::f32_const(0.0.into()),
+            ValType::F64 => ConstExpr::f64_const(0.0.into()),
+            ValType::V128 => ConstExpr::v128_const(0),
+            ValType::Ref(t) if t.nullable => ConstExpr::ref_null(t.heap_type),
+            _ => bail!("unsupported relocatable global type"),
+        };
+        let index = self.globals.len();
+        ty.mutable = true;
+        self.globals.global(ty, &zero);
+        let mut ops = g.init_expr.get_operators_reader();
+        while !ops.is_end_then_eof() {
+            init.instruction(&map.instruction(ops.read()?)?);
+        }
+        init.instruction(&Instruction::GlobalSet(index));
+        Ok(())
+    }
+
+    fn function(&mut self, mut body: Function, params: &[ValType], results: &[ValType]) -> u32 {
+        let index = self.functions.len();
+        self.functions.function(self.types.len());
+        self.types
+            .ty()
+            .function(params.iter().copied(), results.iter().copied());
+        body.instruction(&Instruction::End);
+        self.code.function(&body);
+        index
+    }
+
     fn add(
         &mut self,
         info: &ModuleInfo,
         bytes: &[u8],
         map: &mut Indices,
         accessors: &Accessors<'_>,
+        mut start: Option<&mut Function>,
     ) -> Result<()> {
+        self.needs_data_count |= info.needs_data_count;
         let mut defined = 0;
         for payload in Parser::new(0).parse_all(bytes) {
             match payload? {
@@ -422,18 +647,32 @@ impl Sections {
                 Payload::FunctionSection(s) => {
                     map.parse_function_section(&mut self.functions, s)?
                 }
-                Payload::TableSection(s) => map.parse_table_section(&mut self.tables, s)?,
                 Payload::GlobalSection(s) => {
-                    // Global zero of both modules is the shared stack pointer.
-                    for global in s.into_iter().skip(1) {
-                        map.parse_global(&mut self.globals, global?)?;
+                    for g in s {
+                        let g = g?;
+                        if let Some(init) = start.as_deref_mut()
+                            && g.init_expr
+                                .get_operators_reader()
+                                .into_iter()
+                                .any(|op| matches!(op, Ok(Operator::GlobalGet { .. })))
+                        {
+                            self.relocated_global(map, g, init)?;
+                        } else {
+                            map.parse_global(&mut self.globals, g)?;
+                        }
                     }
                 }
                 Payload::ElementSection(s) => map.parse_element_section(&mut self.elements, s)?,
                 Payload::CodeSectionEntry(body) => {
-                    let params = info.types[info.functions[defined] as usize].params().len() as u32;
+                    let params = info.function_type(defined)?.params().len() as u32;
                     accessors.encode_body(&mut self.code, map, body, params)?;
                     defined += 1;
+                }
+                Payload::DataSection(s) if start.is_some() => {
+                    // The guest allocation address is not known until the start function runs.
+                    for segment in s {
+                        self.data.passive(segment?.data.iter().copied());
+                    }
                 }
                 Payload::DataSection(s) => map.parse_data_section(&mut self.data, s)?,
                 Payload::CustomSection(s) => {
@@ -459,16 +698,19 @@ impl Sections {
     }
 }
 
-fn constant_i32(expression: wasmparser::ConstExpr<'_>) -> Result<i32> {
-    let mut operators = expression.get_operators_reader();
-    let Operator::I32Const { value } = operators.read()? else {
-        bail!("expected a constant wasm32 address");
-    };
-    ensure!(
-        matches!(operators.read()?, Operator::End) && operators.eof(),
-        "expected a constant wasm32 address"
-    );
-    Ok(value)
+impl Indices<'_> {
+    fn call_init(&mut self, init: &mut Function, info: &ModuleInfo, index: u32) -> Result<()> {
+        let local = index
+            .checked_sub(info.imports.len() as u32)
+            .context("expected a defined initializer")?;
+        let ty = info.function_type(local)?;
+        ensure!(
+            ty.params().is_empty() && ty.results().is_empty(),
+            "expected a () -> () initializer"
+        );
+        init.instruction(&Instruction::Call(self.function_index(index)?));
+        Ok(())
+    }
 }
 
 #[cfg(test)]

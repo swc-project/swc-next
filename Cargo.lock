@@ -4138,6 +4138,7 @@ dependencies = [
  "swc_next_ecma_semantic",
  "swc_next_ecma_transformer",
  "swc_next_ecma_transformer_v1",
+ "tempfile",
  "wasm-encoder 0.264.0",
  "wasmparser 0.264.0",
  "wasmtime",

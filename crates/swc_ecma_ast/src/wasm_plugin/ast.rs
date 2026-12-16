@@ -3,7 +3,6 @@
 use std::{
     cell::OnceCell,
     marker::PhantomData,
-    mem::MaybeUninit,
     ptr::{NonNull, with_exposed_provenance},
     slice,
 };
@@ -55,13 +54,6 @@ unsafe extern "C" {
     fn ast_set_data(ctx: u32, old: u32, new: u32);
     fn ast_replace_data(ctx: u32, old: u32, new: u32);
     fn ast_new_in(ptr: *const u8, len: usize, allocator: u32) -> u32;
-    fn swc_ast_init_from_input_tables(
-        reserved: u32,
-        root: u32,
-        flags: u32,
-        allocator: *mut Allocator,
-    ) -> u32;
-    fn swc_ast_write_result_descriptor(ast: u32, descriptor: u32);
     fn ast_finish_replacement(input: u32, result: u32);
     fn ast_drop(ctx: u32);
     fn ast_source(ctx: u32) -> u64;
@@ -77,7 +69,7 @@ unsafe extern "C" {
     fn ast_set_comment_attachment(ctx: u32, index: u32, offset: u32);
 }
 
-/// A handle to an AST stored in the linked SWC AST module.
+/// A handle to a provider-owned AST in shared linear memory.
 ///
 /// Node, list and string handles must come from this AST and remain valid
 /// for every use. String ranges must have the UTF-8 or WTF-8 encoding
@@ -500,28 +492,18 @@ unsafe fn read_bytes<'a>(region: u64) -> &'a [u8] {
     unsafe { slice::from_raw_parts(with_exposed_provenance(ptr as usize), len as usize) }
 }
 
-/// Consumes the reserved input and writes the result descriptor. Returns the
-/// owned AST handle to the host.
+/// Transform a live provider AST and return the owned result to the chain.
 ///
 /// # Safety
 ///
-/// `reserved_input` must be a live reserved input with valid initialized AST
-/// tables, root, and metadata. `result_descriptor` must point to writable
-/// storage allocated by the provider for the host's result descriptor.
+/// `handle` must be the exclusively owned input AST. `allocator` must refer
+/// to its live arena, which is transferred to the result on replacement.
 #[doc(hidden)]
 pub unsafe fn run(
-    reserved_input: u32,
-    root: u32,
-    flags: u32,
-    result_descriptor: u32,
+    handle: u32,
+    allocator: Allocator,
     transform: for<'a> fn(&'a Allocator, &mut AstCtx<'a>),
 ) -> u32 {
-    let mut allocator = MaybeUninit::uninit();
-    let handle = unsafe {
-        swc_ast_init_from_input_tables(reserved_input, root, flags, allocator.as_mut_ptr())
-    };
-    // SAFETY: The provider initializes the transparent allocator handle on return.
-    let allocator = unsafe { allocator.assume_init() };
     let mut ctx = AstCtx::from(Ast {
         handle,
         kinds: unsafe { KindSlots::for_handle(handle) },
@@ -545,7 +527,5 @@ pub unsafe fn run(
         // replacement, which preserves the source and still has live borrows.
         unsafe { ast_finish_replacement(handle, result_handle) };
     }
-    // SAFETY: The provider owns the result and the host supplied descriptor storage.
-    unsafe { swc_ast_write_result_descriptor(result_handle, result_descriptor) };
     result_handle
 }

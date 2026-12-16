@@ -53,4 +53,5 @@ wasmtime                   = { workspace = true, optional = true }
 
 [dev-dependencies]
 sourcemap = { workspace = true }
+tempfile  = { workspace = true }
 wat       = { workspace = true }
