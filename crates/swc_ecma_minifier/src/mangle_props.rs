@@ -987,6 +987,22 @@ impl FunctionAliases<'_> {
             .iter()
             .any(|&(replaced, name)| replaced == object && name == function)
     }
+
+    /// Each kind of value that the alias read `node` may hold, with whether
+    /// the read is uncertain, as both kinds for `has` in
+    /// `const has = c ? Reflect.has : Reflect.has.bind(null, a)`.
+    fn kinds(&self, node: NodeId) -> impl Iterator<Item = (Alias, bool)> + '_ {
+        let uncertain = self.uncertain.contains(node);
+        [
+            self.functions.contains(node).then_some(Alias::Function),
+            self.methods.contains(node).then_some(Alias::Method),
+            self.bound.get(&node).map(|&object| Alias::Bound(object)),
+            self.objects.get(&node).map(|&name| Alias::Object(name)),
+        ]
+        .into_iter()
+        .flatten()
+        .map(move |alias| (alias, uncertain))
+    }
 }
 
 /// What a variable in `FunctionAliases` holds.
@@ -1066,20 +1082,7 @@ fn classify(
                 None
             }
         }
-        ExprData::IdentifierReference(source) => {
-            let uncertain = aliases.uncertain.contains(source.node_id());
-            if aliases.functions.contains(source.node_id()) {
-                Some((Alias::Function, uncertain))
-            } else if aliases.methods.contains(source.node_id()) {
-                Some((Alias::Method, uncertain))
-            } else {
-                aliases
-                    .bound
-                    .get(&source.node_id())
-                    .copied()
-                    .map(|object| (Alias::Bound(object), uncertain))
-            }
-        }
+        ExprData::IdentifierReference(source) => aliases.kinds(source.node_id()).next(),
         ExprData::LogicalExpression(logical) => {
             classify(ast, logical.left(ast), aliases, undeclared)
                 .or_else(|| classify(ast, logical.right(ast), aliases, undeclared))
@@ -1309,11 +1312,20 @@ fn function_aliases<'a>(
                 );
                 let mut kinds = Vec::new();
                 for_each_arm(ast, init, &mut |arm| {
-                    kinds.extend(
-                        classify_value(ast, arm, aliases, undeclared)
-                            .filter(|&(alias, _)| !objects || matches!(alias, Alias::Object(_))),
-                    );
+                    let start = kinds.len();
+                    // A copy of an alias holds each kind of value that the
+                    // alias may hold, as `copy` in `const copy = has` takes
+                    // the name second or first when `has` does.
+                    if let ExprData::IdentifierReference(source) = ast.expr_data(arm) {
+                        kinds.extend(aliases.kinds(source.node_id()));
+                    }
+                    if kinds.len() == start {
+                        kinds.extend(classify_value(ast, arm, aliases, undeclared));
+                    }
                 });
+                if objects {
+                    kinds.retain(|&(alias, _)| matches!(alias, Alias::Object(_)));
+                }
                 for &(alias, uncertain) in &kinds {
                     add(aliases, variable, alias, uncertain || fallback);
                 }

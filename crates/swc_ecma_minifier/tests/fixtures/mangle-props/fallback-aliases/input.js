@@ -17,3 +17,7 @@ export const enabled = hasFlag("_enabled");
 export const limits = { _max: 1, _min: 0 };
 const hasLimit = Object.hasOwn ? Reflect.has : Reflect.has.bind(null, limits);
 export const limited = Object.hasOwn ? hasLimit(limits, "_max") : hasLimit("_min");
+export const bounds = { _low: 0, _high: 1 };
+const hasBound = Object.hasOwn ? Reflect.has : Reflect.has.bind(null, bounds);
+const checkBound = hasBound;
+export const bounded = Object.hasOwn ? checkBound(bounds, "_high") : checkBound("_low");
