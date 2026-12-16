@@ -894,16 +894,14 @@ fn property_name_arguments(
             _ => {}
         }
     }
-    let (object, uncertain) = global_name(ast, member.object(ast), undeclared, aliases)?;
-    if !names_property(object, function) {
-        return None;
-    }
+    let (objects, uncertain) = global_names(ast, member.object(ast), undeclared, aliases)?;
+    let replaced = aliases.function_of(objects, function)?;
     Some(PropertyNameCall {
         object: argument(0)?,
         name: argument(1)?,
         argument: 1,
         method: false,
-        uncertain: uncertain || aliases.replaced(object, function),
+        uncertain: uncertain || replaced,
     })
 }
 
@@ -971,8 +969,10 @@ struct FunctionAliases<'a> {
     /// object.
     bound: FxHashMap<NodeId, Expr>,
     /// Global objects with functions that take a property name, as
-    /// `reflect` in `const reflect = Reflect`, with their names.
-    objects: FxHashMap<NodeId, &'static str>,
+    /// `reflect` in `const reflect = Reflect`, with the names of the objects
+    /// that each may hold, as both for `api` in
+    /// `const api = c ? Object : Reflect`.
+    objects: FxHashMap<NodeId, Vec<&'static str>>,
     /// Reads of aliases that external code or dynamic scopes (`eval`/`with`)
     /// may reassign, so property names passed through them must be kept
     /// unmangled rather than renamed or ignored.
@@ -993,6 +993,16 @@ impl FunctionAliases<'_> {
             .any(|&(replaced, name)| replaced == object && name == function)
     }
 
+    /// Whether one of the global `objects` has the function `function`,
+    /// which takes an object and then a property name, and then whether the
+    /// program replaces it on one of them.
+    fn function_of(&self, objects: &[&str], function: &str) -> Option<bool> {
+        objects
+            .iter()
+            .any(|object| names_property(object, function))
+            .then(|| objects.iter().any(|object| self.replaced(object, function)))
+    }
+
     /// Each kind of value that the alias read `node` may hold, with whether
     /// the read is uncertain, as both kinds for `has` in
     /// `const has = c ? Reflect.has : Reflect.has.bind(null, a)`.
@@ -1002,10 +1012,16 @@ impl FunctionAliases<'_> {
             self.functions.contains(node).then_some(Alias::Function),
             self.methods.contains(node).then_some(Alias::Method),
             self.bound.get(&node).map(|&object| Alias::Bound(object)),
-            self.objects.get(&node).map(|&name| Alias::Object(name)),
         ]
         .into_iter()
         .flatten()
+        .chain(
+            self.objects
+                .get(&node)
+                .into_iter()
+                .flatten()
+                .map(|&name| Alias::Object(name)),
+        )
         .map(move |alias| (alias, uncertain))
     }
 }
@@ -1021,20 +1037,24 @@ enum Alias {
     Object(&'static str),
 }
 
-/// The name of the global object with functions that take a property name,
-/// as `Reflect`, that `expr` reads, also as a property of the global object,
-/// as in `globalThis.Reflect`, and through a variable in `aliases`, as
-/// `reflect` in `const reflect = Reflect`.
-fn global_name(
+/// The global objects with functions that take a property name.
+const GLOBAL_OBJECTS: [&str; 3] = ["Object", "Reflect", "JSON"];
+
+/// The names of the global objects with functions that take a property name,
+/// as `Reflect`, that `expr` may read, also as a property of the global
+/// object, as in `globalThis.Reflect`, and through a variable in `aliases`,
+/// as `reflect` in `const reflect = Reflect`, which may hold one of several
+/// objects, as `api` in `const api = c ? Object : Reflect`.
+fn global_names<'b>(
     ast: &Ast<'_>,
     expr: Expr,
     undeclared: &IdSet<NodeId>,
-    aliases: &FunctionAliases,
-) -> Option<(&'static str, bool)> {
+    aliases: &'b FunctionAliases,
+) -> Option<(&'b [&'static str], bool)> {
     let name = match ast.expr_data(expr) {
         ExprData::IdentifierReference(object) => {
-            if let Some(&name) = aliases.objects.get(&object.node_id()) {
-                return Some((name, aliases.uncertain.contains(object.node_id())));
+            if let Some(names) = aliases.objects.get(&object.node_id()) {
+                return Some((names, aliases.uncertain.contains(object.node_id())));
             }
             if !undeclared.contains(object.node_id()) {
                 return None;
@@ -1049,14 +1069,12 @@ fn global_name(
             static_name(ast, member.property(ast))?
         }
         ExprData::ParenthesizedExpression(parenthesized) => {
-            return global_name(ast, parenthesized.expression(ast), undeclared, aliases);
+            return global_names(ast, parenthesized.expression(ast), undeclared, aliases);
         }
         _ => return None,
     };
-    ["Object", "Reflect", "JSON"]
-        .into_iter()
-        .find(|&global| global == name)
-        .map(|global| (global, false))
+    let index = GLOBAL_OBJECTS.iter().position(|&global| global == name)?;
+    Some((&GLOBAL_OBJECTS[index..=index], false))
 }
 
 /// What `expr` is among the values that `FunctionAliases` tracks, and whether
@@ -1068,17 +1086,17 @@ fn classify(
     aliases: &FunctionAliases,
     undeclared: &IdSet<NodeId>,
 ) -> Option<(Alias, bool)> {
-    if let Some((name, uncertain)) = global_name(ast, expr, undeclared, aliases) {
-        return Some((Alias::Object(name), uncertain));
+    if let Some((names, uncertain)) = global_names(ast, expr, undeclared, aliases) {
+        return Some((Alias::Object(names[0]), uncertain));
     }
     match ast.expr_data(expr) {
         ExprData::MemberExpression(member) => {
             let name = static_name(ast, member.property(ast))?;
-            if let Some((object, uncertain)) =
-                global_name(ast, member.object(ast), undeclared, aliases)
-                && names_property(object, name)
+            if let Some((objects, uncertain)) =
+                global_names(ast, member.object(ast), undeclared, aliases)
+                && let Some(replaced) = aliases.function_of(objects, name)
             {
-                Some((Alias::Function, uncertain || aliases.replaced(object, name)))
+                Some((Alias::Function, uncertain || replaced))
             } else if is_property_name_method(name)
                 && is_prototype(ast, member.object(ast), "Object", undeclared)
             {
@@ -1153,12 +1171,13 @@ fn for_each_arm(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
 /// `Object.defineProperty = wrapper` and
 /// `Object.assign(Object, { defineProperty: wrapper })`, also with the object
 /// literal in a variable, as in `Object.assign(Object, override)`, and through
-/// a variable that holds the object, as in `O.defineProperty = wrapper`, and the
-/// variables that hold them. The program can also replace a function with a
-/// property descriptor, as `Object.hasOwn` in
-/// `Object.defineProperty(Object, "hasOwn", descriptor)`, also through a
-/// variable that is initialized with `Object.defineProperty`, and in
-/// `Object.defineProperties(Object, { hasOwn: descriptor })`. A variable that
+/// a variable that holds the object, as in `O.defineProperty = wrapper`, which
+/// replaces the function of each object that `O` may hold, as both for
+/// `const O = c ? Object : Reflect`, and the variables that hold them. The
+/// program can also replace a function with a property descriptor, as
+/// `Object.hasOwn` in `Object.defineProperty(Object, "hasOwn", descriptor)`,
+/// also through a variable that is initialized with `Object.defineProperty`,
+/// and in `Object.defineProperties(Object, { hasOwn: descriptor })`. A variable that
 /// is assigned such a function, as `has` in `has = Object.hasOwn`, is an
 /// uncertain alias too.
 fn function_aliases<'a>(
@@ -1204,7 +1223,14 @@ fn function_aliases<'a>(
                     Alias::Function => aliases.functions.insert(node),
                     Alias::Method => aliases.methods.insert(node),
                     Alias::Bound(object) => aliases.bound.insert(node, object).is_none(),
-                    Alias::Object(name) => aliases.objects.insert(node, name).is_none(),
+                    Alias::Object(name) => {
+                        let names = aliases.objects.entry(node).or_default();
+                        let added = !names.contains(&name);
+                        if added {
+                            names.push(name);
+                        }
+                        added
+                    }
                 };
                 if uncertain {
                     changed |= aliases.uncertain.insert(node);
@@ -1317,9 +1343,10 @@ fn function_aliases<'a>(
         candidates.retain(|&(target, init)| match target {
             Target::Pattern(_) if objects => true,
             Target::Pattern(pattern) => {
-                let object = global_name(ast, init, undeclared, aliases);
+                let objects = global_names(ast, init, undeclared, aliases)
+                    .map(|(objects, uncertain)| (objects.to_vec(), uncertain));
                 let prototype = is_prototype(ast, init, "Object", undeclared);
-                if object.is_none() && !prototype {
+                if objects.is_none() && !prototype {
                     return true;
                 }
                 for id in pattern.properties(ast).iter() {
@@ -1330,10 +1357,10 @@ fn function_aliases<'a>(
                     ) else {
                         continue;
                     };
-                    if let Some((object, uncertain)) = object
-                        && names_property(object, name)
+                    if let Some((objects, uncertain)) = &objects
+                        && let Some(replaced) = aliases.function_of(objects, name)
                     {
-                        let uncertain = uncertain || aliases.replaced(object, name);
+                        let uncertain = *uncertain || replaced;
                         changed |= add(aliases, binding.node_id(), Alias::Function, uncertain);
                     } else if prototype && is_property_name_method(name) {
                         changed |= add(aliases, binding.node_id(), Alias::Method, false);
@@ -1381,12 +1408,18 @@ fn function_aliases<'a>(
     // functions, as with `O.defineProperty = wrapper` and
     // `const define = O.defineProperty`.
     resolve(&mut aliases, &mut candidates, true);
+    // A variable that may hold one of several objects, as `api` in
+    // `const api = c ? Object : Reflect`, may replace the function of each.
+    let mut replaced = Vec::new();
     for member in writes {
         if let Some(function) = static_name(ast, member.property(ast))
-            && let Some((object, _)) = global_name(ast, member.object(ast), undeclared, &aliases)
-            && names_property(object, function)
+            && let Some((objects, _)) = global_names(ast, member.object(ast), undeclared, &aliases)
         {
-            aliases.replaced.push((object, function));
+            for &object in objects {
+                if names_property(object, function) {
+                    replaced.push((object, function));
+                }
+            }
         }
     }
     for call in defines {
@@ -1398,10 +1431,11 @@ fn function_aliases<'a>(
         else {
             continue;
         };
-        let Some((object, _)) = global_name(ast, target, undeclared, &aliases) else {
+        let Some((targets, _)) = global_names(ast, target, undeclared, &aliases) else {
             continue;
         };
-        let Some(function) = defined_name(ast, call).filter(|&name| names_property(object, name))
+        let Some(function) = defined_name(ast, call)
+            .filter(|&name| targets.iter().any(|object| names_property(object, name)))
         else {
             continue;
         };
@@ -1433,15 +1467,21 @@ fn function_aliases<'a>(
             _ => continue,
         };
         if static_name(ast, helper.property(ast)) == Some("defineProperty")
-            && let Some((holder, _)) = global_name(ast, helper.object(ast), undeclared, &aliases)
-            && names_property(holder, "defineProperty")
+            && let Some((holders, _)) = global_names(ast, helper.object(ast), undeclared, &aliases)
+            && holders
+                .iter()
+                .any(|holder| names_property(holder, "defineProperty"))
         {
-            aliases.replaced.push((object, function));
+            for &object in targets {
+                if names_property(object, function) {
+                    replaced.push((object, function));
+                }
+            }
         }
     }
     for (callee, call) in assigns {
-        if global_name(ast, callee.object(ast), undeclared, &aliases).map(|(name, _)| name)
-            != Some("Object")
+        if !global_names(ast, callee.object(ast), undeclared, &aliases)
+            .is_some_and(|(names, _)| names.contains(&"Object"))
         {
             continue;
         }
@@ -1452,7 +1492,7 @@ fn function_aliases<'a>(
         let Some(ArgumentData::Expr(target)) = arguments.next() else {
             continue;
         };
-        let Some((object, _)) = global_name(ast, target, undeclared, &aliases) else {
+        let Some((targets, _)) = global_names(ast, target, undeclared, &aliases) else {
             continue;
         };
         for argument in arguments {
@@ -1485,13 +1525,17 @@ fn function_aliases<'a>(
                 if let ObjectPropertyKindData::ObjectProperty(property) =
                     ast.object_property_kind_data(ast.get_node_in_sub_range(id))
                     && let Some(function) = static_name(ast, property.key(ast))
-                    && names_property(object, function)
                 {
-                    aliases.replaced.push((object, function));
+                    for &object in targets {
+                        if names_property(object, function) {
+                            replaced.push((object, function));
+                        }
+                    }
                 }
             }
         }
     }
+    aliases.replaced = replaced;
     resolve(&mut aliases, &mut candidates, false);
     aliases
 }

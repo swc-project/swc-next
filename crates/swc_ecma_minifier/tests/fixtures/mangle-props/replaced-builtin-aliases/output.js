@@ -1,0 +1,1 @@
+const e=typeof Reflect==="object"?Reflect:Object;const t=e.defineProperty;export const patched=[];e.defineProperty=function(e,c,o){patched.push(c);return t(e,c,o)};const c={};Reflect.defineProperty(c,"_patched",{value:true});export const flagged=c._patched;
