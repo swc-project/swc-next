@@ -6,3 +6,8 @@ const has = Object.hasOwn || ((object, key) => Object.prototype.hasOwnProperty.c
 export const options = { _debug: true };
 export const debug = has(options, "_debug");
 export const pending = state._pending;
+let hasKey;
+hasKey = Object.hasOwn;
+if (!hasKey) hasKey = Function.call.bind(Object.prototype.hasOwnProperty);
+export const data = { _loaded: true };
+export const loaded = hasKey(data, "_loaded");

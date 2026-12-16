@@ -1082,17 +1082,32 @@ fn classify(
 /// `var` bindings and bindings in dynamic scopes (`eval`/`with`) are uncertain
 /// too, because external or dynamic code may assign them. So are the
 /// functions that the program replaces, as `Object.defineProperty` in
-/// `Object.defineProperty = wrapper`, and the variables that hold them.
+/// `Object.defineProperty = wrapper`, and the variables that hold them. A
+/// variable that is assigned such a function, as `has` in
+/// `has = Object.hasOwn`, is an uncertain alias too.
 fn function_aliases<'a>(
     ast: &Ast<'a>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     undeclared: &IdSet<NodeId>,
 ) -> FunctionAliases<'a> {
+    /// What a candidate value is assigned to.
+    #[derive(Clone, Copy)]
+    enum Target {
+        /// A variable, by its binding or the reference that assigns it.
+        Variable(NodeId),
+        /// A pattern that destructures the value, as `{ get }` in
+        /// `const { get } = Reflect`.
+        Pattern(ObjectPattern),
+    }
     let mut aliases = FunctionAliases::default();
     let add =
-        |aliases: &mut FunctionAliases, binding: NodeId, alias: Alias, mut uncertain: bool| {
-            let Some(symbol) = semantic.symbol_of(binding) else {
+        |aliases: &mut FunctionAliases, variable: NodeId, alias: Alias, mut uncertain: bool| {
+            let Some(symbol) = semantic.symbol_of(variable).or_else(|| {
+                semantic
+                    .reference_of(variable)
+                    .and_then(|id| semantic.reference(id).symbol)
+            }) else {
                 return;
             };
             let flags = semantic.symbol(symbol).flags;
@@ -1117,48 +1132,70 @@ fn function_aliases<'a>(
                 }
             }
         };
-    // Variables and patterns with the values that initialize them, which
-    // can depend on other aliases, as `read` in `const read = get` and
-    // `get` in `const { get } = reflect`.
+    // Whether a variable that `value` is assigned to may be an alias.
+    let may_alias = |value: Expr| {
+        matches!(
+            ast.expr_data(value),
+            ExprData::MemberExpression(_)
+                | ExprData::IdentifierReference(_)
+                | ExprData::CallExpression(_)
+                | ExprData::LogicalExpression(_)
+                | ExprData::ConditionalExpression(_)
+        )
+    };
+    // Variables and patterns with the values that initialize or are assigned
+    // to them, which can depend on other aliases, as `read` in
+    // `const read = get` and `get` in `const { get } = reflect`.
     let mut candidates = Vec::new();
     for index in 0..ast.node_count() {
-        let declarator = match ast.kind_data(NodeId::from_usize(index)) {
-            NodeKindData::VariableDeclarator(declarator) => declarator,
-            // A function of a global object that the program replaces, as
-            // in `Object.defineProperty = wrapper`.
+        match ast.kind_data(NodeId::from_usize(index)) {
+            NodeKindData::VariableDeclarator(declarator) => {
+                let Some(init) = declarator.init(ast) else {
+                    continue;
+                };
+                match ast.binding_pattern_data(declarator.id(ast)) {
+                    BindingPatternData::BindingIdentifier(binding) if may_alias(init) => {
+                        candidates.push((Target::Variable(binding.node_id()), init));
+                    }
+                    BindingPatternData::ObjectPattern(pattern) => {
+                        candidates.push((Target::Pattern(pattern), init));
+                    }
+                    _ => {}
+                }
+            }
             NodeKindData::AssignmentExpression(assignment) => {
-                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                let AssignmentTargetData::SimpleAssignmentTarget(target) =
                     ast.assignment_target_data(assignment.left(ast))
-                    && let SimpleAssignmentTargetData::MemberExpression(member) =
-                        ast.simple_assignment_target_data(target)
-                    && let Some(function) = static_name(ast, member.property(ast))
-                    && let Some((object, _)) =
-                        global_name(ast, member.object(ast), undeclared, &aliases)
-                    && names_property(object, function)
-                {
-                    aliases.replaced.push((object, function));
+                else {
+                    continue;
+                };
+                match ast.simple_assignment_target_data(target) {
+                    // A function of a global object that the program
+                    // replaces, as in `Object.defineProperty = wrapper`.
+                    SimpleAssignmentTargetData::MemberExpression(member) => {
+                        if let Some(function) = static_name(ast, member.property(ast))
+                            && let Some((object, _)) =
+                                global_name(ast, member.object(ast), undeclared, &aliases)
+                            && names_property(object, function)
+                        {
+                            aliases.replaced.push((object, function));
+                        }
+                    }
+                    SimpleAssignmentTargetData::IdentifierReference(reference)
+                        if matches!(
+                            assignment.operator(ast),
+                            AssignmentOperator::Assign
+                                | AssignmentOperator::LogicalOrAssign
+                                | AssignmentOperator::LogicalAndAssign
+                                | AssignmentOperator::NullishAssign
+                        ) && may_alias(assignment.right(ast)) =>
+                    {
+                        candidates
+                            .push((Target::Variable(reference.node_id()), assignment.right(ast)));
+                    }
+                    _ => {}
                 }
-                continue;
             }
-            _ => continue,
-        };
-        let Some(init) = declarator.init(ast) else {
-            continue;
-        };
-        match ast.binding_pattern_data(declarator.id(ast)) {
-            BindingPatternData::BindingIdentifier(_) => {
-                if matches!(
-                    ast.expr_data(init),
-                    ExprData::MemberExpression(_)
-                        | ExprData::IdentifierReference(_)
-                        | ExprData::CallExpression(_)
-                        | ExprData::LogicalExpression(_)
-                        | ExprData::ConditionalExpression(_)
-                ) {
-                    candidates.push((declarator.id(ast), init));
-                }
-            }
-            BindingPatternData::ObjectPattern(_) => candidates.push((declarator.id(ast), init)),
             _ => {}
         }
     }
@@ -1166,8 +1203,8 @@ fn function_aliases<'a>(
     // until no new alias is found.
     loop {
         let count = candidates.len();
-        candidates.retain(|&(pattern, init)| match ast.binding_pattern_data(pattern) {
-            BindingPatternData::ObjectPattern(pattern) => {
+        candidates.retain(|&(target, init)| match target {
+            Target::Pattern(pattern) => {
                 let object = global_name(ast, init, undeclared, &aliases);
                 let prototype = is_prototype(ast, init, "Object", undeclared);
                 if object.is_none() && !prototype {
@@ -1192,17 +1229,16 @@ fn function_aliases<'a>(
                 }
                 false
             }
-            BindingPatternData::BindingIdentifier(binding) => {
+            Target::Variable(variable) => {
                 let kind = match ast.expr_data(init) {
                     ExprData::CallExpression(call) => bound_alias(ast, call, &aliases, undeclared),
                     _ => classify(ast, init, &aliases, undeclared),
                 };
                 if let Some((kind, uncertain)) = kind {
-                    add(&mut aliases, binding.node_id(), kind, uncertain);
+                    add(&mut aliases, variable, kind, uncertain);
                 }
                 kind.is_none()
             }
-            _ => false,
         });
         if candidates.len() == count {
             break;
