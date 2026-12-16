@@ -297,7 +297,15 @@ impl PropertyRenames {
         // Reads whose properties other code names: undeclared globals and
         // imports.
         let mut external = IdSet::default();
+        // The number of writes of each variable, by symbol index, so that a
+        // check for each assignment takes constant time.
+        let mut writes = vec![0u32; semantic.iter_symbols().len()];
         for entry in semantic.iter_references() {
+            if let Some(symbol) = entry.reference.symbol
+                && entry.reference.flags.is_write()
+            {
+                writes[symbol.index()] += 1;
+            }
             match entry.reference.symbol {
                 None => {
                     undeclared.insert(entry.reference.node);
@@ -315,11 +323,11 @@ impl PropertyRenames {
             }
         }
         if !options.undeclared {
-            add_aliases(ast, semantic, &mut external);
+            add_aliases(ast, semantic, &writes, &mut external);
         }
         let mut renames = Self::default();
         let functions = function_aliases(ast, semantic, dynamic, &undeclared);
-        let constants = constant_arrays(ast, semantic, dynamic);
+        let constants = constant_arrays(ast, semantic, dynamic, &writes);
         let mut occurrences = renames.scan(
             ast,
             semantic,
@@ -2377,10 +2385,13 @@ impl ConstantArrays {
 /// names, but the receiver of `slice` stays a read of `keys`, because a
 /// replaced `Array.prototype.slice` can read the elements as strings. Another
 /// copy, as `keys.concat(["b"])` and `Array.of("b")`, is an array of its own.
+/// `write_counts` holds the number of writes of each variable, by symbol
+/// index.
 fn constant_arrays(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
+    write_counts: &[u32],
 ) -> ConstantArrays {
     // The reads of a variable, and whether external or dynamic code can also
     // observe it.
@@ -2397,13 +2408,7 @@ fn constant_arrays(
             .collect();
         (reads, external)
     };
-    let writes = |symbol: SymbolId| {
-        semantic
-            .uses(symbol)
-            .iter()
-            .filter(|&&id| semantic.reference(id).flags.is_write())
-            .count()
-    };
+    let writes = |symbol: SymbolId| write_counts[symbol.index()] as usize;
     let is_value = |value: Expr| match ast.expr_data(value) {
         ExprData::ArrayExpression(_) => true,
         ExprData::CallExpression(call) => copied_receiver(ast, call).is_some(),
@@ -2735,8 +2740,14 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// `const wrapper = { holder }`, and an object that spreads a holder, as
 /// `copy.ns` in `const copy = { ...holder }`. A holder that a function gets
 /// as an argument is not found, as `o.ns` in
-/// `function f(o) { return o.ns.a } f(holder)`.
-fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
+/// `function f(o) { return o.ns.a } f(holder)`. `write_counts` holds the
+/// number of writes of each variable, by symbol index.
+fn add_aliases(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    write_counts: &[u32],
+    external: &mut IdSet<NodeId>,
+) {
     let mut candidates = Vec::new();
     let mut add = |symbols: Vec<SymbolId>, init: Expr| {
         candidates.extend(symbols.into_iter().map(|symbol| (init, symbol)));
@@ -2766,13 +2777,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     // Whether the value that a copy assigns is the only value that is
     // assigned to `symbol`, with `writes` assignments after the declaration.
     let copied = |symbol: SymbolId, writes: usize| {
-        semantic.declarations(symbol).len() == 1
-            && semantic
-                .uses(symbol)
-                .iter()
-                .filter(|&&id| semantic.reference(id).flags.is_write())
-                .count()
-                == writes
+        semantic.declarations(symbol).len() == 1 && write_counts[symbol.index()] as usize == writes
     };
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
