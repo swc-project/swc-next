@@ -1017,14 +1017,19 @@ fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
     finder.found
 }
 
-/// Whether `scope` is in a derived class constructor, where reading `this`
-/// before `super()` throws.
+/// Whether `scope` is in a derived class constructor, or in an arrow
+/// function nested in one, where reading `this` before `super()` throws.
 fn in_derived_constructor(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: ScopeId) -> bool {
     loop {
         let info = semantic.scope(scope);
         match info.kind {
-            ScopeKind::Function => break,
-            ScopeKind::Block | ScopeKind::FunctionBody => {
+            // An arrow function takes `this` from the enclosing function.
+            ScopeKind::Function
+                if ast.node_kind(info.node) != NodeKind::ArrowFunctionExpression =>
+            {
+                break;
+            }
+            ScopeKind::Function | ScopeKind::Block | ScopeKind::FunctionBody => {
                 let Some(parent) = info.parent else {
                     return false;
                 };
@@ -1455,6 +1460,13 @@ mod tests {
         assert_eq!(
             out,
             "class B extends A{constructor(){var self=this;super(),self.x=1}}"
+        );
+
+        let out =
+            compress("class B extends A{constructor(){(()=>{var self=this;super();self.x=1})()}}");
+        assert_eq!(
+            out,
+            "class B extends A{constructor(){(()=>{var self=this;super(),self.x=1})()}}"
         );
     }
 }
