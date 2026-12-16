@@ -87,6 +87,9 @@ pub(super) struct GroupSearch {
     marks: Vec<u32>,
     /// The number of the current search.
     epoch: u32,
+    /// The update in which the search for another root of each member found
+    /// none.
+    root_misses: Vec<u32>,
     /// Whether the current search updates an earlier one, after which the
     /// unused analysis can have removed members.
     updating: bool,
@@ -104,17 +107,17 @@ impl Reduction {
         declarations: &Declarations,
         pending_key: (usize, u32, usize),
     ) -> Option<bool> {
-        let Some(search) = &self.groups else {
+        let Some(mut search) = self.groups.take() else {
             return Some(true);
         };
         if search.checked != pending_key {
             if search.unblocked(self, ast, context, declarations) {
+                self.groups = Some(search);
                 return Some(true);
             }
-            if let Some(search) = &mut self.groups {
-                search.checked = pending_key;
-            }
+            search.checked = pending_key;
         }
+        self.groups = Some(search);
         (!self.groups_lost.is_empty()).then_some(false)
     }
 
@@ -232,6 +235,7 @@ impl GroupSearch {
             touched: Vec::new(),
             marks: vec![0; len],
             epoch: 0,
+            root_misses: vec![0; len],
             updating: false,
         })
     }
@@ -327,11 +331,15 @@ impl GroupSearch {
                 // members whose uses it covers.
                 if self.liveness.stays[member as usize]
                     && let Some((_, index)) = self.roots[member as usize]
-                    && let Some(root) = self.next_root(reduction, context, member, index + 1)
                 {
-                    self.roots[member as usize] = Some(root);
-                    self.liveness.witnesses[member as usize] = Some((NONE, root.0));
-                    continue;
+                    match self.next_root(reduction, ast, context, declarations, member, index + 1) {
+                        Some(root) => {
+                            self.roots[member as usize] = Some(root);
+                            self.liveness.witnesses[member as usize] = Some((NONE, root.0));
+                            continue;
+                        }
+                        None => self.root_misses[member as usize] = self.epoch,
+                    }
                 }
                 if self.keep_by_other_use(reduction, member) {
                     continue;
@@ -368,13 +376,15 @@ impl GroupSearch {
             self.liveness.stays[member as usize] = false;
             if !self.scanned[member as usize] {
                 self.scanned[member as usize] = true;
+            } else if self.root_misses[member as usize] == self.epoch {
+                // The search for another root found none.
             } else if let Some((id, index)) = self.roots[member as usize] {
                 if !reduction.is_removed(id) {
                     continue;
                 }
                 // The uses before the root were covered, so the search for
                 // another root continues after it.
-                let next = self.next_root(reduction, context, member, index + 1);
+                let next = self.next_root(reduction, ast, context, declarations, member, index + 1);
                 self.roots[member as usize] = next;
                 if next.is_some() {
                     continue;
@@ -429,13 +439,14 @@ impl GroupSearch {
     }
 
     /// The first use of `member` from the index `start` in its uses that no
-    /// member covers, with its index. A variable that is not in the search
-    /// covers a use here, as a scan can add it to the search; when no root is
-    /// found, the scan that follows checks the variables.
+    /// member covers, with its index. A variable that the traversal can
+    /// remove joins the search as in `scan`.
     fn next_root(
-        &self,
+        &mut self,
         reduction: &Reduction,
+        ast: &Ast<'_>,
         context: &Context<'_, '_>,
+        declarations: &Declarations,
         member: u32,
         start: u32,
     ) -> Option<(ReferenceId, u32)> {
@@ -443,27 +454,27 @@ impl GroupSearch {
         let order = context.order;
         let (symbol, extent) = self.members[member as usize];
         let write_only = reduction.write_only.contains(symbol);
-        let covers = |cover: u32| {
-            !self.blocked[cover as usize] && reduction.is_lazy(self.members[cover as usize].0)
-        };
-        semantic.uses(symbol)[start as usize..]
-            .iter()
-            .zip(start..)
-            .find(|&(&id, _)| {
-                if reduction.is_removed(id) {
-                    return false;
-                }
-                let node = semantic.reference(id).node;
-                let position = order.extent(node);
-                if extent.end != 0 && extent.contains(position)
-                    || write_only && reduction.writes.contains_key(&node)
-                {
-                    return false;
-                }
-                self.searched_covers.enclosing(position, covers).is_none()
-                    && self.variable_covers.enclosing(position, covers).is_none()
-            })
-            .map(|(&id, index)| (id, index))
+        let uses = semantic.uses(symbol);
+        for index in start..uses.len() as u32 {
+            let id = uses[index as usize];
+            if reduction.is_removed(id) {
+                continue;
+            }
+            let node = semantic.reference(id).node;
+            let position = order.extent(node);
+            if extent.end != 0 && extent.contains(position)
+                || write_only && reduction.writes.contains_key(&node)
+            {
+                continue;
+            }
+            if self
+                .cover_of(reduction, ast, context, declarations, position)
+                .is_none()
+            {
+                return Some((id, index));
+            }
+        }
+        None
     }
 
     /// Whether `member`, which stays, still stays by another live use that a
@@ -567,18 +578,7 @@ impl GroupSearch {
         }
         let (symbol, extent) = self.members[member as usize];
         let write_only = reduction.write_only.contains(symbol);
-        let Self {
-            updating,
-            members,
-            searched_covers,
-            variable_covers,
-            blocked,
-            blocked_list,
-            active,
-            forward,
-            ..
-        } = self;
-        let start = forward.len();
+        let start = self.forward.len();
         let mut root = None;
         for (index, &id) in (0..).zip(semantic.uses(symbol)) {
             if reduction.is_removed(id) {
@@ -591,41 +591,16 @@ impl GroupSearch {
             {
                 continue;
             }
-            let mut cover = searched_covers.enclosing(position, |cover| {
-                !blocked[cover as usize]
-                    && (!*updating || reduction.is_lazy(members[cover as usize].0))
-            });
-            // The removal of a declaration in the search removes the
-            // variables in it too. A variable outside them joins the search
-            // when the traversal can remove it.
-            while cover.is_none()
-                && let Some(variable) = variable_covers.enclosing(position, |cover| {
-                    !blocked[cover as usize]
-                        && (!*updating || reduction.is_lazy(members[cover as usize].0))
-                })
-            {
-                if active[variable as usize]
-                    || reduction
-                        .container(ast, context, declarations, members[variable as usize].0)
-                        .is_some()
-                {
-                    active[variable as usize] = true;
-                    cover = Some(variable);
-                } else {
-                    blocked[variable as usize] = true;
-                    blocked_list.push(variable);
-                }
-            }
-            let Some(cover) = cover else {
+            let Some(cover) = self.cover_of(reduction, ast, context, declarations, position) else {
                 root = Some((id, index));
                 break;
             };
-            forward.push((cover, id));
+            self.forward.push((cover, id));
         }
         if root.is_some() {
-            forward.truncate(start);
+            self.forward.truncate(start);
         }
-        let end = forward.len();
+        let end = self.forward.len();
         self.roots[member as usize] = root;
         self.ranges[member as usize] = (start as u32, end as u32);
         self.cursors[member as usize] = start as u32;
@@ -644,6 +619,51 @@ impl GroupSearch {
             Some(witness) => self.liveness.keep(reduction, member, witness),
             None => self.queue_variables(member),
         }
+    }
+
+    /// The member with the innermost extent that covers a use at `position`.
+    /// The removal of a function or class in the search removes the variables
+    /// in it too. A variable outside them joins the search when the traversal
+    /// can remove it, and is blocked otherwise.
+    fn cover_of(
+        &mut self,
+        reduction: &Reduction,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        position: Extent,
+    ) -> Option<u32> {
+        let Self {
+            updating,
+            members,
+            searched_covers,
+            variable_covers,
+            blocked,
+            blocked_list,
+            active,
+            ..
+        } = self;
+        let covers = |blocked: &[bool], cover: u32| {
+            !blocked[cover as usize] && (!*updating || reduction.is_lazy(members[cover as usize].0))
+        };
+        if let Some(cover) = searched_covers.enclosing(position, |cover| covers(blocked, cover)) {
+            return Some(cover);
+        }
+        while let Some(variable) =
+            variable_covers.enclosing(position, |cover| covers(blocked, cover))
+        {
+            if active[variable as usize]
+                || reduction
+                    .container(ast, context, declarations, members[variable as usize].0)
+                    .is_some()
+            {
+                active[variable as usize] = true;
+                return Some(variable);
+            }
+            blocked[variable as usize] = true;
+            blocked_list.push(variable);
+        }
+        None
     }
 
     /// Queues for a scan the variables that cover a use of `member` and were
