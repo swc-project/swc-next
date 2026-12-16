@@ -62,10 +62,7 @@ class JsPluginRunner {
         const metadata = isBeforeCodegen ? beforeCodegenMetadata : afterParseMetadata;
         const { program } = decode(buffer, source, {
           transformed: isBeforeCodegen,
-          sourceBytes:
-            isBeforeCodegen && sourceBytes.byteLength !== source.length
-              ? sourceBytes
-              : undefined,
+          sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
           metadata,
         });
         (stage === AFTER_PARSE ? this.afterParse : this.beforeCodegen).walk(program);

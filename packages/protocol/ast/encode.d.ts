@@ -22,6 +22,9 @@ export interface EncodeOptions {
   sourceByteLength?: number;
   /** Opaque round-trip metadata populated by a prior `decode` call. */
   metadata?: AstRoundtripMetadata;
+}
+
+export interface EncodeBufferOptions extends EncodeOptions {
   /** Incoming AST buffer whose language header bits should be preserved. */
   incomingBuffer?: Uint8Array;
 }
@@ -43,7 +46,7 @@ export declare function encode(
 /** Encode into a single contiguous transfer buffer backed by reusable storage. */
 export declare function encodeBuffer(
   program: Program,
-  options?: EncodeOptions,
+  options?: EncodeBufferOptions,
 ): Uint8Array;
 /** JavaScript-only variant of encode; internal API/format, not covered by semver. */
 export declare function encodeJs(

@@ -65,12 +65,11 @@ const JSX_ENTITIES = {
   yen: 0x00A5, yuml: 0x00FF, zeta: 0x03B6, zwj: 0x200D, zwnj: 0x200C,
 };
 
-
 export function templateRaw(raw) {
   return raw.includes("\r") ? raw.replace(/\r\n?/g, "\n") : raw;
 }
 
-export function numericKind(raw) {
+function numericKind(raw) {
   if (typeof raw !== "string" || raw.length < 2 || raw.charCodeAt(0) !== 48) return "decimal";
   const prefix = raw[1].toLowerCase();
   return prefix === "x" ? "hex" : prefix === "o" || /^0[0-7]+$/.test(raw) ? "octal" : prefix === "b" ? "binary" : "decimal";

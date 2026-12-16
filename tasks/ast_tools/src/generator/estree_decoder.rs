@@ -245,7 +245,6 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     }
     output.push_str("]);\n");
 
-    output.push_str(DECODE_HELPERS);
     output.push_str(MODULE_STATE_AND_ARRAY_HELPERS);
     if is_ts {
         output.push_str(TS_ATTACH_TYPE_HELPER);
@@ -1447,8 +1446,6 @@ const NULL = -1;
 const HEADER_SIZE = 40;
 
 __ENUMS__"#;
-
-const DECODE_HELPERS: &str = "";
 
 const MODULE_STATE_AND_ARRAY_HELPERS: &str = r#"
 // Active cursor state populated synchronously during decodeProgram() and cleared
