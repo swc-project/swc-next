@@ -119,3 +119,11 @@ const spreadBase = { ns: await import("./dep.js") };
 const spreadCopy = { ...spreadBase };
 export const fromSpread = spreadCopy.ns.spreadName;
 export const fromSpreadBase = spreadBase.ns.spreadBaseName;
+export const loader = {
+  async load() {
+    this.ns = await import("./dep.js");
+  },
+  read() {
+    return this.ns.objectMethodName;
+  },
+};

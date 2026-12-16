@@ -24,9 +24,10 @@ use swc_next_ecma_ast::{
     AstUtf8, AstWtf8, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
     CallExpression, Class, ClassElementData, Expr, ExprData, ForStatementLeft,
     ForStatementLeftData, FormalParameter, FormalParameterItemData, FormalParameterPatternData,
-    Function, JsxAttributeNameData, MemberExpression, NodeId, NodeKindData, ObjectPattern,
-    ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTarget,
-    SimpleAssignmentTargetData, SourceType, Super, SymbolId, ThisExpression, Visit, VisitWith,
+    Function, JsxAttributeNameData, MemberExpression, NodeId, NodeKindData, ObjectExpression,
+    ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, Super, SymbolId,
+    ThisExpression, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -2656,14 +2657,16 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// `const { ns } = new App()`, and `app.ns` after `const app = new App()`,
 /// and so do the classes that extend the class
 /// through a class binding and their instances, as `this.ns` in a method of
-/// `class Derived extends App {}`. A copy of a variable that holds such a
-/// property holds the same property, as `alias.ns` in `const alias = holder`
-/// and after a single `alias = holder`, and so does a copy of a property
-/// value, as `state.ns` in `const state = holder.state`, and a property
-/// value that copies a holder, as `wrapper.holder.ns` in
-/// `const wrapper = { holder }`, and an object that spreads a holder, as
-/// `copy.ns` in `const copy = { ...holder }`. A holder that a function gets
-/// as an argument is not found, as `o.ns` in
+/// `class Derived extends App {}`. So is a property that the methods of an
+/// object literal store on `this`, as `this.ns` in
+/// `{ load() { this.ns = require("a") }, read() { return this.ns.a } }`.
+/// A copy of a variable that holds such a property holds the same property,
+/// as `alias.ns` in `const alias = holder` and after a single
+/// `alias = holder`, and so do a copy of a property value, as `state.ns` in
+/// `const state = holder.state`, a property value that copies a holder, as
+/// `wrapper.holder.ns` in `const wrapper = { holder }`, and an object that
+/// spreads a holder, as `copy.ns` in `const copy = { ...holder }`. A holder
+/// that a function gets as an argument is not found, as `o.ns` in
 /// `function f(o) { return o.ns.a } f(holder)`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
@@ -2673,7 +2676,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     let ClassReceivers {
         classes,
         top_level,
-        this_classes,
+        this_holders,
     } = class_receivers(ast);
     // The values stored as properties of variables and of classes, with the
     // holder and the property name, and the holders that hold the same
@@ -2681,7 +2684,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
     let mut stores = Stores {
         ast,
         semantic,
-        this_classes: &this_classes,
+        this_holders: &this_holders,
         stored: Vec::new(),
         paths: Paths::default(),
         copies: Vec::new(),
@@ -2785,7 +2788,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                             }
                             SimpleAssignmentTargetData::MemberExpression(member) => {
                                 let property =
-                                    held_property(ast, semantic, &this_classes, member, &mut |p| {
+                                    held_property(ast, semantic, &this_holders, member, &mut |p| {
                                         Some(stores.paths.add(p))
                                     });
                                 if let Some(property) = property {
@@ -2978,7 +2981,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                                 let property = held_property(
                                     ast,
                                     semantic,
-                                    &this_classes,
+                                    &this_holders,
                                     member,
                                     &mut |(holder, name)| {
                                         properties.get(&(holder_of(holder), name)).copied()
@@ -3016,7 +3019,7 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                         let holder = destructured_holder(
                             ast,
                             semantic,
-                            &this_classes,
+                            &this_holders,
                             init,
                             &mut |(holder, name)| {
                                 properties.get(&(holder_of(holder), name)).copied()
@@ -3082,7 +3085,8 @@ enum Holder {
     /// as `#ns` in `this.#ns`, which are apart from the public names.
     Private(NodeId),
     /// An object literal that a pattern destructures, as in
-    /// `const { ns } = { ns: await import("a") }`.
+    /// `const { ns } = { ns: await import("a") }`, or that its methods read
+    /// as `this`.
     Object(NodeId),
     /// The value of a property, as `holder.state` in `holder.state.ns`, by
     /// its index in [`Paths`].
@@ -3123,13 +3127,13 @@ impl<'a> Paths<'a> {
 fn destructured_holder<'a>(
     ast: &Ast<'a>,
     semantic: &Semantic<'_>,
-    this_classes: &FxHashMap<NodeId, NodeId>,
+    this_holders: &FxHashMap<NodeId, Holder>,
     init: Expr,
     nested: &mut impl FnMut((Holder, &'a str)) -> Option<Holder>,
 ) -> Option<Holder> {
     let init = skip_parentheses(ast, init);
     if let ExprData::MemberExpression(member) = ast.expr_data(init) {
-        let property = held_property(ast, semantic, this_classes, member, nested)?;
+        let property = held_property(ast, semantic, this_holders, member, nested)?;
         return nested(property);
     }
     let object = match ast.expr_data(init) {
@@ -3152,7 +3156,7 @@ fn destructured_holder<'a>(
 struct Stores<'a, 'b> {
     ast: &'b Ast<'a>,
     semantic: &'b Semantic<'b>,
-    this_classes: &'b FxHashMap<NodeId, NodeId>,
+    this_holders: &'b FxHashMap<NodeId, Holder>,
     /// The values stored as properties, with the holder and the property
     /// name.
     stored: Vec<(Expr, (Holder, &'a str))>,
@@ -3171,9 +3175,11 @@ impl<'a> Stores<'a, '_> {
         let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
             return;
         };
+        let mut methods = false;
         for id in object.properties(ast).iter() {
             match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
                 ObjectPropertyKindData::ObjectProperty(property) => {
+                    methods |= matches!(ast.expr_data(property.value(ast)), ExprData::Function(_));
                     if let Some(name) = static_name(ast, property.key(ast)) {
                         self.add_property(property.value(ast), (holder, name));
                     }
@@ -3184,6 +3190,11 @@ impl<'a> Stores<'a, '_> {
                     }
                 }
             }
+        }
+        // The methods read `holder` as `this`, as in
+        // `const service = { load() { this.ns = await import("a") } }`.
+        if methods {
+            self.copies.push((Holder::Object(object.node_id()), holder));
         }
     }
 
@@ -3216,7 +3227,7 @@ impl<'a> Stores<'a, '_> {
             ExprData::NewExpression(new) => new.callee(ast),
             ExprData::MemberExpression(member) => {
                 let property =
-                    held_property(ast, semantic, self.this_classes, member, &mut |property| {
+                    held_property(ast, semantic, self.this_holders, member, &mut |property| {
                         Some(self.paths.add(property))
                     })?;
                 return Some(self.paths.add(property));
@@ -3280,20 +3291,21 @@ impl Groups {
 
 /// The holder and the property name of `member`, as `holder` and `ns` in
 /// `holder.ns`, the constructor and `ns` in `new App().ns`, whose instance has
-/// the properties of `App`, and the class and `ns` in `this.ns` and
-/// `this.#ns` in a class body. `this_classes` maps each `this` in a class body
-/// to the class. The holder of a property of a property value, as
+/// the properties of `App`, the class and `ns` in `this.ns` and `this.#ns`
+/// in a class body, and the object literal and `ns` in `this.ns` in its
+/// methods. `this_holders` maps each such `this` to the class or the object
+/// literal. The holder of a property of a property value, as
 /// `holder.state` in `holder.state.ns`, is what `nested` gives for the holder
 /// and the name of the outer property.
 fn held_property<'a>(
     ast: &Ast<'a>,
     semantic: &Semantic<'_>,
-    this_classes: &FxHashMap<NodeId, NodeId>,
+    this_holders: &FxHashMap<NodeId, Holder>,
     member: MemberExpression,
     nested: &mut impl FnMut((Holder, &'a str)) -> Option<Holder>,
 ) -> Option<(Holder, &'a str)> {
     if let ExprData::MemberExpression(object) = ast.expr_data(member.object(ast)) {
-        let property = held_property(ast, semantic, this_classes, object, nested)?;
+        let property = held_property(ast, semantic, this_holders, object, nested)?;
         let holder = nested(property)?;
         return Some((holder, static_name(ast, member.property(ast))?));
     }
@@ -3307,13 +3319,10 @@ fn held_property<'a>(
                 .reference(semantic.reference_of(reference.node_id())?)
                 .symbol?,
         ),
-        ExprData::ThisExpression(this) => {
-            return class_field(
-                ast,
-                *this_classes.get(&this.node_id())?,
-                member.property(ast),
-            );
-        }
+        ExprData::ThisExpression(this) => match *this_holders.get(&this.node_id())? {
+            Holder::Class(class) => return class_field(ast, class, member.property(ast)),
+            holder => holder,
+        },
         _ => return None,
     };
     Some((holder, static_name(ast, member.property(ast))?))
@@ -3337,9 +3346,10 @@ struct ClassReceivers {
     classes: Vec<(Expr, Vec<NodeId>)>,
     /// The `this` expressions at the top level.
     top_level: Vec<NodeId>,
-    /// The class of each `this` that reads a class or its instances, in a
-    /// class with or without a base class.
-    this_classes: FxHashMap<NodeId, NodeId>,
+    /// What each `this` reads that reads a class or its instances, in a
+    /// class with or without a base class, or an object literal, in its
+    /// methods.
+    this_holders: FxHashMap<NodeId, Holder>,
 }
 
 /// The `this` and `super` expressions that read a class or its instances,
@@ -3357,6 +3367,8 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
         /// The class with this node or its instances, with the index of the
         /// class in `classes` when it has a base class.
         Class(NodeId, Option<usize>),
+        /// The object literal with this node, in its methods.
+        Object(NodeId),
         Other,
     }
     struct Collector<'a, 'b> {
@@ -3364,17 +3376,22 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
         stack: Vec<Receiver>,
         classes: Vec<(Expr, Vec<NodeId>)>,
         top_level: Vec<NodeId>,
-        this_classes: FxHashMap<NodeId, NodeId>,
+        this_holders: FxHashMap<NodeId, Holder>,
     }
     impl Collector<'_, '_> {
         fn record(&mut self, node: NodeId, this: bool) {
             match self.stack.last().copied().unwrap_or(Receiver::TopLevel) {
                 Receiver::Class(class, derived) => {
                     if this {
-                        self.this_classes.insert(node, class);
+                        self.this_holders.insert(node, Holder::Class(class));
                     }
                     if let Some(index) = derived {
                         self.classes[index].1.push(node);
+                    }
+                }
+                Receiver::Object(object) => {
+                    if this {
+                        self.this_holders.insert(node, Holder::Object(object));
                     }
                 }
                 Receiver::Other => {}
@@ -3401,6 +3418,28 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
             self.stack.push(Receiver::Other);
             node.visit_children_with(self);
             self.stack.pop();
+        }
+
+        fn visit_object_expression(&mut self, node: ObjectExpression) {
+            let ast = self.ast;
+            for id in node.properties(ast).iter() {
+                let ObjectPropertyKindData::ObjectProperty(property) =
+                    ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+                else {
+                    ast.get_node_in_sub_range(id).visit_with(self);
+                    continue;
+                };
+                if property.computed(ast) {
+                    property.key(ast).visit_with(self);
+                }
+                if let ExprData::Function(function) = ast.expr_data(property.value(ast)) {
+                    self.stack.push(Receiver::Object(node.node_id()));
+                    function.visit_children_with(self);
+                    self.stack.pop();
+                } else {
+                    property.value(ast).visit_with(self);
+                }
+            }
         }
 
         fn visit_class(&mut self, node: Class) {
@@ -3456,14 +3495,14 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
         stack: Vec::new(),
         classes: Vec::new(),
         top_level: Vec::new(),
-        this_classes: FxHashMap::default(),
+        this_holders: FxHashMap::default(),
     };
     ast.root_program().visit_with(&mut collector);
     collector.classes.retain(|(_, nodes)| !nodes.is_empty());
     ClassReceivers {
         classes: collector.classes,
         top_level: collector.top_level,
-        this_classes: collector.this_classes,
+        this_holders: collector.this_holders,
     }
 }
 
