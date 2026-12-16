@@ -796,6 +796,17 @@ mod tests {
         token.has_source().then(|| token.get_src())
     }
 
+    /// Return the composed source of a source map with `source_root` and
+    /// `source`.
+    fn resolved_source(source_root: &str, source: &str) -> String {
+        let map = serde_json::json!({"version": 3, "sourceRoot": source_root, "sources": [source], "names": [], "mappings": "AAAA"});
+        minify("foo();", &map.to_string())
+            .map
+            .unwrap()
+            .sources
+            .remove(0)
+    }
+
     fn assert_original(output: &JsOutput) {
         let map = output.map.as_ref().unwrap();
         assert!(output.diagnostics.is_empty());
@@ -826,90 +837,6 @@ mod tests {
             r#"{{"version":3,"sections":[{{"offset":{{"line":0,"column":0}},"map":{input_map}}}]}}"#
         );
         assert_original(&minify(&compiled.code, &index_map));
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"https://example.com/","sources":["/a.ts"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(rooted.map.unwrap().sources, ["https://example.com/a.ts"]);
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"src","sources":["a.ts?url=https://example.com/b.png"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(
-            rooted.map.unwrap().sources,
-            ["src/a.ts?url=https://example.com/b.png"]
-        );
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"src","sources":["blob:https://example.com/a"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(rooted.map.unwrap().sources, ["blob:https://example.com/a"]);
-
-        let rooted_map =
-            input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(rooted.map.unwrap().sources, ["webpack:///a.ts"]);
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"file:///C:/src//","sources":["../../../lib/a.ts"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(rooted.map.unwrap().sources, ["file:///C:/lib/a.ts"]);
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"src","sources":["../lib/./a.ts"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(rooted.map.unwrap().sources, ["lib/a.ts"]);
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"//cdn.example/assets/","sources":["../../a.ts?from=x/../y"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(
-            rooted.map.unwrap().sources,
-            ["//cdn.example/a.ts?from=x/../y"]
-        );
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"https://cdn.example/src/?v=42","sources":["a.ts"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(
-            rooted.map.unwrap().sources,
-            ["https://cdn.example/src/a.ts"]
-        );
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"https://app.example/assets/","sources":["//cdn.example/a.ts"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(rooted.map.unwrap().sources, ["https://cdn.example/a.ts"]);
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"file://","sources":["/src/a.ts"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(rooted.map.unwrap().sources, ["file:///src/a.ts"]);
-
-        let rooted_map = input_map.replace(
-            r#""sources":["a.ts"]"#,
-            r#""sourceRoot":"file:/src/","sources":["../../a.ts"]"#,
-        );
-        let rooted = minify(&compiled.code, &rooted_map);
-        assert_eq!(rooted.map.unwrap().sources, ["file:/a.ts"]);
 
         // The second section starts at `helper();`, but its first segment is
         // at `bar();`.
@@ -1055,5 +982,51 @@ mod tests {
 
         let invalid = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA;AAAD"}"#;
         assert_direct(minify(&compiled.code, invalid));
+    }
+
+    #[test]
+    fn input_source_map_source_root() {
+        assert_eq!(
+            resolved_source("https://example.com/", "/a.ts"),
+            "https://example.com/a.ts"
+        );
+
+        assert_eq!(
+            resolved_source("src", "a.ts?url=https://example.com/b.png"),
+            "src/a.ts?url=https://example.com/b.png"
+        );
+
+        assert_eq!(
+            resolved_source("src", "blob:https://example.com/a"),
+            "blob:https://example.com/a"
+        );
+
+        assert_eq!(resolved_source("webpack:///", "a.ts"), "webpack:///a.ts");
+
+        assert_eq!(
+            resolved_source("file:///C:/src//", "../../../lib/a.ts"),
+            "file:///C:/lib/a.ts"
+        );
+
+        assert_eq!(resolved_source("src", "../lib/./a.ts"), "lib/a.ts");
+
+        assert_eq!(
+            resolved_source("//cdn.example/assets/", "../../a.ts?from=x/../y"),
+            "//cdn.example/a.ts?from=x/../y"
+        );
+
+        assert_eq!(
+            resolved_source("https://cdn.example/src/?v=42", "a.ts"),
+            "https://cdn.example/src/a.ts"
+        );
+
+        assert_eq!(
+            resolved_source("https://app.example/assets/", "//cdn.example/a.ts"),
+            "https://cdn.example/a.ts"
+        );
+
+        assert_eq!(resolved_source("file://", "/src/a.ts"), "file:///src/a.ts");
+
+        assert_eq!(resolved_source("file:/src/", "../../a.ts"), "file:/a.ts");
     }
 }
