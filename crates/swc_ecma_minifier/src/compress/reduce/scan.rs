@@ -2257,7 +2257,8 @@ impl Scan<'_, '_> {
     /// function expression, as in `(function () { this.a = b }).call(this)`,
     /// and in the arguments of the methods of the global `Object` and
     /// `Reflect`, which only read their arguments or define the properties
-    /// that `record_global_define` records. Other arguments escape.
+    /// that `record_global_define` records, except the value and receiver of
+    /// `Reflect.set`. Other arguments escape.
     #[inline(never)]
     fn record_global_member_call(&mut self, member: MemberExpression, args: SubRange<Argument>) {
         if self.record_global_this_call(member, args) {
@@ -2280,6 +2281,12 @@ impl Scan<'_, '_> {
                 // Each call that defines a property has two arguments or more.
                 if args.len() > 1 {
                     self.record_global_define(object_name, method, args);
+                }
+                // `Reflect.set(a, "b", globalThis)` stores its value on `a`,
+                // and `Reflect.set(a, "b", c, globalThis)` can write `b` of
+                // its receiver.
+                if object_name == "Reflect" && method == "set" {
+                    self.record_global_argument_escapes(args, 2);
                 }
                 return;
             }
