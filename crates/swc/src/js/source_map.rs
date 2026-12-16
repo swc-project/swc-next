@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, collections::HashMap};
 
-use sourcemap::DecodedMap;
+use sourcemap::{DecodedMap, Token};
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity};
 
 use super::{JsOutput, SourceMap};
@@ -125,19 +125,14 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
             } else {
                 original.column
             };
-            input
-                .lookup_token(line, column)
-                .filter(|token| token.get_dst_line() == line && token.has_source())
-                .map(|token| (section, input, token))
+            lookup(input, line, column).map(|(token, column)| (section, input, token, column))
         });
-        let Some((section, input, token)) = token else {
+        let Some((section, input, token, original_column)) = token else {
             mappings.push_unmapped(segment.line, segment.column);
             continue;
         };
         // `sourcemap` decodes a negative original position as a large `u32`.
-        if i32::try_from(token.get_src_line()).is_err()
-            || i32::try_from(token.get_src_col()).is_err()
-        {
+        if i32::try_from(token.get_src_line()).is_err() || i32::try_from(original_column).is_err() {
             return Err("negative original position in `mappings`".into());
         }
         let input_source = token.get_src_id();
@@ -160,7 +155,7 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
             segment.column,
             source,
             token.get_src_line(),
-            token.get_src_col(),
+            original_column,
             name,
         );
     }
@@ -171,6 +166,35 @@ fn compose(map: &SourceMap, input: &str) -> Result<(SourceMap, Vec<Option<String
         mappings: mappings.mappings,
     };
     Ok((composed, sources_content))
+}
+
+/// Return the last segment of `map` at or before `column` on `line`, if it has
+/// a source, and the original column of the position.
+///
+/// Unlike `SourceMap::lookup_token`, look only at `line`: that method applies
+/// the offset of a range mapping before the caller can check the line, which
+/// underflows when the segment is on an earlier line at a larger column.
+fn lookup(map: &sourcemap::SourceMap, line: u32, column: u32) -> Option<(Token<'_>, u32)> {
+    // Segments are sorted by generated position.
+    let (mut low, mut high) = (0, map.get_token_count());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if map.get_token(middle as usize)?.get_dst() <= (line, column) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    let token = map.get_token(low.checked_sub(1)? as usize)?;
+    if token.get_dst_line() != line || !token.has_source() {
+        return None;
+    }
+    let offset = if token.is_range() {
+        column - token.get_dst_col()
+    } else {
+        0
+    };
+    Some((token, token.get_src_col().saturating_add(offset)))
 }
 
 /// Prepend the source root to each source, so that the composed map, which
@@ -558,6 +582,12 @@ mod tests {
         assert_eq!(original_position(&output, "foo"), Some((0, 0)));
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
+
+        // The range mapping of the first line does not cover the second line.
+        let range =
+            r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"EAAA;","rangeMappings":"B"}"#;
+        let output = transform("  foo();\nhelper();", range);
+        assert_eq!(original_position(&output, "helper"), None);
 
         // `helper();` is on a line without segments in the input map.
         let unmapped_line =
