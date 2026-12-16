@@ -16,6 +16,7 @@ export interface RawSourceMap {
   file?: string;
   sourceRoot?: string;
   sourcesContent?: Array<string | null>;
+  ignoreList?: number[];
 }
 
 export class SwcNextLoaderError extends Error {
