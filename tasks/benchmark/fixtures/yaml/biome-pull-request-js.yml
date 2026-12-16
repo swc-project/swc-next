@@ -1,0 +1,46 @@
+# Jobs run on pull request in js folders
+name: Pull request JS
+on:
+  merge_group:
+  pull_request:
+    branches:
+      - main
+    paths: # Only run when changes are made to js code
+      - 'packages/@biomejs/**'
+      - 'packages/aria-data/**'
+      - 'packages/tailwindcss-config-analyzer/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+
+# Cancel jobs when the PR is updated
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  RUST_LOG: info
+  RUST_BACKTRACE: 1
+
+jobs:
+  format-js:
+    name: Check JS Files
+    runs-on: depot-ubuntu-24.04-arm
+    steps:
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cache pnpm modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pnpm-store
+          key: ${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Run Biome CI check
+        run: |
+          pnpm i
+          pnpm run ci

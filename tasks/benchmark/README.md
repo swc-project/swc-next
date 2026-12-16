@@ -10,7 +10,7 @@ pipelines. Run commands from the workspace root.
 cargo bench -p benchmark --bench parser
 ```
 
-Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `json`, or `markdown`
+Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `json`, `markdown`, or `yaml`
 instead of `parser` for those components. The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
@@ -22,8 +22,18 @@ them. The formatter consumes events directly, so its measurement includes parsin
 The `markdown` target parses and formats three [documents](fixtures/markdown)
 with the Extended dialect. It also measures wrapped prose on the Nix changelog.
 
+The `yaml` target measures parsing time and throughput on three [documents](fixtures/yaml)
+from [Lumink's benchmark corpus](https://github.com/swc-project/lumink/blob/465ba1909e6ba0cb776f5128ad48678919053d65/tools/benchmarks/corpus.tsv#L26-L28).
+It consumes each event without storing it. The small and large inputs are
+GitHub Actions workflows from Biome and VS Code. The medium input is a
+Kubernetes CSI hostpath manifest. All three are embedded at compile time.
+
+```sh
+cargo bench --locked -p benchmark --bench yaml
+```
+
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
-`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `json`, and `markdown`
+`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `json`, `markdown`, and `yaml`
 benchmarks on CodSpeed Macro Runners. Pushes to `main` run on arm64. Manual
 dispatches and pull requests with the `Codspeed` label run on x86_64 and arm64.
 CodSpeed must be enabled for the repository, and the organization's runner
@@ -75,6 +85,12 @@ as the `json` wall-time target. The filter below selects both JSON and JSONC.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_json*::*'
+```
+
+The `parser` group measures the same three YAML inputs as the `yaml` wall-time target.
+
+```sh
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_yaml::*'
 ```
 
 ## Plugin transforms
