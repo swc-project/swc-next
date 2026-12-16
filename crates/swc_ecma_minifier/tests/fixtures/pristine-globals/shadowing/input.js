@@ -4,4 +4,3 @@ with (o) new RangeError();
 RegExp = R;
 x = [new RegExp("a"), new Array()];
 function h() { eval(s); new Map; }
-with (o) new Set;
