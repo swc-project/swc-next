@@ -50,6 +50,8 @@ export default createLoader({
 });
 ```
 
+The `result` hook receives the map after composition with the previous loader's source map, so the hook must not compose `inputSourceMap` again. To get a map to the loader's direct input instead, return `inputSourceMap: null` from the `options` hook.
+
 ## Limitations
 
 - Execution is synchronous (`transformSync`); async `transform` and a `sync` toggle are not yet available.
