@@ -514,9 +514,15 @@ impl<'a> Builder<'a> {
         safe_global_reads: &IdSet<NodeId>,
     ) {
         // The object of a written property is not a safe read either.
-        if self.global_object_reads.iter().any(|&node| {
-            !safe_global_reads.contains(node) && !writes.iter().any(|&(object, _)| object == node)
-        }) {
+        let mut written_objects = IdSet::default();
+        for &(object, _) in writes {
+            written_objects.insert(object);
+        }
+        if self
+            .global_object_reads
+            .iter()
+            .any(|&node| !safe_global_reads.contains(node) && !written_objects.contains(node))
+        {
             self.unresolved_reads.clear();
             return;
         }
