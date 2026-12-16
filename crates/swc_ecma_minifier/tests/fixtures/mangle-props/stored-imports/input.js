@@ -91,3 +91,13 @@ class DerivedStatic extends StaticField {}
 export const fromStaticSubclass = DerivedStatic.ns.inheritedStaticName;
 const { ns: created } = new Field();
 export const fromNew = created.newPatternName;
+const deep = { state: { ns: await import("./dep.js") } };
+export const fromDeep = deep.state.ns.deepName;
+const { state: { ns: deepNs } } = deep;
+export const fromDeepPattern = deepNs.deepPatternName;
+const { ns: stateNs } = deep.state;
+export const fromState = stateNs.stateName;
+const deepAssigned = { state: {} };
+deepAssigned.state.ns = await import("./dep.js");
+const deepAlias = deepAssigned;
+export const fromDeepAssigned = deepAlias.state.ns.deepAssignedName;
