@@ -341,6 +341,12 @@ pub(super) struct Candidates {
     /// Reads of the global constructors in `builtins::constructor_index` that
     /// no binding, assignment, `eval`, or `with` statement can change.
     pub(super) constructors: IdSet<NodeId>,
+    /// Unresolved reads of the global constructors that
+    /// `builtins::is_collection` accepts, with a target of ES2015 or later,
+    /// and without a direct `eval`, a `with` statement, or a define of the
+    /// name. `pristine_globals` assumes that the program does not modify
+    /// these constructors.
+    pub(super) collections: IdSet<NodeId>,
     /// Number of AST nodes present when `Declarations::scan` ran, or `0` if
     /// the scan did not run.
     pub(super) scanned_nodes: usize,
@@ -460,6 +466,11 @@ impl Candidates {
         let track_math = options.pristine_globals && (options.evaluate || options.target >= 2016);
         let track_globals =
             (options.collapse_vars || track_math) && options.pristine_globals && dynamic.is_empty();
+        // Removing empty collections; see `builtins::is_collection`. A
+        // direct `eval` or a `with` statement can bind any name, and ES5
+        // runtimes can lack these ES2015 constructors.
+        let track_collections =
+            options.pristine_globals && options.target >= 2015 && dynamic.is_empty();
         // The analyses that compare positions in the tree take them from the
         // walk that scans the declarations.
         let positions = options.conditionals
@@ -932,6 +943,16 @@ impl Candidates {
                             constructor_reads.push((reference.node, index as u8));
                         }
                     }
+                    if track_collections
+                        && read_only
+                        && matches!(name_len, 3 | 7)
+                        && builtins::is_collection(name.as_bytes())
+                        && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                        // A define replaces the constructor.
+                        && !(has_define_names && defines.names.contains_key(name))
+                    {
+                        candidates.collections.insert(reference.node);
+                    }
                     if track_math && !has_dynamic && name_len == 4 && name == "Math" {
                         if reference.flags.is_write() {
                             math_written = true;
@@ -1153,6 +1174,7 @@ impl Candidates {
             not_read_only: &not_read_only,
             scopes: &scope_info,
             flags: &candidates.flags,
+            collections: &candidates.collections,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
         if has_stable_symbols && !reduction.alias_reads.is_empty() {

@@ -1,0 +1,10 @@
+{
+  "source_type": "module",
+  "minify": {
+    "compress": {
+      "defines": {
+        "Map": null
+      }
+    }
+  }
+}

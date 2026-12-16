@@ -42,6 +42,7 @@ use super::{
 use crate::{
     CompressOptions,
     compress::{
+        builtins::creates_empty_collection,
         effects::{
             class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
             may_have_side_effects_with_calls, pure_arguments,
@@ -703,9 +704,16 @@ impl Reduction {
         // The traversal inspects the members with their replaced reads.
         let replaced =
             |node: NodeId| context.globals_filter.contains(node) || self.inlined_set.contains(node);
+        // The traversal drops empty collections; see
+        // `Compressor::creates_empty_collection`.
+        let collection = |expr: Expr| {
+            matches!(ast.expr_data(expr), ExprData::NewExpression(new)
+                if creates_empty_collection(ast, new, context.collections))
+        };
         if flags.contains(SymbolFlags::CLASS) {
             let class = declarations.class(symbol, declaration.node)?;
-            let effects = |expr: Expr| may_have_side_effects_with(ast, expr, &replaced);
+            let effects =
+                |expr: Expr| may_have_side_effects_with_calls(ast, expr, &replaced, &collection);
             return (!class_members(ast, class, &effects)
                 && !keeps_heritage(ast, context.semantic, class))
             .then_some((Container::Class(class), false));
@@ -725,17 +733,19 @@ impl Reduction {
                 // effects, but the traversal does not know these calls; see
                 // `is_pure_call`.
                 let used_pure_call = Cell::new(false);
-                let has_effects = if context.options.side_effects {
-                    may_have_side_effects_with_calls(ast, init, &pure, &|call| {
-                        let is_pure = self.is_pure_call(ast, context, declarations, call);
-                        if is_pure {
-                            used_pure_call.set(true);
+                let has_effects =
+                    may_have_side_effects_with_calls(ast, init, &pure, &|expr| match ast
+                        .expr_data(expr)
+                    {
+                        ExprData::CallExpression(call) if context.options.side_effects => {
+                            let is_pure = self.is_pure_call(ast, context, declarations, call);
+                            if is_pure {
+                                used_pure_call.set(true);
+                            }
+                            is_pure
                         }
-                        is_pure
-                    })
-                } else {
-                    may_have_side_effects_with(ast, init, &pure)
-                };
+                        _ => collection(expr),
+                    });
                 if has_effects {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it

@@ -360,6 +360,9 @@ pub(super) struct Context<'s, 'a> {
     pub(super) scopes: &'s ScopeInfo,
     /// Per-node flags populated before reduction (including `complex_params`).
     pub(super) flags: &'s NodeFlags,
+    /// Reads of global collection constructors, whose empty constructions
+    /// the traversal drops; see `Candidates::collections`.
+    pub(super) collections: &'s IdSet<NodeId>,
 }
 
 impl Reduction {

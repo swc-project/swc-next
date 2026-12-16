@@ -12,8 +12,8 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Class, GetSpan, NodeId, NodeKind, NodeKindData, Stmt, SubRange, VariableDeclaration,
-    VariableDeclarator, VariableKind,
+    Ast, Class, Expr, ExprData, GetSpan, NodeId, NodeKind, NodeKindData, Stmt, SubRange,
+    VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::{Compressor, effects, primitive_initializer, statements, value::Value};
@@ -66,7 +66,13 @@ impl Compressor {
             // local bindings that cannot throw; see
             // `Reduction::container`.
             let pure = |node: NodeId| self.candidates.flags.is_replaced_or_pure_read(node);
-            !effects::may_have_side_effects_with(ast, expr, &pure)
+            // The traversal drops empty collections, which the analysis
+            // does not know.
+            let collection = |expr: Expr| {
+                matches!(ast.expr_data(expr), ExprData::NewExpression(new)
+                    if self.creates_empty_collection(ast, new))
+            };
+            !effects::may_have_side_effects_with_calls(ast, expr, &pure, &collection)
         })
     }
 

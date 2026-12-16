@@ -115,7 +115,9 @@ export interface CompressConfig {
   negateIife?: boolean
   /**
    * Assume standard global constructors, built-in namespaces, and built-in
-   * prototypes are unmodified to simplify builtin calls and move values past
+   * prototypes are unmodified to simplify builtin calls, remove unused
+   * `new Map()`, `new Set()`, `new WeakMap()`, and `new WeakSet()` without
+   * arguments (with a `target` of ES2015 or later), and move values past
    * standard global reads.
    */
   pristineGlobals?: boolean
