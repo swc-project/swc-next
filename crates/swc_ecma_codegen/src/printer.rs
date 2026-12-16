@@ -222,8 +222,9 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 /// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
 /// Comments after `expr` are left out, also inside removed parentheses. The
 /// comments are selected by the span of `expr`, so a synthesized `expr` with a
-/// dummy span gets no comments. To find the leading comments, each call scans
-/// the comments before `expr`.
+/// dummy span gets no source comments. Annotations stored on nodes, such as the
+/// pure flag of a call, are still printed. To find the leading comments, each
+/// call scans the comments before `expr`.
 ///
 /// Get `ast` and `expr` from the same branded scope, for example from
 /// [`AstCtx::with`]:
