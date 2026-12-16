@@ -55,8 +55,8 @@ test("loader transforms source, emits source maps, reports diagnostics, and supp
   assert.deepEqual(transformed.map?.sources, ["/project/src/index.ts"]);
 
   const chained = runLoader("export const answer = 42;\n", {
+    loader: createLoader({ options: (options) => ({ ...options, sourceMap: true }) }),
     resourcePath: "/project/src/a.js",
-    sourceMap: true,
     inputSourceMap: {
       version: 3,
       sources: ["/project/src/a.ts"],

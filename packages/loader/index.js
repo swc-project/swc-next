@@ -1,6 +1,6 @@
 import { transformSync } from "@swc-next/core";
 import { reportDiagnostics, SwcNextLoaderError } from "./diagnostics.js";
-import { normalizeSource, resolveTransformOptions } from "./options.js";
+import { normalizeSource, resolveTransformOptions, withInputSourceMap } from "./options.js";
 
 export { SwcNextLoaderError };
 
@@ -11,10 +11,11 @@ export function createLoader(customize) {
     const callback = this.callback;
     try {
       const input = normalizeSource(source);
-      let options = resolveTransformOptions(this, inputSourceMap);
+      let options = resolveTransformOptions(this);
       if (customize?.options) {
         options = customize.options(options, this) ?? options;
       }
+      options = withInputSourceMap(options, inputSourceMap);
 
       const output = transformSync(input, options);
       const diagnosticError = reportDiagnostics(
