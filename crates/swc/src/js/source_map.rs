@@ -83,17 +83,18 @@ struct Composed {
 }
 
 fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
-    // `sourcemap` decodes the Metro function metadata in `x_facebook_sources`,
-    // which composition does not use, and rejects valid forms of it such as
-    // `null` entries. Remove the field, as ECMA-426 lets consumers ignore
-    // extension fields.
-    let without_metadata;
-    let input = if input.contains("\"x_facebook_sources\"") {
+    // `sourcemap` rejects valid forms of some extension fields, so rewrite them
+    // before decoding.
+    let normalized;
+    let input = if EXTENSION_FIELDS
+        .iter()
+        .any(|field| input.contains(&format!("\"{field}\"")))
+    {
         let mut value: serde_json::Value =
             serde_json::from_str(input).map_err(|error| error.to_string())?;
-        remove_facebook_sources(&mut value);
-        without_metadata = value.to_string();
-        &without_metadata
+        normalize_extensions(&mut value);
+        normalized = value.to_string();
+        &normalized
     } else {
         input
     };
@@ -209,19 +210,31 @@ fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
     })
 }
 
-/// Remove `x_facebook_sources` from `map` and from the maps of its sections.
-fn remove_facebook_sources(map: &mut serde_json::Value) {
+/// The extension fields that [`normalize_extensions`] rewrites.
+const EXTENSION_FIELDS: [&str; 3] = [
+    "x_facebook_offsets",
+    "x_facebook_sources",
+    "x_metro_module_paths",
+];
+
+/// Remove the Metro fields `x_facebook_offsets`, `x_facebook_sources`, and
+/// `x_metro_module_paths` from `map` and from the maps of its sections.
+/// Composition does not use them, and `sourcemap` rejects valid forms of them
+/// such as `null` entries. ECMA-426 lets consumers ignore extension fields.
+fn normalize_extensions(map: &mut serde_json::Value) {
     let Some(map) = map.as_object_mut() else {
         return;
     };
-    map.remove("x_facebook_sources");
+    for field in EXTENSION_FIELDS {
+        map.remove(field);
+    }
     if let Some(sections) = map
         .get_mut("sections")
         .and_then(|sections| sections.as_array_mut())
     {
         for section in sections {
             if let Some(map) = section.get_mut("map") {
-                remove_facebook_sources(map);
+                normalize_extensions(map);
             }
         }
     }
@@ -930,8 +943,11 @@ mod tests {
         assert_eq!(original_position(&output, "helper"), None);
         assert_eq!(original_position(&output, "bar"), Some((1, 0)));
 
-        // Metro function metadata with `null` entries does not block composition.
+        // Metro fields with `null` entries do not block composition.
         let metro = r#"{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA","x_facebook_sources":[[null]]}"#;
+        assert_eq!(minify("foo();", metro).map.unwrap().sources, ["a.ts"]);
+
+        let metro = r#"{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}}],"x_facebook_offsets":[0,null,1],"x_metro_module_paths":["a.ts",null,"b.ts"]}"#;
         assert_eq!(minify("foo();", metro).map.unwrap().sources, ["a.ts"]);
 
         // The input map names the renamed `a` as `answer`.
