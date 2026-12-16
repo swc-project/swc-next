@@ -490,7 +490,6 @@ impl Candidates {
             &semantic,
             options.directives,
             options.collapse_vars || options.conditionals,
-            options.conditionals,
             positions.then_some(&declarations),
             &mut candidates.flags,
             &mut candidates.kept_heritage,
@@ -770,7 +769,9 @@ impl Candidates {
                 if options.conditionals
                     && flags.contains(SymbolFlags::BLOCK_SCOPED_VAR)
                     && !uses.is_empty()
-                    && !scope_info.is_switch(declaration.scope)
+                    && (!scope_info.is_block(declaration.scope)
+                        || ast.node_kind(semantic.scope(declaration.scope).node)
+                            != NodeKind::SwitchStatement)
                     && let Some(decl) = declarations.statement(entry.id, declaration.node)
                     && let Some(collapse) = &mut collapse
                 {
@@ -1042,6 +1043,7 @@ impl Candidates {
                 &order,
                 &scope_info,
                 &dynamic,
+                &in_function,
                 &own_arguments,
                 has_own_arguments,
                 node_count,
@@ -1164,14 +1166,14 @@ impl Candidates {
         if collect_pure {
             let pure_slice = candidates.flags.bulk_mut(node_count, P_PURE_READ);
             let drop_fn_expr_names = options.unused && !options.keep_fn_names;
+            let has_removable = !reduction.removable.is_known_empty();
+            let has_catch_params = !catch_params.is_known_empty();
+            let has_alias_target_reads = !reduction.alias_target_reads.is_empty();
             for entry in semantic.iter_symbols() {
                 let flags = entry.symbol.flags;
                 if !is_initialized(flags)
                     // A function expression loses an unused name.
                     || (drop_fn_expr_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
-                    || reduction.removable.contains(entry.id)
-                    // An unused `catch` binding is removed.
-                    || catch_params.contains(entry.id)
                 {
                     continue;
                 }
@@ -1179,34 +1181,49 @@ impl Candidates {
                 if uses.is_empty() {
                     continue;
                 }
-                let decls = semantic.declarations(entry.id);
-                let start = if !has_dynamic && decls.len() == 1 {
-                    let decl = semantic.declaration(entry.symbol.declaration);
-                    if decl.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                        && !is_module
-                        && scope_info.is_global(decl.scope)
-                    {
-                        continue;
-                    }
+                if (has_removable && reduction.removable.contains(entry.id))
+                    // An unused `catch` binding is removed.
+                    || (has_catch_params && catch_params.contains(entry.id))
+                {
+                    continue;
+                }
+                let decl_ids = semantic.declaration_ids(entry.id);
+                let start = if !has_dynamic && decl_ids.len() == 1 {
                     if flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
+                        let decl = semantic.declaration(entry.symbol.declaration);
+                        if decl.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                            && !is_module
+                            && scope_info.is_global(decl.scope)
+                        {
+                            continue;
+                        }
                         if decl
                             .flags
                             .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
                         {
-                            match starts.get(ast, &semantic, flags, decl.scope) {
+                            match starts.get(ast, &semantic, decl.scope) {
                                 Some(start) => start,
                                 None => continue,
                             }
                         } else {
                             continue;
                         }
+                    } else if !is_module && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
+                        let decl = semantic.declaration(entry.symbol.declaration);
+                        if decl.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                            && scope_info.is_global(decl.scope)
+                        {
+                            continue;
+                        }
+                        0
                     } else {
                         0
                     }
                 } else {
                     let mut param_scope = None;
                     let mut excluded = false;
-                    for declaration in decls {
+                    for decl_id in decl_ids {
+                        let declaration = semantic.declaration(decl_id);
                         if (has_dynamic && dynamic.is_visible(declaration.scope))
                             || (declaration.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
                                 && scope_info.is_global(declaration.scope))
@@ -1226,7 +1243,7 @@ impl Candidates {
                         continue;
                     }
                     match param_scope {
-                        Some(scope) => match starts.get(ast, &semantic, flags, scope) {
+                        Some(scope) => match starts.get(ast, &semantic, scope) {
                             Some(start) => start,
                             None => continue,
                         },
@@ -1241,24 +1258,29 @@ impl Candidates {
                 if start == 0 {
                     for &ref_id in uses {
                         let reference = semantic.reference(ref_id);
-                        if reference.symbol == Some(entry.id) && reference.flags.is_read_only() {
+                        debug_assert_eq!(reference.symbol, Some(entry.id));
+                        if reference.flags.is_read_only() {
                             pure_slice[reference.node.index()] |= EXPR_PURE_READ;
                         }
                     }
                 } else {
                     for &ref_id in uses {
                         let reference = semantic.reference(ref_id);
-                        if reference.symbol == Some(entry.id)
-                            && reference.flags.is_read_only()
-                            && order.start(reference.node) >= start
-                        {
+                        debug_assert_eq!(reference.symbol, Some(entry.id));
+                        if reference.flags.is_read_only() && order.start(reference.node) >= start {
                             pure_slice[reference.node.index()] |= EXPR_PURE_READ;
                         }
                     }
                 }
-                if let Some(extra) = reduction.alias_target_reads.get(&entry.id) {
-                    for &ref_id in extra {
-                        pure_slice[semantic.reference(ref_id).node.index()] |= EXPR_PURE_READ;
+                if has_alias_target_reads {
+                    if reduction.alias_targets.contains(entry.id)
+                        && let Some(extra) = reduction.alias_target_reads.get(&entry.id)
+                    {
+                        for &ref_id in extra {
+                            pure_slice[semantic.reference(ref_id).node.index()] |= EXPR_PURE_READ;
+                        }
+                    } else {
+                        debug_assert!(!reduction.alias_target_reads.contains_key(&entry.id));
                     }
                 }
             }
@@ -1627,6 +1649,7 @@ fn add_own_arguments(
 /// Whether every declaration of a symbol initializes it before code can read
 /// it, so a read cannot throw. Lexical declarations have a temporal dead zone,
 /// and imports can be read before their module runs.
+#[inline]
 pub(super) fn is_initialized(flags: SymbolFlags) -> bool {
     flags.intersects(
         SymbolFlags::FUNCTION_SCOPED_VAR
@@ -1768,7 +1791,7 @@ const SCOPE_TOP_LEVEL: u8 = 1 << 0;
 const SCOPE_IN_GENERATOR: u8 = 1 << 1;
 const SCOPE_STRICT: u8 = 1 << 2;
 const SCOPE_GLOBAL: u8 = 1 << 3;
-const SCOPE_SWITCH: u8 = 1 << 4;
+const SCOPE_BLOCK: u8 = 1 << 4;
 const SCOPE_NON_STRICT_BLOCK: u8 = 1 << 5;
 
 #[derive(Clone, Copy, Default)]
@@ -1790,7 +1813,6 @@ impl ScopeInfo {
         semantic: &Semantic<'_>,
         collect_directives: bool,
         track_generators: bool,
-        track_switches: bool,
         scanned: Option<&Declarations>,
         flags: &mut NodeFlags,
         kept_heritage: &mut IdSet<NodeId>,
@@ -1806,78 +1828,112 @@ impl ScopeInfo {
                 let index = entry.id.index();
                 let scope = entry.scope;
                 let parent = scope.parent.map(|id| entries[id.index()]);
-                let top_level = match scope.kind {
-                    ScopeKind::Function | ScopeKind::FunctionBody => scope.node == root_program,
-                    _ => parent.is_none_or(|parent| parent.flags & SCOPE_TOP_LEVEL != 0),
-                };
-                let mut is_switch = false;
-                let in_generator = match scope.kind {
-                    ScopeKind::Block => {
-                        if track_switches {
-                            is_switch = ast.node_kind(scope.node) == NodeKind::SwitchStatement;
-                        }
-                        has_generators
-                            && parent.is_some_and(|parent| parent.flags & SCOPE_IN_GENERATOR != 0)
-                    }
-                    ScopeKind::FunctionBody | ScopeKind::With => {
-                        has_generators
-                            && parent.is_some_and(|parent| parent.flags & SCOPE_IN_GENERATOR != 0)
-                    }
+                let parent_flags = parent.map_or(SCOPE_TOP_LEVEL, |p| p.flags);
+                let parent_fn = parent.and_then(|p| p.enclosing_function);
+                let parent_boundary = parent.and_then(|p| p.enclosing_boundary);
+                let strict = scope.flags.contains(ScopeFlags::STRICT);
+                let info = match scope.kind {
+                    ScopeKind::Block => ScopeEntryInfo {
+                        enclosing_function: parent_fn,
+                        enclosing_boundary: parent_boundary,
+                        flags: (parent_flags & (SCOPE_TOP_LEVEL | SCOPE_IN_GENERATOR))
+                            | SCOPE_BLOCK
+                            | if strict {
+                                SCOPE_STRICT
+                            } else {
+                                SCOPE_NON_STRICT_BLOCK
+                            },
+                    },
                     ScopeKind::Function => {
-                        has_generators
+                        let mut f = if strict { SCOPE_STRICT } else { 0 };
+                        if scope.node == root_program {
+                            f |= SCOPE_TOP_LEVEL;
+                        } else if has_generators
                             && scope.flags.contains(ScopeFlags::ARGUMENTS_BARRIER)
-                            && scope.node != root_program
                             && declarations.generator_functions.contains(scope.node)
+                        {
+                            f |= SCOPE_IN_GENERATOR;
+                        }
+                        ScopeEntryInfo {
+                            enclosing_function: Some(entry.id),
+                            enclosing_boundary: Some(entry.id),
+                            flags: f,
+                        }
                     }
-                    _ => false,
-                };
-                if scope.kind == ScopeKind::Class
-                    && let NodeKindData::Class(class) = ast.kind_data(scope.node)
-                    && reduce::keeps_heritage(ast, semantic, class)
-                {
-                    kept_heritage.insert(scope.node);
-                }
-                let enclosing_function = match scope.kind {
-                    ScopeKind::Function | ScopeKind::StaticBlock => Some(entry.id),
-                    _ => parent.and_then(|parent| parent.enclosing_function),
-                };
-                let enclosing_boundary = match scope.kind {
-                    ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock => {
-                        Some(entry.id)
+                    ScopeKind::FunctionBody => {
+                        let mut f = parent_flags & SCOPE_IN_GENERATOR;
+                        if scope.node == root_program {
+                            f |= SCOPE_TOP_LEVEL;
+                        }
+                        if strict {
+                            f |= SCOPE_STRICT;
+                        }
+                        ScopeEntryInfo {
+                            enclosing_function: parent_fn,
+                            enclosing_boundary: parent_boundary,
+                            flags: f,
+                        }
                     }
-                    _ => parent.and_then(|parent| parent.enclosing_boundary),
-                };
-                let non_strict_block = !scope.flags.contains(ScopeFlags::STRICT)
-                    && !matches!(
-                        scope.kind,
-                        ScopeKind::Function
-                            | ScopeKind::FunctionBody
-                            | ScopeKind::Global
-                            | ScopeKind::Module
-                    );
-                let mut flags = 0u8;
-                if top_level {
-                    flags |= SCOPE_TOP_LEVEL;
-                }
-                if in_generator {
-                    flags |= SCOPE_IN_GENERATOR;
-                }
-                if scope.flags.contains(ScopeFlags::STRICT) {
-                    flags |= SCOPE_STRICT;
-                }
-                if scope.kind == ScopeKind::Global {
-                    flags |= SCOPE_GLOBAL;
-                }
-                if is_switch {
-                    flags |= SCOPE_SWITCH;
-                }
-                if non_strict_block {
-                    flags |= SCOPE_NON_STRICT_BLOCK;
-                }
-                let info = ScopeEntryInfo {
-                    enclosing_function,
-                    enclosing_boundary,
-                    flags,
+                    ScopeKind::Global => ScopeEntryInfo {
+                        enclosing_function: parent_fn,
+                        enclosing_boundary: parent_boundary,
+                        flags: (parent_flags & SCOPE_TOP_LEVEL)
+                            | SCOPE_GLOBAL
+                            | if strict { SCOPE_STRICT } else { 0 },
+                    },
+                    ScopeKind::Module => ScopeEntryInfo {
+                        enclosing_function: parent_fn,
+                        enclosing_boundary: parent_boundary,
+                        flags: (parent_flags & SCOPE_TOP_LEVEL)
+                            | if strict { SCOPE_STRICT } else { 0 },
+                    },
+                    ScopeKind::Class => {
+                        if let NodeKindData::Class(class) = ast.kind_data(scope.node)
+                            && reduce::keeps_heritage(ast, semantic, class)
+                        {
+                            kept_heritage.insert(scope.node);
+                        }
+                        ScopeEntryInfo {
+                            enclosing_function: parent_fn,
+                            enclosing_boundary: Some(entry.id),
+                            flags: (parent_flags & SCOPE_TOP_LEVEL)
+                                | if strict {
+                                    SCOPE_STRICT
+                                } else {
+                                    SCOPE_NON_STRICT_BLOCK
+                                },
+                        }
+                    }
+                    ScopeKind::StaticBlock => ScopeEntryInfo {
+                        enclosing_function: Some(entry.id),
+                        enclosing_boundary: Some(entry.id),
+                        flags: (parent_flags & SCOPE_TOP_LEVEL)
+                            | if strict {
+                                SCOPE_STRICT
+                            } else {
+                                SCOPE_NON_STRICT_BLOCK
+                            },
+                    },
+                    ScopeKind::With => ScopeEntryInfo {
+                        enclosing_function: parent_fn,
+                        enclosing_boundary: parent_boundary,
+                        flags: (parent_flags & (SCOPE_TOP_LEVEL | SCOPE_IN_GENERATOR))
+                            | if strict {
+                                SCOPE_STRICT
+                            } else {
+                                SCOPE_NON_STRICT_BLOCK
+                            },
+                    },
+                    _ => ScopeEntryInfo {
+                        enclosing_function: parent_fn,
+                        enclosing_boundary: parent_boundary,
+                        flags: (parent_flags & SCOPE_TOP_LEVEL)
+                            | if strict {
+                                SCOPE_STRICT
+                            } else {
+                                SCOPE_NON_STRICT_BLOCK
+                            },
+                    },
                 };
                 if index == entries.len() {
                     entries.push(info);
@@ -1908,27 +1964,29 @@ impl ScopeInfo {
             let index = entry.id.index();
             let scope = entry.scope;
             let parent = scope.parent.map(|id| entries[id.index()]);
-            let top_level = match scope.kind {
-                ScopeKind::Function | ScopeKind::FunctionBody => scope.node == root_program,
-                _ => parent.is_none_or(|parent| parent.flags & SCOPE_TOP_LEVEL != 0),
-            };
-            let mut in_generator = false;
-            let mut is_switch = false;
-            match scope.kind {
-                ScopeKind::Block => {
-                    in_generator =
-                        parent.is_some_and(|parent| parent.flags & SCOPE_IN_GENERATOR != 0);
-                    if track_switches {
-                        is_switch = ast.node_kind(scope.node) == NodeKind::SwitchStatement;
-                    }
-                }
-                ScopeKind::FunctionBody | ScopeKind::With => {
-                    in_generator =
-                        parent.is_some_and(|parent| parent.flags & SCOPE_IN_GENERATOR != 0);
-                }
+            let parent_flags = parent.map_or(SCOPE_TOP_LEVEL, |p| p.flags);
+            let parent_fn = parent.and_then(|p| p.enclosing_function);
+            let parent_boundary = parent.and_then(|p| p.enclosing_boundary);
+            let strict = scope.flags.contains(ScopeFlags::STRICT);
+            let info = match scope.kind {
+                ScopeKind::Block => ScopeEntryInfo {
+                    enclosing_function: parent_fn,
+                    enclosing_boundary: parent_boundary,
+                    flags: (parent_flags & (SCOPE_TOP_LEVEL | SCOPE_IN_GENERATOR))
+                        | SCOPE_BLOCK
+                        | if strict {
+                            SCOPE_STRICT
+                        } else {
+                            SCOPE_NON_STRICT_BLOCK
+                        },
+                },
                 ScopeKind::Function => {
+                    let mut f = if strict { SCOPE_STRICT } else { 0 };
+                    if scope.node == root_program {
+                        f |= SCOPE_TOP_LEVEL;
+                    }
                     let parent_strict = collect_directives
-                        && parent.is_some_and(|parent| parent.flags & SCOPE_STRICT != 0)
+                        && parent_flags & SCOPE_STRICT != 0
                         && *has_directives.get_or_insert_with(|| {
                             ast.node_kinds().raw.contains(&NodeKind::Directive)
                         });
@@ -1938,8 +1996,8 @@ impl ScopeInfo {
                     if parent_strict || check_generator {
                         match ast.kind_data(scope.node) {
                             NodeKindData::Function(function) => {
-                                if check_generator {
-                                    in_generator = function.generator(ast);
+                                if check_generator && function.generator(ast) {
+                                    f |= SCOPE_IN_GENERATOR;
                                 }
                                 if parent_strict {
                                     let body = function.body(ast);
@@ -1959,55 +2017,85 @@ impl ScopeInfo {
                             _ => {}
                         }
                     }
+                    ScopeEntryInfo {
+                        enclosing_function: Some(entry.id),
+                        enclosing_boundary: Some(entry.id),
+                        flags: f,
+                    }
                 }
+                ScopeKind::FunctionBody => {
+                    let mut f = parent_flags & SCOPE_IN_GENERATOR;
+                    if scope.node == root_program {
+                        f |= SCOPE_TOP_LEVEL;
+                    }
+                    if strict {
+                        f |= SCOPE_STRICT;
+                    }
+                    ScopeEntryInfo {
+                        enclosing_function: parent_fn,
+                        enclosing_boundary: parent_boundary,
+                        flags: f,
+                    }
+                }
+                ScopeKind::Global => ScopeEntryInfo {
+                    enclosing_function: parent_fn,
+                    enclosing_boundary: parent_boundary,
+                    flags: (parent_flags & SCOPE_TOP_LEVEL)
+                        | SCOPE_GLOBAL
+                        | if strict { SCOPE_STRICT } else { 0 },
+                },
+                ScopeKind::Module => ScopeEntryInfo {
+                    enclosing_function: parent_fn,
+                    enclosing_boundary: parent_boundary,
+                    flags: (parent_flags & SCOPE_TOP_LEVEL) | if strict { SCOPE_STRICT } else { 0 },
+                },
                 ScopeKind::Class => {
                     if let NodeKindData::Class(class) = ast.kind_data(scope.node)
                         && reduce::keeps_heritage(ast, semantic, class)
                     {
                         kept_heritage.insert(scope.node);
                     }
+                    ScopeEntryInfo {
+                        enclosing_function: parent_fn,
+                        enclosing_boundary: Some(entry.id),
+                        flags: (parent_flags & SCOPE_TOP_LEVEL)
+                            | if strict {
+                                SCOPE_STRICT
+                            } else {
+                                SCOPE_NON_STRICT_BLOCK
+                            },
+                    }
                 }
-                _ => {}
-            }
-            let enclosing_function = match scope.kind {
-                ScopeKind::Function | ScopeKind::StaticBlock => Some(entry.id),
-                _ => parent.and_then(|parent| parent.enclosing_function),
-            };
-            let enclosing_boundary = match scope.kind {
-                ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock => Some(entry.id),
-                _ => parent.and_then(|parent| parent.enclosing_boundary),
-            };
-            let non_strict_block = !scope.flags.contains(ScopeFlags::STRICT)
-                && !matches!(
-                    scope.kind,
-                    ScopeKind::Function
-                        | ScopeKind::FunctionBody
-                        | ScopeKind::Global
-                        | ScopeKind::Module
-                );
-            let mut flags = 0u8;
-            if top_level {
-                flags |= SCOPE_TOP_LEVEL;
-            }
-            if in_generator {
-                flags |= SCOPE_IN_GENERATOR;
-            }
-            if scope.flags.contains(ScopeFlags::STRICT) {
-                flags |= SCOPE_STRICT;
-            }
-            if scope.kind == ScopeKind::Global {
-                flags |= SCOPE_GLOBAL;
-            }
-            if is_switch {
-                flags |= SCOPE_SWITCH;
-            }
-            if non_strict_block {
-                flags |= SCOPE_NON_STRICT_BLOCK;
-            }
-            let info = ScopeEntryInfo {
-                enclosing_function,
-                enclosing_boundary,
-                flags,
+                ScopeKind::StaticBlock => ScopeEntryInfo {
+                    enclosing_function: Some(entry.id),
+                    enclosing_boundary: Some(entry.id),
+                    flags: (parent_flags & SCOPE_TOP_LEVEL)
+                        | if strict {
+                            SCOPE_STRICT
+                        } else {
+                            SCOPE_NON_STRICT_BLOCK
+                        },
+                },
+                ScopeKind::With => ScopeEntryInfo {
+                    enclosing_function: parent_fn,
+                    enclosing_boundary: parent_boundary,
+                    flags: (parent_flags & (SCOPE_TOP_LEVEL | SCOPE_IN_GENERATOR))
+                        | if strict {
+                            SCOPE_STRICT
+                        } else {
+                            SCOPE_NON_STRICT_BLOCK
+                        },
+                },
+                _ => ScopeEntryInfo {
+                    enclosing_function: parent_fn,
+                    enclosing_boundary: parent_boundary,
+                    flags: (parent_flags & SCOPE_TOP_LEVEL)
+                        | if strict {
+                            SCOPE_STRICT
+                        } else {
+                            SCOPE_NON_STRICT_BLOCK
+                        },
+                },
             };
             if index == entries.len() {
                 entries.push(info);
@@ -2040,8 +2128,8 @@ impl ScopeInfo {
     }
 
     #[inline]
-    pub(super) fn is_switch(&self, scope: ScopeId) -> bool {
-        self.entries[scope.index()].flags & SCOPE_SWITCH != 0
+    pub(super) fn is_block(&self, scope: ScopeId) -> bool {
+        self.entries[scope.index()].flags & SCOPE_BLOCK != 0
     }
 
     #[inline]
@@ -2092,29 +2180,34 @@ impl<'o> ParameterStarts<'o> {
         }
     }
 
-    /// The tree position from which reads of a symbol whose declaration with
-    /// `flags` is in `scope` are initialized, or `0` when always initialized.
+    /// The tree position from which reads of a parameter or `catch` binding in
+    /// `scope` are initialized, or `0` when always initialized.
+    #[inline]
     pub(super) fn get(
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
-        flags: SymbolFlags,
         scope: ScopeId,
     ) -> Option<u32> {
-        if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
-            return Some(0);
+        let index = scope.index();
+        if let Some(&cached) = self.starts.get(index)
+            && cached != Self::UNCOMPUTED
+        {
+            let start = (cached != Self::NONE).then_some(cached);
+            debug_assert_eq!(start, parameters_end(ast, semantic, self.order, scope));
+            return start;
         }
+        self.compute(ast, semantic, scope)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn compute(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>, scope: ScopeId) -> Option<u32> {
         let index = scope.index();
         if self.starts.is_empty() {
             self.starts = vec![Self::UNCOMPUTED; self.scope_count.max(index + 1)];
         } else if index >= self.starts.len() {
             self.starts.resize(index + 1, Self::UNCOMPUTED);
-        }
-        let cached = self.starts[index];
-        if cached != Self::UNCOMPUTED {
-            let start = (cached != Self::NONE).then_some(cached);
-            debug_assert_eq!(start, parameters_end(ast, semantic, self.order, scope));
-            return start;
         }
         let start = parameters_end(ast, semantic, self.order, scope);
         let encoded = match start {

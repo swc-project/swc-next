@@ -38,13 +38,15 @@ use super::{
     statements,
     value::{Value, skip_parentheses},
 };
+#[cfg(debug_assertions)]
+use crate::node_flags::EXPR_LOCAL_REF;
 use crate::{
     dynamic::DynamicScopes,
     id_set::IdSet,
     node_flags::{
         BIND_COLLAPSE, BIND_COLLAPSE_PAIR, EXPR_COLLAPSE_ASSIGNABLE, EXPR_COLLAPSE_CAPTURED,
-        EXPR_COLLAPSE_STABLE, EXPR_LOCAL_REF, EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED,
-        P_COLLAPSE_STABLE, P_STABLE_BASE,
+        EXPR_COLLAPSE_STABLE, EXPR_STABLE_BASE, NodeFlags, P_COLLAPSE_CAPTURED, P_COLLAPSE_STABLE,
+        P_STABLE_BASE,
     },
 };
 
@@ -367,7 +369,7 @@ impl Builder {
             .flags
             .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
         {
-            let Some(start) = starts.get(ast, semantic, flags, declaration.scope) else {
+            let Some(start) = starts.get(ast, semantic, declaration.scope) else {
                 return;
             };
             if declaration.flags.contains(SymbolFlags::PARAMETER) {
@@ -462,8 +464,8 @@ impl Builder {
     }
 
     /// Records the reads of symbols that nothing writes as stable, and fills
-    /// `stable_bases` for unwritten local lexical bindings in one sequential
-    /// reference pass.
+    /// `stable_bases` for unwritten local lexical bindings by iterating active
+    /// symbol rules and their use lists.
     ///
     /// `arguments` aliases the parameters of the functions in
     /// `own_arguments` outside strict code, so code that reaches it can
@@ -475,6 +477,7 @@ impl Builder {
         order: &TreeOrder,
         scopes: &ScopeInfo,
         dynamic: &DynamicScopes,
+        in_function: &IdSet<SymbolId>,
         own_arguments: &IdSet<NodeId>,
         has_own_arguments: bool,
         node_count: usize,
@@ -520,73 +523,133 @@ impl Builder {
         let slice = flags.bulk_mut(node_count, P_COLLAPSE_STABLE);
         let mut any_captured = false;
         let mut any_stable_base = false;
-        for entry in semantic.iter_references() {
-            let reference = entry.reference;
-            if !reference.flags.is_read_only() {
+        for (index, &rule) in self.rules.iter().enumerate() {
+            if rule == RULE_NONE {
                 continue;
             }
-            let Some(symbol) = reference.symbol else {
-                continue;
-            };
-            let rule = self.rules[symbol.index()];
+            let symbol = SymbolId::from_usize(index);
+            let uses = semantic.uses(symbol);
+            debug_assert!(!uses.is_empty());
             if rule == RULE_ALWAYS_STABLE {
-                let slot = &mut slice[reference.node.index()];
-                let prev = *slot;
-                let mut next = prev | EXPR_COLLAPSE_STABLE;
-                if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
-                    next |= EXPR_STABLE_BASE;
+                let stable_bits = if track_stable_bases && in_function.contains(symbol) {
+                    EXPR_COLLAPSE_STABLE | EXPR_STABLE_BASE
+                } else {
+                    EXPR_COLLAPSE_STABLE
+                };
+                let mut marked = false;
+                for &ref_id in uses {
+                    let reference = semantic.reference(ref_id);
+                    debug_assert_eq!(reference.symbol, Some(symbol));
+                    if reference.flags.is_read_only() {
+                        #[cfg(debug_assertions)]
+                        debug_assert_eq!(
+                            track_stable_bases
+                                && (slice[reference.node.index()] & EXPR_LOCAL_REF != 0),
+                            stable_bits & EXPR_STABLE_BASE != 0
+                        );
+                        slice[reference.node.index()] |= stable_bits;
+                        marked = true;
+                    }
+                }
+                if marked && stable_bits != EXPR_COLLAPSE_STABLE {
                     any_stable_base = true;
                 }
-                *slot = next;
-            } else if rule != RULE_NONE {
+            } else {
                 match rule & RULE_TAG_MASK {
                     RULE_TAG_BLOCK_SCOPED => {
                         let info = self.block_scoped[(rule & RULE_PAYLOAD_MASK) as usize];
-                        let same_boundary =
-                            scopes.enclosing_boundary(reference.scope) == info.boundary;
-                        #[cfg(debug_assertions)]
-                        debug_assert_eq!(
-                            !same_boundary,
-                            super::candidates::crosses_closure_or_class(
-                                semantic,
-                                reference.scope,
-                                info.decl_scope
-                            )
-                        );
-                        if same_boundary && order.start(reference.node) >= info.end {
-                            slice[reference.node.index()] |= EXPR_STABLE_BASE;
+                        let mut marked = false;
+                        for &ref_id in uses {
+                            let reference = semantic.reference(ref_id);
+                            debug_assert_eq!(reference.symbol, Some(symbol));
+                            if !reference.flags.is_read_only() {
+                                continue;
+                            }
+                            let same_boundary =
+                                scopes.enclosing_boundary(reference.scope) == info.boundary;
+                            #[cfg(debug_assertions)]
+                            debug_assert_eq!(
+                                !same_boundary,
+                                super::candidates::crosses_closure_or_class(
+                                    semantic,
+                                    reference.scope,
+                                    info.decl_scope
+                                )
+                            );
+                            if same_boundary && order.start(reference.node) >= info.end {
+                                slice[reference.node.index()] |= EXPR_STABLE_BASE;
+                                marked = true;
+                            }
+                        }
+                        if marked {
                             any_stable_base = true;
                         }
                     }
                     RULE_TAG_VAR => {
-                        let declared_fn = rule & RULE_PAYLOAD_MASK;
-                        let ref_fn = scopes
-                            .enclosing_function(reference.scope)
-                            .map_or(RULE_NO_FN, |id| id.index() as u32);
-                        if ref_fn != RULE_NO_FN && ref_fn != declared_fn {
-                            slice[reference.node.index()] |= EXPR_COLLAPSE_CAPTURED;
-                            any_captured = true;
+                        let payload = rule & RULE_PAYLOAD_MASK;
+                        let declared_fn =
+                            (payload != RULE_NO_FN).then(|| ScopeId::from_usize(payload as usize));
+                        let stable_bits = if track_stable_bases && in_function.contains(symbol) {
+                            EXPR_COLLAPSE_STABLE | EXPR_STABLE_BASE
                         } else {
-                            let slot = &mut slice[reference.node.index()];
-                            let prev = *slot;
-                            let mut next = prev | EXPR_COLLAPSE_STABLE;
-                            if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
-                                next |= EXPR_STABLE_BASE;
-                                any_stable_base = true;
+                            EXPR_COLLAPSE_STABLE
+                        };
+                        let mut marked_stable = false;
+                        let mut marked_captured = false;
+                        for &ref_id in uses {
+                            let reference = semantic.reference(ref_id);
+                            debug_assert_eq!(reference.symbol, Some(symbol));
+                            if !reference.flags.is_read_only() {
+                                continue;
                             }
-                            *slot = next;
+                            let ref_fn = scopes.enclosing_function(reference.scope);
+                            if ref_fn.is_some() && ref_fn != declared_fn {
+                                slice[reference.node.index()] |= EXPR_COLLAPSE_CAPTURED;
+                                marked_captured = true;
+                            } else {
+                                #[cfg(debug_assertions)]
+                                debug_assert_eq!(
+                                    track_stable_bases
+                                        && (slice[reference.node.index()] & EXPR_LOCAL_REF != 0),
+                                    stable_bits & EXPR_STABLE_BASE != 0
+                                );
+                                slice[reference.node.index()] |= stable_bits;
+                                marked_stable = true;
+                            }
+                        }
+                        if marked_captured {
+                            any_captured = true;
+                        }
+                        if marked_stable && stable_bits != EXPR_COLLAPSE_STABLE {
+                            any_stable_base = true;
                         }
                     }
                     _ => {
-                        if order.start(reference.node) >= rule - 1 {
-                            let slot = &mut slice[reference.node.index()];
-                            let prev = *slot;
-                            let mut next = prev | EXPR_COLLAPSE_STABLE;
-                            if track_stable_bases && prev & EXPR_LOCAL_REF != 0 {
-                                next |= EXPR_STABLE_BASE;
-                                any_stable_base = true;
+                        let start = rule - 1;
+                        let stable_bits = if track_stable_bases && in_function.contains(symbol) {
+                            EXPR_COLLAPSE_STABLE | EXPR_STABLE_BASE
+                        } else {
+                            EXPR_COLLAPSE_STABLE
+                        };
+                        let mut marked = false;
+                        for &ref_id in uses {
+                            let reference = semantic.reference(ref_id);
+                            debug_assert_eq!(reference.symbol, Some(symbol));
+                            if reference.flags.is_read_only()
+                                && order.start(reference.node) >= start
+                            {
+                                #[cfg(debug_assertions)]
+                                debug_assert_eq!(
+                                    track_stable_bases
+                                        && (slice[reference.node.index()] & EXPR_LOCAL_REF != 0),
+                                    stable_bits & EXPR_STABLE_BASE != 0
+                                );
+                                slice[reference.node.index()] |= stable_bits;
+                                marked = true;
                             }
-                            *slot = next;
+                        }
+                        if marked && stable_bits != EXPR_COLLAPSE_STABLE {
+                            any_stable_base = true;
                         }
                     }
                 }

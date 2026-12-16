@@ -86,19 +86,18 @@ impl DynamicScopes {
                 scopes.mark(semantic, entry.id, Some(entry.id));
             }
         }
-        // A direct `eval` call reads either a local binding named `eval` or an
-        // unresolved/uncertain reference named `eval`. Checking symbols for
-        // resolved targets avoids loading source text for resolved references.
-        let has_eval = semantic.iter_symbols().any(|entry| {
-            entry.symbol.name.len() == 4
-                && !semantic.uses(entry.id).is_empty()
-                && ast.get_wtf8(entry.symbol.name).as_bytes() == b"eval"
-        }) || semantic.iter_references().any(|entry| {
-            entry.reference.symbol.is_none() && entry.reference.flags.is_read() && {
-                let name = semantic.reference_names()[entry.id];
-                name.len() == 4 && ast.get_utf8(name) == "eval"
-            }
-        });
+        // A direct `eval` call reads a reference named `eval` (whether
+        // resolved to a local binding or unresolved). Scanning
+        // `reference_names` by length skips loading `Reference` entries
+        // and source text for non-4-byte references.
+        let has_eval = semantic
+            .reference_names()
+            .iter_enumerated()
+            .any(|(id, &name)| {
+                name.len() == 4
+                    && ast.get_utf8(name) == "eval"
+                    && semantic.reference(id).flags.is_read()
+            });
         if has_eval {
             ast.root_program().visit_with(&mut EvalCalls {
                 ast,
