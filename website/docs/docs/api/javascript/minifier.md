@@ -108,6 +108,12 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 // ""
 ```
 
+#### Assumptions
+
+Compression uses these assumptions of the SWC v1 minifier. Code that does not follow them can change behavior after minification.
+
+- A read of a global variable has no side effects. For example, `collapseVars` moves a value past a read of `console`. Do not define a variable on `globalThis` with a getter that has side effects.
+
 ### mangle
 
 | Option | Type | Default | Behavior |

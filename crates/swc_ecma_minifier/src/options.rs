@@ -123,7 +123,8 @@ pub struct CompressOptions {
     pub booleans: bool,
     /// Move single-use local variable initializers and assignments into the
     /// following read (`var a = f(); return a.b` -> `return f().b`). Respects
-    /// side effects, comments, and `/* #__NOINLINE__ */`. Enabled by default.
+    /// side effects, comments, and `/* #__NOINLINE__ */`, and assumes that
+    /// reads of global variables have no side effects. Enabled by default.
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` for same-type operands, `!(a == b)`
     /// to `a != b`, `a === null || a === void 0` to `a == null`, and `typeof`

@@ -1,0 +1,1 @@
+export function write(t){let n=g(t);x=1,h(n)}export function call(t){let n=g(t);k(),h(n)}export function assigned(t){let n=y=g(t);h(y,n)}export function read(t){h(z,g(t))}export function readWritten(t){let n=g(t);h(x,n)}

@@ -15,7 +15,7 @@
 
 use std::cell::RefCell;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
     AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
@@ -74,6 +74,10 @@ pub(super) struct Collapse {
     /// static properties, such as `Object.assign`, are data that no value
     /// changes; see `CompressOptions::pristine_globals`.
     namespaces: IdSet<NodeId>,
+    /// Reads of unresolved names that the program does not assign, which a
+    /// moved value can pass: reads of global variables have no side effects,
+    /// as in the SWC v1 minifier assumptions.
+    unassigned_globals: IdSet<NodeId>,
     /// Uninitialized local `var`/`let` bindings with one live read and only
     /// plain assignments, tracked across conditional assignment hoisting so
     /// the final assignment and its declarator can drop together.
@@ -281,7 +285,7 @@ struct BlockScopedRule {
 
 /// Collects `Collapse` within the symbol and reference scans of the analysis.
 #[derive(Default)]
-pub(super) struct Builder {
+pub(super) struct Builder<'a> {
     /// Per-symbol stability rule indexed by `SymbolId`:
     /// - `RULE_NONE` (`0`): not eligible or written
     /// - `RULE_ALWAYS_STABLE` (`1`): always stable (`Plain` or `Parameter` with `start == 0`)
@@ -304,9 +308,14 @@ pub(super) struct Builder {
     global_reads: Vec<(NodeId, usize)>,
     /// The [`stable_global_index`] globals that the program assigns.
     written_globals: u32,
+    /// Reads of unresolved names, with the name, when no `with` statement
+    /// or direct `eval` can assign globals.
+    unresolved_reads: Vec<(NodeId, &'a str)>,
+    /// The unresolved names that the program assigns.
+    written_names: FxHashSet<&'a str>,
 }
 
-impl Builder {
+impl<'a> Builder<'a> {
     pub(super) fn new(pristine_globals: bool, symbol_count: usize) -> Self {
         Self {
             rules: vec![RULE_NONE; symbol_count],
@@ -425,6 +434,25 @@ impl Builder {
         collapse.dynamic.insert(node);
     }
 
+    /// Records an unresolved reference for [`Collapse::unassigned_globals`].
+    #[inline]
+    pub(super) fn record_global(
+        &mut self,
+        ast: &Ast<'_>,
+        dynamic: &DynamicScopes,
+        reference: Reference,
+        name: &'a str,
+    ) {
+        if !dynamic.is_empty() {
+            return;
+        }
+        if reference.flags.is_write() {
+            self.written_names.insert(name);
+        } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference {
+            self.unresolved_reads.push((reference.node, name));
+        }
+    }
+
     /// Records an unresolved reference against `stable_global_index`.
     #[inline]
     pub(super) fn record_unresolved(
@@ -507,6 +535,14 @@ impl Builder {
                         }
                         collapse.namespaces.insert(node);
                     }
+                }
+            }
+        }
+        if !self.unresolved_reads.is_empty() {
+            collapse.unassigned_globals.grow_to(node_count);
+            for (node, name) in self.unresolved_reads {
+                if !self.written_names.contains(name) {
+                    collapse.unassigned_globals.insert(node);
                 }
             }
         }
@@ -2318,15 +2354,24 @@ impl Compressor {
         result
     }
 
+    /// Whether the identifier reference `read` has no effects that a moved
+    /// value can observe or change, for a value that `suspends` its function
+    /// or not.
+    #[inline]
+    fn is_clean_read(&self, read: Expr, suspends: bool) -> bool {
+        let id = read.node_id();
+        self.candidates
+            .flags
+            .is_collapse_stable_or_captured(id, suspends)
+            || self.candidates.collapse.unassigned_globals.contains(id)
+    }
+
     /// Whether `expr` has no effects that a moved value can observe or
     /// change, for a value that `suspends` its function or not. Nothing is
     /// replaced.
     fn is_clean(&self, ast: &Ast<'_>, expr: Expr, suspends: bool) -> bool {
         match ast.expr_data(expr) {
-            ExprData::IdentifierReference(_) => self
-                .candidates
-                .flags
-                .is_collapse_stable_or_captured(expr.node_id(), suspends),
+            ExprData::IdentifierReference(_) => self.is_clean_read(expr, suspends),
             ExprData::StringLiteral(_)
             | ExprData::NumericLiteral(_)
             | ExprData::BigIntLiteral(_)
@@ -2446,12 +2491,7 @@ impl Compressor {
                     self.collapse_depth -= 1;
                     return Walk::Found(Some(moved));
                 }
-                if !search.strict
-                    || self
-                        .candidates
-                        .flags
-                        .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
-                {
+                if !search.strict || self.is_clean_read(expr, search.suspends) {
                     Walk::Clean
                 } else {
                     Walk::Dirty
@@ -3039,12 +3079,7 @@ impl Compressor {
                     };
                     return Walk::Found(Some(replacement));
                 }
-                if !search.strict
-                    || self
-                        .candidates
-                        .flags
-                        .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
-                {
+                if !search.strict || self.is_clean_read(expr, search.suspends) {
                     Walk::Clean
                 } else {
                     Walk::Dirty
@@ -3583,10 +3618,7 @@ mod tests {
             "function f(x,a,b){var y;if(x)y=a();else y=b();use(y);return y}",
             &no_mangle,
         );
-        assert_eq!(
-            output,
-            "function f(x,a,b){var y;return y=x?a():b(),use(y),y}"
-        );
+        assert_eq!(output, "function f(x,a,b){var y;return use(y=x?a():b()),y}");
 
         let output = minify_stable(
             "function f(x,a,b){var y;if(x)y=a();else y=b();return()=>y}",

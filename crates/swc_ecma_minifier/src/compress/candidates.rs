@@ -894,6 +894,9 @@ impl Candidates {
                 }
                 None => {
                     let ref_name = semantic.reference_names()[entry.id];
+                    if let Some(collapse) = &mut collapse {
+                        collapse.record_global(ast, &dynamic, reference, ast.get_utf8(ref_name));
+                    }
                     let name_len = ref_name.len() as usize;
                     if !has_defines && !(3..=17).contains(&name_len) {
                         continue;
