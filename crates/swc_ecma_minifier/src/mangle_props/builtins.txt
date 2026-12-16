@@ -3777,6 +3777,7 @@ c
 cache
 caches
 calendar
+calendarName
 calendars
 call
 callee
@@ -4551,6 +4552,7 @@ disableRemotePlayback
 disableVertexAttribArray
 disabled
 disabledFeatures
+disambiguation
 discard
 discardedFrames
 dischargingTime
@@ -5917,6 +5919,7 @@ language
 languageDisplay
 languages
 largeArcFlag
+largestUnit
 last
 lastChild
 lastChunkHandling
@@ -7346,6 +7349,7 @@ placeContent
 placeItems
 placeSelf
 placeholder
+plainTime
 platform
 platformVersion
 platforms
@@ -7626,6 +7630,7 @@ relatedAddress
 relatedNode
 relatedPort
 relatedTarget
+relativeTo
 relayProtocol
 release
 releaseCapture
@@ -8294,6 +8299,7 @@ slope
 slot
 slotAssignment
 small
+smallestUnit
 smil
 smooth
 smoothingTimeConstant
