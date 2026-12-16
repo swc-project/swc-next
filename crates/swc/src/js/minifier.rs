@@ -200,7 +200,7 @@ pub struct JsCompressConfig {
     pub inline: Option<bool>,
     /// Join adjacent declarations of the same kind, move `var` into a
     /// following `for` init, hoist uninitialized `var` names to the first
-    /// `var` in a function, and, with `sequences` and `pristine_globals`,
+    /// `var` in a function, and, with `sequences` and `pristineGlobals`,
     /// move following property assignments into an object literal
     /// initializer.
     pub join_vars: Option<bool>,
