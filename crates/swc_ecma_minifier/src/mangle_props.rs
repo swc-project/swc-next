@@ -1885,13 +1885,15 @@ fn copied_receiver(ast: &Ast<'_>, call: CallExpression) -> Option<Expr> {
     }
 }
 
-/// Calls `f` with each array literal or variable that the spread argument
-/// `expr` can spread, also through a conditional, logical, sequence, or
-/// parenthesized expression, as `["a"]` in `...(b ? ["a"] : [])`. A spread
-/// string gives its characters, not a name, so other values are skipped.
+/// Calls `f` with each array literal, variable, or copy of an array, as
+/// `keys.slice()`, that the spread argument `expr` can spread, also through a
+/// conditional, logical, sequence, or parenthesized expression, as `["a"]` in
+/// `...(b ? ["a"] : [])`. A spread string gives its characters, not a name,
+/// so other values are skipped.
 fn for_each_spread_source(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
     match ast.expr_data(expr) {
         ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_) => f(expr),
+        ExprData::CallExpression(call) if copied_receiver(ast, call).is_some() => f(expr),
         ExprData::ConditionalExpression(conditional) => {
             for_each_spread_source(ast, conditional.consequent(ast), f);
             for_each_spread_source(ast, conditional.alternate(ast), f);
@@ -1959,21 +1961,6 @@ impl ConstantArrays {
             .enumerate()
             .map(|(index, (array, _, _))| (array.node_id(), index))
             .collect();
-        fn visit_spread_arrays(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
-            let ExprData::ArrayExpression(array) = ast.expr_data(expr) else {
-                return;
-            };
-            for id in array.elements(ast).iter() {
-                if let Some(element) = ast.get_node_in_sub_range(id)
-                    && let ArgumentData::SpreadElement(spread) = ast.argument_data(element)
-                {
-                    for_each_spread_source(ast, spread.argument(ast), &mut |source| {
-                        f(source);
-                        visit_spread_arrays(ast, source, f);
-                    });
-                }
-            }
-        }
         // The values whose elements code stores in each array, as
         // `defaults` in `keys.push(...defaults)`.
         let mut spreads: FxHashMap<usize, Vec<Expr>> = FxHashMap::default();
@@ -1984,20 +1971,24 @@ impl ConstantArrays {
             }
         }
         let mut pending: Vec<_> = (0..kept.len()).filter(|&index| kept[index]).collect();
+        // The arrays that a kept array spreads or copies, as `keys` in
+        // `[...keys]` and in `[...keys.slice()]`, are kept too, and so are
+        // those that code stores in it.
         while let Some(index) = pending.pop() {
             let mut keep = |source: Expr| {
-                if let Some(array) = self.reads.get(&source.node_id())
-                    && let Some(&spread) = indices.get(&array.node_id())
-                    && !kept[spread]
-                {
-                    kept[spread] = true;
-                    pending.push(spread);
-                }
+                for_each_name(ast, source, &self.reads, &mut |_, reads, _| {
+                    for read in reads {
+                        let spread = indices[&self.reads[read].node_id()];
+                        if !kept[spread] {
+                            kept[spread] = true;
+                            pending.push(spread);
+                        }
+                    }
+                });
             };
-            visit_spread_arrays(ast, self.arrays[index].0, &mut keep);
+            keep(self.arrays[index].0);
             for &source in spreads.get(&index).into_iter().flatten() {
                 keep(source);
-                visit_spread_arrays(ast, source, &mut keep);
             }
         }
         let empty = FxHashMap::default();
