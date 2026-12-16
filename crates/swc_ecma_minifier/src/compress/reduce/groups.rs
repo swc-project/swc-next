@@ -372,7 +372,10 @@ impl GroupSearch {
             // need new covers.
             for index in start..self.blocked_list.len() {
                 let cover = self.blocked_list[index];
-                for member in self.liveness.covered(reduction, cover).collect::<Vec<_>>() {
+                let mut covered = self.liveness.covered(reduction, cover).collect::<Vec<_>>();
+                covered.sort_unstable();
+                covered.dedup();
+                for member in covered {
                     if reduction.is_lazy(self.members[member as usize].0) {
                         self.scan(reduction, ast, context, declarations, member);
                     }
