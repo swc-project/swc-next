@@ -17,6 +17,7 @@
 //! }
 //! ```
 
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{Ast, Expr, ExprData, SymbolId, VisitWith};
 use swc_next_ecma_semantic::ReferenceId;
 
@@ -81,6 +82,8 @@ pub(super) struct GroupSearch {
     /// of each member.
     cursors: Vec<u32>,
     forward: Vec<(u32, ReferenceId)>,
+    /// The index in `forward` of the last entry of each use.
+    uses: FxHashMap<ReferenceId, u32>,
     liveness: Liveness,
     /// The variables that may need a scan.
     variables: Vec<u32>,
@@ -239,6 +242,7 @@ impl GroupSearch {
             ranges: Vec::new(),
             cursors: Vec::new(),
             forward: Vec::new(),
+            uses: FxHashMap::default(),
             liveness: Liveness::new(0),
             variables: Vec::new(),
             touched: Vec::new(),
@@ -315,6 +319,7 @@ impl GroupSearch {
             self.ranges = vec![(0, 0); len];
             self.cursors = vec![0; len];
             self.forward.clear();
+            self.uses.clear();
             self.liveness = Liveness::new(len);
             self.variables.clear();
             self.touched.clear();
@@ -357,8 +362,8 @@ impl GroupSearch {
         self.variables.clear();
         self.touched.clear();
         self.epoch += 1;
-        // An unblocked member and the members whose uses it holds need new
-        // scans.
+        // An unblocked member covers the uses in it now. A use that it covers
+        // moves to it, and a root in it moves to the next root of its member.
         let mut forced = Vec::new();
         for member in std::mem::take(&mut self.unblocked) {
             let symbol = self.members[member as usize].0;
@@ -381,15 +386,62 @@ impl GroupSearch {
                 Container::Effects(_) => {}
             }
             for id in finder.found {
-                if let Some(symbol) = context.semantic.reference(id).symbol
-                    && let Some(&inner) = self.index.get(symbol.index())
-                    && inner != NONE
-                    && inner != member
-                    && self.active[inner as usize]
-                    && !reduction.is_removed(id)
-                    && reduction.is_lazy(symbol)
+                let Some(symbol) = context.semantic.reference(id).symbol else {
+                    continue;
+                };
+                let Some(&inner) = self.index.get(symbol.index()) else {
+                    continue;
+                };
+                if inner == NONE
+                    || inner == member
+                    || !self.active[inner as usize]
+                    || !self.scanned[inner as usize]
+                    || reduction.is_removed(id)
+                    || !reduction.is_lazy(symbol)
                 {
-                    forced.push(inner);
+                    continue;
+                }
+                let position = context.order.extent(context.semantic.reference(id).node);
+                match self.roots[inner as usize] {
+                    Some((root, index)) if root == id => {
+                        let next =
+                            self.next_root(reduction, ast, context, declarations, inner, index + 1);
+                        self.roots[inner as usize] = next;
+                        match next {
+                            Some((next, _)) => {
+                                if self.liveness.stays[inner as usize] {
+                                    self.liveness.witnesses[inner as usize] = Some((NONE, next));
+                                }
+                            }
+                            None => forced.push(inner),
+                        }
+                    }
+                    // The member stays by its root, and its covers past the
+                    // root were not recorded.
+                    Some(_) => {}
+                    None => {
+                        let Some(&index) = self.uses.get(&id) else {
+                            continue;
+                        };
+                        let (start, end) = self.ranges[inner as usize];
+                        if !(start..end).contains(&index) || self.forward[index as usize].1 != id {
+                            continue;
+                        }
+                        match self.cover_of(reduction, ast, context, declarations, position) {
+                            Some(cover) if cover != self.forward[index as usize].0 => {
+                                self.forward[index as usize].0 = cover;
+                                self.liveness.link(cover, inner, index);
+                                if !self.keep_by_other_use(reduction, inner)
+                                    && self.marks[inner as usize] != self.epoch
+                                {
+                                    self.marks[inner as usize] = self.epoch;
+                                    self.touched.push(inner);
+                                }
+                            }
+                            Some(_) => {}
+                            None => forced.push(inner),
+                        }
+                    }
                 }
             }
         }
@@ -433,7 +485,10 @@ impl GroupSearch {
         let mut next = 0;
         while let Some(&cover) = self.touched.get(next) {
             next += 1;
-            let mut covered = self.liveness.covered(reduction, cover).collect::<Vec<_>>();
+            let mut covered = self
+                .liveness
+                .covered(reduction, &self.forward, cover)
+                .collect::<Vec<_>>();
             covered.sort_unstable();
             covered.dedup();
             for member in covered {
@@ -483,7 +538,8 @@ impl GroupSearch {
             if rescan.binary_search(&member).is_err()
                 && let Some(witness) = self.witness(reduction, member)
             {
-                self.liveness.keep(reduction, member, witness);
+                self.liveness
+                    .keep(reduction, &self.forward, member, witness);
             }
         }
         for &member in &rescan {
@@ -504,7 +560,10 @@ impl GroupSearch {
             // need new covers.
             for index in start..self.blocked_list.len() {
                 let cover = self.blocked_list[index];
-                let mut covered = self.liveness.covered(reduction, cover).collect::<Vec<_>>();
+                let mut covered = self
+                    .liveness
+                    .covered(reduction, &self.forward, cover)
+                    .collect::<Vec<_>>();
                 covered.sort_unstable();
                 covered.dedup();
                 for member in covered {
@@ -596,7 +655,8 @@ impl GroupSearch {
     /// Whether the live use in `witness` keeps `member` independently of
     /// this update; see `keep_by_other_use`.
     fn keeps(&self, reduction: &Reduction, member: u32, (cover, id): (u32, ReferenceId)) -> bool {
-        !reduction.is_removed(id)
+        self.current(member, (cover, id))
+            && !reduction.is_removed(id)
             && self.marks[cover as usize] != self.epoch
             && (!reduction.is_lazy(self.members[cover as usize].0)
                 || self.liveness.stays[cover as usize]
@@ -613,9 +673,12 @@ impl GroupSearch {
                 return false;
             }
             match self.liveness.witnesses[cover as usize] {
-                Some((NONE, id)) => return !reduction.is_removed(id),
+                Some((NONE, id)) => {
+                    return self.current(cover, (NONE, id)) && !reduction.is_removed(id);
+                }
                 Some((next, id))
-                    if !reduction.is_removed(id)
+                    if self.current(cover, (next, id))
+                        && !reduction.is_removed(id)
                         && !self.blocked[next as usize]
                         && (self.liveness.stays[next as usize]
                             || !reduction.is_lazy(self.members[next as usize].0)) =>
@@ -631,11 +694,23 @@ impl GroupSearch {
         false
     }
 
+    /// Whether `witness` is still a use of `member` as its last scan or an
+    /// unblocked cover recorded it: its root, or a use with that cover.
+    fn current(&self, member: u32, (cover, id): (u32, ReferenceId)) -> bool {
+        if cover == NONE {
+            return self.roots[member as usize].is_some_and(|(root, _)| root == id);
+        }
+        self.uses
+            .get(&id)
+            .is_some_and(|&index| self.forward[index as usize] == (cover, id))
+    }
+
     /// Whether `member` stays by the use that made it stay.
     fn kept(&self, reduction: &Reduction, member: u32) -> bool {
         self.liveness.stays[member as usize]
             && self.liveness.witnesses[member as usize].is_some_and(|(cover, id)| {
-                !reduction.is_removed(id)
+                self.current(member, (cover, id))
+                    && !reduction.is_removed(id)
                     && (cover == NONE
                         || self.liveness.stays[cover as usize]
                             && !self.blocked[cover as usize]
@@ -690,7 +765,8 @@ impl GroupSearch {
         self.liveness.renew(member);
         for index in start..end {
             let (cover, id) = self.forward[index];
-            self.liveness.link(cover, member, id);
+            self.liveness.link(cover, member, index as u32);
+            self.uses.insert(id, index as u32);
         }
         let witness = root.map(|(id, _)| (NONE, id)).or_else(|| {
             self.forward[start..end]
@@ -699,7 +775,9 @@ impl GroupSearch {
                 .find(|&(cover, _)| self.liveness.stays[cover as usize])
         });
         match witness {
-            Some(witness) => self.liveness.keep(reduction, member, witness),
+            Some(witness) => self
+                .liveness
+                .keep(reduction, &self.forward, member, witness),
             None => self.queue_variables(member),
         }
     }
@@ -772,7 +850,10 @@ impl GroupSearch {
         declarations: &Declarations,
     ) {
         while let Some(variable) = self.variables.pop() {
-            if self.liveness.covers_removable(reduction, variable) {
+            if self
+                .liveness
+                .covers_removable(reduction, &self.forward, variable)
+            {
                 self.scan(reduction, ast, context, declarations, variable);
             } else {
                 // A later use that it covers can queue it again.
@@ -850,8 +931,9 @@ struct Liveness {
     last: Vec<u32>,
     /// The member whose use the cover of each edge covers, the previous edge
     /// of the same cover, the generation of the member when the edge was
-    /// added, and the use.
-    edges: Vec<(u32, u32, u32, ReferenceId)>,
+    /// added, and the index of the use in `GroupSearch::forward`. An edge
+    /// holds while that entry still names its cover.
+    edges: Vec<(u32, u32, u32, u32)>,
     /// The generation of each member. A new scan of a member drops its old
     /// edges.
     generation: Vec<u32>,
@@ -875,13 +957,14 @@ impl Liveness {
         self.generation[member as usize] += 1;
     }
 
-    /// Records that `cover` covers the use `id` of `member`.
-    fn link(&mut self, cover: u32, member: u32, id: ReferenceId) {
+    /// Records that `cover` covers the use at `index` in `forward` of
+    /// `member`.
+    fn link(&mut self, cover: u32, member: u32, index: u32) {
         self.edges.push((
             member,
             self.last[cover as usize],
             self.generation[member as usize],
-            id,
+            index,
         ));
         self.last[cover as usize] = self.edges.len() as u32 - 1;
     }
@@ -891,14 +974,19 @@ impl Liveness {
     fn edges<'s>(
         &'s self,
         reduction: &'s Reduction,
+        forward: &'s [(u32, ReferenceId)],
         cover: u32,
     ) -> impl Iterator<Item = (u32, ReferenceId)> + 's {
         let mut edge = self.last[cover as usize];
         std::iter::from_fn(move || {
             loop {
-                let &(member, previous, generation, id) = self.edges.get(edge as usize)?;
+                let &(member, previous, generation, index) = self.edges.get(edge as usize)?;
                 edge = previous;
-                if generation == self.generation[member as usize] && !reduction.is_removed(id) {
+                let (current, id) = forward[index as usize];
+                if generation == self.generation[member as usize]
+                    && current == cover
+                    && !reduction.is_removed(id)
+                {
                     return Some((member, id));
                 }
             }
@@ -909,14 +997,22 @@ impl Liveness {
     fn covered<'s>(
         &'s self,
         reduction: &'s Reduction,
+        forward: &'s [(u32, ReferenceId)],
         cover: u32,
     ) -> impl Iterator<Item = u32> + 's {
-        self.edges(reduction, cover).map(|(member, _)| member)
+        self.edges(reduction, forward, cover)
+            .map(|(member, _)| member)
     }
 
     /// Marks `member`, which stays by `witness`, and the members whose uses
     /// it covers, as staying.
-    fn keep(&mut self, reduction: &Reduction, member: u32, witness: (u32, ReferenceId)) {
+    fn keep(
+        &mut self,
+        reduction: &Reduction,
+        forward: &[(u32, ReferenceId)],
+        member: u32,
+        witness: (u32, ReferenceId),
+    ) {
         if self.stays[member as usize] {
             return;
         }
@@ -925,9 +1021,11 @@ impl Liveness {
         self.stack.push(member);
         while let Some(cover) = self.stack.pop() {
             let mut edge = self.last[cover as usize];
-            while let Some(&(member, previous, generation, id)) = self.edges.get(edge as usize) {
+            while let Some(&(member, previous, generation, index)) = self.edges.get(edge as usize) {
                 edge = previous;
+                let (current, id) = forward[index as usize];
                 if generation == self.generation[member as usize]
+                    && current == cover
                     && !self.stays[member as usize]
                     && !reduction.is_removed(id)
                 {
@@ -940,8 +1038,13 @@ impl Liveness {
     }
 
     /// Whether `cover` covers a live use of a member that does not stay.
-    fn covers_removable(&self, reduction: &Reduction, cover: u32) -> bool {
-        self.covered(reduction, cover)
+    fn covers_removable(
+        &self,
+        reduction: &Reduction,
+        forward: &[(u32, ReferenceId)],
+        cover: u32,
+    ) -> bool {
+        self.covered(reduction, forward, cover)
             .any(|member| !self.stays[member as usize])
     }
 }
