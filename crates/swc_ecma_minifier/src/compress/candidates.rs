@@ -21,7 +21,6 @@
 //! ```
 
 use rustc_hash::FxHashMap;
-use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     ArrowFunctionBodyData, Ast, AstCtx, BindingPatternData, ForStatementLeftData,
     FormalParameterItemData, FormalParameterPatternData, FormalParameters, NodeId, NodeKind,

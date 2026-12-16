@@ -15,7 +15,6 @@
 use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
-use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BindingPattern, Expr, ExprData, FormalParameterItemData,
     FormalParameterPatternData, FormalParameters, Function, FunctionType, IdentifierReference,

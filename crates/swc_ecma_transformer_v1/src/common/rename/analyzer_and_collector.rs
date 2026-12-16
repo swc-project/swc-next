@@ -2,7 +2,6 @@ use std::{iter, mem};
 
 use rustc_hash::FxHashMap;
 use swc_next_allocator::{
-    Idx,
     hash_set::HashSet as ArenaHashSet,
     vec::{ArenaIndexVec, ArenaVec},
 };

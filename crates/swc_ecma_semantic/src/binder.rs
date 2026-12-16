@@ -3,7 +3,7 @@ use std::{iter::successors, mem::swap};
 use hashbrown::HashMap;
 use rustc_hash::FxBuildHasher;
 use swc_next_allocator::{
-    Allocator, Idx, IndexSlice,
+    Allocator, IndexSlice,
     hash_map::HashMap as ArenaHashMap,
     vec::{ArenaIndexVec, ArenaVec},
 };

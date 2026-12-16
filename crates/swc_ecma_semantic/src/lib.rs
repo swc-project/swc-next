@@ -14,7 +14,7 @@
 #![deny(unused)]
 
 use swc_next_allocator::{
-    Idx, IndexSlice,
+    IndexSlice,
     hash_map::HashMap as ArenaHashMap,
     vec::{ArenaIndexVec, ArenaVec},
 };
