@@ -23,6 +23,7 @@ mod collapse;
 mod dead_code;
 mod declarations;
 mod eval;
+mod groups;
 mod inline;
 mod pure_calls;
 mod records;
@@ -52,13 +53,11 @@ pub(super) use self::{
 use self::{
     declarations::{DECL_EMPTY, Write},
     eval::ConstantCallsState,
+    groups::{GroupSearch, is_function_or_class},
     inline::{DormantWrittenInline, InlineCandidate},
     records::RecordCandidate,
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
-    unused::{
-        NO_REFS_EXTENT, RemovableKind, UnusedState, dropped_parts, is_function_or_class,
-        removable_kind,
-    },
+    unused::{NO_REFS_EXTENT, RemovableKind, UnusedState, dropped_parts, removable_kind},
     wrappers::WrapperCandidate,
 };
 use super::{
@@ -230,14 +229,11 @@ pub(super) struct Reduction {
     /// classes. Other declarators with references join the search when they
     /// cover a use of a declaration in it.
     group_members: Vec<(SymbolId, Extent, bool)>,
-    /// The `pending_checked` key when `queue_unused_groups` last ran.
-    groups_checked: Option<(usize, u32, usize)>,
-    /// Whether a declaration in `UnusedState::Lazy` lost a use outside its
-    /// extent since `queue_unused_groups` last ran.
-    groups_lost_use: bool,
-    /// The declarations without containers that `queue_unused_groups` found
-    /// when it last ran.
-    groups_blocked: Vec<SymbolId>,
+    /// The state of the group search after `queue_unused_groups` last ran.
+    groups: Option<Box<GroupSearch>>,
+    /// The declarations in `UnusedState::Lazy` that lost a use outside their
+    /// extents since `queue_unused_groups` last ran.
+    groups_lost: Vec<SymbolId>,
     /// Symbols whose live outside uses reached zero outside `remove_unused`.
     ready: Vec<SymbolId>,
     /// Bindings that may be inlined, in tree order.
