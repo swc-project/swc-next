@@ -11,7 +11,7 @@ export function createLoader(customize) {
     const callback = this.callback;
     try {
       const input = normalizeSource(source);
-      let options = resolveTransformOptions(this, inputSourceMap);
+      let options = resolveTransformOptions(this, inputSourceMap, Boolean(customize?.options));
       if (customize?.options) {
         options = customize.options(options, this) ?? options;
       }

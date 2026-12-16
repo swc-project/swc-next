@@ -1,4 +1,4 @@
-export function resolveTransformOptions(context, inputSourceMap) {
+export function resolveTransformOptions(context, inputSourceMap, hasOptionsHook) {
   const rawOptions =
     typeof context.getOptions === "function" ? context.getOptions() : undefined;
   const options =
@@ -12,8 +12,12 @@ export function resolveTransformOptions(context, inputSourceMap) {
   }
   // Set the previous loader's map before the `options` hook runs, so that
   // the hook result is used as it is. The map is composed only when the final
-  // options enable source maps.
-  if (options.inputSourceMap === undefined && inputSourceMap) {
+  // options enable source maps, which only the hook can still change.
+  if (
+    options.inputSourceMap === undefined &&
+    inputSourceMap &&
+    (options.sourceMap || hasOptionsHook)
+  ) {
     options.inputSourceMap =
       typeof inputSourceMap === "string" ? inputSourceMap : JSON.stringify(inputSourceMap);
   }
