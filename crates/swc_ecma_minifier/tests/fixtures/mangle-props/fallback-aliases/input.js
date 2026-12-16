@@ -28,3 +28,17 @@ function hasEntry() {
 }
 const hasEntryBound = Reflect.has.bind(null, entries);
 export const entry = hasEntry();
+export const settings = { _theme: 1 };
+const { hasOwn: hasSetting = (object, key) => Object.prototype.hasOwnProperty.call(object, key) } = Object;
+export const themed = hasSetting(settings, "_theme");
+export const caches = { _cached: 1 };
+function hasCache() {
+  const { hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key) } = Object;
+  return hasOwn(caches, "_cached");
+}
+export const cached = hasCache();
+export const items = { _stock: 1 };
+const { hasOwn: hasItem } = Object;
+export const stocked = (hasItem || (() => false))(items, "_stock");
+export const rows = { _row: 1 };
+export const hasRow = (Object.hasOwn || ((object, key) => Object.prototype.hasOwnProperty.call(object, key)))(rows, "_row");

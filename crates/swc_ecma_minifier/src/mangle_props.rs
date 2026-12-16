@@ -823,9 +823,16 @@ fn property_name_arguments(
             });
         }
         // Such a function called where `bind` makes it, as in
-        // `Function.call.bind(hasOwn)(a, "b")`.
-        ExprData::CallExpression(bind) => {
-            let (alias, uncertain) = bound_alias(ast, bind, aliases, undeclared)?;
+        // `Function.call.bind(hasOwn)(a, "b")`, or with a fallback, as in
+        // `(Object.hasOwn || hasOwn)(a, "b")`, which is uncertain.
+        callee @ (ExprData::CallExpression(_)
+        | ExprData::LogicalExpression(_)
+        | ExprData::ConditionalExpression(_)) => {
+            let (alias, uncertain) = match callee {
+                ExprData::CallExpression(bind) => bound_alias(ast, bind, aliases, undeclared)?,
+                _ => classify(ast, call.callee(ast), aliases, undeclared)
+                    .filter(|(alias, _)| matches!(alias, Alias::Function | Alias::Bound(_)))?,
+            };
             return match alias {
                 Alias::Bound(object) => Some(PropertyNameCall {
                     object,
@@ -1162,7 +1169,8 @@ fn for_each_arm(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
 /// A variable that may hold another value is an uncertain alias, so calls
 /// through it keep the passed property names unmangled rather than breaking
 /// either the builtin or the other function. Such a variable is initialized
-/// with a fallback, as `Object.hasOwn || hasOwn`, is assigned another value,
+/// with a fallback, as `Object.hasOwn || hasOwn`, has a default value, as
+/// `has` in `const { hasOwn: has = hasOwn } = Object`, is assigned another value,
 /// as in `if (!has) has = hasOwn`, or is declared again, as
 /// `var get = (a, b) => b` is with `var get = Reflect.get`. Global script
 /// `var` bindings and bindings in dynamic scopes (`eval`/`with`) are uncertain
@@ -1329,6 +1337,23 @@ fn function_aliases<'a>(
             _ => {}
         }
     }
+    // Each kind of value that each arm of `value` may hold.
+    let arm_kinds = |aliases: &FunctionAliases<'a>, value: Expr| {
+        let mut kinds = Vec::new();
+        for_each_arm(ast, value, &mut |arm| {
+            let start = kinds.len();
+            // A copy of an alias holds each kind of value that the alias may
+            // hold, as `copy` in `const copy = has` takes the name second or
+            // first when `has` does.
+            if let ExprData::IdentifierReference(source) = ast.expr_data(arm) {
+                kinds.extend(aliases.kinds(source.node_id()));
+            }
+            if kinds.len() == start {
+                kinds.extend(classify_value(ast, arm, aliases, undeclared));
+            }
+        });
+        kinds
+    };
     // A copy of a copy is an alias too, and an alias that is declared later
     // can give a variable another kind, as `fallback` does for `call` in
     // `const call = c ? Reflect.has : fallback` before
@@ -1351,19 +1376,38 @@ fn function_aliases<'a>(
                 }
                 for id in pattern.properties(ast).iter() {
                     let property = ast.get_node_in_sub_range(id);
-                    let (BindingPatternData::BindingIdentifier(binding), Some(name)) = (
-                        ast.binding_pattern_data(property.value(ast)),
-                        static_name(ast, property.key(ast)),
-                    ) else {
+                    let Some(name) = static_name(ast, property.key(ast)) else {
                         continue;
                     };
+                    // A binding with a default value, as `has` in
+                    // `const { hasOwn: has = fallback } = Object`, holds the
+                    // default when the property is `undefined`, so it is an
+                    // uncertain alias of both, as with `Object.hasOwn || fallback`.
+                    let (binding, default) = match ast.binding_pattern_data(property.value(ast)) {
+                        BindingPatternData::BindingIdentifier(binding) => (binding, None),
+                        BindingPatternData::AssignmentPattern(pattern) => {
+                            let BindingPatternData::BindingIdentifier(binding) =
+                                ast.binding_pattern_data(pattern.left(ast))
+                            else {
+                                continue;
+                            };
+                            (binding, Some(pattern.right(ast)))
+                        }
+                        _ => continue,
+                    };
+                    let variable = binding.node_id();
                     if let Some((objects, uncertain)) = &objects
                         && let Some(replaced) = aliases.function_of(objects, name)
                     {
-                        let uncertain = *uncertain || replaced;
-                        changed |= add(aliases, binding.node_id(), Alias::Function, uncertain);
+                        let uncertain = *uncertain || replaced || default.is_some();
+                        changed |= add(aliases, variable, Alias::Function, uncertain);
                     } else if prototype && is_property_name_method(name) {
-                        changed |= add(aliases, binding.node_id(), Alias::Method, false);
+                        changed |= add(aliases, variable, Alias::Method, default.is_some());
+                    }
+                    if let Some(default) = default {
+                        for (alias, _) in arm_kinds(aliases, default) {
+                            changed |= add(aliases, variable, alias, true);
+                        }
                     }
                 }
                 false
@@ -1377,19 +1421,7 @@ fn function_aliases<'a>(
                     ast.expr_data(init),
                     ExprData::LogicalExpression(_) | ExprData::ConditionalExpression(_)
                 );
-                let mut kinds = Vec::new();
-                for_each_arm(ast, init, &mut |arm| {
-                    let start = kinds.len();
-                    // A copy of an alias holds each kind of value that the
-                    // alias may hold, as `copy` in `const copy = has` takes
-                    // the name second or first when `has` does.
-                    if let ExprData::IdentifierReference(source) = ast.expr_data(arm) {
-                        kinds.extend(aliases.kinds(source.node_id()));
-                    }
-                    if kinds.len() == start {
-                        kinds.extend(classify_value(ast, arm, aliases, undeclared));
-                    }
-                });
+                let mut kinds = arm_kinds(aliases, init);
                 if objects {
                     kinds.retain(|&(alias, _)| matches!(alias, Alias::Object(_)));
                 }
