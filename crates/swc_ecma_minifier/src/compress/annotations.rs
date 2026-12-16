@@ -188,6 +188,9 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
                 self.calls
                     .entry(ast.span(call.node_id()).start)
                     .or_insert(Annotated::Call(call));
+                if call.pure(ast) {
+                    self.claim_receivers(call.callee(ast), Annotated::Call(call));
+                }
             }
             NodeKindData::NewExpression(new) => {
                 self.calls
@@ -195,6 +198,36 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
                     .or_insert(Annotated::New(new));
             }
             _ => {}
+        }
+    }
+}
+
+impl Calls<'_, '_> {
+    /// Gives the positions of the calls and `new` expressions in the
+    /// receivers of `callee` to `marked`, a call that is marked as pure. Its
+    /// annotation, which `replace_span` moved to the node, still comes
+    /// before its first receiver, as `new A()` in the inlined body of
+    /// `(() => /* #__PURE__ */ new A().b())()`, and would mark that too.
+    fn claim_receivers(&mut self, callee: Expr, marked: Annotated) {
+        let ast = self.ast;
+        let mut expr = callee;
+        loop {
+            expr = match ast.expr_data(expr) {
+                ExprData::MemberExpression(member) => member.object(ast),
+                ExprData::CallExpression(call) => {
+                    self.calls
+                        .entry(ast.span(call.node_id()).start)
+                        .or_insert(marked);
+                    call.callee(ast)
+                }
+                ExprData::NewExpression(new) => {
+                    self.calls
+                        .entry(ast.span(new.node_id()).start)
+                        .or_insert(marked);
+                    break;
+                }
+                _ => break,
+            };
         }
     }
 }
