@@ -39,7 +39,7 @@ const { code } = minifySync("export function add(first, second) { return first +
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| `filename` | `string` | `"input.js"` | Set the `sources` entry of the generated source map when `inputSourceMap` is omitted. |
+| `filename` | `string` | `"input.js"` | Set the `sources` entry of the generated source map when `inputSourceMap` is omitted or invalid. |
 | `sourceMap` | `boolean` | `false` | Emit a Source Map v3 object in `output.map`. |
 | `inputSourceMap` | `string` | `undefined` | Compose the generated source map with the Source Map v3 JSON of the input, so that it points to the original sources. Behaves like [`transformSync`'s `inputSourceMap`](/api/javascript/transformer#inputsourcemap). |
 | `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. Both modes read optimizer annotations such as `/*#__PURE__*/`. |
