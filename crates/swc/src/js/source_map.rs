@@ -413,17 +413,23 @@ fn resolve_source_root(map: &mut sourcemap::SourceMap) {
 }
 
 /// Remove the `.` and `..` segments from the path of `url`, as URL resolution
-/// does, without going above the authority of a URL or the root of an
-/// absolute path.
+/// does, without going above the scheme or authority of a URL or the root of
+/// an absolute path.
 fn remove_dot_segments(url: &str) -> String {
     // Keep the query and fragment as they are.
     let (url, suffix) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
-    // The authority follows `scheme://` or a leading `//`.
-    let authority_start = match url.find("://") {
-        Some(index) if is_absolute_url(url) => Some(index + 3),
-        _ => url.starts_with("//").then_some(2),
+    // The authority follows `scheme://` or a leading `//`. Without an
+    // authority, as in `file:/src`, the path follows the scheme.
+    let scheme_end = is_absolute_url(url)
+        .then(|| url.find(':'))
+        .flatten()
+        .map(|colon| colon + 1);
+    let authority_start = match scheme_end {
+        Some(end) if url[end..].starts_with("//") => Some(end + 2),
+        Some(_) => None,
+        None => url.starts_with("//").then_some(2),
     };
-    let mut path_start = authority_start.map_or(0, |start| {
+    let mut path_start = authority_start.map_or(scheme_end.unwrap_or(0), |start| {
         url[start..]
             .find('/')
             .map_or(url.len(), |slash| start + slash)
@@ -894,6 +900,13 @@ mod tests {
         );
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["file:///src/a.ts"]);
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"file:/src/","sources":["../../a.ts"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(rooted.map.unwrap().sources, ["file:/a.ts"]);
 
         // The second section starts at `helper();`, but its first segment is
         // at `bar();`.
