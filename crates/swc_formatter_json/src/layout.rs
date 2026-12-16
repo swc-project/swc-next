@@ -68,7 +68,7 @@ struct Open {
 }
 
 impl Open {
-    fn before(&mut self, gap: &[u8], kind: EventKind, syntax: SyntaxOptions) -> Gap {
+    fn before(&mut self, mut gap: &[u8], kind: EventKind, syntax: SyntaxOptions) -> Gap {
         if self.group == Group::Numbers && !matches!(kind, EventKind::Number | EventKind::Integer) {
             self.group = Group::Array;
         }
@@ -80,6 +80,17 @@ impl Open {
             return Gap::Normal;
         }
         self.width = self.width.saturating_add(2); // ", "
+        if gap.len() < 2 {
+            return Gap::Normal;
+        }
+        // Skip trailing indentation in chunks so the blank-line check
+        // usually sees just the line ending. Keep commas and CRLF intact.
+        while let Some(rest) = gap
+            .strip_suffix(b"    ")
+            .or_else(|| gap.strip_suffix(b"\t\t"))
+        {
+            gap = rest;
+        }
         if has_blank_line(gap) {
             self.has_blank = true;
             Gap::Blank

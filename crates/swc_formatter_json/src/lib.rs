@@ -887,21 +887,31 @@ fn write_token_text<'a>(writer: &mut Writer<'a>, source: &'a str, event: Event) 
     let text = span_text(source, event.span);
     match event.kind {
         EventKind::Number => writer.text(format_number(text)),
-        EventKind::BlockComment if memchr::memchr2(b'\n', b'\r', text.as_bytes()).is_some() => {
-            write_block_comment(writer, text)
+        EventKind::BlockComment => {
+            let Some(end) = memchr::memchr2(b'\n', b'\r', text.as_bytes()) else {
+                return writer.text(text);
+            };
+            write_multiline_comment(writer, text, end);
         }
         _ => writer.text(text),
     }
 }
 
-fn write_block_comment<'a>(writer: &mut Writer<'a>, text: &'a str) {
-    // lines() consumes CRLF and LF. A lone CR also starts a new line.
-    let mut lines = text.lines().flat_map(|line| line.split('\r'));
-    let first = lines.next().expect("block comments start with /*");
-
-    // Only reindent comments with a leading star on every continuation line.
+fn write_multiline_comment<'a>(writer: &mut Writer<'a>, text: &'a str, first_end: usize) {
+    let (first, mut rest) = text.split_at(first_end);
     let whitespace = |ch: char| ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}');
-    let lines = lines.map(|line| line.trim_start_matches(whitespace));
+    // Reuse the first match. Each continuation starts at its preceding CR, LF or CRLF.
+    let lines = std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let tail = &rest[1 + usize::from(rest.starts_with("\r\n"))..];
+        let end = memchr::memchr2(b'\n', b'\r', tail.as_bytes()).unwrap_or(tail.len());
+        let (line, next) = tail.split_at(end);
+        rest = next;
+        Some(line.trim_start_matches(whitespace))
+    });
+    // Only reindent comments with a leading star on every continuation line.
     if !lines.clone().all(|line| line.starts_with('*')) {
         return writer.literal_text(text);
     }
