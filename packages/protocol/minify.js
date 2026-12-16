@@ -277,13 +277,17 @@ export function encodeMinifyApiOptions(options) {
   const minifier = options.minifier;
   if (minifier != null) assertObject(minifier, "minifier");
 
+  const sourceMap = boolean(options.sourceMap, "sourceMap");
+  // Only an output source map uses the input source map, so do not copy it
+  // into the options otherwise.
+  const sendsInputSourceMap = sourceMap === 2 && inputSourceMap != null;
   const flags =
-    boolean(options.sourceMap, "sourceMap") |
+    sourceMap |
     (enumeration(options.comments, comments, "comments") << 2) |
     (filename != null ? 0x10 : 0) |
     (minifier != null ? 0x20 : 0) |
     (enumeration(options.target, targets, "target") << 6) |
-    (inputSourceMap != null ? 0x400 : 0);
+    (sendsInputSourceMap ? 0x400 : 0);
   const generatorConfig = encodeGeneratorConfig(generator);
 
   offset = 0;
@@ -292,7 +296,7 @@ export function encodeMinifyApiOptions(options) {
     writeU32(generatorConfig);
     writeU32(flags);
     if (filename != null) writeString(filename);
-    if (inputSourceMap != null) writeString(inputSourceMap);
+    if (sendsInputSourceMap) writeString(inputSourceMap);
     if (minifier != null) writeMinifierConfig(minifier);
     return buffer.subarray(0, offset);
   } finally {

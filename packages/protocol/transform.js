@@ -505,12 +505,16 @@ export function encodeTransformApiOptions(options, withPlugins = false) {
 
   offset = 0;
   ensure(16);
+  const sourceMap = boolean(options.sourceMap, "sourceMap");
+  // Only an output source map uses the input source map, so do not copy it
+  // into the options otherwise.
+  const sendsInputSourceMap = sourceMap === 2 && inputSourceMap != null;
   const flags =
-    boolean(options.sourceMap, "sourceMap") |
+    sourceMap |
     (enumeration(options.comments, comments, "comments") << 2) |
     (filename != null ? 0x10 : 0) |
     (transformer != null ? 0x20 : 0) |
-    (inputSourceMap != null ? 0x40 : 0);
+    (sendsInputSourceMap ? 0x40 : 0);
   view.setUint32(0, 1, true);
   view.setUint32(4, encodeParserConfig(parser), true);
   view.setUint32(8, encodeGeneratorConfig(generator), true);
@@ -519,7 +523,7 @@ export function encodeTransformApiOptions(options, withPlugins = false) {
 
   try {
     if (filename != null) writeString(filename);
-    if (inputSourceMap != null) writeString(inputSourceMap);
+    if (sendsInputSourceMap) writeString(inputSourceMap);
     if (transformer != null) writeTransformerConfig(transformer);
     return buffer.subarray(0, offset);
   } finally {
