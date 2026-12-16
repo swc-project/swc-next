@@ -10,6 +10,8 @@ const BEFORE_CODEGEN = 2;
 const HEADER_FLAGS_OFFSET = 32;
 const HEADER_LANG_SHIFT = 2;
 const HEADER_LANG_MASK = 7 << HEADER_LANG_SHIFT;
+const MAX_JOIN_CACHE_BYTES = 16 * 1024 * 1024;
+let joinBuffer = new Uint8Array(0);
 
 /**
  * Validate plugins and compile only stages that have at least one plugin.
@@ -119,46 +121,52 @@ function utf16OffsetToLineColumn(source, offset) {
 
 function preserveHeaderLang(incoming, outgoingHeader) {
   const incomingLang =
-    (new DataView(incoming.buffer, incoming.byteOffset, incoming.byteLength).getUint32(
-      HEADER_FLAGS_OFFSET,
-      true,
-    ) &
-      HEADER_LANG_MASK) >>
-    HEADER_LANG_SHIFT;
-  const outView = new DataView(
-    outgoingHeader.buffer,
-    outgoingHeader.byteOffset,
-    outgoingHeader.byteLength,
-  );
-  const outFlags = outView.getUint32(HEADER_FLAGS_OFFSET, true);
-  const outIsTs = ((outFlags & HEADER_LANG_MASK) >> HEADER_LANG_SHIFT) === 1;
+    (incoming[HEADER_FLAGS_OFFSET] & HEADER_LANG_MASK) >> HEADER_LANG_SHIFT;
+  const outByte = outgoingHeader[HEADER_FLAGS_OFFSET];
+  const outIsTs = ((outByte & HEADER_LANG_MASK) >> HEADER_LANG_SHIFT) === 1;
   let lang = incomingLang;
   if (outIsTs) {
     if (lang === 0) lang = 1;
     else if (lang === 2) lang = 3;
   }
-  outView.setUint32(
-    HEADER_FLAGS_OFFSET,
-    (outFlags & ~HEADER_LANG_MASK) | (lang << HEADER_LANG_SHIFT),
-    true,
-  );
+  outgoingHeader[HEADER_FLAGS_OFFSET] =
+    (outByte & ~HEADER_LANG_MASK) | (lang << HEADER_LANG_SHIFT);
 }
 
 function joinAstParts([header, spans, kinds, flags, payloads, extra, strings]) {
-  const payloadStart =
-    (header.length + spans.length + kinds.length + flags.length + 7) & ~7;
-  const totalLength = (payloadStart + payloads.length + extra.length + strings.length + 3) & ~3;
-  const bytes = new Uint8Array(totalLength);
+  const prePayloadLen = header.length + spans.length + kinds.length + flags.length;
+  const payloadStart = (prePayloadLen + 7) & ~7;
+  const contentEnd = payloadStart + payloads.length + extra.length + strings.length;
+  const totalLength = (contentEnd + 3) & ~3;
+  let bytes;
+  if (totalLength <= MAX_JOIN_CACHE_BYTES) {
+    if (joinBuffer.length < totalLength) {
+      let next = joinBuffer.length || 4096;
+      while (next < totalLength) next *= 2;
+      joinBuffer = new Uint8Array(Math.min(next, MAX_JOIN_CACHE_BYTES));
+    }
+    bytes = joinBuffer.subarray(0, totalLength);
+  } else {
+    bytes = new Uint8Array(totalLength);
+  }
   let offset = 0;
-  for (const part of [header, spans, kinds, flags]) {
-    bytes.set(part, offset);
-    offset += part.length;
-  }
+  bytes.set(header, offset);
+  offset += header.length;
+  bytes.set(spans, offset);
+  offset += spans.length;
+  bytes.set(kinds, offset);
+  offset += kinds.length;
+  bytes.set(flags, offset);
+  offset += flags.length;
+  if (offset < payloadStart) bytes.fill(0, offset, payloadStart);
   offset = payloadStart;
-  for (const part of [payloads, extra, strings]) {
-    bytes.set(part, offset);
-    offset += part.length;
-  }
+  bytes.set(payloads, offset);
+  offset += payloads.length;
+  bytes.set(extra, offset);
+  offset += extra.length;
+  bytes.set(strings, offset);
+  offset += strings.length;
+  if (offset < totalLength) bytes.fill(0, offset, totalLength);
   return bytes;
 }
 
