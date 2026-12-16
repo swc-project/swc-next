@@ -28,6 +28,7 @@ use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKin
 use super::{
     Constant, Context, Declarations, Reduction, References, cost,
     eval::Eval,
+    trim::record_trimmed_len,
     unused::{Container, UnusedState, dropped_parts},
 };
 use crate::{
@@ -51,6 +52,27 @@ pub(in crate::compress) enum WrapperBody {
     Param { index: usize, keep_trailing: bool },
     /// Returns a compile-time constant (`function c() { return 1 }`, `function noop() {}`).
     Constant(Constant),
+}
+
+/// How the replacement for a wrapper call uses an argument.
+pub(in crate::compress) enum WrapperArgument {
+    Returned,
+    Effects,
+    Dropped,
+}
+
+impl WrapperBody {
+    /// Reduction must account for the same reads that inlining removes.
+    pub(in crate::compress) fn argument(self, position: usize) -> WrapperArgument {
+        match self {
+            Self::Param { index, .. } if position == index => WrapperArgument::Returned,
+            Self::Param {
+                index,
+                keep_trailing: false,
+            } if position > index => WrapperArgument::Dropped,
+            _ => WrapperArgument::Effects,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -97,8 +119,7 @@ impl Reduction {
             {
                 continue;
             }
-            let info = semantic.symbol(symbol);
-            let flags = info.flags;
+            let flags = semantic.symbol_flags(symbol);
             if !flags.contains(SymbolFlags::FUNCTION)
                 || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
                 || (has_dynamic && context.dynamic.contains(semantic, symbol))
@@ -106,7 +127,7 @@ impl Reduction {
             {
                 continue;
             }
-            let declaration = semantic.declaration(info.declaration);
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
             if declaration.node != name
                 || !matches!(
                     semantic.scope(declaration.scope).kind,
@@ -210,6 +231,7 @@ impl Reduction {
         ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
+        dropped_args: &IdSet<NodeId>,
     ) -> bool {
         let semantic = context.semantic;
         let has_comments = !ast.comments().is_empty();
@@ -322,7 +344,25 @@ impl Reduction {
                         all_ok = false;
                         break;
                     }
-                    let arguments = call.arguments(ast);
+                    let mut arguments = call.arguments(ast);
+                    // An earlier round may have dropped trailing pure
+                    // arguments of the call and removed their references
+                    // while the wrapper was not accepted yet. The call
+                    // keeps them dropped.
+                    let kept = arguments.len()
+                        - arguments
+                            .iter()
+                            .rev()
+                            .take_while(|&id| {
+                                matches!(
+                                    ast.argument_data(ast.get_node_in_sub_range(id)),
+                                    ArgumentData::Expr(arg) if dropped_args.contains(arg.node_id())
+                                )
+                            })
+                            .count();
+                    if kept < arguments.len() {
+                        arguments.split_off(kept);
+                    }
                     if arguments.iter().any(|id| {
                         matches!(
                             ast.argument_data(ast.get_node_in_sub_range(id)),
@@ -371,7 +411,7 @@ impl Reduction {
                             }
                         }
                     }
-                    calls.push((use_id, call, call_body));
+                    calls.push((use_id, call, call_body, arguments));
                 }
                 if !all_ok {
                     remaining.push(candidate);
@@ -420,79 +460,42 @@ impl Reduction {
                     Container::Function(candidate.function),
                     &mut ready,
                 );
-                for (use_id, call, call_body) in calls {
+                for (use_id, call, call_body, arguments) in calls {
                     self.wrapper_calls.insert(call.node_id(), call_body);
+                    if arguments.len() < call.arguments(ast).len() {
+                        record_trimmed_len(
+                            &mut self.wrapper_trimmed_args,
+                            call.node_id(),
+                            arguments.len(),
+                        );
+                    }
                     self.remove_reference(context, use_id, &mut ready);
-                    let arguments = call.arguments(ast);
                     let mut finder = References {
                         ast,
                         semantic,
                         found: Vec::new(),
                     };
                     let mut reads = Vec::new();
-                    match call_body {
-                        WrapperBody::Param {
-                            index,
-                            keep_trailing,
-                        } => {
-                            if context.options.side_effects {
-                                let pure = |node| self.pure_local_read(ast, context, node);
-                                for i in 0..index.min(arguments.len()) {
-                                    if let ArgumentData::Expr(arg) =
-                                        ast.argument_data(arguments.get_node(ast, i).unwrap())
-                                    {
-                                        dropped_parts(
-                                            ast,
-                                            arg,
-                                            context.options,
-                                            &mut finder,
-                                            &pure,
-                                            &mut reads,
-                                        );
-                                    }
-                                }
-                            }
-                            if index + 1 < arguments.len() {
-                                for i in (index + 1)..arguments.len() {
-                                    if let ArgumentData::Expr(arg) =
-                                        ast.argument_data(arguments.get_node(ast, i).unwrap())
-                                    {
-                                        if keep_trailing {
-                                            if context.options.side_effects {
-                                                let pure =
-                                                    |node| self.pure_local_read(ast, context, node);
-                                                dropped_parts(
-                                                    ast,
-                                                    arg,
-                                                    context.options,
-                                                    &mut finder,
-                                                    &pure,
-                                                    &mut reads,
-                                                );
-                                            }
-                                        } else {
-                                            arg.visit_with(&mut finder);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        WrapperBody::Constant(_) => {
-                            if context.options.side_effects {
-                                let pure = |node| self.pure_local_read(ast, context, node);
-                                for id in arguments.iter() {
-                                    if let ArgumentData::Expr(arg) =
-                                        ast.argument_data(ast.get_node_in_sub_range(id))
-                                    {
-                                        dropped_parts(
-                                            ast,
-                                            arg,
-                                            context.options,
-                                            &mut finder,
-                                            &pure,
-                                            &mut reads,
-                                        );
-                                    }
+                    let pure = |node| self.pure_local_read(ast, context, node);
+                    for (position, id) in arguments.iter().enumerate() {
+                        let ArgumentData::Expr(arg) =
+                            ast.argument_data(ast.get_node_in_sub_range(id))
+                        else {
+                            continue;
+                        };
+                        match call_body.argument(position) {
+                            WrapperArgument::Returned => {}
+                            WrapperArgument::Dropped => arg.visit_with(&mut finder),
+                            WrapperArgument::Effects => {
+                                if context.options.side_effects {
+                                    dropped_parts(
+                                        ast,
+                                        arg,
+                                        context.options,
+                                        &mut finder,
+                                        &pure,
+                                        &mut reads,
+                                    );
                                 }
                             }
                         }
@@ -554,8 +557,7 @@ impl Reduction {
                             context.semantic.reference(id).symbol.is_some_and(|symbol| {
                                 context
                                     .semantic
-                                    .symbol(symbol)
-                                    .flags
+                                    .symbol_flags(symbol)
                                     .contains(SymbolFlags::PARAMETER)
                             })
                         }))

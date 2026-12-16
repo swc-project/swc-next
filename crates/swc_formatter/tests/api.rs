@@ -2568,9 +2568,21 @@ fn format_yaml(source: &str, options: swc_next_formatter::yaml::FormatOptions) -
 }
 
 #[test]
-fn yaml_flow_mappings() {
-    let output = format_yaml("{? : default, named: override}\n", Default::default());
+fn yaml_flow_collections() {
+    let mut options = swc_next_formatter::yaml::FormatOptions::default();
+    let output = format_yaml("{? : default, named: override}\n", options);
     assert_eq!(output, "{ ? : default, named: override }\n");
+
+    let output = format_yaml("[!!str , other, !!str ]\n", options);
+    assert_eq!(output, "[!!str , other, !!str ]\n");
+
+    options.syntax.bracket_spacing = false;
+    let output = format_yaml("{ !!str : }\n", options);
+    assert_eq!(output, "{!!str }\n");
+
+    options.layout.line_width = 10;
+    let output = format_yaml("[item, !!str ]\n", options);
+    assert_eq!(output, "[\n  item,\n  !!str ,\n]\n");
 }
 
 #[test]
@@ -2594,6 +2606,12 @@ fn yaml_scalars() {
     use swc_next_formatter::yaml::{FormatOptions, ProseWrap};
 
     let mut options = FormatOptions::default();
+    let output = format_yaml("? |\n  hello  \n: value\n", options);
+    assert_eq!(output, "? |\n  hello  \n: value\n");
+
+    let output = format_yaml("? |-\n  hello  \n# note\n: value\n", options);
+    assert_eq!(output, "? |-\n  hello  \n# note\n: value\n");
+
     let output = format_yaml("x: \"hello\\   \n  world\"\n", options);
     assert_eq!(output, "x: \"hello\\ \n  world\"\n");
 
@@ -2608,6 +2626,13 @@ fn yaml_scalars() {
     let source = "x: >-\n  first\n    more indented long content\n  last\n";
     let output = format_yaml(source, options);
     assert_eq!(output, source);
+
+    options.layout.line_width = 12;
+    let output = format_yaml("x: \"hello \t world\"\n", options);
+    assert_eq!(output, "x:\n  \"hello \t world\"\n");
+
+    let output = format_yaml("x: >-\n  hello \t world\n", options);
+    assert_eq!(output, "x: >-\n  hello \t world\n");
 }
 
 #[test]
@@ -2642,6 +2667,14 @@ fn markdown_yaml() {
 
     let output = format("> ```yaml\n> m:   |+\n>   value  \n> ```\n", options).unwrap();
     assert_eq!(output, "> ```yaml\n> m: |+\n>   value  \n> ```\n");
+
+    let source = "> ```yaml\n> |-\n>   hello\n> ```\n";
+    let output = format(source, options).unwrap();
+    assert_eq!(output, source);
+
+    let source = "- ```yaml\n  >-\n    hello\n  ```\n";
+    let output = format(source, options).unwrap();
+    assert_eq!(output, source);
 
     let output = format("---\nmessage:   |+\n  value\n\n---\n", options).unwrap();
     assert_eq!(output, "---\nmessage: |+\n  value\n\n---\n");

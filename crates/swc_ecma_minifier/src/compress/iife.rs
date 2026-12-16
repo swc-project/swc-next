@@ -33,6 +33,7 @@ use swc_next_ecma_ast::{
 use super::{
     Compressor,
     booleans::{Flags, KEPT_MEMBER, NAMING_POSITION, REFERENCE_POSITION, TYPEOF_MEMBER},
+    function_context::ContextCheck,
     reduce::{self, Declarations, Reduction},
     undefined,
     value::{Value, skip_parentheses},
@@ -188,57 +189,15 @@ pub(super) fn has_inlinable_body(ast: &Ast<'_>, callee: Expr) -> bool {
     }
 }
 
-/// Checks whether a callee whose shape passed `quick_inlinable_body` uses
-/// disallowed function context (`this`/`arguments`/`super`/`new.target`),
-/// direct `eval`, or `await`/`yield` in its parameters or `value_expr`, in a
-/// single traversal.
-fn has_disallowed_inline_body(
-    ast: &Ast<'_>,
-    callee: Expr,
-    params: FormalParameters,
-    value_expr: Option<Expr>,
-) -> bool {
-    match ast.expr_data(callee) {
-        ExprData::Function(function) => {
-            let mut finder = InlineContext {
-                ast,
-                root: function.node_id(),
-                own_context: true,
-                found: false,
-            };
-            params.visit_with(&mut finder);
-            if finder.found {
-                return true;
-            }
-            if let Some(value) = value_expr {
-                value.visit_with(&mut finder);
-            }
-            finder.found
-        }
-        ExprData::ArrowFunctionExpression(_) => {
-            let mut finder = Names { ast, found: false };
-            params.visit_with(&mut finder);
-            if finder.found {
-                return true;
-            }
-            if let Some(value) = value_expr {
-                value.visit_with(&mut finder);
-            }
-            finder.found
-        }
-        _ => true,
-    }
-}
-
 /// The parameters and body outcome of a callee that `inline_call` can inline,
 /// including void-returning single-expression and empty bodies.
 fn inlinable_body(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, InlinedBody)> {
-    let (params, body, _) = quick_inlinable_body(ast, callee)?;
+    let (params, body, is_arrow) = quick_inlinable_body(ast, callee)?;
     let value_expr = match body {
         InlinedBody::Value(expr) | InlinedBody::VoidExpr(expr) => Some(expr),
         InlinedBody::Empty => None,
     };
-    (!has_disallowed_inline_body(ast, callee, params, value_expr)).then_some((params, body))
+    (!ContextCheck::blocks_inline_body(ast, is_arrow, params, value_expr)).then_some((params, body))
 }
 
 /// The value that a function body only returns: `a` for `return a;`. A body
@@ -296,9 +255,7 @@ pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters
             // A direct `eval` runs in the scope of the function, and `await` and
             // `yield` are keywords in a returned value in an async function or a
             // generator.
-            let mut finder = Names { ast, found: false };
-            callee.visit_with(&mut finder);
-            (!finder.found).then_some((arrow.params(ast), value))
+            (!ContextCheck::blocks_inline_arrow(ast, arrow)).then_some((arrow.params(ast), value))
         }
         _ => None,
     }
@@ -322,14 +279,7 @@ pub(super) fn function_value(
 }
 
 pub(super) fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
-    let mut finder = InlineContext {
-        ast,
-        root: function.node_id(),
-        own_context: true,
-        found: false,
-    };
-    function.visit_with(&mut finder);
-    finder.found
+    ContextCheck::InlineFunction.blocks_function(ast, function)
 }
 
 impl Compressor {
@@ -485,7 +435,7 @@ impl Compressor {
         {
             return None;
         }
-        if has_param_decorators && has_disallowed_inline_body(ast, callee, params, None) {
+        if has_param_decorators && ContextCheck::blocks_inline_body(ast, is_arrow, params, None) {
             return None;
         }
         let Some(value) = value_expr else {
@@ -786,351 +736,6 @@ fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
             _ => false,
         },
         _ => false,
-    }
-}
-
-/// Finds `this`, `arguments`, `super`, and `new.target` in a function's own
-/// context (matching `ArrowContext`), as well as direct `eval` calls and the
-/// names `await` and `yield` anywhere inside the visited tree.
-struct InlineContext<'a, 'b> {
-    ast: &'b Ast<'a>,
-    root: NodeId,
-    own_context: bool,
-    found: bool,
-}
-
-impl<'a> Visit<'a> for InlineContext<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_stmt(&mut self, node: Stmt) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_decl(&mut self, node: Decl) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_expr(&mut self, node: Expr) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_binding_pattern(&mut self, node: BindingPattern) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_property_key(&mut self, node: PropertyKey) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_argument(&mut self, node: Argument) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_object_property_kind(&mut self, node: ObjectPropertyKind) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_formal_parameter_item(&mut self, node: FormalParameterItem) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_class_element(&mut self, node: ClassElement) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    fn visit_function(&mut self, node: Function) {
-        if self.found {
-            return;
-        }
-        if node.node_id() == self.root {
-            node.visit_children_with(self);
-            return;
-        }
-        let prev = self.own_context;
-        self.own_context = false;
-        node.visit_children_with(self);
-        self.own_context = prev;
-    }
-
-    fn visit_class(&mut self, node: Class) {
-        if self.found {
-            return;
-        }
-        let ast = self.ast;
-        for id in node.decorators(ast).iter() {
-            ast.get_node_in_sub_range(id).visit_with(self);
-            if self.found {
-                return;
-            }
-        }
-        if let Some(super_class) = node.super_class(ast) {
-            super_class.visit_with(self);
-            if self.found {
-                return;
-            }
-        }
-        for id in node.body(ast).body(ast).iter() {
-            if self.found {
-                return;
-            }
-            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
-                ClassElementData::MethodDefinition(method) => {
-                    for id in method.decorators(ast).iter() {
-                        ast.get_node_in_sub_range(id).visit_with(self);
-                        if self.found {
-                            return;
-                        }
-                    }
-                    if method.computed(ast) {
-                        method.key(ast).visit_with(self);
-                        if self.found {
-                            return;
-                        }
-                    }
-                    method.value(ast).visit_with(self);
-                }
-                ClassElementData::PropertyDefinition(property) => {
-                    for id in property.decorators(ast).iter() {
-                        ast.get_node_in_sub_range(id).visit_with(self);
-                        if self.found {
-                            return;
-                        }
-                    }
-                    if property.computed(ast) {
-                        property.key(ast).visit_with(self);
-                        if self.found {
-                            return;
-                        }
-                    }
-                    if let Some(value) = property.value(ast) {
-                        let prev = self.own_context;
-                        self.own_context = false;
-                        value.visit_with(self);
-                        self.own_context = prev;
-                    }
-                }
-                ClassElementData::StaticBlock(block) => {
-                    let prev = self.own_context;
-                    self.own_context = false;
-                    block.visit_with(self);
-                    self.own_context = prev;
-                }
-                ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
-                }
-            }
-        }
-    }
-
-    #[inline]
-    fn visit_this_expression(&mut self, _node: ThisExpression) {
-        if self.own_context {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_super(&mut self, _node: Super) {
-        if self.own_context {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_meta_property(&mut self, _node: MetaProperty) {
-        if self.own_context {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_call_expression(&mut self, node: CallExpression) {
-        if self.found {
-            return;
-        }
-        if crate::dynamic::direct_eval(self.ast, node).is_some() {
-            self.found = true;
-            return;
-        }
-        node.visit_children_with(self);
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if self.found {
-            return;
-        }
-        let name = node.name(self.ast);
-        let len = name.len();
-        if len == 5 && matches!(self.ast.get_utf8(name), "await" | "yield")
-            || self.own_context && len == 9 && self.ast.get_utf8(name) == "arguments"
-        {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
-        if !self.found {
-            let name = node.name(self.ast);
-            if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
-                self.found = true;
-            }
-        }
-    }
-}
-
-/// Finds direct `eval` calls, and the names `await` and `yield`.
-struct Names<'a, 'b> {
-    ast: &'b Ast<'a>,
-    found: bool,
-}
-
-impl<'a> Visit<'a> for Names<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_stmt(&mut self, node: Stmt) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_decl(&mut self, node: Decl) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_expr(&mut self, node: Expr) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_binding_pattern(&mut self, node: BindingPattern) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_property_key(&mut self, node: PropertyKey) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_argument(&mut self, node: Argument) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_object_property_kind(&mut self, node: ObjectPropertyKind) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_formal_parameter_item(&mut self, node: FormalParameterItem) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_class_element(&mut self, node: ClassElement) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_call_expression(&mut self, node: CallExpression) {
-        if self.found {
-            return;
-        }
-        if crate::dynamic::direct_eval(self.ast, node).is_some() {
-            self.found = true;
-            return;
-        }
-        node.visit_children_with(self);
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if self.found {
-            return;
-        }
-        let name = node.name(self.ast);
-        if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
-        if !self.found {
-            let name = node.name(self.ast);
-            if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
-                self.found = true;
-            }
-        }
     }
 }
 

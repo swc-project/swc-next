@@ -139,18 +139,16 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         let Some(symbol_id) = self.symbols.own_binding(outer, name) else {
             return;
         };
-        let existing = self.symbols.symbol(symbol_id);
-        if existing
-            .flags
-            .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-            && existing.flags.intersects(excludes)
+        let existing = self.symbols.symbol_flags(symbol_id);
+        if existing.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+            && existing.intersects(excludes)
         {
             self.report_redeclaration(
                 self.ast,
                 name,
                 node,
                 self.symbols.first_decl_of(symbol_id),
-                existing.flags,
+                existing,
             );
         }
     }
@@ -174,18 +172,18 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 let Some(symbol_id) = self.symbols.own_binding(scope_id, name) else {
                     continue;
                 };
-                let existing = self.symbols.symbol(symbol_id);
-                if existing.flags.is_block_scoped_like() {
+                let existing = self.symbols.symbol_flags(symbol_id);
+                if existing.is_block_scoped_like() {
                     self.report_redeclaration(
                         self.ast,
                         name,
                         node,
                         self.symbols.first_decl_of(symbol_id),
-                        existing.flags,
+                        existing,
                     );
                     break;
                 }
-                if existing.flags.contains(SymbolFlags::CATCH_VAR) {
+                if existing.contains(SymbolFlags::CATCH_VAR) {
                     // https://tc39.es/ecma262/#sec-variablestatements-in-catch-blocks
                     // (14.15.1): a var colliding with a catch parameter is a
                     // syntax error, except for the Annex B.3.4 simple-binding
@@ -203,7 +201,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                             name,
                             node,
                             self.symbols.first_decl_of(symbol_id),
-                            existing.flags,
+                            existing,
                         );
                         break;
                     }

@@ -183,7 +183,7 @@ impl Scan<'_, '_> {
         };
         let end = if !complex {
             0
-        } else if self.semantic.scope(scope).function_body.is_some() {
+        } else if self.semantic.scope_function_body(scope).is_some() {
             params_end
         } else if expression_body {
             return;
@@ -225,7 +225,7 @@ impl Scan<'_, '_> {
             return false;
         };
         self.semantic.reference(id).symbol.is_some_and(|symbol| {
-            let flags = self.semantic.symbol(symbol).flags;
+            let flags = self.semantic.symbol_flags(symbol);
             if flags.intersects(
                 SymbolFlags::PARAMETER
                     | SymbolFlags::CATCH_VAR
@@ -826,145 +826,88 @@ impl Scan<'_, '_> {
         JUMP_ALWAYS
     }
 
+    /// Reserve the loop's position before visiting nested loops. All forms of
+    /// `for` also need a tree-order entry. Only `for (;;)` and `while` can
+    /// skip their bodies based on a test recorded in `branches`.
+    #[inline]
+    fn walk_loop(&mut self, stmt: Stmt, walk: impl FnOnce(&mut Self)) -> u8 {
+        let node = stmt.node_id();
+        let kind = self.ast.node_kind(node);
+        let record_node = matches!(
+            kind,
+            NodeKind::ForStatement | NodeKind::ForInStatement | NodeKind::ForOfStatement
+        );
+        let record_branch = self.flag(SCAN_BRANCHES)
+            && matches!(kind, NodeKind::ForStatement | NodeKind::WhileStatement);
+        let scan_loops = self.flag(SCAN_LOOPS);
+        let start = if record_node || record_branch || scan_loops {
+            self.order.tick()
+        } else {
+            0
+        };
+        let loop_idx = self.declarations.loops.len();
+        if scan_loops {
+            self.declarations.loops.push(Extent { start, end: 0 });
+        }
+
+        let saved = self.top_level_state;
+        self.top_level_state = TopLevelState::None;
+        walk(self);
+        self.top_level_state = saved;
+
+        if record_node {
+            self.order.finish(node, start);
+        }
+        if scan_loops {
+            self.declarations.loops[loop_idx].end = self.order.end();
+        }
+        if record_branch {
+            self.declarations.branches.push((node, start));
+        }
+        JUMP_NONE
+    }
+
     #[inline(never)]
     fn walk_stmt_other(&mut self, stmt: Stmt) -> u8 {
         let ast = self.ast;
         match ast.kind_data(stmt.node_id()) {
-            NodeKindData::ForStatement(statement) => {
-                let node = statement.node_id();
-                let start = self.order.tick();
-                let scan_loops = self.flag(SCAN_LOOPS);
-                let loop_idx = if scan_loops {
-                    let idx = self.declarations.loops.len();
-                    self.declarations.loops.push(Extent { start, end: 0 });
-                    idx
-                } else {
-                    0
-                };
-                let saved = self.top_level_state;
-                self.top_level_state = TopLevelState::None;
+            NodeKindData::ForStatement(statement) => self.walk_loop(stmt, |scan| {
                 if let Some(init) = statement.init(ast) {
                     match ast.for_statement_init_data(init) {
                         ForStatementInitData::VariableDeclaration(decl) => {
-                            self.walk_variable_declaration(decl, true);
+                            scan.walk_variable_declaration(decl, true);
                         }
                         ForStatementInitData::Expr(expr) => {
-                            self.walk_expr(expr);
+                            scan.walk_expr(expr);
                         }
                     }
                 }
                 if let Some(test) = statement.test(ast) {
-                    self.walk_non_escaping_expr(test);
+                    scan.walk_non_escaping_expr(test);
                 }
                 if let Some(update) = statement.update(ast) {
-                    self.walk_expr(update);
+                    scan.walk_expr(update);
                 }
-                let _ = self.walk_stmt(statement.body(ast));
-                self.top_level_state = saved;
-                let extent = self.order.finish(node, start);
-                if scan_loops {
-                    self.declarations.loops[loop_idx].end = extent.end;
-                }
-                if self.flag(SCAN_BRANCHES) {
-                    self.declarations.branches.push((node, start));
-                }
-                JUMP_NONE
-            }
-            NodeKindData::ForInStatement(statement) => {
-                let node = statement.node_id();
-                let start = self.order.tick();
-                let scan_loops = self.flag(SCAN_LOOPS);
-                let loop_idx = if scan_loops {
-                    let idx = self.declarations.loops.len();
-                    self.declarations.loops.push(Extent { start, end: 0 });
-                    idx
-                } else {
-                    0
-                };
-                let saved = self.top_level_state;
-                self.top_level_state = TopLevelState::None;
-                self.walk_for_left(statement.left(ast));
-                self.walk_expr(statement.right(ast));
-                let _ = self.walk_stmt(statement.body(ast));
-                self.top_level_state = saved;
-                let extent = self.order.finish(node, start);
-                if scan_loops {
-                    self.declarations.loops[loop_idx].end = extent.end;
-                }
-                JUMP_NONE
-            }
-            NodeKindData::ForOfStatement(statement) => {
-                let node = statement.node_id();
-                let start = self.order.tick();
-                let scan_loops = self.flag(SCAN_LOOPS);
-                let loop_idx = if scan_loops {
-                    let idx = self.declarations.loops.len();
-                    self.declarations.loops.push(Extent { start, end: 0 });
-                    idx
-                } else {
-                    0
-                };
-                let saved = self.top_level_state;
-                self.top_level_state = TopLevelState::None;
-                self.walk_for_left(statement.left(ast));
-                self.walk_expr(statement.right(ast));
-                let _ = self.walk_stmt(statement.body(ast));
-                self.top_level_state = saved;
-                let extent = self.order.finish(node, start);
-                if scan_loops {
-                    self.declarations.loops[loop_idx].end = extent.end;
-                }
-                JUMP_NONE
-            }
-            NodeKindData::WhileStatement(statement) => {
-                let scan_loops = self.flag(SCAN_LOOPS);
-                let scan_branches = self.flag(SCAN_BRANCHES);
-                let need_extent = scan_loops || scan_branches;
-                let start = if need_extent { self.order.tick() } else { 0 };
-                let loop_idx = if scan_loops {
-                    let idx = self.declarations.loops.len();
-                    self.declarations.loops.push(Extent { start, end: 0 });
-                    idx
-                } else {
-                    0
-                };
-                let saved = self.top_level_state;
-                self.top_level_state = TopLevelState::None;
-                self.walk_non_escaping_expr(statement.test(ast));
-                let _ = self.walk_stmt(statement.body(ast));
-                self.top_level_state = saved;
-                if need_extent {
-                    if scan_loops {
-                        self.declarations.loops[loop_idx].end = self.order.end();
-                    }
-                    if scan_branches {
-                        self.declarations
-                            .branches
-                            .push((statement.node_id(), start));
-                    }
-                }
-                JUMP_NONE
-            }
-            NodeKindData::DoWhileStatement(statement) => {
-                let scan_loops = self.flag(SCAN_LOOPS);
-                let loop_idx = if scan_loops {
-                    let start = self.order.tick();
-                    let idx = self.declarations.loops.len();
-                    self.declarations.loops.push(Extent { start, end: 0 });
-                    idx
-                } else {
-                    0
-                };
-                let saved = self.top_level_state;
-                self.top_level_state = TopLevelState::None;
-                let _ = self.walk_stmt(statement.body(ast));
-                self.walk_non_escaping_expr(statement.test(ast));
-                self.top_level_state = saved;
-                if scan_loops {
-                    self.declarations.loops[loop_idx].end = self.order.end();
-                }
-                JUMP_NONE
-            }
+                let _ = scan.walk_stmt(statement.body(ast));
+            }),
+            NodeKindData::ForInStatement(statement) => self.walk_loop(stmt, |scan| {
+                scan.walk_for_left(statement.left(ast));
+                scan.walk_expr(statement.right(ast));
+                let _ = scan.walk_stmt(statement.body(ast));
+            }),
+            NodeKindData::ForOfStatement(statement) => self.walk_loop(stmt, |scan| {
+                scan.walk_for_left(statement.left(ast));
+                scan.walk_expr(statement.right(ast));
+                let _ = scan.walk_stmt(statement.body(ast));
+            }),
+            NodeKindData::WhileStatement(statement) => self.walk_loop(stmt, |scan| {
+                scan.walk_non_escaping_expr(statement.test(ast));
+                let _ = scan.walk_stmt(statement.body(ast));
+            }),
+            NodeKindData::DoWhileStatement(statement) => self.walk_loop(stmt, |scan| {
+                let _ = scan.walk_stmt(statement.body(ast));
+                scan.walk_non_escaping_expr(statement.test(ast));
+            }),
             NodeKindData::SwitchStatement(statement) => {
                 let start = self.order.tick();
                 let saved = self.top_level_state;
@@ -1376,7 +1319,8 @@ impl Scan<'_, '_> {
             .flatten()
             .map(|binding| {
                 let symbols = &mut self.declarations.param_symbols;
-                let params = parameters::ParamList::read(ast, self.semantic, params, symbols);
+                let body = Some(function.body(ast));
+                let params = parameters::ParamList::read(ast, self.semantic, params, body, symbols);
                 (binding.node_id(), params)
             });
         if let Some(binding) = id {
@@ -1639,8 +1583,7 @@ impl Scan<'_, '_> {
                                     .and_then(|id| self.semantic.reference(id).symbol)
                                     .is_some_and(|sym| {
                                         self.semantic
-                                            .symbol(sym)
-                                            .flags
+                                            .symbol_flags(sym)
                                             .contains(SymbolFlags::PARAMETER)
                                     });
                             break;
@@ -2526,7 +2469,7 @@ impl Declarations {
         }
         let node_count = ast.node_count();
         let mut declarations = Self::default();
-        let symbol_count = semantic.iter_symbols().size_hint().1.unwrap_or(0);
+        let symbol_count = semantic.symbol_count();
         if symbol_count > 0 {
             declarations.symbol_decls = vec![DECL_EMPTY; symbol_count];
         }

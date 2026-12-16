@@ -154,7 +154,8 @@ pub struct JsCompressConfig {
     pub booleans: Option<bool>,
     /// Move single-use local values and assignments into their next read.
     pub collapse_vars: Option<bool>,
-    /// Shorten comparisons whose operand types permit it.
+    /// Shorten comparisons whose operand types permit it. Assumes that no
+    /// value is `document.all`.
     pub comparisons: Option<bool>,
     /// Shorten conditional statements and expressions, including `?.`/`??`
     /// (ES2020) and logical assignments (ES2021).
@@ -222,7 +223,9 @@ pub struct JsCompressConfig {
     /// Negate immediately invoked function expressions in statement position.
     pub negate_iife: Option<bool>,
     /// Assume standard global constructors, built-in namespaces, and built-in
-    /// prototypes are unmodified to simplify builtin calls and move values past
+    /// prototypes are unmodified to simplify builtin calls, remove unused
+    /// `new Map()`, `new Set()`, `new WeakMap()`, and `new WeakSet()` without
+    /// arguments (with a `target` of ES2015 or later), and move values past
     /// standard global reads.
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
@@ -247,8 +250,8 @@ pub struct JsCompressConfig {
     /// source is parsed. Defaults to false.
     pub top_level: Option<bool>,
     /// Remove unused local declarations, unused function/class expression
-    /// names, unused `catch` bindings (ES2019), and write-only `var`s,
-    /// preserving initializer side effects.
+    /// names, unused `catch` bindings (ES2019), and write-only `var` and
+    /// `let` bindings, preserving initializer side effects.
     pub unused: Option<bool>,
 }
 
@@ -523,6 +526,103 @@ mod tests {
         let output = minify_js(source, options);
         assert!(!has_error(&output));
         output.code
+    }
+
+    fn minify_mapped(source: &str, compress: Option<JsCompressConfig>) -> Mapped {
+        let options = JsMinifyApiOptions {
+            source_map: Some(true),
+            minifier: Some(JsMinifierConfig {
+                compress: compress.map(BoolOr::Options),
+                ..JsMinifierConfig::default()
+            }),
+            generator: Some(crate::js::generator::JsGeneratorConfig {
+                minify: Some(true),
+                ..Default::default()
+            }),
+            ..JsMinifyApiOptions::default()
+        };
+        let output = minify_js(source, options);
+        assert!(!has_error(&output));
+        let map = output.map.unwrap();
+        let decoded = sourcemap::SourceMap::from_slice(map.to_json_string(None).as_bytes());
+        Mapped {
+            code: output.code,
+            mappings: map.mappings,
+            map: decoded.unwrap(),
+        }
+    }
+
+    struct Mapped {
+        code: String,
+        mappings: String,
+        map: sourcemap::SourceMap,
+    }
+
+    impl Mapped {
+        /// Returns the original position and name of the only segment at the
+        /// generated column of the first `needle` in the single-line output.
+        #[track_caller]
+        fn segment_at(&self, needle: &str) -> ((u32, u32), Option<&str>) {
+            let column = self.code.find(needle).unwrap() as u32;
+            let mut segments = self
+                .map
+                .tokens()
+                .filter(|token| token.get_dst() == (0, column));
+            let segment = segments.next().unwrap();
+            assert!(segments.next().is_none());
+            (segment.get_src(), segment.get_name())
+        }
+    }
+
+    #[test]
+    fn source_maps() {
+        let page = "export default function Page() {\n  throw new Error('boom')\n}";
+        let keep_new = JsCompressConfig {
+            pristine_globals: Some(false),
+            ..JsCompressConfig::default()
+        };
+
+        let output = minify_mapped(page, None);
+        assert_eq!(
+            output.code,
+            "export default function Page(){throw Error(\"boom\")}"
+        );
+        assert_eq!(output.segment_at("Error"), ((1, 8), Some("Error")));
+
+        let output = minify_mapped("export const a = new Array(3)", None);
+        assert_eq!(output.code, "export const a=Array(3);");
+        assert_eq!(output.segment_at("Array"), ((0, 17), Some("Array")));
+
+        let output = minify_mapped(page, Some(keep_new));
+        assert_eq!(
+            output.code,
+            "export default function Page(){throw new Error(\"boom\")}"
+        );
+        assert_eq!(output.segment_at("new"), ((1, 8), None));
+        assert_eq!(output.segment_at("Error"), ((1, 12), Some("Error")));
+
+        let output = minify_mapped("export function f(o) { return o.run(1) }", None);
+        assert_eq!(output.code, "export function f(n){return n.run(1)}");
+        assert_eq!(
+            output.mappings,
+            "AAAA,OAAO,SAASA,CAAC,CAACC,EAAG,CAAE,OAAOA,EAAE,IAAI,CAAC,CAAE"
+        );
+
+        let source = "function logError() {\n  const error = new Error('ssr-error-log')\n  console.error(error)\n}\n\nexport default function Page() {\n  logError()\n  return null\n}";
+        let output = minify_mapped(source, None);
+        assert_eq!(
+            output.code,
+            "export default function Page(){return(()=>{let r=Error(\"ssr-error-log\");console.error(r)})(),null}"
+        );
+        assert_eq!(output.segment_at("(),null"), ((6, 2), None));
+        assert_eq!(output.segment_at("),null"), ((6, 11), None));
+
+        let output = minify_mapped("(function () { this.a() })()", None);
+        assert_eq!(output.code, "!function(){this.a()}();");
+        assert_eq!(
+            output.mappings,
+            "AAAA,CAAC,QAAS,EAAG,CAAE,KAAK,EAAE,CAAE,EAAG"
+        );
     }
 
     #[test]

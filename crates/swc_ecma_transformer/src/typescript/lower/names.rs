@@ -19,8 +19,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         let jsx_automatic = self.jsx_automatic;
         let uid = self.uid_generator.get_or_insert_with(|| {
             let mut uid = UidGenerator::new();
-            for entry in semantic.iter_symbols() {
-                uid.observe_wtf8(ast, interner, entry.symbol.name);
+            for &name in semantic.symbol_names() {
+                uid.observe_wtf8(ast, interner, name);
             }
             for &name in semantic.reference_names() {
                 uid.observe_utf8(ast, interner, name);
@@ -48,9 +48,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         let semantic = self.semantic;
         let owners = self.source_name_owners.get_or_insert_with(|| {
             let mut owners = IndexVec::new();
-            for entry in semantic.iter_symbols() {
-                let id = interner.intern_wtf8(ast, entry.symbol.name);
-                record_source_name_owner(&mut owners, id, Some(entry.id));
+            for (id, &name) in semantic.symbol_names().iter_enumerated() {
+                let name_id = interner.intern_wtf8(ast, name);
+                record_source_name_owner(&mut owners, name_id, Some(id));
             }
             let reference_names = semantic.reference_names();
             for entry in semantic.iter_references() {

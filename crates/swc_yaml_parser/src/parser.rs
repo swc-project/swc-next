@@ -16,6 +16,7 @@ use crate::{
 /// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
 pub fn parse_with(source: &str, sink: &mut (impl Sink + ?Sized)) {
     let eof = u32::try_from(source.len()).expect("YAML source exceeds u32::MAX bytes");
+    let bytes = source.as_bytes();
     let mut parser = Parser {
         sink,
         flow: CollectionStack::new(),
@@ -25,8 +26,8 @@ pub fn parse_with(source: &str, sink: &mut (impl Sink + ?Sized)) {
         block: None,
         plain: None,
         quote: None,
+        source: bytes,
     };
-    let bytes = source.as_bytes();
     let mut start = bom_len(source);
     while start < bytes.len() {
         let end = memchr2(b'\r', b'\n', &bytes[start..]).map_or(bytes.len(), |n| start + n);
@@ -236,6 +237,7 @@ struct Parser<'a, S: ?Sized> {
     block: Option<BlockScalar>,
     plain: Option<PlainScalar>,
     quote: Option<QuotedScalar>,
+    source: &'a [u8],
 }
 
 impl<S: Sink + ?Sized> Parser<'_, S> {
@@ -547,9 +549,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
         // A block map starts at the first property on its key's line. Delay
         // emitting the properties until we know whether a separator follows.
         let properties = at;
-        while let Some((_, end)) = property(line, at) {
-            at = skip_space(line, end);
-        }
+        at = properties_end(line, at);
         let mut scalar = self.block_scalar_line(line, offset, at, context, probe);
         let separator = match &scalar {
             Some(s) => mapping_separator(line, s.line.stop, false).then_some(s.line.stop),
@@ -729,8 +729,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                     false
                 }
                 b'!' | b'&' | b'*' => {
-                    let key = b == b'*' && self.flow.last().is_some_and(|flow| flow.is_key(false));
-                    at = self.properties(line, offset, at, key);
+                    at = self.flow_properties(line, offset, at);
                     false
                 }
                 _ => {
@@ -766,6 +765,27 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
             };
         }
         self.after_json_node = after_json;
+    }
+
+    fn flow_properties(&mut self, line: &[u8], offset: u32, at: usize) -> usize {
+        let (kind, end) = property(line, at).unwrap();
+        let rest = skip_space(line, end);
+        // Only an alias or an empty node needs a property to carry the key
+        // role. A scalar or collection after the properties carries its own.
+        let key = match self.flow.last() {
+            None | Some(Flow::MappingValue) => false,
+            Some(flow) => {
+                let next = properties_end(line, rest);
+                let tail = after_flow_trivia(&self.source[offset as usize + next..]);
+                let colon = mapping_separator(tail, 0, true);
+                flow.is_key(colon)
+                    && (kind == EventKind::Alias
+                        || colon
+                        || matches!(tail.first(), Some(b',' | b'}' | b']')))
+            }
+        };
+        self.event(kind, source_span(offset, at, end), key);
+        self.properties(line, offset, rest, false)
     }
 
     fn properties(&mut self, line: &[u8], offset: u32, mut at: usize, mut key: bool) -> usize {
@@ -811,6 +831,32 @@ fn scalar_style(first: u8) -> ScalarStyle {
     }
 }
 
+// A flow delimiter can follow a comment or line break. Look ahead without
+// consuming the intervening comments, which still need their own events.
+fn after_flow_trivia(mut tail: &[u8]) -> &[u8] {
+    loop {
+        match tail.first() {
+            Some(b' ' | b'\t' | b'\r' | b'\n') => tail = &tail[1..],
+            Some(b'#') => {
+                let Some(end) = memchr2(b'\r', b'\n', tail) else {
+                    return &[];
+                };
+                tail = &tail[end + 1..];
+            }
+            _ => return tail,
+        }
+    }
+}
+
+fn properties_end(line: &[u8], mut at: usize) -> usize {
+    while let Some((_, end)) = property(line, at) {
+        at = skip_space(line, end);
+    }
+    at
+}
+
+// Keep the common path for an untagged node to a single byte check.
+#[inline]
 fn property(line: &[u8], at: usize) -> Option<(EventKind, usize)> {
     let kind = match line.get(at)? {
         b'&' => EventKind::Anchor,
@@ -818,6 +864,10 @@ fn property(line: &[u8], at: usize) -> Option<(EventKind, usize)> {
         b'!' => EventKind::Tag,
         _ => return None,
     };
+    Some((kind, property_end(line, at, kind)))
+}
+
+fn property_end(line: &[u8], at: usize, kind: EventKind) -> usize {
     let mut end = at + 1;
     if kind == EventKind::Tag && line.get(end) == Some(&b'<') {
         end = memchr(b'>', &line[end + 1..]).map_or(line.len(), |len| end + 2 + len);
@@ -829,7 +879,7 @@ fn property(line: &[u8], at: usize) -> Option<(EventKind, usize)> {
             end += 1;
         }
     }
-    Some((kind, end))
+    end
 }
 
 // An implicit block key must finish on its starting line. Probe only the

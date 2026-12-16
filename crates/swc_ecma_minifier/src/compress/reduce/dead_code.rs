@@ -761,9 +761,10 @@ fn declares_used_outside(
             let Some(symbol) = self.semantic.symbol_of(binding.node_id()) else {
                 return;
             };
-            let info = self.semantic.symbol(symbol);
-            let blocks_annex_b = !info.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                && self.declarations.blocks_function(self.ast, info.name);
+            let flags = self.semantic.symbol_flags(symbol);
+            let name = self.semantic.symbol_name(symbol);
+            let blocks_annex_b = !flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                && self.declarations.blocks_function(self.ast, name);
             self.found = blocks_annex_b
                 || self.dynamic.contains(self.semantic, symbol)
                 || !self.in_function.contains(symbol)

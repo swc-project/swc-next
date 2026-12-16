@@ -13,9 +13,12 @@ fn check(source: &str, inspect: impl Fn(&Ast<'_>, &Semantic<'_>)) {
 
 fn symbol(ast: &Ast<'_>, semantic: &Semantic<'_>, name: &str) -> SymbolId {
     let mut matches = semantic
-        .iter_symbols()
-        .filter(|s| ast.get_wtf8(s.symbol.name).as_bytes() == name.as_bytes());
-    let id = matches.next().unwrap().id;
+        .symbol_names()
+        .iter_enumerated()
+        .filter_map(|(id, &symbol_name)| {
+            (ast.get_wtf8(symbol_name).as_bytes() == name.as_bytes()).then_some(id)
+        });
+    let id = matches.next().unwrap();
     assert!(matches.next().is_none());
     id
 }

@@ -71,7 +71,7 @@ impl NamespaceAnalysis {
                 let Some(symbol) = semantic.symbol_of(binding.node_id()) else {
                     return false;
                 };
-                let flags = semantic.symbol(symbol).flags;
+                let flags = semantic.symbol_flags(symbol);
                 flags.intersects(SymbolFlags::FUNCTION | SymbolFlags::CLASS)
                     && flags.intersects(SymbolFlags::VALUE_MODULE | SymbolFlags::NAMESPACE_MODULE)
             });
@@ -187,7 +187,7 @@ impl<'visit, 'ast> NamespaceFinalizer<'visit, 'ast> {
         let Some(symbol) = self.semantic.symbol_of(node) else {
             return false;
         };
-        let flags = self.semantic.symbol(symbol).flags;
+        let flags = self.semantic.symbol_flags(symbol);
         if !flags.contains(SymbolFlags::CONST_ENUM_ONLY_MODULE) {
             return false;
         }
