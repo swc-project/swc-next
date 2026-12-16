@@ -26,6 +26,9 @@ use crate::compress::{order::Extent, value::skip_parentheses};
 /// No member, edge, or index.
 const NONE: u32 = u32::MAX;
 
+/// The longest chain of uses that `GroupSearch::stays_independently` follows.
+const WITNESS_CHAIN: usize = 32;
+
 /// An extent that holds no other extent.
 const NO_EXTENT: Extent = Extent { start: 1, end: 0 };
 
@@ -495,9 +498,11 @@ impl GroupSearch {
     }
 
     /// Whether `cover` stays by a chain of uses to a live root that does not
-    /// pass through `member` or a member that this update revisits.
+    /// pass through `member` or a member that this update revisits. A longer
+    /// chain than `WITNESS_CHAIN` counts as dependent, and the update
+    /// revisits `member` instead.
     fn stays_independently(&self, reduction: &Reduction, mut cover: u32, member: u32) -> bool {
-        for _ in 0..self.members.len() {
+        for _ in 0..WITNESS_CHAIN {
             if cover == member || self.marks[cover as usize] == self.epoch {
                 return false;
             }
