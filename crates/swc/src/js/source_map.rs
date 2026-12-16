@@ -83,6 +83,12 @@ struct Composed {
 }
 
 fn compose(map: &SourceMap, input: &str) -> Result<Composed, String> {
+    // ECMA-426 lets a server prefix a source map with a `)]}'` line, which
+    // consumers remove.
+    let input = match input.strip_prefix(")]}'") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, map)| map),
+        None => input,
+    };
     // `sourcemap` rejects or does not decode some extension fields that
     // composition handles, so rewrite them before decoding.
     let normalized;
@@ -966,6 +972,11 @@ mod tests {
         // The input map names the renamed `a` as `answer`.
         let named = r#"{"version":3,"sources":["a.ts"],"names":["answer"],"mappings":"AAAAA"}"#;
         assert_eq!(minify("a();", named).map.unwrap().names, ["answer"]);
+
+        // A `)]}'` line before the map is removed.
+        let prefixed =
+            ")]}'\n{\"version\":3,\"sources\":[\"a.ts\"],\"names\":[],\"mappings\":\"AAAA\"}";
+        assert_eq!(minify("foo();", prefixed).map.unwrap().sources, ["a.ts"]);
 
         assert_direct(minify(&compiled.code, "{"));
 
