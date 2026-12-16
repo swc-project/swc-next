@@ -1272,7 +1272,13 @@ fn test_destructuring_assignment_arguments() {
 
     expect_generated("n({a:1},([c]=l),2);", "n({ a: 1 }, ([c] = l), 2);\n");
 
+    expect_generated_minify("n(f({a:1}),([c]=l));", "n(f({a:1}),([c]=l));");
+
+    expect_generated_minify("n({a:1},x,([c]=l));", "n({a:1},x,([c]=l));");
+
     expect_generated_minify("n(([c]=l),{a:1});", "n([c]=l,{a:1});");
+
+    expect_generated_minify("n(x,1,\"s\",this,([c]=l));", "n(x,1,\"s\",this,[c]=l);");
 
     expect_generated_minify("n({a:1},(x=l));", "n({a:1},x=l);");
 

@@ -3087,6 +3087,25 @@ impl<'a> Printer<'a> {
         })
     }
 
+    // V8 accepts `f(x, [b] = c)`, but rejects `f({a: 1}, [b] = c)` with "Invalid
+    // destructuring assignment target", although the grammar allows both. Treat only
+    // arguments without nested literals as safe.
+    fn keeps_destructuring_unwrapped(&self, arg: Argument) -> bool {
+        match self.ast.argument_data(arg) {
+            ArgumentData::Expr(e) => matches!(
+                self.ast.expr_data(e),
+                ExprData::IdentifierReference(_)
+                    | ExprData::ThisExpression(_)
+                    | ExprData::StringLiteral(_)
+                    | ExprData::NumericLiteral(_)
+                    | ExprData::BigIntLiteral(_)
+                    | ExprData::BooleanLiteral(_)
+                    | ExprData::NullLiteral(_)
+            ),
+            ArgumentData::SpreadElement(_) => false,
+        }
+    }
+
     fn print_arguments(&mut self, args: SubRange<Argument>, close_offset: u32) {
         let ast = self.ast;
         self.print_argument_list(
@@ -3114,6 +3133,7 @@ impl<'a> Printer<'a> {
             self.print_newline();
         }
         let last_close = self.last_ts_close(args.clone().map(|arg| Some(self.argument_expr(arg))));
+        let mut wrap_destructuring = false;
         for (i, argument) in args.enumerate() {
             if i != 0 {
                 self.print(",");
@@ -3127,16 +3147,15 @@ impl<'a> Printer<'a> {
                 self.print_comments_before(argument.span(self.ast).start, true, true);
                 self.print_indent();
             }
-            // V8 rejects `f({a: 1}, [b] = c)` with "Invalid destructuring assignment
-            // target", although the grammar allows it. Keep a destructuring assignment
-            // that follows another argument in parentheses.
-            let level = if i != 0 && self.is_destructuring_assignment(self.argument_expr(argument))
+            let level = if wrap_destructuring
+                && self.is_destructuring_assignment(self.argument_expr(argument))
             {
                 Precedence::Conditional
             } else {
                 Precedence::Assignment
             };
             self.print_list_argument_at(argument, level, i < last_close);
+            wrap_destructuring |= !self.keeps_destructuring_unwrapped(argument);
         }
         if multiline {
             self.print_newline();
