@@ -22,7 +22,8 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, CommentKind, ExprData, NewExpression, NodeId, NodeKindData, Span, Visit,
+    Ast, CallExpression, CommentKind, Expr, ExprData, NewExpression, NodeId, NodeKindData, SetSpan,
+    Span, Visit,
 };
 
 /// The annotations that mark a call as pure, as the code generator
@@ -122,6 +123,23 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
             Annotated::New(new) => new.set_pure(ast, true),
         }
     }
+}
+
+/// Gives `value` the span `span` of the expression whose place it takes, as
+/// the body of an inlined call. An annotation before the old span of a call
+/// or `new` expression, as in `(() => /* #__PURE__ */ new A())()`, would no
+/// longer come right before it, so its node is marked as pure.
+pub(super) fn replace_span(ast: &mut Ast<'_>, value: Expr, span: Span) {
+    match ast.expr_data(value) {
+        ExprData::CallExpression(call) if pure_annotation(ast, ast.span(call.node_id())) => {
+            call.set_pure(ast, true);
+        }
+        ExprData::NewExpression(new) if pure_annotation(ast, ast.span(new.node_id())) => {
+            new.set_pure(ast, true);
+        }
+        _ => {}
+    }
+    value.set_span(ast, span);
 }
 
 /// An expression that a pure annotation can mark.

@@ -3826,7 +3826,7 @@ impl Compressor {
         let context = Context::from_flags(ctx);
         let value = self.inline_wrapper_call(ast, call, body);
         let span = node.span(ast);
-        value.set_span(ast, span);
+        annotations::replace_span(ast, value, span);
         let value = self.compress_moved(ast, value, context.flags());
         Self::kept_branch(ast, node, value, ctx & REFERENCE_POSITION != 0)
     }
@@ -4566,7 +4566,7 @@ impl Compressor {
         // `collapse_vars`, which finds the reads that follow a value by
         // their spans.
         let span = node.span(ast);
-        value.set_span(ast, span);
+        annotations::replace_span(ast, value, span);
         // The value takes the context of the call, such as a test where
         // only its truthiness is used. In a reference position, a
         // reference becomes `(0, a.b)`.
@@ -4969,7 +4969,7 @@ impl Compressor {
                         {
                             let value = self.inline_wrapper_call(ast, call, body);
                             let span = node.span(ast);
-                            value.set_span(ast, span);
+                            annotations::replace_span(ast, value, span);
                             let value = self.compress_moved(ast, value, context.flags());
                             Some(Self::kept_branch(ast, node, value, reference_position))
                         } else {
@@ -5487,6 +5487,22 @@ mod tests {
             output,
             "export var K=[/* #__PURE__ */ k1(),/* #__PURE__ */ new K2];"
         );
+
+        let source = "export const value = (() => /*#__PURE__*/ new Widget())();";
+        let output = minify_parsed_with_comments(source, module);
+        assert_eq!(output, "export const value=/* #__PURE__ */ new Widget;");
+
+        let source = "export const value = (() => /*#__PURE__*/ make())();";
+        let output = minify_parsed_with_comments(source, module);
+        assert_eq!(output, "export const value=/* #__PURE__ */ make();");
+
+        let source = "export const value = (function () { return /*#__PURE__*/ new Widget(); })();";
+        let output = minify_parsed_with_comments(source, module);
+        assert_eq!(output, "export const value=/* #__PURE__ */ new Widget;");
+
+        let source = "function f(){function id(a){return a}return [id(/*#__PURE__*/ new G()), id(/*#__PURE__*/ g())]}";
+        let output = minify_with_comments(source);
+        assert!(output.contains("[/* #__PURE__ */ new G,/* #__PURE__ */ g()]"));
     }
 
     #[test]
