@@ -7,7 +7,7 @@ use serde_json::Value;
 use swc_next::js::minifier::JsMinifierConfig;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Lang, Severity, SourceType};
-use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{Options as GeneratorOptions, generate, generate_expression};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParseOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
@@ -186,4 +186,42 @@ fn fixtures() {
             );
         }
     }
+}
+
+/// Minifies a wrapper program and prints only the wrapped expression, as a
+/// bundler does for each module factory.
+fn minify_wrapped_expression(source: &str) -> String {
+    let allocator = Allocator::new();
+    let parse_options = ParseOptions {
+        source_type: SourceType::Script,
+        preserve_parens: false,
+        ..ParseOptions::default()
+    };
+    let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+    assert!(parsed.diagnostics.is_empty());
+    let mut ast = parsed.ast;
+    Minifier::minify(&mut ast, MinifierOptions::default());
+
+    let options = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+    ast.with(|ast| {
+        let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+        let expression = statement
+            .as_expression_statement(ast)
+            .unwrap()
+            .expression(ast);
+        let right = expression.as_assignment_expression(ast).unwrap().right(ast);
+        generate_expression(ast, right, options).code
+    })
+}
+
+#[test]
+fn wrapped_expression() {
+    let code = minify_wrapped_expression("x = (function (e) { e.v(1) })");
+    assert_eq!(code, "function(n){n.v(1)}");
+
+    let code = minify_wrapped_expression("x = /*! a */ /*#__PURE__*/ f()");
+    assert_eq!(code, "/*! a */ /* #__PURE__ */ f()");
 }
