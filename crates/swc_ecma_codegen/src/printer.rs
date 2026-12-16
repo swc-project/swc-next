@@ -221,7 +221,8 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 /// Only the comments inside `expr` and the leading comments attached to it are
 /// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
 /// The comments are selected by the span of `expr`, so a synthesized `expr`
-/// with a dummy span gets no comments.
+/// with a dummy span gets no comments. To find the leading comments, each call
+/// scans the comments before `expr`.
 ///
 /// Get `ast` and `expr` from the same branded scope, for example from
 /// [`AstCtx::with`]:
@@ -301,35 +302,21 @@ pub fn generate_expression<'a, 'id>(
 fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
     let end = comments.partition_point(|comment| comment.span.end <= span.end);
     let inner_start = comments[..end].partition_point(|comment| comment.span.end <= span.start);
-    // Scan back through the gap before the expression. Trust the attachment of
-    // a leading comment: the parser and transforms move it to the expression
-    // across removed parentheses and erased syntax. A trailing comment of an
-    // earlier token can follow it in the gap, and the gap ends before the
-    // token that such a trailing comment is attached to.
-    let mut start = inner_start;
-    let mut previous_token_end = 0;
-    for (index, comment) in comments[..inner_start].iter().enumerate().rev() {
-        match comment.position {
-            CommentPosition::Leading if (span.start..span.end).contains(&comment.attached_to) => {
-                start = index;
-            }
-            CommentPosition::Trailing if comment.span.end > previous_token_end => {
-                previous_token_end = previous_token_end.max(comment.attached_to);
-            }
-            _ => break,
-        }
-    }
-    let leading = &comments[start..inner_start];
-    if leading
-        .iter()
-        .all(|comment| comment.position == CommentPosition::Leading)
-    {
+    // Select the leading comments by attachment. The parser and transforms
+    // attach a leading comment to the expression across removed parentheses
+    // and erased syntax, which can hold other comments.
+    let is_attached = |comment: &Comment| {
+        comment.position == CommentPosition::Leading
+            && (span.start..span.end).contains(&comment.attached_to)
+    };
+    let leading = &comments[..inner_start];
+    let start = leading.iter().position(is_attached).unwrap_or(inner_start);
+    if leading[start..].iter().all(is_attached) {
         return Cow::Borrowed(&comments[start..end]);
     }
-    // Leave out the trailing comments of the previous tokens.
-    leading
+    leading[start..]
         .iter()
-        .filter(|comment| comment.position == CommentPosition::Leading)
+        .filter(|comment| is_attached(comment))
         .chain(&comments[inner_start..end])
         .copied()
         .collect()
@@ -6059,6 +6046,24 @@ mod tests {
     use swc_next_allocator::Allocator;
 
     use super::*;
+
+    fn leading_comment(start: u32, end: u32, attached_to: u32) -> Comment {
+        Comment {
+            span: Span::new(start, end),
+            attached_to,
+            kind: CommentKind::Block,
+            position: CommentPosition::Leading,
+        }
+    }
+
+    #[test]
+    fn expression_comments_across_erased_syntax() {
+        // `x = /*!a*/ < /*b*/ T> f();`: TypeScript erasure attaches `/*!a*/` to
+        // `f`, and `/*b*/` stays attached to the erased `T`.
+        let comments = [leading_comment(4, 10, 22), leading_comment(13, 18, 19)];
+        let selected = expression_comments(&comments, Span::new(22, 25));
+        assert_eq!(&*selected, &comments[..1]);
+    }
 
     fn format_fast_and_slow(value: f64, minify: bool) -> ((String, bool), (String, bool)) {
         let allocator = Allocator::new();
