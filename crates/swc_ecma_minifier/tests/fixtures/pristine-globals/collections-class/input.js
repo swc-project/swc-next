@@ -5,3 +5,10 @@ const Registry = class {
         return cache.get(key);
     }
 };
+const entries = new Map();
+class Store {
+    static seen = new WeakSet();
+    get(key) {
+        return entries.get(key);
+    }
+}
