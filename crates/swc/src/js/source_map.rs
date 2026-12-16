@@ -314,12 +314,25 @@ fn resolve_source_root(map: &mut sourcemap::SourceMap) {
     }
     .to_owned();
     map.set_source_root(None::<&str>);
+    // A source that starts with `//` names its own host and takes the scheme
+    // of the root, as in URL resolution.
+    let scheme = Some(root.as_str())
+        .filter(|root| is_absolute_url(root))
+        .and_then(|root| root.split_once(':'))
+        .map(|(scheme, _)| scheme);
     for index in 0..map.get_source_count() {
         let source = map.get_source(index).unwrap_or_default();
-        if !is_absolute_url(source) {
-            let source = format!("{root}/{}", source.strip_prefix('/').unwrap_or(source));
-            map.set_source(index, &source);
-        }
+        let source = if is_absolute_url(source) {
+            continue;
+        } else if source.starts_with("//") {
+            match scheme {
+                Some(scheme) => format!("{scheme}:{source}"),
+                None => continue,
+            }
+        } else {
+            format!("{root}/{}", source.strip_prefix('/').unwrap_or(source))
+        };
+        map.set_source(index, &source);
     }
 }
 
@@ -677,6 +690,13 @@ mod tests {
             input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["webpack:///a.ts"]);
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"https://app.example/assets/","sources":["//cdn.example/a.ts"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(rooted.map.unwrap().sources, ["https://cdn.example/a.ts"]);
 
         let rooted_map = input_map.replace(
             r#""sources":["a.ts"]"#,
