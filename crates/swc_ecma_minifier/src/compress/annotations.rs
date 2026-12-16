@@ -202,10 +202,22 @@ pub(super) fn annotated_before(ast: &Ast<'_>, start: u32, annotations: &[&[u8]])
     if comments.is_empty() {
         return false;
     }
-    let source = ast.source().as_bytes();
     let before = comments.partition_point(|comment| comment.span.end <= start);
+    annotated_before_in(ast, &comments[..before], start, annotations)
+}
+
+fn annotated_before_in(
+    ast: &Ast<'_>,
+    comments: &[swc_next_ecma_ast::Comment],
+    start: u32,
+    annotations: &[&[u8]],
+) -> bool {
+    if comments.is_empty() {
+        return false;
+    }
+    let source = ast.source().as_bytes();
     let mut end = start;
-    for comment in comments[..before].iter().rev() {
+    for comment in comments.iter().rev() {
         if !source[comment.span.end as usize..end as usize]
             .iter()
             .all(u8::is_ascii_whitespace)
@@ -231,13 +243,25 @@ pub(super) fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
         return false;
     }
     let first = comments.partition_point(|comment| comment.span.start < span.start);
-    if comments
-        .get(first)
-        .is_some_and(|comment| comment.span.end <= span.end)
-    {
-        return true;
+    if let Some(comment) = comments.get(first) {
+        if comment.span.end <= span.end {
+            return true;
+        }
+        if start > span.start || comment.span.end <= start {
+            return annotated_before(ast, start, &PURE_ANNOTATIONS);
+        }
+    } else if start > span.start {
+        return annotated_before(ast, start, &PURE_ANNOTATIONS);
     }
-    annotated_before(ast, start, &PURE_ANNOTATIONS)
+    if first == 0 {
+        return false;
+    }
+    let before = if comments[first - 1].span.end <= start {
+        first
+    } else {
+        comments[..first].partition_point(|comment| comment.span.end <= start)
+    };
+    annotated_before_in(ast, &comments[..before], start, &PURE_ANNOTATIONS)
 }
 
 /// Whether a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */` annotation

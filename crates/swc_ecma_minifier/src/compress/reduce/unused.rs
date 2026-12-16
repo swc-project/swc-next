@@ -27,12 +27,17 @@ use swc_next_ecma_ast::{
     SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
-    Declaration, ReferenceId, Semantic, Symbol, SymbolFlags,
+    Declaration, ReferenceId, Semantic, SymbolFlags,
     scope::{ScopeFlags, ScopeKind},
 };
 
 use super::{
-    Context, Declarations, Declarator, Reduction, References, declarations::Write, in_nested_code,
+    Context, Declarations, Declarator, Reduction, References,
+    declarations::{
+        DECL_INDEX_MASK, DECL_TAG_CLASS, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
+        DECL_TAG_FUNCTION, DECL_TAG_MASK, DECL_TAG_MAYBE_FUNC_DECLARATOR, Write,
+    },
+    in_nested_code,
 };
 use crate::{
     CompressOptions,
@@ -87,6 +92,14 @@ pub(super) enum UnusedState {
     EffectsReady(VariableDeclarator),
 }
 
+/// Sentinel extent for declarations known to contain no identifier references.
+/// `NO_REFS_EXTENT.contains(x)` is always `false` (even for `Extent::default()`)
+/// and `extent.end == 0` identifies it in one comparison.
+pub(super) const NO_REFS_EXTENT: Extent = Extent {
+    start: u32::MAX,
+    end: 0,
+};
+
 /// Classification of a symbol that `unused` can remove.
 pub(super) enum RemovableKind {
     /// A function or class declaration that can be removed, with the maximum
@@ -115,40 +128,89 @@ impl Reduction {
         let semantic = context.semantic;
         let order = context.order;
         let trackable = std::mem::take(&mut self.trackable);
-        if !trackable.is_empty() {
+        let initialized_now = !trackable.is_empty();
+        if initialized_now {
             let len = trackable.last().map_or(0, |(symbol, _)| symbol.index() + 1);
             self.unused_states = vec![UnusedState::None; len];
-            for (symbol, extent) in trackable {
-                let uses = semantic.uses(symbol);
-                let write_only = self.write_only.contains(symbol);
-                let has_outside = if self.removed_count == 0 {
-                    uses.iter().any(|&id| {
-                        let node = semantic.reference(id).node;
-                        !extent.contains(order.extent(node))
-                            && !(write_only && self.writes.contains_key(&node))
-                    })
-                } else {
-                    uses.iter().any(|&id| {
+            let no_removed = self.removed_count == 0;
+            let has_write_only = !self.write_only.is_known_empty();
+            if no_removed {
+                for (symbol, extent) in trackable {
+                    let uses = semantic.uses(symbol);
+                    if uses.is_empty() {
+                        self.unused_states[symbol.index()] = UnusedState::Pending;
+                        self.pending.push(symbol);
+                        continue;
+                    }
+                    let write_only = has_write_only && self.write_only.contains(symbol);
+                    let has_outside = if !write_only {
+                        extent.end == 0
+                            || uses.iter().any(|&id| {
+                                !extent.contains(order.extent(semantic.reference(id).node))
+                            })
+                    } else if extent.end == 0 {
+                        uses.iter()
+                            .any(|&id| !self.writes.contains_key(&semantic.reference(id).node))
+                    } else {
+                        uses.iter().any(|&id| {
+                            let node = semantic.reference(id).node;
+                            !extent.contains(order.extent(node)) && !self.writes.contains_key(&node)
+                        })
+                    };
+                    if has_outside {
+                        self.unused_states[symbol.index()] =
+                            UnusedState::Lazy { extent, outside: 0 };
+                    } else {
+                        self.unused_states[symbol.index()] = UnusedState::Pending;
+                        self.pending.push(symbol);
+                    }
+                }
+            } else {
+                for (symbol, extent) in trackable {
+                    let uses = semantic.uses(symbol);
+                    if uses.is_empty() {
+                        self.unused_states[symbol.index()] = UnusedState::Pending;
+                        self.pending.push(symbol);
+                        continue;
+                    }
+                    let write_only = has_write_only && self.write_only.contains(symbol);
+                    let has_outside = uses.iter().any(|&id| {
                         if self.is_removed(id) {
                             return false;
                         }
                         let node = semantic.reference(id).node;
-                        !extent.contains(order.extent(node))
+                        (extent.end == 0 || !extent.contains(order.extent(node)))
                             && !(write_only && self.writes.contains_key(&node))
-                    })
-                };
-                if has_outside {
-                    self.unused_states[symbol.index()] = UnusedState::Lazy { extent, outside: 0 };
-                } else {
-                    self.unused_states[symbol.index()] = UnusedState::Pending;
-                    self.pending.push(symbol);
+                    });
+                    if has_outside {
+                        self.unused_states[symbol.index()] =
+                            UnusedState::Lazy { extent, outside: 0 };
+                    } else {
+                        self.unused_states[symbol.index()] = UnusedState::Pending;
+                        self.pending.push(symbol);
+                    }
                 }
             }
         }
 
-        let mut worklist = std::mem::take(&mut self.pending);
-        worklist.append(&mut self.ready);
-        let mut next_pending = Vec::new();
+        let pending_key = (
+            self.inlined.len(),
+            self.dead_revision,
+            self.moved.candidates_len(),
+        );
+        let recheck_pending = initialized_now || self.pending_checked != Some(pending_key);
+        let (mut worklist, mut next_pending) = if recheck_pending {
+            let mut worklist = std::mem::take(&mut self.pending);
+            worklist.append(&mut self.ready);
+            (worklist, Vec::new())
+        } else {
+            if self.ready.is_empty() {
+                return;
+            }
+            let worklist = std::mem::take(&mut self.ready);
+            let next_pending = std::mem::take(&mut self.pending);
+            (worklist, next_pending)
+        };
         while let Some(symbol) = worklist.pop() {
             let container = match self.unused_states[symbol.index()] {
                 UnusedState::None
@@ -209,6 +271,7 @@ impl Reduction {
             }
         }
         self.pending = next_pending;
+        self.pending_checked = Some(pending_key);
     }
 
     /// Collects the removable bindings that `write_only` holds: `var`
@@ -226,26 +289,28 @@ impl Reduction {
         var_statements: &IdSet<SymbolId>,
         writes: &[(NodeId, Write)],
     ) {
+        if var_statements.is_known_empty() {
+            return;
+        }
         let semantic = context.semantic;
         let mut used_writes = IdSet::default();
         for &(node, write) in writes {
             let Some(id) = semantic.reference_of(node) else {
                 continue;
             };
-            let mut matched_unused = false;
-            if let Some(symbol) = semantic.reference(id).symbol {
-                if !var_statements.contains(symbol) {
-                    continue;
-                }
-                if write.unused {
-                    self.write_only.insert(symbol);
-                    matched_unused = true;
-                } else {
-                    used_writes.insert(symbol);
-                }
+            let Some(symbol) = semantic.reference(id).symbol else {
+                continue;
+            };
+            if !var_statements.contains(symbol) {
+                continue;
             }
-            if matched_unused {
-                self.writes.insert(node, write);
+            if write.unused {
+                if !used_writes.contains(symbol) {
+                    self.write_only.insert(symbol);
+                    self.writes.insert(node, write);
+                }
+            } else {
+                used_writes.insert(symbol);
             }
         }
         for symbol in used_writes.iter() {
@@ -349,13 +414,14 @@ impl Reduction {
         // A parameter is uninitialized while the parameter list runs, as in
         // `function (a = (b = c, 1), c) {}`, and so is a `catch` binding
         // while its pattern runs.
-        && semantic.declarations(symbol).all(|declaration| {
-            !declaration
-                .flags
-                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                || parameters_end(ast, semantic, context.order, declaration.scope)
-                    .is_some_and(|end| end == 0 || context.order.start(node) >= end)
-        })
+        && (!flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+            || semantic.declarations(symbol).all(|declaration| {
+                !declaration
+                    .flags
+                    .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                    || parameters_end(ast, semantic, context.order, declaration.scope)
+                        .is_some_and(|end| end == 0 || context.order.start(node) >= end)
+            }))
     }
 
     /// Records the writes of the removed `symbol` in `dropped_writes`, and
@@ -550,24 +616,30 @@ impl Reduction {
             UnusedState::Lazy { extent, outside } => {
                 let node = reference.node;
                 let write_only = self.write_only.contains(target);
-                if extent.contains(context.order.extent(node))
+                if (extent.end != 0 && extent.contains(context.order.extent(node)))
                     || write_only && self.writes.contains_key(&node)
                 {
                     return;
                 }
                 // The count is taken when a use is first removed, after this one.
                 let remaining = if outside == 0 {
-                    semantic
-                        .uses(target)
-                        .iter()
-                        .filter(|&&use_id| {
-                            !self.removed_references.contains(use_id) && {
-                                let node = semantic.reference(use_id).node;
-                                !extent.contains(context.order.extent(node))
-                                    && !(write_only && self.writes.contains_key(&node))
-                            }
-                        })
-                        .count() as u32
+                    let live = self.live_uses[target.index()];
+                    if live == 0 || (extent.end == 0 && !write_only) {
+                        live
+                    } else {
+                        semantic
+                            .uses(target)
+                            .iter()
+                            .filter(|&&use_id| {
+                                !self.removed_references.contains(use_id) && {
+                                    let node = semantic.reference(use_id).node;
+                                    (extent.end == 0
+                                        || !extent.contains(context.order.extent(node)))
+                                        && !(write_only && self.writes.contains_key(&node))
+                                }
+                            })
+                            .count() as u32
+                    }
                 } else {
                     outside - 1
                 };
@@ -643,6 +715,9 @@ impl Reduction {
         let pure = |node: NodeId| replaced(node) || self.pure_local_read(ast, context, node);
         let constant = match declarator.init {
             Some(init) => {
+                if self.dead.contains(declarator.node.node_id()) {
+                    return Some((container, true));
+                }
                 // An initializer whose calls only return values has no side
                 // effects, but the traversal does not know these calls; see
                 // `is_pure_call`.
@@ -663,8 +738,7 @@ impl Reduction {
                     // runs. The traversal removes the declarator before it
                     // removes the skipped code, so that `hoist_vars` does not
                     // declare the name.
-                    let removed = self.dead.contains(declarator.node.node_id())
-                        || self.constant(ast, context, declarations, init).is_some();
+                    let removed = self.constant(ast, context, declarations, init).is_some();
                     return removed.then_some((container, true));
                 }
                 used_pure_call.get()
@@ -904,18 +978,19 @@ pub(super) fn dropped_parts<'a>(
     }
 }
 
-/// Classifies `symbol` if it is a local function declaration, class
+/// Classifies `symbol` (known to be in `context.in_function` with non-empty
+/// `symbol_decls` entry `raw`) if it is a local function declaration, class
 /// declaration, or variable declared once with a single name.
+#[inline]
 pub(super) fn removable_kind(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
     symbol: SymbolId,
-    info: Symbol,
+    raw: u32,
 ) -> Option<RemovableKind> {
-    if !context.in_function.contains(symbol) {
-        return None;
-    }
+    let semantic = context.semantic;
+    let info = semantic.symbol(symbol);
     let flags = info.flags;
     if flags.intersects(
         SymbolFlags::PARAMETER
@@ -931,16 +1006,102 @@ pub(super) fn removable_kind(
     ) {
         return None;
     }
-    let semantic = context.semantic;
-    let mut iter = semantic.declarations(symbol);
-    let (Some(declaration), None) = (iter.next(), iter.next()) else {
+    if semantic.declaration_ids(symbol).len() != 1 {
         return None;
-    };
+    }
+    let declaration = semantic.declaration(info.declaration);
+    match raw & DECL_TAG_MASK {
+        DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR | DECL_TAG_MAYBE_FUNC_DECLARATOR => {
+            if flags.intersects(SymbolFlags::FUNCTION | SymbolFlags::CLASS) {
+                return None;
+            }
+            let (_, binding, declarator) =
+                declarations.declarator_list[(raw & DECL_INDEX_MASK) as usize];
+            if binding != declaration.node {
+                return None;
+            }
+            let removable = match declarator.kind {
+                VariableKind::Var => true,
+                VariableKind::Let | VariableKind::Const => {
+                    !declarations.blocks_function(ast, info.name)
+                }
+                _ => false,
+            };
+            if !removable {
+                return None;
+            }
+            if declarator.in_loop_head {
+                Some(RemovableKind::LoopHead)
+            } else {
+                Some(RemovableKind::TrackableVar {
+                    declaration,
+                    declarator,
+                })
+            }
+        }
+        DECL_TAG_FUNCTION => {
+            if !flags.contains(SymbolFlags::FUNCTION) {
+                return None;
+            }
+            let scope = semantic.scope(declaration.scope);
+            // A function in a block can also bind a name in the function scope.
+            // The name of a function that is the body of an `if` is declared in
+            // the function's own scope.
+            if !matches!(
+                scope.kind,
+                ScopeKind::Function
+                    | ScopeKind::FunctionBody
+                    | ScopeKind::Global
+                    | ScopeKind::Module
+            ) {
+                return None;
+            }
+            let (binding, function, _) =
+                declarations.function_list[(raw & DECL_INDEX_MASK) as usize];
+            let function = (binding == declaration.node)
+                .then_some(function)
+                .flatten()?;
+            (scope.node != function.node_id()).then(|| RemovableKind::Trackable {
+                extent: context.order.extent(function.node_id()),
+            })
+        }
+        DECL_TAG_CLASS => {
+            if !flags.contains(SymbolFlags::CLASS) {
+                return None;
+            }
+            let (binding, class) = declarations.class_list[(raw & DECL_INDEX_MASK) as usize];
+            if binding != declaration.node {
+                return None;
+            }
+            (!declarations.blocks_function(ast, info.name)).then(|| RemovableKind::Trackable {
+                extent: context.order.extent(class.body(ast).node_id()),
+            })
+        }
+        _ => removable_kind_overflow(
+            ast,
+            context,
+            declarations,
+            symbol,
+            info.name,
+            flags,
+            declaration,
+        ),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn removable_kind_overflow(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    declarations: &Declarations,
+    symbol: SymbolId,
+    name: swc_next_ecma_ast::AstWtf8,
+    flags: SymbolFlags,
+    declaration: Declaration,
+) -> Option<RemovableKind> {
     if flags.contains(SymbolFlags::FUNCTION) {
-        let scope = semantic.scope(declaration.scope);
-        // A function in a block can also bind a name in the function scope.
-        // The name of a function that is the body of an `if` is declared in
-        // the function's own scope.
+        let scope = context.semantic.scope(declaration.scope);
         if !matches!(
             scope.kind,
             ScopeKind::Function | ScopeKind::FunctionBody | ScopeKind::Global | ScopeKind::Module
@@ -954,14 +1115,14 @@ pub(super) fn removable_kind(
     }
     if flags.contains(SymbolFlags::CLASS) {
         let class = declarations.class(symbol, declaration.node)?;
-        return (!declarations.blocks_function(ast, info.name)).then(|| RemovableKind::Trackable {
+        return (!declarations.blocks_function(ast, name)).then(|| RemovableKind::Trackable {
             extent: context.order.extent(class.body(ast).node_id()),
         });
     }
     let declarator = declarations.declarator(symbol, declaration.node)?;
     let removable = match declarator.kind {
         VariableKind::Var => true,
-        VariableKind::Let | VariableKind::Const => !declarations.blocks_function(ast, info.name),
+        VariableKind::Let | VariableKind::Const => !declarations.blocks_function(ast, name),
         _ => false,
     };
     if !removable {
