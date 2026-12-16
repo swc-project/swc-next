@@ -346,12 +346,11 @@ impl Reduction {
         }
     }
 
-    /// Records the reads of the lexical bindings of functions and the class
-    /// declarations that the group search starts from, after their
-    /// initialization and outside nested code, as reads that cannot throw. A
-    /// table that holds such a function or class, as in
-    /// `const f = () => g(); const t = { f }`, can then go away with its
-    /// group.
+    /// Records the reads of the lexical bindings of functions and classes
+    /// that the group search starts from, after their initialization and
+    /// outside nested code, as reads that cannot throw. A table that holds
+    /// such a function or class, as in `const f = () => g(); const t = { f }`,
+    /// can then go away with its group.
     pub(super) fn collect_initialized_function_reads(
         &mut self,
         ast: &Ast<'_>,
@@ -377,9 +376,13 @@ impl Reduction {
                     _ => continue,
                 }
             } else if declaration.flags.contains(SymbolFlags::BLOCK_SCOPED_VAR)
-                && let Some(end) = declarations.function_init_end(ast, semantic, declaration)
+                && ast.node_kind(semantic.scope(declaration.scope).node)
+                    != NodeKind::SwitchStatement
+                && let Some(declarator) = declarations.statement(symbol, declaration.node)
             {
-                end
+                // The group search starts from declarators of functions and
+                // classes only.
+                declarator.extent.end
             } else {
                 continue;
             };

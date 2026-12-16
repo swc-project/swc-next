@@ -33,3 +33,4 @@ export function early(e) { [f]; const f = () => g(); function g() { return f() +
 export function cases(e) { switch (e.x) { case 1: const f = () => g(); function g() { return f() + f() } break; case 2: const t = { f } } return 1 }
 export function inner(e) { function a() { function i() { return b() } return i() + i() } function b() { return a() + a() } return e }
 export function registry(e) { class Job { next() { return new t.Job() } } const t = { Job }; return e }
+export function expression(e) { const Job = class { next() { return new t.Job() } }; const t = { Job, fallback: Job }; return e }
