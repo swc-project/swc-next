@@ -126,7 +126,7 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 | `keepQuoted` | `boolean` | `false` | Keep every property name that is written quoted somewhere. |
 | `regex` | `string` | `undefined` | Mangle only the names that this regular expression matches. Use the syntax of the Rust `regex` crate without slashes or flags, such as `^_`. A pattern that does not compile returns an error diagnostic. |
 | `reserved` | `string[]` | `[]` | Property names that are never mangled. |
-| `undeclared` | `boolean` | `false` | Mangle the properties of undeclared globals, `import.meta`, imports, and `import()` results too. |
+| `undeclared` | `boolean` | `false` | Mangle the properties of undeclared globals, `import.meta`, imports, and `import()` results too. When `false`, these values are followed through variables, object properties, and class fields, but not into function parameters, arrays, or return values, through computed keys, or through calls such as `list.push(require("a"))`. |
 
 ## JsOutput
 

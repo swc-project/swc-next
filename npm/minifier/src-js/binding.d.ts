@@ -260,7 +260,10 @@ export interface ManglePropsConfig {
   /**
    * Mangle properties of undeclared globals, `import.meta`, imports,
    * `require()`/`import()` results, classes extending them, and top-level
-   * `this` too. Defaults to false.
+   * `this` too. Defaults to false; such values are then followed through
+   * variables, object properties, and class fields, but not into function
+   * parameters, arrays, or return values, through computed keys, or
+   * through calls such as `list.push(require("a"))`.
    */
   undeclared?: boolean
 }
