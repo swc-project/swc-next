@@ -20,24 +20,24 @@ use swc_next_ecma_ast::{
     Function, FunctionBody, FunctionType, IdentifierName, IdentifierReference, IfStatement,
     ImportDeclaration, ImportOrExportKind, ImportSpecifier, JsxAttributeItemData,
     JsxAttributeValueData, JsxChild, JsxChildData, JsxClosingElement, JsxElement,
-    JsxExpressionData, JsxFragment, JsxIdentifier, JsxOpeningElement, JsxText, Label,
-    MemberExpression, MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectExpression,
-    ObjectPattern, ObjectPropertyKindData, ParenthesizedExpression, Program, PropertyDefinition,
-    PropertyKey, PropertyKeyData, ScopeId, Severity, Span, StaticBlock, Stmt, SubRange,
-    SwitchStatement, ThisExpression, TsArrayType, TsAsExpression, TsCallSignatureDeclaration,
-    TsClassImplements, TsConditionalType, TsConstructSignatureDeclaration, TsConstructorType,
-    TsEnumBody, TsEnumDeclaration, TsEnumMember, TsExportAssignment, TsFunction, TsFunctionType,
-    TsGlobalDeclaration, TsImportEqualsDeclaration, TsImportType, TsIndexSignature,
-    TsIndexedAccessType, TsInferType, TsInterfaceBody, TsInterfaceDeclaration, TsInterfaceHeritage,
-    TsIntersectionType, TsJsDocNonNullableType, TsJsDocNullableType, TsJsDocUnknownType,
-    TsLiteralType, TsMappedType, TsMethodDefinition, TsMethodSignature, TsModuleBlock,
-    TsModuleDeclaration, TsModuleNameData, TsNamedTupleMember, TsNamespaceExportDeclaration,
-    TsNonNullExpression, TsOptionalType, TsParenthesizedType, TsPropertySignature, TsQualifiedName,
-    TsRestType, TsSatisfiesExpression, TsTemplateLiteralType, TsThisParameter, TsTupleType, TsType,
-    TsTypeAliasDeclaration, TsTypeAnnotation, TsTypeAssertion, TsTypeLiteral, TsTypeOperator,
-    TsTypeParameter, TsTypeParameterDeclaration, TsTypeParameterInstantiation, TsTypePredicate,
-    TsTypeQuery, TsTypeReference, TsUnionType, UnaryExpression, UnaryOperator, UpdateExpression,
-    VariableDeclaration, VariableKind, Visit, VisitWith, WithStatement,
+    JsxExpressionData, JsxFragment, JsxOpeningElement, Label, MemberExpression, MethodDefinition,
+    NodeId, NodeKind, NodeKindData, ObjectExpression, ObjectPattern, ObjectPropertyKindData,
+    ParenthesizedExpression, Program, PropertyDefinition, PropertyKey, PropertyKeyData, ScopeId,
+    Severity, Span, StaticBlock, Stmt, SubRange, SwitchStatement, ThisExpression, TsArrayType,
+    TsAsExpression, TsCallSignatureDeclaration, TsClassImplements, TsConditionalType,
+    TsConstructSignatureDeclaration, TsConstructorType, TsEnumBody, TsEnumDeclaration,
+    TsEnumMember, TsExportAssignment, TsFunction, TsFunctionType, TsGlobalDeclaration,
+    TsImportEqualsDeclaration, TsImportType, TsIndexSignature, TsIndexedAccessType, TsInferType,
+    TsInterfaceBody, TsInterfaceDeclaration, TsInterfaceHeritage, TsIntersectionType,
+    TsJsDocNonNullableType, TsJsDocNullableType, TsLiteralType, TsMappedType, TsMethodDefinition,
+    TsMethodSignature, TsModuleBlock, TsModuleDeclaration, TsModuleNameData, TsNamedTupleMember,
+    TsNamespaceExportDeclaration, TsNonNullExpression, TsOptionalType, TsParenthesizedType,
+    TsPropertySignature, TsQualifiedName, TsRestType, TsSatisfiesExpression, TsTemplateLiteralType,
+    TsThisParameter, TsTupleType, TsType, TsTypeAliasDeclaration, TsTypeAnnotation,
+    TsTypeAssertion, TsTypeLiteral, TsTypeOperator, TsTypeParameter, TsTypeParameterDeclaration,
+    TsTypeParameterInstantiation, TsTypePredicate, TsTypeQuery, TsTypeReference, TsUnionType,
+    UnaryExpression, UnaryOperator, UpdateExpression, VariableDeclaration, VariableKind, Visit,
+    VisitWith, WithStatement,
 };
 
 use crate::{
@@ -518,11 +518,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     #[inline(always)]
     fn take_reference_flags(&mut self) -> ReferenceFlags {
         let flags = self.reference_flags;
-        self.reference_flags = if self.is_ts {
-            self.default_reference_flags
-        } else {
-            ReferenceFlags::default()
-        };
+        self.reference_flags = self.default_reference_flags;
         flags
     }
 
@@ -1661,6 +1657,66 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
 
     #[inline(always)]
     fn visit_debugger_statement(&mut self, _node: swc_next_ecma_ast::DebuggerStatement) {}
+
+    #[inline(always)]
+    fn visit_hashbang(&mut self, _node: swc_next_ecma_ast::Hashbang) {}
+
+    #[inline(always)]
+    fn visit_ts_any_keyword(&mut self, _node: swc_next_ecma_ast::TsAnyKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_unknown_keyword(&mut self, _node: swc_next_ecma_ast::TsUnknownKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_never_keyword(&mut self, _node: swc_next_ecma_ast::TsNeverKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_void_keyword(&mut self, _node: swc_next_ecma_ast::TsVoidKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_null_keyword(&mut self, _node: swc_next_ecma_ast::TsNullKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_undefined_keyword(&mut self, _node: swc_next_ecma_ast::TsUndefinedKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_string_keyword(&mut self, _node: swc_next_ecma_ast::TsStringKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_number_keyword(&mut self, _node: swc_next_ecma_ast::TsNumberKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_big_int_keyword(&mut self, _node: swc_next_ecma_ast::TsBigIntKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_boolean_keyword(&mut self, _node: swc_next_ecma_ast::TsBooleanKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_symbol_keyword(&mut self, _node: swc_next_ecma_ast::TsSymbolKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_object_keyword(&mut self, _node: swc_next_ecma_ast::TsObjectKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_intrinsic_keyword(&mut self, _node: swc_next_ecma_ast::TsIntrinsicKeyword) {}
+
+    #[inline(always)]
+    fn visit_ts_this_type(&mut self, _node: swc_next_ecma_ast::TsThisType) {}
+
+    #[inline(always)]
+    fn visit_jsx_opening_fragment(&mut self, _node: swc_next_ecma_ast::JsxOpeningFragment) {}
+
+    #[inline(always)]
+    fn visit_jsx_closing_fragment(&mut self, _node: swc_next_ecma_ast::JsxClosingFragment) {}
+
+    #[inline(always)]
+    fn visit_jsx_identifier(&mut self, _node: swc_next_ecma_ast::JsxIdentifier) {}
+
+    #[inline(always)]
+    fn visit_jsx_empty_expression(&mut self, _node: swc_next_ecma_ast::JsxEmptyExpression) {}
+
+    #[inline(always)]
+    fn visit_jsx_text(&mut self, _node: swc_next_ecma_ast::JsxText) {}
 
     #[inline]
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
@@ -2976,14 +3032,8 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
         self.exit_type_position(type_position);
     }
 
-    #[inline]
-    fn visit_ts_js_doc_unknown_type(&mut self, node: TsJsDocUnknownType) {
-        let type_position = self.enter_type_position();
-        self.enter_node(node.node_id());
-        node.visit_children_with(self);
-        self.leave_node(NodeKindData::TsJsDocUnknownType(node));
-        self.exit_type_position(type_position);
-    }
+    #[inline(always)]
+    fn visit_ts_js_doc_unknown_type(&mut self, _node: swc_next_ecma_ast::TsJsDocUnknownType) {}
 
     #[inline]
     fn visit_ts_union_type(&mut self, node: TsUnionType) {
@@ -3230,16 +3280,6 @@ impl<'a> Visit<'a> for SemanticBuilder<'_, 'a> {
         self.leave_node(NodeKindData::TsIndexSignature(node));
         self.leave_ts_container(node.node_id());
         self.exit_type_position(type_position);
-    }
-
-    #[inline]
-    fn visit_jsx_identifier(&mut self, _node: JsxIdentifier) {
-        self.take_reference_flags();
-    }
-
-    #[inline]
-    fn visit_jsx_text(&mut self, _node: JsxText) {
-        self.take_reference_flags();
     }
 
     fn visit_jsx_element(&mut self, node: swc_next_ecma_ast::JsxElement) {
