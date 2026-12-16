@@ -115,3 +115,7 @@ const wrapper = { inside };
 export const fromShorthand = wrapper.inside.ns.shorthandName;
 const keyed = { held: inside };
 export const fromKeyed = keyed.held.ns.keyedName;
+const spreadBase = { ns: await import("./dep.js") };
+const spreadCopy = { ...spreadBase };
+export const fromSpread = spreadCopy.ns.spreadName;
+export const fromSpreadBase = spreadBase.ns.spreadBaseName;

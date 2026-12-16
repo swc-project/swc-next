@@ -2661,8 +2661,9 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// and after a single `alias = holder`, and so does a copy of a property
 /// value, as `state.ns` in `const state = holder.state`, and a property
 /// value that copies a holder, as `wrapper.holder.ns` in
-/// `const wrapper = { holder }`. A holder that a function gets as an
-/// argument is not found, as `o.ns` in
+/// `const wrapper = { holder }`, and an object that spreads a holder, as
+/// `copy.ns` in `const copy = { ...holder }`. A holder that a function gets
+/// as an argument is not found, as `o.ns` in
 /// `function f(o) { return o.ns.a } f(holder)`.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
@@ -3163,18 +3164,25 @@ struct Stores<'a, 'b> {
 
 impl<'a> Stores<'a, '_> {
     /// Adds the fields of `init` when it is an object literal, as `ns` in
-    /// `{ ns: await import("a") }`, as properties of `holder`.
+    /// `{ ns: await import("a") }`, as properties of `holder`. An object that
+    /// spreads a holder holds its properties, as `{ ...holder }` does.
     fn add_object_fields(&mut self, init: Expr, holder: Holder) {
         let ast = self.ast;
         let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init)) else {
             return;
         };
         for id in object.properties(ast).iter() {
-            if let ObjectPropertyKindData::ObjectProperty(property) =
-                ast.object_property_kind_data(ast.get_node_in_sub_range(id))
-                && let Some(name) = static_name(ast, property.key(ast))
-            {
-                self.add_property(property.value(ast), (holder, name));
+            match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
+                ObjectPropertyKindData::ObjectProperty(property) => {
+                    if let Some(name) = static_name(ast, property.key(ast)) {
+                        self.add_property(property.value(ast), (holder, name));
+                    }
+                }
+                ObjectPropertyKindData::SpreadElement(spread) => {
+                    if let Some(source) = self.source(spread.argument(ast)) {
+                        self.copies.push((holder, source));
+                    }
+                }
             }
         }
     }
