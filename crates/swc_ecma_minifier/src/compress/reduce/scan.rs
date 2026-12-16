@@ -158,9 +158,9 @@ impl Scan<'_, '_> {
     }
 
     /// Records `callee`, the callee of a call annotated with
-    /// `/*@__NOINLINE__*/`, and the initializers of the aliases that it reads
-    /// in `const g = f`, so that no function moves into the call through an
-    /// alias.
+    /// `/*@__NOINLINE__*/`, and the values of the aliases that it reads in
+    /// `const g = f` or `let g; g = f`, so that no function moves into the
+    /// call through an alias.
     #[cold]
     #[inline(never)]
     fn record_noinline(&mut self, mut callee: NodeId) {
@@ -176,12 +176,36 @@ impl Scan<'_, '_> {
             let binding = semantic
                 .declaration(semantic.symbol(symbol).declaration)
                 .node;
-            let Some(init) = self
-                .declarations
-                .declarator(symbol, binding)
-                .and_then(|declarator| declarator.init)
-            else {
+            let Some(declarator) = self.declarations.declarator(symbol, binding) else {
                 return;
+            };
+            let init = match declarator.init {
+                Some(init) => init,
+                None => {
+                    // The value of the only write `g = f` that the walk has
+                    // already passed.
+                    let mut writes = semantic
+                        .uses(symbol)
+                        .iter()
+                        .map(|&id| semantic.reference(id))
+                        .filter(|reference| reference.flags.is_write());
+                    let (Some(write), None) = (writes.next(), writes.next()) else {
+                        return;
+                    };
+                    if write.flags.is_read() {
+                        return;
+                    }
+                    let Some((_, write)) = self
+                        .declarations
+                        .writes
+                        .iter()
+                        .rev()
+                        .find(|(node, _)| *node == write.node)
+                    else {
+                        return;
+                    };
+                    write.assignment.right(ast)
+                }
             };
             let init = unwrap_parens(ast, init);
             if ast.node_kind(init.node_id()) != NodeKind::IdentifierReference {
@@ -2626,7 +2650,9 @@ impl Declarations {
         if options.inline {
             flags |= SCAN_INLINE;
         }
-        if collect_writes {
+        // `record_noinline` follows the aliases that a plain assignment
+        // writes.
+        if collect_writes || has_noinline {
             flags |= SCAN_WRITES;
         }
         if collect_write_only || collect_property_writes {
