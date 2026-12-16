@@ -215,9 +215,8 @@ pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a
 /// no outer parentheses. The source map contains only the mappings of `expr`,
 /// and its generated positions start at the start of the code.
 ///
-/// Only the comments inside `expr` and the leading comments attached to its
-/// start are printed and collected in
-/// [`legal_comments`](GenerateResult::legal_comments).
+/// Only the comments inside `expr` and the leading comments attached to it are
+/// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
 ///
 /// Get `ast` and `expr` from the same branded scope, for example from
 /// [`AstCtx::with`]:
@@ -279,17 +278,28 @@ pub fn generate_expression<'a, 'id>(
     printer.finish(comments)
 }
 
-/// Returns the comments inside `span` and the leading comments attached to its
-/// start.
+/// Returns the comments inside `span` and the leading comments before it that
+/// are attached to a token inside it.
 fn expression_comments(comments: &[Comment], span: Span) -> &[Comment] {
     let end = comments.partition_point(|comment| comment.span.end <= span.end);
-    let mut start = comments[..end].partition_point(|comment| comment.span.end <= span.start);
-    while start > 0 {
-        let comment = comments[start - 1];
-        if comment.position != CommentPosition::Leading || comment.attached_to != span.start {
+    let inner_start = comments[..end].partition_point(|comment| comment.span.end <= span.start);
+    // A leading comment can precede a trailing comment of the previous token
+    // in the same gap, so scan the whole gap as the parser does.
+    let mut start = inner_start;
+    let mut previous_token_end = 0;
+    for (index, comment) in comments[..inner_start].iter().enumerate().rev() {
+        if comment.span.end <= previous_token_end {
             break;
         }
-        start -= 1;
+        match comment.position {
+            CommentPosition::Leading if (span.start..span.end).contains(&comment.attached_to) => {
+                start = index;
+            }
+            CommentPosition::Trailing if comment.attached_to < span.start => {
+                previous_token_end = previous_token_end.max(comment.attached_to);
+            }
+            _ => break,
+        }
     }
     &comments[start..end]
 }
