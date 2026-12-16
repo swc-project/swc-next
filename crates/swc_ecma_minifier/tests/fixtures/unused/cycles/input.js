@@ -27,3 +27,4 @@ export function inlined(e) { const k = 1; function a() { return t.b() + t.b() } 
 export function nested(e) { const plugin = { register, setup() { function a() { return t.b() + t.b() } const t = { b: a }; return 1 } }; function register(x) { e(x) } return plugin }
 export function assigned(e) { function a() { return b() + b() } function b() { return a() + a() } var t; t = { b }; return e }
 export function flagged(e) { const D = false; function x0() { x2(); x5() } function x2() { if (D) { x5() } } class x4 { m() { x0(); x5() } } const x5 = () => { x0(); if (D) { x2() } new x4().m() }; x2(); return [x2] }
+export function arrow(e) { function f1(d) { return t0.m2(d) + t0.m2(d) } const f2 = d => f1(d); const t0 = { m2: f2 }; return e }

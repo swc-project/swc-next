@@ -492,6 +492,7 @@ impl Reduction {
             reduction
                 .group_members
                 .sort_unstable_by_key(|&(_, extent, _)| extent.start);
+            reduction.collect_initialized_function_reads(ast, context, declarations);
             if check_write_only {
                 reduction.collect_write_only(context, &var_statements, &declarations.writes);
             }

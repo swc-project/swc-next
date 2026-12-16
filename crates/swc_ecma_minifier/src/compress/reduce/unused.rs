@@ -343,6 +343,41 @@ impl Reduction {
         }
     }
 
+    /// Records the reads of the lexical bindings of functions that the group
+    /// search starts from, after their initialization and outside nested
+    /// code, as reads that cannot throw. A table that holds such a function,
+    /// as in `const f = () => g(); const t = { f }`, can then go away with
+    /// the group of the function.
+    pub(super) fn collect_initialized_function_reads(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let semantic = context.semantic;
+        for &(symbol, _, searched) in &self.group_members {
+            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
+            if !searched
+                || !declaration.flags.contains(SymbolFlags::BLOCK_SCOPED_VAR)
+                || context.not_read_only.contains(symbol)
+            {
+                continue;
+            }
+            let Some(initialized) = declarations.function_init_end(ast, semantic, declaration)
+            else {
+                continue;
+            };
+            for &id in semantic.uses(symbol) {
+                let reference = semantic.reference(id);
+                if context.order.start(reference.node) >= initialized
+                    && !in_nested_code(semantic, reference.scope, declaration.scope)
+                {
+                    self.initialized_function_reads.insert(reference.node);
+                }
+            }
+        }
+    }
+
     /// A fresh function can receive ordinary data properties when the built-in
     /// prototypes are pristine. Ignore these writes in the live use count, so
     /// removing an unused annotated call can also remove its function argument.
