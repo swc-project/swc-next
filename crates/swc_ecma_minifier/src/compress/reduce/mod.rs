@@ -140,6 +140,9 @@ pub(super) struct Reduction {
     pub(super) removable: IdSet<SymbolId>,
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
+    /// The nodes in `inlined`, in the order they were added, so that the
+    /// group search checks only the declarations around new ones.
+    inlined_order: Vec<NodeId>,
     /// Keys of `inlined`, tested before hashing during constant evaluation.
     pub(super) inlined_set: IdSet<NodeId>,
     /// Whether `inlined` contains any `MemberExpression` nodes (from constant
@@ -414,6 +417,7 @@ impl Reduction {
                 &mut parameters::InlinedOutput {
                     values: &mut reduction.inlined,
                     nodes: &mut reduction.inlined_set,
+                    order: &mut reduction.inlined_order,
                     recheck_extents: None,
                 },
             );

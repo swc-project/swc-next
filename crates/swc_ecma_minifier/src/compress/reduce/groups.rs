@@ -17,10 +17,13 @@
 //! }
 //! ```
 
-use swc_next_ecma_ast::{Ast, Expr, ExprData, SymbolId};
+use swc_next_ecma_ast::{Ast, Expr, ExprData, SymbolId, VisitWith};
 use swc_next_ecma_semantic::ReferenceId;
 
-use super::{Context, Declarations, Reduction, unused::UnusedState};
+use super::{
+    Context, Declarations, Reduction, References,
+    unused::{Container, UnusedState},
+};
 use crate::compress::{order::Extent, value::skip_parentheses};
 
 /// No member, edge, or index.
@@ -90,6 +93,11 @@ pub(super) struct GroupSearch {
     /// The update in which the search for another root of each member found
     /// none.
     root_misses: Vec<u32>,
+    /// The members that got containers since the last update.
+    unblocked: Vec<u32>,
+    /// The length of `Reduction::inlined_order` when the blocked members
+    /// were last checked.
+    inlined_seen: usize,
     /// Whether the current search updates an earlier one, after which the
     /// unused analysis can have removed members.
     updating: bool,
@@ -98,8 +106,8 @@ pub(super) struct GroupSearch {
 impl Reduction {
     /// Whether `queue_unused_groups` can find a group that it did not find
     /// when it last ran: a declaration that it tracks lost a use, or a
-    /// declaration without a container has one now. `Some(true)` asks for a
-    /// new search, and `Some(false)` for an update of the last one.
+    /// declaration without a container has one now. `Some(true)` asks for the
+    /// first search, and `Some(false)` for an update of the last one.
     fn groups_work(
         &mut self,
         ast: &Ast<'_>,
@@ -111,14 +119,15 @@ impl Reduction {
             return Some(true);
         };
         if search.checked != pending_key {
-            if search.unblocked(self, ast, context, declarations) {
-                self.groups = Some(search);
-                return Some(true);
-            }
+            // Without new skipped code or moves, only new inlined reads can
+            // give a declaration a container, and only one around them.
+            let all = search.checked.1 != pending_key.1 || search.checked.2 != pending_key.2;
+            search.unblock(self, ast, context, declarations, all);
             search.checked = pending_key;
         }
+        let work = !self.groups_lost.is_empty() || !search.unblocked.is_empty();
         self.groups = Some(search);
-        (!self.groups_lost.is_empty()).then_some(false)
+        work.then_some(false)
     }
 
     /// Whether `queue_unused_groups` has work; see `groups_work`.
@@ -236,26 +245,56 @@ impl GroupSearch {
             marks: vec![0; len],
             epoch: 0,
             root_misses: vec![0; len],
+            unblocked: Vec::new(),
+            inlined_seen: reduction.inlined_order.len(),
             updating: false,
         })
     }
 
-    /// Whether a blocked member that the unused analysis still tracks has a
-    /// container now.
-    fn unblocked(
-        &self,
+    /// Unblocks the blocked members that the unused analysis still tracks
+    /// and that have containers now, for the next update. Unless `all` is
+    /// set, only the members around the reads inlined since the last check
+    /// are checked.
+    fn unblock(
+        &mut self,
         reduction: &Reduction,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-    ) -> bool {
-        self.blocked_list.iter().any(|&member| {
+        all: bool,
+    ) {
+        let candidates: Vec<u32> = if all {
+            self.blocked_list
+                .retain(|&member| self.blocked[member as usize]);
+            self.blocked_list.clone()
+        } else {
+            let mut candidates = Vec::new();
+            for &node in &reduction.inlined_order[self.inlined_seen..] {
+                let position = context.order.extent(node);
+                let mut add = |member: u32| {
+                    if self.blocked[member as usize] {
+                        candidates.push(member);
+                    }
+                };
+                self.searched_covers.each_enclosing(position, &mut add);
+                self.variable_covers.each_enclosing(position, &mut add);
+            }
+            candidates.sort_unstable();
+            candidates.dedup();
+            candidates
+        };
+        self.inlined_seen = reduction.inlined_order.len();
+        for member in candidates {
             let symbol = self.members[member as usize].0;
-            reduction.is_lazy(symbol)
+            if reduction.is_lazy(symbol)
                 && reduction
                     .container(ast, context, declarations, symbol)
                     .is_some()
-        })
+            {
+                self.blocked[member as usize] = false;
+                self.unblocked.push(member);
+            }
+        }
     }
 
     /// Searches all members. Returns the members to remove.
@@ -318,6 +357,49 @@ impl GroupSearch {
         self.variables.clear();
         self.touched.clear();
         self.epoch += 1;
+        // An unblocked member and the members whose uses it holds need new
+        // scans.
+        let mut forced = Vec::new();
+        for member in std::mem::take(&mut self.unblocked) {
+            let symbol = self.members[member as usize].0;
+            let Some((container, _)) = reduction.container(ast, context, declarations, symbol)
+            else {
+                continue;
+            };
+            if (member as usize) < self.searched {
+                forced.push(member);
+            }
+            let mut finder = References {
+                ast,
+                semantic: context.semantic,
+                found: Vec::new(),
+            };
+            match container {
+                Container::Function(function) => function.visit_with(&mut finder),
+                Container::Declarator(declarator) => declarator.visit_with(&mut finder),
+                Container::Class(class) => class.body(ast).visit_with(&mut finder),
+                Container::Effects(_) => {}
+            }
+            for id in finder.found {
+                if let Some(symbol) = context.semantic.reference(id).symbol
+                    && let Some(&inner) = self.index.get(symbol.index())
+                    && inner != NONE
+                    && inner != member
+                    && self.active[inner as usize]
+                    && !reduction.is_removed(id)
+                    && reduction.is_lazy(symbol)
+                {
+                    forced.push(inner);
+                }
+            }
+        }
+        for &member in &forced {
+            self.root_misses[member as usize] = self.epoch;
+            if self.marks[member as usize] != self.epoch {
+                self.marks[member as usize] = self.epoch;
+                self.touched.push(member);
+            }
+        }
         for &symbol in lost {
             let member = self.index[symbol.index()];
             if member != NONE
@@ -377,7 +459,8 @@ impl GroupSearch {
             if !self.scanned[member as usize] {
                 self.scanned[member as usize] = true;
             } else if self.root_misses[member as usize] == self.epoch {
-                // The search for another root found none.
+                // The search for another root found none, or the member got
+                // a new cover.
             } else if let Some((id, index)) = self.roots[member as usize] {
                 if !reduction.is_removed(id) {
                     continue;
@@ -896,6 +979,23 @@ impl Covers {
             open.push(entries.len() as u32 - 1);
         }
         Self { starts, entries }
+    }
+
+    /// Calls `f` with each member whose extent holds `extent`, from the
+    /// innermost one.
+    fn each_enclosing(&self, extent: Extent, f: &mut impl FnMut(u32)) {
+        let mut cover = self
+            .starts
+            .partition_point(|&start| start <= extent.start)
+            .checked_sub(1)
+            .map(|index| index as u32);
+        while let Some(index) = cover {
+            let (end, member, parent) = self.entries[index as usize];
+            if extent.end <= end {
+                f(member);
+            }
+            cover = parent;
+        }
     }
 
     /// The member with the innermost extent that holds `extent` among the

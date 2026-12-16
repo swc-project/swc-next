@@ -758,7 +758,9 @@ impl Reduction {
                 };
                 let node = member.node_id();
                 self.inlined.insert(node, constant);
-                self.inlined_set.insert(node);
+                if self.inlined_set.insert(node) {
+                    self.inlined_order.push(node);
+                }
                 if member.computed(ast)
                     && let PropertyKeyData::Expr(key_expr) =
                         ast.property_key_data(member.property(ast))
