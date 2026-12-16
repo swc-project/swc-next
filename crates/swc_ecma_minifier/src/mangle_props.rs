@@ -1847,7 +1847,8 @@ impl ConstantArrays {
 /// `const keys = ["a"]`, also through another such variable, as `alias` in
 /// `const alias = keys` and in `let alias; alias = keys`, whose reads read
 /// the same array. A copy of the elements, as `keys.slice()`, holds the same
-/// names.
+/// names, but the receiver of `slice` stays a read of `keys`, because a
+/// replaced `Array.prototype.slice` can read the elements as strings.
 fn constant_arrays(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -1881,12 +1882,13 @@ fn constant_arrays(
     };
     let mut constants = ConstantArrays::default();
     // Variables that only the value of another variable is assigned to, as
-    // `alias` in `const alias = keys`, with the read of that variable.
+    // `alias` in `const alias = keys`, with the read of that variable and
+    // whether `slice` copies it.
     let mut copies = Vec::new();
     // Adds the variable `symbol`, whose only value is `value`.
     let mut add = |constants: &mut ConstantArrays, symbol: SymbolId, value: Expr| {
-        if let Some(source) = copied_array(ast, value) {
-            copies.push((source, symbol));
+        if let Some((source, sliced)) = copied_array(ast, value) {
+            copies.push((source, symbol, sliced));
             return;
         }
         let (reads, external) = reads_of(symbol);
@@ -1978,13 +1980,20 @@ fn constant_arrays(
         .map(|(index, (array, _, _))| (array.node_id(), index))
         .collect();
     // A copy of a copy reads the array too, so the copies are checked again
-    // until no new one is found. The read that a copy copies does not read
-    // the elements, so it is replaced with the reads of the copy, and the
-    // reads that copies copy are removed from the arrays after the loop.
+    // until no new one is found. The read that an alias copies does not read
+    // the elements, so it is replaced with the reads of the alias, and the
+    // reads that aliases copy are removed from the arrays after the loop. The
+    // program may replace `Array.prototype.slice`, which then reads the
+    // elements as strings, so the receiver of `slice` stays a read.
     loop {
         let count = copies.len();
-        copies.retain(|&(source, symbol)| {
-            let Some(array) = constants.reads.remove(&source) else {
+        copies.retain(|&(source, symbol, sliced)| {
+            let array = if sliced {
+                constants.reads.get(&source).copied()
+            } else {
+                constants.reads.remove(&source)
+            };
+            let Some(array) = array else {
                 return true;
             };
             let (mut reads, external) = reads_of(symbol);
@@ -2008,9 +2017,9 @@ fn constant_arrays(
 
 /// The read of the variable whose elements `value` holds, as `keys` in
 /// `keys`, in `keys.slice()`, and in `keys.slice(1)`, whose elements are some
-/// of those of `keys`.
-fn copied_array(ast: &Ast<'_>, value: Expr) -> Option<NodeId> {
-    let value = match ast.expr_data(value) {
+/// of those of `keys`, and whether `slice` copies them.
+fn copied_array(ast: &Ast<'_>, value: Expr) -> Option<(NodeId, bool)> {
+    let (value, sliced) = match ast.expr_data(value) {
         ExprData::CallExpression(call) => {
             let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
                 return None;
@@ -2018,12 +2027,12 @@ fn copied_array(ast: &Ast<'_>, value: Expr) -> Option<NodeId> {
             if static_name(ast, member.property(ast)) != Some("slice") {
                 return None;
             }
-            member.object(ast)
+            (member.object(ast), true)
         }
-        _ => value,
+        _ => (value, false),
     };
     match ast.expr_data(value) {
-        ExprData::IdentifierReference(reference) => Some(reference.node_id()),
+        ExprData::IdentifierReference(reference) => Some((reference.node_id(), sliced)),
         _ => None,
     }
 }

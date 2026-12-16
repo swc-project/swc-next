@@ -1,0 +1,1 @@
+let e=["_name"],t=Array.prototype.slice;export let receiver;Array.prototype.slice=function(...e){return receiver=this[0],t.apply(this,e)};let r=e.slice();export const json=JSON.stringify({_name:1,h:2},r);
