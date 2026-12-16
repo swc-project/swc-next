@@ -198,7 +198,8 @@ pub(in crate::compress) struct Declarations {
     /// with that trailing reference as the callee.
     pub(super) sequence_callee_calls: Vec<CalleeCall>,
     /// References that are the callee of a call, optional or not, annotated
-    /// with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`.
+    /// with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`, and the initializers
+    /// of the aliases that such a callee reads.
     pub(in crate::compress) noinline: IdSet<NodeId>,
     /// Operands of `delete`.
     pub(in crate::compress) deleted: IdSet<NodeId>,

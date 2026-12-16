@@ -5471,6 +5471,25 @@ mod tests {
             "function f(){let n=function(){h()};/*@__NOINLINE__*/n()}"
         );
 
+        let output = minify_with_comments(
+            "function f(){const g=()=>h();const a=g;return/*@__NOINLINE__*/a()}",
+        );
+        assert_eq!(
+            output,
+            "function f(){let n=()=>h();return/*@__NOINLINE__*/n()}"
+        );
+
+        let output = minify_with_comments(
+            "function f(){var g=function(){h()};var a=g;var b=a;/* #__NOINLINE__ */b()}",
+        );
+        assert_eq!(
+            output,
+            "function f(){var n=function(){h()};/* #__NOINLINE__ */n()}"
+        );
+
+        let output = minify_with_comments("function f(){const g=()=>h();const a=g;return a()}");
+        assert_eq!(output, "function f(){return h()}");
+
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */h()}");
 

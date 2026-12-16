@@ -157,6 +157,40 @@ impl Scan<'_, '_> {
         self.flags & bit != 0
     }
 
+    /// Records `callee`, the callee of a call annotated with
+    /// `/*@__NOINLINE__*/`, and the initializers of the aliases that it reads
+    /// in `const g = f`, so that no function moves into the call through an
+    /// alias.
+    #[cold]
+    #[inline(never)]
+    fn record_noinline(&mut self, mut callee: NodeId) {
+        let ast = self.ast;
+        let semantic = self.semantic;
+        while self.declarations.noinline.insert(callee) {
+            let Some(symbol) = semantic
+                .reference_of(callee)
+                .and_then(|id| semantic.reference(id).symbol)
+            else {
+                return;
+            };
+            let binding = semantic
+                .declaration(semantic.symbol(symbol).declaration)
+                .node;
+            let Some(init) = self
+                .declarations
+                .declarator(symbol, binding)
+                .and_then(|declarator| declarator.init)
+            else {
+                return;
+            };
+            let init = unwrap_parens(ast, init);
+            if ast.node_kind(init.node_id()) != NodeKind::IdentifierReference {
+                return;
+            }
+            callee = init.node_id();
+        }
+    }
+
     #[inline]
     fn sync_member_len_mask(&mut self) {
         self.member_len_mask = member_len_mask(self.declarations.patched_globals);
@@ -606,7 +640,7 @@ impl Scan<'_, '_> {
         match ast.node_kind(callee_id) {
             NodeKind::IdentifierReference => {
                 if self.flag(SCAN_NOINLINE) && noinline(ast, ast.span(node)) {
-                    self.declarations.noinline.insert(callee_id);
+                    self.record_noinline(callee_id);
                 }
                 if self.flag(SCAN_TRACK_GLOBALS) {
                     self.declarations.safe_global_reads.insert(callee_id);
@@ -1881,7 +1915,7 @@ impl Scan<'_, '_> {
     fn record_ident_call(&mut self, call: CallExpression, callee_id: NodeId, arg_len: usize) {
         let ast = self.ast;
         if self.flag(SCAN_NOINLINE) && noinline(ast, ast.span(call.node_id())) {
-            self.declarations.noinline.insert(callee_id);
+            self.record_noinline(callee_id);
         }
         if self.flag(SCAN_TRACK_GLOBALS) {
             self.declarations.safe_global_reads.insert(callee_id);
