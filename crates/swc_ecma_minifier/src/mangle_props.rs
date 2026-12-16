@@ -1747,14 +1747,18 @@ fn for_each_name(
     constants: &FxHashMap<NodeId, Expr>,
     f: &mut impl FnMut(Expr, &[NodeId], bool),
 ) {
-    /// `arrays` holds the constant arrays that are visited, which an array
-    /// can spread again, as in `var a = [...a]`, `reads` the reads that lead
-    /// to them, and `copied` whether a method copies the elements.
+    /// `arrays` holds the constant arrays whose elements are visited, with
+    /// whether a method copies them. Each read of such an array is given to
+    /// `f`, but the elements are visited only once, so arrays that reuse
+    /// other arrays, as in `const b = a.concat(a)`, are visited in linear
+    /// time, and an array that spreads itself, as in `var a = [...a]`, ends
+    /// the walk. `reads` holds the reads that lead to the array, and `copied`
+    /// tells whether a method copies the elements.
     fn visit(
         ast: &Ast<'_>,
         argument: Expr,
         constants: &FxHashMap<NodeId, Expr>,
-        arrays: &mut Vec<Expr>,
+        arrays: &mut FxHashSet<(NodeId, bool)>,
         reads: &mut Vec<NodeId>,
         copied: bool,
         f: &mut impl FnMut(Expr, &[NodeId], bool),
@@ -1839,13 +1843,13 @@ fn for_each_name(
                 );
             }
             ExprData::IdentifierReference(reference) => match constants.get(&reference.node_id()) {
-                Some(&array) if !arrays.contains(&array) => {
-                    arrays.push(array);
+                Some(&array) => {
                     reads.push(reference.node_id());
                     f(argument, reads, copied);
-                    visit(ast, array, constants, arrays, reads, copied, f);
+                    if arrays.insert((array.node_id(), copied)) {
+                        visit(ast, array, constants, arrays, reads, copied, f);
+                    }
                     reads.pop();
-                    arrays.pop();
                 }
                 _ => f(argument, reads, copied),
             },
@@ -1856,7 +1860,7 @@ fn for_each_name(
         ast,
         argument,
         constants,
-        &mut Vec::new(),
+        &mut FxHashSet::default(),
         &mut Vec::new(),
         false,
         f,
