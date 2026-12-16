@@ -3001,30 +3001,32 @@ impl<'a> SymbolTracker<'a> {
                 &ts_import_alias_spaces,
                 &mut use_ranges,
             );
-        } else if scopes
-            .list
-            .iter()
-            .any(|scope| scope.kind.is_ts_lookup_view())
-        {
-            self.resolve_lexical_references::<true, true>(
-                tree,
-                &scopes,
-                &ts_import_alias_spaces,
-                &mut use_ranges,
-            );
         } else if tree.is_ts() {
-            // No signature or conditional-type view can alter lexical lookup.
-            // Select the policy once instead of testing every ancestor edge.
-            self.resolve_lexical_references::<false, true>(
-                tree,
-                &scopes,
-                &ts_import_alias_spaces,
-                &mut use_ranges,
-            );
+            if scopes
+                .list
+                .iter()
+                .any(|scope| scope.kind.is_ts_lookup_view())
+            {
+                self.resolve_lexical_references::<true, true>(
+                    tree,
+                    &scopes,
+                    &ts_import_alias_spaces,
+                    &mut use_ranges,
+                );
+            } else {
+                // No signature or conditional-type view can alter lexical lookup.
+                // Select the policy once instead of testing every ancestor edge.
+                self.resolve_lexical_references::<false, true>(
+                    tree,
+                    &scopes,
+                    &ts_import_alias_spaces,
+                    &mut use_ranges,
+                );
+            }
         } else if !self.references.is_empty() {
-            // No signature or conditional-type view can alter lexical lookup.
-            // Select the policy once instead of testing every ancestor edge.
-            self.resolve_lexical_references::<false, false>(
+            // `resolve_javascript_references` verifies in its single `jumps` pass that no
+            // recovered TS lookup view exists and falls back to `<true, true>` if one does.
+            self.resolve_javascript_references(
                 tree,
                 &scopes,
                 &ts_import_alias_spaces,
@@ -3034,45 +3036,63 @@ impl<'a> SymbolTracker<'a> {
 
         // Use index: prefix-sum and fill. Resolution counted uses above;
         // `len` now doubles as the write cursor during the fill.
-        let mut use_offset = 0u32;
-        for range in &mut use_ranges {
-            range.start = use_offset;
-            use_offset += range.len;
-            range.len = 0;
-        }
-        let mut use_ids: ArenaVec<'a, ReferenceId> =
-            ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
-        {
-            let dst = use_ids.as_mut_ptr();
-            for (idx, reference) in self.references.as_slice().iter().enumerate() {
-                let id = ReferenceId::from_usize(idx);
-                if let Some(symbol) = reference.symbol {
-                    let range = &mut use_ranges[symbol];
-                    let index = (range.start + range.len) as usize;
-                    debug_assert!(index < use_offset as usize);
-                    // SAFETY: `index < use_offset == use_ids.capacity()`, and every
-                    // slot in `0..use_offset` is written once.
-                    unsafe {
-                        dst.add(index).write(id);
-                    }
-                    range.len += 1;
-                }
-                let slot = &mut self.node_semantic[reference.node];
-                debug_assert!(slot.is_none() || slot.reference().is_some());
-                *slot = NodeSemanticId::from_reference(id);
+        let use_ids = if self.references.is_empty() {
+            ArenaVec::new_in(self.allocator)
+        } else {
+            let mut use_offset = 0u32;
+            for range in &mut use_ranges {
+                range.start = use_offset;
+                use_offset += range.len;
+                range.len = 0;
             }
-        }
-        debug_assert_eq!(
-            use_ranges.iter().map(|r| r.len).sum::<u32>(),
-            use_offset,
-            "every use slot must be initialized before set_len",
-        );
-        // SAFETY: Every slot in `0..use_offset` was written exactly once above
-        // because `use_offset` is the prefix sum of per-symbol use counts over
-        // the same `self.references` and `reference_candidates`.
-        unsafe {
-            use_ids.set_len(use_offset as usize);
-        }
+            let mut use_ids: ArenaVec<'a, ReferenceId> =
+                ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
+            {
+                let dst = use_ids.as_mut_ptr();
+                let use_ranges_ptr = use_ranges.as_mut_ptr();
+                let use_ranges_len = use_ranges.len();
+                let node_semantic_ptr = self.node_semantic.as_mut_ptr();
+                let node_semantic_len = self.node_semantic.len();
+                for (idx, reference) in self.references.as_slice().iter().enumerate() {
+                    let id = ReferenceId::from_usize(idx);
+                    if let Some(symbol) = reference.symbol {
+                        let sym_idx = symbol.index();
+                        debug_assert!(sym_idx < use_ranges_len);
+                        // SAFETY: Every resolved `SymbolId` comes from `self.symbols`, whose
+                        // length equals `use_ranges.len()`. `index < use_offset == use_ids.capacity()`,
+                        // and every slot in `0..use_offset` is written once.
+                        unsafe {
+                            let range = &mut *use_ranges_ptr.add(sym_idx);
+                            let index = (range.start + range.len) as usize;
+                            debug_assert!(index < use_offset as usize);
+                            dst.add(index).write(id);
+                            range.len += 1;
+                        }
+                    }
+                    let node_idx = reference.node.index();
+                    debug_assert!(node_idx < node_semantic_len);
+                    // SAFETY: Every reference node is a valid `NodeId` in `tree`, whose length
+                    // equals `self.node_semantic.len()`.
+                    unsafe {
+                        let slot = &mut *node_semantic_ptr.add(node_idx);
+                        debug_assert!(slot.is_none() || slot.reference().is_some());
+                        *slot = NodeSemanticId::from_reference(id);
+                    }
+                }
+            }
+            debug_assert_eq!(
+                use_ranges.iter().map(|r| r.len).sum::<u32>(),
+                use_offset,
+                "every use slot must be initialized before set_len",
+            );
+            // SAFETY: Every slot in `0..use_offset` was written exactly once above
+            // because `use_offset` is the prefix sum of per-symbol use counts over
+            // the same `self.references` and `reference_candidates`.
+            unsafe {
+                use_ids.set_len(use_offset as usize);
+            }
+            use_ids
+        };
 
         let declarations = self.declarations;
         let redeclarations = self.redeclarations;
@@ -3601,10 +3621,6 @@ impl<'a> SymbolTracker<'a> {
         import_alias_spaces: &ArenaHashMap<'a, SymbolId, TsSpaceMask>,
         use_ranges: &mut UseRanges,
     ) {
-        if !TS_LOOKUP && !FILTER_BY_SPACE {
-            self.resolve_javascript_references(tree, scopes, use_ranges);
-            return;
-        }
         let mut target_cursor = 0usize;
         for id in self.references.indices() {
             if self.is_pre_resolved_import_equals_target(&mut target_cursor, id) {
@@ -3649,6 +3665,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         scopes: &ScopeTree<'_>,
+        import_alias_spaces: &ArenaHashMap<'a, SymbolId, TsSpaceMask>,
         use_ranges: &mut UseRanges,
     ) {
         #[derive(Clone, Copy)]
@@ -3667,29 +3684,80 @@ impl<'a> SymbolTracker<'a> {
         // nearest binding ancestor of `effective` (`next`). Keep the original
         // tree for public queries and `arguments` lookup.
         let scope_count = scopes.list.len();
-        let mut stack_jumps = [EMPTY_JUMP; 64];
-        let mut heap_jumps = Vec::new();
-        let jumps: &mut [ScopeJump] = if scope_count <= stack_jumps.len() {
-            &mut stack_jumps[..scope_count]
-        } else {
-            heap_jumps.resize(scope_count, EMPTY_JUMP);
-            &mut heap_jumps
-        };
-        for (id, scope) in scopes.list.iter_enumerated() {
-            let parent_jump = scope.parent.map(|parent| {
-                debug_assert!(parent.index() < id.index());
-                jumps[parent.index()]
-            });
-            let jump = if self.scope_maps[id].is_empty() {
-                parent_jump.unwrap_or(EMPTY_JUMP)
-            } else {
-                ScopeJump {
-                    effective: Some(id),
-                    next: parent_jump.and_then(|jump| jump.effective),
+        assert_eq!(self.scope_maps.len(), scope_count);
+        assert_eq!(use_ranges.len(), self.symbols.len());
+
+        // Returns `false` if any scope is a recovered TypeScript lookup view.
+        #[inline(always)]
+        unsafe fn init_jumps(
+            dst: *mut ScopeJump,
+            scopes: &Scopes,
+            scope_maps: &ScopeMaps<'_>,
+        ) -> bool {
+            for ((id, scope), scope_map) in scopes.iter_enumerated().zip(scope_maps.iter()) {
+                if scope.kind.is_ts_lookup_view() {
+                    return false;
                 }
-            };
-            jumps[id.index()] = jump;
+                let i = id.index();
+                let parent_jump = scope.parent.map(|parent| {
+                    debug_assert!(parent.index() < i);
+                    // SAFETY: `ScopeTree` pushes children after parents, so `parent.index() < i`
+                    // was initialized in an earlier iteration.
+                    unsafe { *dst.add(parent.index()) }
+                });
+                let jump = if scope_map.is_empty() {
+                    parent_jump.unwrap_or(EMPTY_JUMP)
+                } else {
+                    ScopeJump {
+                        effective: Some(id),
+                        next: parent_jump.and_then(|jump| jump.effective),
+                    }
+                };
+                // SAFETY: Caller guarantees `dst` has capacity for at least `scopes.len()` elements.
+                unsafe {
+                    dst.add(i).write(jump);
+                }
+            }
+            true
         }
+
+        let mut stack_jumps = [std::mem::MaybeUninit::<ScopeJump>::uninit(); 256];
+        let mut heap_jumps = Vec::new();
+        let jumps: &[ScopeJump] = if scope_count <= stack_jumps.len() {
+            let dst = stack_jumps.as_mut_ptr().cast::<ScopeJump>();
+            // SAFETY: `scope_count <= stack_jumps.len()`, and `init_jumps` initializes
+            // `0..scope_count` whenever it returns `true`.
+            let ok = unsafe { init_jumps(dst, &scopes.list, &self.scope_maps) };
+            if !ok {
+                self.resolve_lexical_references::<true, true>(
+                    tree,
+                    scopes,
+                    import_alias_spaces,
+                    use_ranges,
+                );
+                return;
+            }
+            unsafe { std::slice::from_raw_parts(dst, scope_count) }
+        } else {
+            heap_jumps.reserve_exact(scope_count);
+            let dst = heap_jumps.as_mut_ptr();
+            // SAFETY: `heap_jumps.capacity() >= scope_count`, and `init_jumps` initializes
+            // `0..scope_count` whenever it returns `true`.
+            let ok = unsafe { init_jumps(dst, &scopes.list, &self.scope_maps) };
+            if !ok {
+                self.resolve_lexical_references::<true, true>(
+                    tree,
+                    scopes,
+                    import_alias_spaces,
+                    use_ranges,
+                );
+                return;
+            }
+            unsafe {
+                heap_jumps.set_len(scope_count);
+            }
+            &heap_jumps
+        };
 
         #[cold]
         #[inline(never)]
@@ -3712,9 +3780,20 @@ impl<'a> SymbolTracker<'a> {
             lookup_lexical_name::<false, false>(lexical, None, query)
         }
 
+        #[cold]
+        #[inline(never)]
+        fn adjust_any_space_flags(symbols: &Symbols, symbol: SymbolId, reference: &mut Reference) {
+            if !symbols[symbol].flags.visible_in(ReferenceSpace::Value) {
+                reference.flags = reference.flags.no_access();
+            }
+        }
+
         let scope_maps = &self.scope_maps;
+        let scope_maps_raw = scope_maps.as_raw_slice();
         let symbols = &self.symbols;
         let internal_names = &self.internal_names;
+        let use_ranges_ptr = use_ranges.as_mut_ptr();
+        let use_ranges_len = use_ranges.len();
 
         let (references, names) = self.references.as_slices_mut();
         for (reference, &ref_name) in references.iter_mut().zip(names.iter()) {
@@ -3722,8 +3801,18 @@ impl<'a> SymbolTracker<'a> {
                 reference.flags.space,
                 ReferenceSpace::Value | ReferenceSpace::Any
             ));
+            let scope_idx = reference.scope.index();
+            debug_assert!(scope_idx < jumps.len());
+            // SAFETY: Every `reference.scope` was created in `scopes.list`, whose length
+            // equals `jumps.len()`.
+            let jump = unsafe { *jumps.get_unchecked(scope_idx) };
+            // If no ancestor scope has any bindings, neither ordinary lookup nor `arguments`
+            // lookup can resolve a symbol.
+            let Some(first) = jump.effective else {
+                continue;
+            };
             let name = tree.get_utf8(ref_name).as_bytes();
-            let resolved_symbol = if name == b"arguments" {
+            let resolved_symbol = if name.len() == 9 && name == b"arguments" {
                 resolve_arguments(
                     &scopes.list,
                     symbols,
@@ -3734,64 +3823,82 @@ impl<'a> SymbolTracker<'a> {
                     reference.flags.space,
                 )
             } else {
-                let jump = jumps[reference.scope.index()];
-                if let Some(first) = jump.effective {
-                    let query = NameQuery::new(name);
-                    if query.is_inline() {
-                        let (hash, w0, w1, w2) = (query.hash, query.w0, query.w1, query.w2);
-                        if let Some(sym) = scope_maps[first].get_inline(hash, w0, w1, w2) {
-                            Some(sym)
-                        } else if let Some(mut current) = jump.next {
-                            let mut found = None;
-                            loop {
-                                if let Some(sym) = scope_maps[current].get_inline(hash, w0, w1, w2)
-                                {
-                                    found = Some(sym);
-                                    break;
-                                }
-                                let Some(next) = jumps[current.index()].next else {
-                                    break;
-                                };
-                                current = next;
+                let query = NameQuery::new(name);
+                if query.is_inline() {
+                    let (hash, w0, w1, w2) = (query.hash, query.w0, query.w1, query.w2);
+                    debug_assert!(first.index() < scope_maps_raw.len());
+                    // SAFETY: Every `effective` and `next` in `jumps` is a valid `ScopeId`
+                    // `< scope_count == scope_maps_raw.len() == jumps.len()`.
+                    if let Some(sym) = unsafe { scope_maps_raw.get_unchecked(first.index()) }
+                        .get_inline(hash, w0, w1, w2)
+                    {
+                        Some(sym)
+                    } else if let Some(mut current) = jump.next {
+                        let mut found = None;
+                        loop {
+                            debug_assert!(current.index() < scope_maps_raw.len());
+                            if let Some(sym) =
+                                unsafe { scope_maps_raw.get_unchecked(current.index()) }
+                                    .get_inline(hash, w0, w1, w2)
+                            {
+                                found = Some(sym);
+                                break;
                             }
-                            found
-                        } else {
-                            None
+                            let Some(next) = unsafe { jumps.get_unchecked(current.index()) }.next
+                            else {
+                                break;
+                            };
+                            current = next;
                         }
+                        found
                     } else {
-                        let hash = query.hash;
-                        if let Some(sym) = scope_maps[first].get_heap(hash, name) {
-                            Some(sym)
-                        } else if let Some(mut current) = jump.next {
-                            let mut found = None;
-                            loop {
-                                if let Some(sym) = scope_maps[current].get_heap(hash, name) {
-                                    found = Some(sym);
-                                    break;
-                                }
-                                let Some(next) = jumps[current.index()].next else {
-                                    break;
-                                };
-                                current = next;
-                            }
-                            found
-                        } else {
-                            None
-                        }
+                        None
                     }
                 } else {
-                    None
+                    let hash = query.hash;
+                    debug_assert!(first.index() < scope_maps_raw.len());
+                    // SAFETY: Every `effective` and `next` in `jumps` is a valid `ScopeId`
+                    // `< scope_count == scope_maps_raw.len() == jumps.len()`.
+                    if let Some(sym) =
+                        unsafe { scope_maps_raw.get_unchecked(first.index()) }.get_heap(hash, name)
+                    {
+                        Some(sym)
+                    } else if let Some(mut current) = jump.next {
+                        let mut found = None;
+                        loop {
+                            debug_assert!(current.index() < scope_maps_raw.len());
+                            if let Some(sym) =
+                                unsafe { scope_maps_raw.get_unchecked(current.index()) }
+                                    .get_heap(hash, name)
+                            {
+                                found = Some(sym);
+                                break;
+                            }
+                            let Some(next) = unsafe { jumps.get_unchecked(current.index()) }.next
+                            else {
+                                break;
+                            };
+                            current = next;
+                        }
+                        found
+                    } else {
+                        None
+                    }
                 }
             };
 
             if let Some(symbol) = resolved_symbol {
-                if reference.flags.space == ReferenceSpace::Any
-                    && !symbols[symbol].flags.visible_in(ReferenceSpace::Value)
-                {
-                    reference.flags = reference.flags.no_access();
+                if reference.flags.space == ReferenceSpace::Any {
+                    adjust_any_space_flags(symbols, symbol, reference);
                 }
                 reference.symbol = Some(symbol);
-                use_ranges[symbol].len += 1;
+                let sym_idx = symbol.index();
+                debug_assert!(sym_idx < use_ranges_len);
+                // SAFETY: Every symbol returned from `scope_maps` or `resolve_arguments` was
+                // allocated in `self.symbols`, whose length equals `use_ranges.len()`.
+                unsafe {
+                    (*use_ranges_ptr.add(sym_idx)).len += 1;
+                }
             }
         }
     }
