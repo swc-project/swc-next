@@ -177,10 +177,7 @@ impl Reduction {
         let holder = declarator.holder.node_id();
         let within = var_block(declarations, declarator);
         let (dominates, var_holder) = match declarator.kind {
-            VariableKind::Var => (
-                declarations.joinable(holder) || within.is_some(),
-                Some(holder),
-            ),
+            VariableKind::Var => (declarations.joinable(holder), Some(holder)),
             // A `case` can jump past the declaration.
             VariableKind::Let | VariableKind::Const => {
                 let scope = semantic.scope(declaration.scope);
@@ -192,42 +189,43 @@ impl Reduction {
             }
             _ => (false, None),
         };
-        if dominates {
-            if self.may_become_constant_init(ast, context, declarations, init) {
-                let candidate = InlineCandidate {
-                    holder: var_holder,
-                    within,
-                    declarator: declarator.node,
-                    extent: declarator.extent,
-                    symbol,
-                    binding: declaration.node,
-                    scope: declaration.scope,
-                    init,
-                    keep: false,
-                };
-                if context.not_read_only.contains(symbol) {
-                    let dormant = self.dormant_written.get_or_insert_default();
-                    dormant.symbols.insert(symbol);
-                    dormant.candidates.push(candidate);
-                } else {
-                    self.inline_candidate_symbols.insert(symbol);
-                    self.inline_candidates.push(candidate);
-                }
-            } else if (var_holder.is_none() || declarations.joinable(holder))
-                && let ExprData::ObjectExpression(object) =
-                    ast.expr_data(skip_parentheses(ast, init))
-            {
-                self.try_push_record_candidate(
-                    ast,
-                    context,
-                    declarations,
-                    var_holder,
-                    symbol,
-                    declaration,
-                    declarator,
-                    object,
-                );
+        // A scalar can also be inlined from a `var` in a block, when its
+        // reads are in the block; see `inline_scalars`.
+        if (dominates || within.is_some())
+            && self.may_become_constant_init(ast, context, declarations, init)
+        {
+            let candidate = InlineCandidate {
+                holder: var_holder,
+                within,
+                declarator: declarator.node,
+                extent: declarator.extent,
+                symbol,
+                binding: declaration.node,
+                scope: declaration.scope,
+                init,
+                keep: false,
+            };
+            if context.not_read_only.contains(symbol) {
+                let dormant = self.dormant_written.get_or_insert_default();
+                dormant.symbols.insert(symbol);
+                dormant.candidates.push(candidate);
+            } else {
+                self.inline_candidate_symbols.insert(symbol);
+                self.inline_candidates.push(candidate);
             }
+        } else if dominates
+            && let ExprData::ObjectExpression(object) = ast.expr_data(skip_parentheses(ast, init))
+        {
+            self.try_push_record_candidate(
+                ast,
+                context,
+                declarations,
+                var_holder,
+                symbol,
+                declaration,
+                declarator,
+                object,
+            );
         }
     }
 
@@ -427,10 +425,7 @@ impl Reduction {
             let holder = declarator.holder.node_id();
             let within = var_block(declarations, declarator);
             let (dominates, var_holder) = match declarator.kind {
-                VariableKind::Var => (
-                    declarations.joinable(holder) || within.is_some(),
-                    Some(holder),
-                ),
+                VariableKind::Var => (declarations.joinable(holder), Some(holder)),
                 VariableKind::Let | VariableKind::Const => {
                     let scope = semantic.scope(declaration.scope);
                     (
@@ -441,7 +436,9 @@ impl Reduction {
                 }
                 _ => (false, None),
             };
-            if !dominates || !self.may_become_constant_init(ast, context, declarations, init) {
+            if !(dominates || within.is_some())
+                || !self.may_become_constant_init(ast, context, declarations, init)
+            {
                 continue;
             }
             self.inline_candidate_symbols.insert(symbol);
