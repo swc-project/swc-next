@@ -1187,7 +1187,8 @@ fn for_each_arm(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
 /// `const O = c ? Object : Reflect`, and the variables that hold them. The
 /// program can also replace a function with a property descriptor, as
 /// `Object.hasOwn` in `Object.defineProperty(Object, "hasOwn", descriptor)`,
-/// also through a variable that is initialized with `Object.defineProperty`,
+/// also through a variable that is initialized with `Object.defineProperty`
+/// or destructures it, as `define` in `const { defineProperty: define } = Object`,
 /// and in `Object.defineProperties(Object, { hasOwn: descriptor })`. A variable that
 /// is assigned such a function, as `has` in `has = Object.hasOwn`, is an
 /// uncertain alias too.
@@ -1386,17 +1387,9 @@ fn function_aliases<'a>(
                     // `const { hasOwn: has = fallback } = Object`, holds the
                     // default when the property is `undefined`, so it is an
                     // uncertain alias of both, as with `Object.hasOwn || fallback`.
-                    let (binding, default) = match ast.binding_pattern_data(property.value(ast)) {
-                        BindingPatternData::BindingIdentifier(binding) => (binding, None),
-                        BindingPatternData::AssignmentPattern(pattern) => {
-                            let BindingPatternData::BindingIdentifier(binding) =
-                                ast.binding_pattern_data(pattern.left(ast))
-                            else {
-                                continue;
-                            };
-                            (binding, Some(pattern.right(ast)))
-                        }
-                        _ => continue,
+                    let Some((binding, default)) = property_binding(ast, property.value(ast))
+                    else {
+                        continue;
                     };
                     let variable = binding.node_id();
                     if let Some((objects, uncertain)) = &objects
@@ -1474,10 +1467,14 @@ fn function_aliases<'a>(
         else {
             continue;
         };
-        let helper = match ast.expr_data(call.callee(ast)) {
-            ExprData::MemberExpression(helper) => helper,
+        // The object and the name of the function that the callee reads.
+        let (holder, helper) = match ast.expr_data(call.callee(ast)) {
+            ExprData::MemberExpression(helper) => {
+                (helper.object(ast), static_name(ast, helper.property(ast)))
+            }
             // A variable that is initialized with the function, as `define`
-            // in `const define = Object.defineProperty`.
+            // in `const define = Object.defineProperty`, or that destructures
+            // it, as in `const { defineProperty: define } = Object`.
             ExprData::IdentifierReference(reference) => {
                 let Some(symbol) = semantic
                     .reference_of(reference.node_id())
@@ -1488,21 +1485,34 @@ fn function_aliases<'a>(
                 let binding = semantic
                     .declaration(semantic.symbol(symbol).declaration)
                     .node;
-                let Some(&(_, init)) = candidates.iter().find(
-                    |&&(target, _)| matches!(target, Target::Variable(node) if node == binding),
-                ) else {
-                    continue;
-                };
-                let ExprData::MemberExpression(helper) = ast.expr_data(skip_parentheses(ast, init))
-                else {
+                let Some(helper) = candidates.iter().find_map(|&(target, init)| match target {
+                    Target::Variable(node) if node == binding => {
+                        match ast.expr_data(skip_parentheses(ast, init)) {
+                            ExprData::MemberExpression(helper) => {
+                                Some((helper.object(ast), static_name(ast, helper.property(ast))))
+                            }
+                            _ => None,
+                        }
+                    }
+                    Target::Variable(_) => None,
+                    Target::Pattern(pattern) => pattern
+                        .properties(ast)
+                        .iter()
+                        .map(|id| ast.get_node_in_sub_range(id))
+                        .find(|property| {
+                            property_binding(ast, property.value(ast))
+                                .is_some_and(|(variable, _)| variable.node_id() == binding)
+                        })
+                        .map(|property| (init, static_name(ast, property.key(ast)))),
+                }) else {
                     continue;
                 };
                 helper
             }
             _ => continue,
         };
-        if static_name(ast, helper.property(ast)) == Some("defineProperty")
-            && let Some((holders, _)) = global_names(ast, helper.object(ast), undeclared, &aliases)
+        if helper == Some("defineProperty")
+            && let Some((holders, _)) = global_names(ast, holder, undeclared, &aliases)
             && holders
                 .iter()
                 .any(|holder| names_property(holder, "defineProperty"))
@@ -1573,6 +1583,27 @@ fn function_aliases<'a>(
     aliases.replaced = replaced;
     resolve(&mut aliases, &mut candidates, false);
     aliases
+}
+
+/// The variable that the value `value` of a property of an object pattern
+/// binds, with its default value, as `has` and `fallback` in
+/// `const { hasOwn: has = fallback } = Object`.
+fn property_binding(
+    ast: &Ast<'_>,
+    value: BindingPattern,
+) -> Option<(BindingIdentifier, Option<Expr>)> {
+    match ast.binding_pattern_data(value) {
+        BindingPatternData::BindingIdentifier(binding) => Some((binding, None)),
+        BindingPatternData::AssignmentPattern(pattern) => {
+            match ast.binding_pattern_data(pattern.left(ast)) {
+                BindingPatternData::BindingIdentifier(binding) => {
+                    Some((binding, Some(pattern.right(ast))))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 /// The name that the second argument of `call` gives as a string literal, as
