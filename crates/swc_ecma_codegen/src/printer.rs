@@ -1798,13 +1798,19 @@ impl<'a> Printer<'a> {
 
     #[inline(always)]
     fn print_identifier_reference(&mut self, id: IdentifierReference) {
+        self.print_identifier_reference_mapped(id, id.span(self.ast));
+    }
+
+    // Maps the identifier to the start of `mapping_span`.
+    #[inline(always)]
+    fn print_identifier_reference_mapped(&mut self, id: IdentifierReference, mapping_span: Span) {
         let name = self.ast.get_utf8(id.name(self.ast));
         let wrap = self.js.len() == self.for_of_init_start && name == "let";
         if wrap {
             self.print("(");
         }
         self.print_space_before_identifier();
-        self.add_source_mapping_for_name(id.span(self.ast), name);
+        self.add_source_mapping_for_name(mapping_span, name);
         self.print_identifier_text(name);
         if wrap {
             self.print(")");
@@ -2931,19 +2937,34 @@ impl<'a> Printer<'a> {
             Precedence::Call
         };
         let type_arguments = e.type_arguments(self.ast);
-        let mut context = ExprContext::empty();
-        context.set(ExprContext::NO_INSTANTIATION, !optional);
-        self.print_expr_with_context(callee, callee_level, context);
+        let span = e.span(self.ast);
+        match self.ast.expr_data(callee) {
+            // A call that the minifier made from `new Callee()` keeps the span
+            // of the `new` expression. Map its callee to `new`, where stack
+            // traces report the original call, with one segment per column.
+            // A parenthesized callee also starts after the call, so check the
+            // source text.
+            ExprData::IdentifierReference(id)
+                if !span.is_dummy()
+                    && span.start < id.span(self.ast).start
+                    && self.ast.source().as_bytes()[span.start as usize..].starts_with(b"new") =>
+            {
+                self.print_expr_leading_comments(callee);
+                self.print_identifier_reference_mapped(id, span);
+            }
+            _ => {
+                let mut context = ExprContext::empty();
+                context.set(ExprContext::NO_INSTANTIATION, !optional);
+                self.print_expr_with_context(callee, callee_level, context);
+            }
+        }
         if optional {
             self.print("?.");
         }
         if let Some(args) = type_arguments {
             self.print_ts_type_args(args);
         }
-        self.print_arguments(
-            e.arguments(self.ast),
-            e.span(self.ast).end.saturating_sub(1),
-        );
+        self.print_arguments(e.arguments(self.ast), span.end.saturating_sub(1));
         if wrap {
             self.print(")");
         }
