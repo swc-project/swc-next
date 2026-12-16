@@ -1,4 +1,4 @@
-export function resolveTransformOptions(context) {
+export function resolveTransformOptions(context, inputSourceMap) {
   const rawOptions =
     typeof context.getOptions === "function" ? context.getOptions() : undefined;
   const options =
@@ -9,6 +9,10 @@ export function resolveTransformOptions(context) {
   }
   if (options.sourceMap === undefined) {
     options.sourceMap = Boolean(context.sourceMap);
+  }
+  if (options.inputSourceMap === undefined && options.sourceMap && inputSourceMap) {
+    options.inputSourceMap =
+      typeof inputSourceMap === "string" ? inputSourceMap : JSON.stringify(inputSourceMap);
   }
 
   return options;

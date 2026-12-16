@@ -8,7 +8,13 @@ import swcNextLoader, {
 
 function runLoader(
   source,
-  { loader = swcNextLoader, options, resourcePath = "/project/src/index.ts", sourceMap = false } = {},
+  {
+    loader = swcNextLoader,
+    options,
+    resourcePath = "/project/src/index.ts",
+    sourceMap = false,
+    inputSourceMap,
+  } = {},
 ) {
   let cacheableCalled = false;
   let result;
@@ -29,6 +35,7 @@ function runLoader(
       },
     },
     source,
+    inputSourceMap,
   );
 
   assert.ok(result, "loader must invoke this.callback");
@@ -46,6 +53,19 @@ test("loader transforms source, emits source maps, reports diagnostics, and supp
   assert.equal(transformed.code, "export const value = 1;\n");
   assert.equal(transformed.map?.version, 3);
   assert.deepEqual(transformed.map?.sources, ["/project/src/index.ts"]);
+
+  const chained = runLoader("export const answer = 42;\n", {
+    resourcePath: "/project/src/a.js",
+    sourceMap: true,
+    inputSourceMap: {
+      version: 3,
+      sources: ["/project/src/a.ts"],
+      names: [],
+      mappings: "AAAA,OAAO,MAAM,MAAiB;",
+    },
+  });
+  assert.equal(chained.err, null);
+  assert.deepEqual(chained.map?.sources, ["/project/src/a.ts"]);
 
   const failed = runLoader("const = 1;", { resourcePath: "/project/src/broken.js" });
   assert.ok(failed.err instanceof SwcNextLoaderError);
