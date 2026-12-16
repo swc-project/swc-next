@@ -1017,8 +1017,6 @@ fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
     finder.found
 }
 
-/// Whether `scope` reaches `declared` through blocks only, so that `this`
-/// means the same value in both.
 /// Whether `scope` is in a derived class constructor, where reading `this`
 /// before `super()` throws.
 fn in_derived_constructor(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: ScopeId) -> bool {
@@ -1051,6 +1049,8 @@ fn in_derived_constructor(ast: &Ast<'_>, semantic: &Semantic<'_>, mut scope: Sco
         })
 }
 
+/// Whether `scope` reaches `declared` through blocks only, so that `this`
+/// means the same value in both.
 fn in_this_scope(semantic: &Semantic<'_>, mut scope: ScopeId, declared: ScopeId) -> bool {
     while scope != declared {
         let info = semantic.scope(scope);
