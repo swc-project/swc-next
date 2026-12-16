@@ -347,19 +347,30 @@ fn remove_dot_segments(url: &str) -> String {
         Some(index) if is_absolute_url(url) => Some(index + 3),
         _ => url.starts_with("//").then_some(2),
     };
-    let path_start = authority_start.map_or(0, |start| {
+    let mut path_start = authority_start.map_or(0, |start| {
         url[start..]
             .find('/')
             .map_or(url.len(), |slash| start + slash)
     });
+    // A Windows drive, as in `C:/src` or `file:///C:/src`, is part of the
+    // root, which `..` does not go above.
+    let drive_start = path_start + usize::from(url[path_start..].starts_with('/'));
+    let drive = url.as_bytes().get(drive_start..drive_start + 2);
+    if drive.is_some_and(|drive| drive[0].is_ascii_alphabetic() && drive[1] == b':')
+        && matches!(url.as_bytes().get(drive_start + 2), None | Some(b'/'))
+    {
+        path_start = drive_start + 2;
+    }
     let (prefix, path) = url.split_at(path_start);
-    let is_absolute = path.starts_with('/');
+    let is_absolute = path.starts_with('/') || !prefix.is_empty();
     let mut segments: Vec<&str> = Vec::new();
     for segment in path.split('/') {
         match segment {
             "." => {}
+            // An empty first segment is the root of an absolute path; other
+            // empty segments, as in `a//b`, are segments that `..` removes.
             ".." => match segments.last() {
-                Some(&last) if !last.is_empty() && last != ".." => {
+                Some(&last) if last != ".." && (!last.is_empty() || segments.len() > 1) => {
                     segments.pop();
                 }
                 _ if !is_absolute => segments.push(".."),
@@ -758,6 +769,13 @@ mod tests {
             input_map.replace(r#""sources":"#, r#""sourceRoot":"webpack:///","sources":"#);
         let rooted = minify(&compiled.code, &rooted_map);
         assert_eq!(rooted.map.unwrap().sources, ["webpack:///a.ts"]);
+
+        let rooted_map = input_map.replace(
+            r#""sources":["a.ts"]"#,
+            r#""sourceRoot":"file:///C:/src//","sources":["../../../lib/a.ts"]"#,
+        );
+        let rooted = minify(&compiled.code, &rooted_map);
+        assert_eq!(rooted.map.unwrap().sources, ["file:///C:/lib/a.ts"]);
 
         let rooted_map = input_map.replace(
             r#""sources":["a.ts"]"#,
