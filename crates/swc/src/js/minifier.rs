@@ -154,7 +154,8 @@ pub struct JsCompressConfig {
     pub booleans: Option<bool>,
     /// Move single-use local values and assignments into their next read.
     pub collapse_vars: Option<bool>,
-    /// Shorten comparisons whose operand types permit it.
+    /// Shorten comparisons whose operand types permit it. Assumes that no
+    /// value is `document.all`.
     pub comparisons: Option<bool>,
     /// Shorten conditional statements and expressions, including `?.`/`??`
     /// (ES2020) and logical assignments (ES2021).
