@@ -3428,7 +3428,9 @@ impl Groups {
 /// the properties of `App`, the class and `ns` in `this.ns` and `this.#ns`
 /// in a class body, and the object literal and `ns` in `this.ns` in its
 /// methods. `this_holders` maps each such `this` to the class or the object
-/// literal. The holder of a property of a property value, as
+/// literal. A private name is a field of the class that declares it, whatever
+/// the object is, as `#ns` in `App.#ns` and `other.#ns`, and `this_holders`
+/// maps it to that class. The holder of a property of a property value, as
 /// `holder.state` in `holder.state.ns`, is what `nested` gives for the holder
 /// and the name of the outer property.
 fn held_property<'a>(
@@ -3438,6 +3440,9 @@ fn held_property<'a>(
     member: MemberExpression,
     nested: &mut impl FnMut((Holder, &'a str)) -> Option<Holder>,
 ) -> Option<(Holder, &'a str)> {
+    if let Some((node, name)) = private_name(ast, member.property(ast)) {
+        return Some((*this_holders.get(&node)?, name));
+    }
     if let ExprData::MemberExpression(object) = ast.expr_data(member.object(ast)) {
         let property = held_property(ast, semantic, this_holders, object, nested)?;
         let holder = nested(property)?;
@@ -3465,12 +3470,23 @@ fn held_property<'a>(
 /// The holder and the name of the field `key` of `class` and its instances,
 /// with a private name, as `#ns`, apart from a public name, as `ns`.
 fn class_field<'a>(ast: &Ast<'a>, class: NodeId, key: PropertyKey) -> Option<(Holder, &'a str)> {
-    if let PropertyKeyData::Expr(expr) = ast.property_key_data(key)
-        && let ExprData::PrivateIdentifier(identifier) = ast.expr_data(expr)
-    {
-        return Some((Holder::Private(class), ast.get_utf8(identifier.name(ast))));
+    if let Some((_, name)) = private_name(ast, key) {
+        return Some((Holder::Private(class), name));
     }
     Some((Holder::Class(class), static_name(ast, key)?))
+}
+
+/// The node and the name of `key` when it is a private name, as `#ns`.
+fn private_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<(NodeId, &'a str)> {
+    match ast.property_key_data(key) {
+        PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
+            ExprData::PrivateIdentifier(identifier) => {
+                Some((expr.node_id(), ast.get_utf8(identifier.name(ast))))
+            }
+            _ => None,
+        },
+        PropertyKeyData::IdentifierName(_) => None,
+    }
 }
 
 /// The receivers that [`class_receivers`] finds.
@@ -3482,7 +3498,8 @@ struct ClassReceivers {
     top_level: Vec<NodeId>,
     /// What each `this` reads that reads a class or its instances, in a
     /// class with or without a base class, or an object literal, in its
-    /// methods.
+    /// methods, and the private fields of the class that each private name
+    /// in a member expression reads, as `#ns` in `other.#ns`.
     this_holders: FxHashMap<NodeId, Holder>,
 }
 
@@ -3492,7 +3509,8 @@ struct ClassReceivers {
 /// expressions at the top level. An external base class gives the instances
 /// and the class its own properties, as `super.a()` and `this.a()` call
 /// `a` of `Base` in `class extends Base`. The `extends` expression and the
-/// computed keys of a class read the `this` around the class.
+/// computed keys of a class read the `this` around the class. A private name
+/// reads the innermost class around it that declares the name.
 fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
     /// What `this` reads in a context.
     #[derive(Clone, Copy)]
@@ -3508,6 +3526,9 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
     struct Collector<'a, 'b> {
         ast: &'b Ast<'a>,
         stack: Vec<Receiver>,
+        /// The classes around the visited node, innermost last, with the
+        /// private names that each declares.
+        private_scopes: Vec<(NodeId, Vec<&'a str>)>,
         classes: Vec<(Expr, Vec<NodeId>)>,
         top_level: Vec<NodeId>,
         this_holders: FxHashMap<NodeId, Holder>,
@@ -3546,6 +3567,19 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
 
         fn visit_super(&mut self, node: Super) {
             self.record(node.node_id(), false);
+        }
+
+        fn visit_member_expression(&mut self, node: MemberExpression) {
+            if let Some((key, name)) = private_name(self.ast, node.property(self.ast))
+                && let Some(&(class, _)) = self
+                    .private_scopes
+                    .iter()
+                    .rev()
+                    .find(|(_, names)| names.contains(&name))
+            {
+                self.this_holders.insert(key, Holder::Private(class));
+            }
+            node.visit_children_with(self);
         }
 
         fn visit_function(&mut self, node: Function) {
@@ -3587,6 +3621,20 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
                 self.classes.len() - 1
             });
             let receiver = Receiver::Class(node.node_id(), derived);
+            let private_names = node
+                .body(ast)
+                .body(ast)
+                .iter()
+                .filter_map(|id| {
+                    let key = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                        ClassElementData::MethodDefinition(method) => method.key(ast),
+                        ClassElementData::PropertyDefinition(property) => property.key(ast),
+                        _ => return None,
+                    };
+                    Some(private_name(ast, key)?.1)
+                })
+                .collect();
+            self.private_scopes.push((node.node_id(), private_names));
             for id in node.body(ast).body(ast).iter() {
                 match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                     ClassElementData::MethodDefinition(method) => {
@@ -3622,11 +3670,13 @@ fn class_receivers(ast: &Ast<'_>) -> ClassReceivers {
                     | ClassElementData::TsIndexSignature(_) => {}
                 }
             }
+            self.private_scopes.pop();
         }
     }
     let mut collector = Collector {
         ast,
         stack: Vec::new(),
+        private_scopes: Vec::new(),
         classes: Vec::new(),
         top_level: Vec::new(),
         this_holders: FxHashMap::default(),

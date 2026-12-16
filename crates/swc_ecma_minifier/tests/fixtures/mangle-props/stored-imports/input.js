@@ -33,6 +33,26 @@ export class PrivateLoader {
     return this.#ns.privateLoadedName;
   }
 }
+export class PrivateStatic {
+  static #ns = require("./dep.js");
+  static read() {
+    return PrivateStatic.#ns.privateStaticName;
+  }
+}
+export class PrivateOther {
+  #ns = require("./dep.js");
+  same(other) {
+    return other.#ns.privateOtherName;
+  }
+}
+export class PrivateOuter {
+  static #ns = require("./dep.js");
+  static Inner = class {
+    read() {
+      return PrivateOuter.#ns.outerPrivateName;
+    }
+  };
+}
 const early = {};
 const earlyAlias = early;
 early.ns = await import("./dep.js");
