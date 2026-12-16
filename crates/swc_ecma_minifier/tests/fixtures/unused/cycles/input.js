@@ -20,3 +20,5 @@ export function createScheduler(queue) {
 export function functions(e) { function a() { return b() + b() } function b() { return a() + a() } return e }
 export function expressions(e) { var a = function () { return b() + b() }, b = function () { return a() + a() }; return e }
 export function used(e) { function a() { return b() + b() } function b() { return a() + a() } return [a, a] }
+export function classes(e) { class A { m() { return new B } } class B { m() { return new A } } return e }
+export function blocked(e) { class A { static { e() } m() { return b() + b() } } function b() { return new A } function c() { return b() + b() } return e }

@@ -1,1 +1,1 @@
-export function createScheduler(n){return n.length}export function functions(n){return n}export function expressions(n){return n}export function used(n){function t(){return e()+e()}function e(){return t()+t()}return[t,t]}
+export function createScheduler(n){return n.length}export function functions(n){return n}export function expressions(n){return n}export function used(n){function t(){return r()+r()}function r(){return t()+t()}return[t,t]}export function classes(n){return n}export function blocked(n){class t{static{n()}m(){return r()+r()}}function r(){return new t}return n}
