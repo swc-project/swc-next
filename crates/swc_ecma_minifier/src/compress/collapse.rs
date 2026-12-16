@@ -1701,16 +1701,22 @@ impl Compressor {
     }
 
     /// Returns the assigned local identifier reference if `item` is an
-    /// assignment to an assignable local variable without blocking comments.
+    /// assignment or update of an assignable local variable without blocking
+    /// comments.
     fn assignable_reference(&self, ast: &Ast<'_>, item: Expr) -> Option<IdentifierReference> {
-        let ExprData::AssignmentExpression(assignment) = ast.expr_data(skip_parentheses(ast, item))
-        else {
-            return None;
-        };
-        let AssignmentTargetData::SimpleAssignmentTarget(target) =
-            ast.assignment_target_data(assignment.left(ast))
-        else {
-            return None;
+        let target = match ast.expr_data(skip_parentheses(ast, item)) {
+            ExprData::AssignmentExpression(assignment) => {
+                let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                else {
+                    return None;
+                };
+                target
+            }
+            // The value of an item that is not the last one is unused, so
+            // `a++` moves as `++a`, whose value is what a later read sees.
+            ExprData::UpdateExpression(update) => update.argument(ast),
+            _ => return None,
         };
         let SimpleAssignmentTargetData::IdentifierReference(reference) =
             ast.simple_assignment_target_data(target)
@@ -1875,6 +1881,7 @@ impl Compressor {
         found: &mut bool,
     ) -> Walk {
         if let Some(value) = self.found(ast, search, expr) {
+            prefix_update(ast, search, value);
             let value = self.move_unnamed(ast, value, flags);
             return Walk::Found(Some(self.compress_moved(ast, value, flags)));
         }
@@ -2411,6 +2418,7 @@ impl Compressor {
         });
         self.collapse_depth -= 1;
         if let Some((value, detach)) = matched {
+            prefix_update(ast, search, value);
             let value = self.move_unnamed(ast, value, flags);
             let value = self.compress_moved(ast, value, flags);
             let replacement = if detach {
@@ -2498,6 +2506,18 @@ impl Compressor {
         };
         let replacement = self.compress_expr(ast, expr, context, flags)?;
         Some(self.keep_unnamed(ast, data, replacement, flags))
+    }
+}
+
+/// Turns a moved pending `a++` into `++a`: the read it replaces sees the
+/// updated value. Only a pending assignment (`Target::Name`) is an item whose
+/// own value is unused; a moved initializer or assigned value keeps its
+/// update as written, because its value is what the read sees.
+fn prefix_update(ast: &mut Ast<'_>, search: &Search, value: Expr) {
+    if matches!(search.target, Some(Target::Name(_)))
+        && let ExprData::UpdateExpression(update) = ast.expr_data(skip_parentheses(ast, value))
+    {
+        update.set_prefix(ast, true);
     }
 }
 
@@ -2792,6 +2812,35 @@ mod tests {
             &no_mangle,
         );
         assert_eq!(output, "function f(x){let a=x.execute;return g(),a()}");
+    }
+
+    #[test]
+    fn collapse_updates() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+
+        let output = minify_stable("function f(a){var c=a.x;c++;return c>5}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return++c>5}");
+
+        let output = minify_stable("function f(a){var c=a.x;c--;return[c,c]}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return[--c,c]}");
+
+        let output = minify_stable("function f(a){var c=a.x;c++;c++;return c}", &no_mangle);
+        assert_eq!(output, "function f(a){var c=a.x;return c++,++c}");
+
+        let output = minify_stable(
+            "function f(s){for(var n=0;;){n++;if(n===s.t)break;g()}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(s){for(var n=0;++n!==s.t;)g()}");
+
+        let output = minify_stable("function f(a){var b=a++;return[b,a]}", &no_mangle);
+        assert_eq!(output, "function f(a){return[a++,a]}");
+
+        let output = minify_stable("function f(s,x){var i=s.n++;s[i]=x}", &no_mangle);
+        assert_eq!(output, "function f(s,x){s[s.n++]=x}");
     }
 
     #[test]
