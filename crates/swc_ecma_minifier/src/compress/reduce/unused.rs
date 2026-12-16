@@ -81,7 +81,8 @@ pub(super) enum UnusedState {
     /// yet; otherwise `outside` is the exact remaining count.
     Lazy { extent: Extent, outside: u32 },
     /// Has zero live uses outside its declaration extent (and not dropped
-    /// writes), waiting for its container to be evaluated.
+    /// writes), or only uses in other declarations that `queue_unused_groups`
+    /// queued with it, waiting for its container to be evaluated.
     Pending,
     /// Materialized as `Container::Effects(declarator)` (whose extent is
     /// empty), still waiting for `outside` live uses to be removed.
