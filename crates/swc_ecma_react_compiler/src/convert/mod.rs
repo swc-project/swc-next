@@ -17,6 +17,7 @@ pub(super) struct Context<'s, 'a> {
     input_nodes: usize,
     lines: Vec<u32>,
     typed_nodes: rustc_hash::FxHashMap<(u8, u32, u32), n::NodeId>,
+    var_types: rustc_hash::FxHashMap<u32, Vec<Option<n::TsTypeAnnotation>>>,
 }
 
 impl<'s, 'a> Context<'s, 'a> {
@@ -25,16 +26,21 @@ impl<'s, 'a> Context<'s, 'a> {
             .chain(ast.source().match_indices('\n').map(|(i, _)| i as u32 + 1))
             .collect();
         let mut typed_nodes = rustc_hash::FxHashMap::default();
+        let mut var_types = rustc_hash::FxHashMap::default();
         if ast.is_ts() {
             for (id, &kind) in ast.node_kinds().iter_enumerated() {
                 let keep = match kind {
                     n::NodeKind::Function | n::NodeKind::ArrowFunctionExpression => true,
                     n::NodeKind::CallExpression
                     | n::NodeKind::NewExpression
-                    | n::NodeKind::JsxOpeningElement => match ast.kind_data(id) {
+                    | n::NodeKind::JsxOpeningElement
+                    | n::NodeKind::TaggedTemplateExpression => match ast.kind_data(id) {
                         n::NodeKindData::CallExpression(v) => v.type_arguments(ast).is_some(),
                         n::NodeKindData::NewExpression(v) => v.type_arguments(ast).is_some(),
                         n::NodeKindData::JsxOpeningElement(v) => v.type_arguments(ast).is_some(),
+                        n::NodeKindData::TaggedTemplateExpression(v) => {
+                            v.type_arguments(ast).is_some()
+                        }
                         _ => unreachable!(),
                     },
                     _ => false,
@@ -45,6 +51,22 @@ impl<'s, 'a> Context<'s, 'a> {
                         typed_nodes.insert((kind as u8, span.start, span.end), id);
                     }
                 }
+                if kind == n::NodeKind::VariableDeclaration {
+                    let n::NodeKindData::VariableDeclaration(d) = ast.kind_data(id) else {
+                        unreachable!()
+                    };
+                    let span = ast.span(id);
+                    if !span.is_dummy() {
+                        let types: Vec<_> = d
+                            .declarators(ast)
+                            .iter()
+                            .map(|s| ast.get_node_in_sub_range(s).type_annotation(ast))
+                            .collect();
+                        if types.iter().any(Option::is_some) {
+                            var_types.insert(span.start, types);
+                        }
+                    }
+                }
             }
         }
         Self {
@@ -52,6 +74,7 @@ impl<'s, 'a> Context<'s, 'a> {
             ast,
             lines,
             typed_nodes,
+            var_types,
         }
     }
     fn loc(&self, span: n::Span) -> SourceLocation {

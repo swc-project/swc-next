@@ -189,6 +189,22 @@ fn preserve_method_this_param() {
     assert!(code.contains("click(this: HTMLElement)"), "{code}");
 }
 
+#[test]
+fn preserve_variable_declaration_type() {
+    let src = "export function App({ obj }: { obj: { a: number } }) {\n    const v: { a: number } = obj;\n    return <div>{v.a}</div>;\n}";
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(code.contains("const v: {"), "{code}");
+}
+
+#[test]
+fn preserve_tagged_template_type_arguments() {
+    let src = "export function App() {\n    const out = tag<string>`plain`;\n    return <div>{out}</div>;\n}\nfunction tag<T>(s: TemplateStringsArray): T { return s.raw as any; }";
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(code.contains("tag<string>`plain`"), "{code}");
+}
+
 fn round_trip_jsx_text(source: &str, parser: Options, edit: impl FnOnce(&mut String)) -> String {
     use react_compiler_ast::{expressions::Expression, jsx::JSXChild, statements::Statement};
 

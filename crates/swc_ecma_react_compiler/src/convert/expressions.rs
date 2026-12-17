@@ -59,11 +59,26 @@ node!(ParenthesizedExpression, parenthesized_expression => ParenthesizedExpressi
 node!(AwaitExpression, await_expression => AwaitExpression { argument });
 node!(YieldExpression, yield_expression => YieldExpression { argument, delegate });
 node!(TemplateLiteral, template_literal => TemplateLiteral { quasis, expressions });
-node!(TaggedTemplateExpression, tagged_template_expression => TaggedTemplateExpression {
-    tag,
-    type_parameters: type_arguments,
-    quasi
-});
+impl Codec<b::TaggedTemplateExpression> for n::TaggedTemplateExpression {
+    fn read(self, c: &Context) -> Result<b::TaggedTemplateExpression> {
+        Ok(b::TaggedTemplateExpression {
+            base: c.base(self),
+            tag: self.tag(c.ast).read(c)?,
+            quasi: self.quasi(c.ast).read(c)?,
+            type_parameters: self.type_arguments(c.ast).read(c)?,
+        })
+    }
+    fn write(v: &b::TaggedTemplateExpression, c: &mut Context) -> Result<Self> {
+        let tag = Codec::write(&v.tag, c)?;
+        let quasi = Codec::write(&v.quasi, c)?;
+        let types = match c.typed_node(&v.base, n::NodeKind::TaggedTemplateExpression) {
+            Some(n::NodeKindData::TaggedTemplateExpression(old)) => old.type_arguments(c.ast),
+            _ => Codec::write(&v.type_parameters, c)?,
+        };
+        Ok(c.ast
+            .tagged_template_expression(span(&v.base), tag, types, quasi))
+    }
+}
 fn call_types(
     a: &Option<b::RawNode>,
     b: &Option<b::RawNode>,

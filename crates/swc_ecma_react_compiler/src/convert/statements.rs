@@ -24,11 +24,47 @@ node!(ForStatement, for_statement => ForStatement { init, test, update, body });
 node!(ForInStatement, for_in_statement => ForInStatement { left, right, body });
 node!(ForOfStatement, for_of_statement => ForOfStatement { left, right, body, is_await: r#await });
 node!(TryStatement, try_statement => TryStatement { block, handler, finalizer });
-node!(VariableDeclaration, variable_declaration => VariableDeclaration {
-    kind,
-    declarations: declarators,
-    declare
-});
+impl Codec<b::VariableDeclaration> for n::VariableDeclaration {
+    fn read(self, c: &Context) -> Result<b::VariableDeclaration> {
+        Ok(b::VariableDeclaration {
+            base: c.base(self),
+            declarations: self.declarators(c.ast).read(c)?,
+            kind: self.kind(c.ast).read(c)?,
+            declare: Some(self.declare(c.ast)),
+        })
+    }
+    fn write(v: &b::VariableDeclaration, c: &mut Context) -> Result<Self> {
+        let kind = Codec::write(&v.kind, c)?;
+        let declarations: n::SubRange<n::VariableDeclarator> = Codec::write(&v.declarations, c)?;
+        let base_span = span(&v.base);
+        let old_types = match c.original(&v.base) {
+            Some(n::NodeKindData::VariableDeclaration(old)) => {
+                if !base_span.is_dummy() {
+                    c.var_types.remove(&base_span.start);
+                }
+                let mut types = Vec::new();
+                for s in old.declarators(c.ast).iter() {
+                    types.push(c.ast.get_node_in_sub_range(s).type_annotation(c.ast));
+                }
+                Some(types)
+            }
+            _ if !base_span.is_dummy() => c.var_types.remove(&base_span.start),
+            _ => None,
+        };
+        if let Some(old_types) = old_types {
+            for (slot, ty) in declarations.iter().zip(old_types) {
+                let decl = c.ast.get_node_in_sub_range(slot);
+                decl.set_type_annotation(c.ast, ty);
+            }
+        }
+        Ok(c.ast.variable_declaration(
+            span(&v.base),
+            kind,
+            declarations,
+            v.declare.unwrap_or(false),
+        ))
+    }
+}
 variants!(ForStatementInit, ForStatementInitData, for_statement_init_data => ForInit {
     VariableDeclaration => VariableDeclaration,
     Expr => Expression
