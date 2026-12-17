@@ -9,6 +9,7 @@ use std::{
 
 use smallvec::SmallVec;
 use swc_next_simd::memchr::AsciiByteSet;
+use swc_next_simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x16};
 use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use crate::inline_store::{Checkpoint, InlineStore};
@@ -301,6 +302,27 @@ fn push_plain_lines(
     bytes
 }
 
+/// Check for non-ASCII bytes and email candidates together on short inputs.
+/// The last vector can overlap the previous one because both flags use OR.
+fn ascii_and_at(bytes: &[u8]) -> (bool, bool) {
+    // On long inputs the unrolled library scans can also stop independently.
+    if bytes.len() >= 512 {
+        return (bytes.is_ascii(), memchr::memchr(b'@', bytes).is_some());
+    }
+    let Some((rest, last)) = bytes.split_last_chunk::<16>() else {
+        return (bytes.is_ascii(), bytes.contains(&b'@'));
+    };
+    let mut high = u8x16::from_array(*last);
+    let at = u8x16::splat(b'@');
+    let mut matches = high.simd_eq(at);
+    for offset in (0..rest.len()).step_by(16) {
+        let chunk = u8x16::from_slice(&bytes[offset..]);
+        high = high | chunk;
+        matches = matches | chunk.simd_eq(at);
+    }
+    (!high.simd_ge(u8x16::splat(128)).any(), matches.any())
+}
+
 pub(crate) fn parse<'s>(
     source: &str,
     lines: &[SourceLine],
@@ -355,10 +377,8 @@ pub(crate) fn parse<'s>(
         return &[];
     }
     let bytes = input.text.as_bytes();
-    let autolinks = LiteralAutolinks {
-        urls: true,
-        emails: memchr::memchr(b'@', bytes).is_some(),
-    };
+    let (ascii, emails) = ascii_and_at(bytes);
+    let autolinks = LiteralAutolinks { urls: true, emails };
     let budget = bytes
         .len()
         .saturating_mul(24)
@@ -376,7 +396,6 @@ pub(crate) fn parse<'s>(
     };
     // The precheck only runs when the budget covers the entire plain prefix.
     let scanned = start + prefix;
-    let ascii = input.text.is_ascii();
     let cost = if ascii {
         scanned
     } else {
@@ -605,23 +624,20 @@ const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
 fn marker_or_url(bytes: &[u8]) -> Option<usize> {
     const MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
     const CANDIDATES: AsciiByteSet = MARKERS.with_bytes(b"@");
-    let mut start = 0;
-    while let Some(offset) = CANDIDATES.find(&bytes[start..]) {
-        let pos = start + offset;
-        match bytes[pos] {
-            b'.' | b':' => {
-                if let Some(begin) = autolink::url_start(bytes, pos) {
-                    return Some(begin);
-                }
-            }
-            // Only the plain-line check can encounter '@'. An email
-            // requires a dot, so an isolated mention still counts as text.
-            b'@' if start == 0 => return MARKERS.find(&bytes[pos + 1..]).map(|_| pos),
-            _ => return Some(pos),
-        }
-        start = pos + 1;
+    let mut pos = CANDIDATES.find(bytes)?;
+    // Only the plain-line check can encounter '@'. An email
+    // requires a dot, so an isolated mention still counts as text.
+    if bytes[pos] == b'@' {
+        return MARKERS.find(&bytes[pos + 1..]).map(|_| pos);
     }
-    None
+    while matches!(bytes[pos], b'.' | b':') {
+        if let Some(begin) = autolink::url_start(bytes, pos) {
+            return Some(begin);
+        }
+        let next = pos + 1;
+        pos = next + CANDIDATES.find(&bytes[next..])?;
+    }
+    Some(pos)
 }
 
 #[derive(Clone, Copy)]
@@ -839,6 +855,17 @@ impl<'a> Parser<'a> {
             } else {
                 // Only ASCII start bytes reach the token dispatch above.
                 p += 1;
+                // literal() rejects every start preceded by an ASCII letter.
+                // Charge the rest of this word without probing each letter.
+                if bytes[p - 1].is_ascii_alphabetic() {
+                    let limit = end.min(p.saturating_add(self.work));
+                    let letters = bytes[p..limit]
+                        .iter()
+                        .take_while(|b| b.is_ascii_alphabetic())
+                        .count();
+                    self.work -= letters;
+                    p += letters;
+                }
             }
         }
         if text_start < end {

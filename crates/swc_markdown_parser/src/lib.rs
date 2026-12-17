@@ -712,8 +712,43 @@ mod tests {
             ..markdown
         };
         let recovery = SyntaxKind::Recovery(RecoveryReason::InlineWork);
+        let result = tokens("Send mail@example.org", limited);
+        assert_eq!(
+            result,
+            [(SyntaxKind::Text, "Sen"), (recovery, "d mail@example.org")]
+        );
+
         let result = tokens("Résumé 😀`x`", limited);
         assert_eq!(result, [(SyntaxKind::Text, "Résumé 😀"), (recovery, "`x`")]);
+
+        // Move the email marker across vector boundaries and stop at the
+        // same character boundary when the work limit ends before the email.
+        for len in 1..=32 {
+            let prefix = format!("{} ", "文".repeat(len));
+            let source = format!("{prefix}mail@example.org today");
+            let result = tokens(&source, markdown);
+            assert_eq!(
+                result,
+                [
+                    (SyntaxKind::Text, prefix.as_str()),
+                    (SyntaxKind::Autolink, "mail@example.org"),
+                    (SyntaxKind::Text, " today"),
+                ]
+            );
+
+            let limited = ParseOptions {
+                max_inline_steps: Some(len + 1),
+                ..markdown
+            };
+            let result = tokens(&source, limited);
+            assert_eq!(
+                result,
+                [
+                    (SyntaxKind::Text, prefix.as_str()),
+                    (recovery, "mail@example.org today")
+                ]
+            );
+        }
     }
 
     #[test]
