@@ -64,18 +64,20 @@ export type WalkHandler<
   Node extends AstNode = AstNode,
   State = unknown,
   TreeNode extends AstNode = AstNode,
-> = (node: Node, context: WalkContext<State, TreeNode>) => void;
+  Context extends WalkContext<State, TreeNode> = WalkContext<State, TreeNode>,
+> = (node: Node, context: Context) => void;
 
 /** A function runs on enter; an object can register enter and/or leave callbacks. */
 export type WalkHook<
   Node extends AstNode = AstNode,
   State = unknown,
   TreeNode extends AstNode = AstNode,
+  Context extends WalkContext<State, TreeNode> = WalkContext<State, TreeNode>,
 > =
-  | WalkHandler<Node, State, TreeNode>
+  | WalkHandler<Node, State, TreeNode, Context>
   | {
-      enter?: WalkHandler<Node, State, TreeNode>;
-      leave?: WalkHandler<Node, State, TreeNode>;
+      enter?: WalkHandler<Node, State, TreeNode, Context>;
+      leave?: WalkHandler<Node, State, TreeNode, Context>;
     };
 
 type NodeOfType<
@@ -93,16 +95,21 @@ type NodeOfType<
  * Node-type hooks, `Function` / `Class` aliases, and global `enter` / `leave` hooks.
  * Supply a discriminated `Node` union for field-level typing.
  */
-export type WalkHooks<State = unknown, Node extends AstNode = AstNode> = {
-  [Type in Node["type"]]?: WalkHook<NodeOfType<Node, Type>, State, Node>;
+export type WalkHooks<
+  State = unknown,
+  Node extends AstNode = AstNode,
+  Context extends WalkContext<State, Node> = WalkContext<State, Node>,
+> = {
+  [Type in Node["type"]]?: WalkHook<NodeOfType<Node, Type>, State, Node, Context>;
 } & {
-  enter?: WalkHandler<Node, State, Node>;
-  leave?: WalkHandler<Node, State, Node>;
+  enter?: WalkHandler<Node, State, Node, Context>;
+  leave?: WalkHandler<Node, State, Node, Context>;
 } & {
   -readonly [Alias in keyof typeof aliases]?: WalkHook<
     NodeOfType<Node, (typeof aliases)[Alias][number]>,
     State,
-    Node
+    Node,
+    Context
   >;
 };
 
