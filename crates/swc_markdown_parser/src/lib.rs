@@ -552,6 +552,23 @@ mod tests {
     }
 
     #[test]
+    fn line_endings() {
+        // Move mixed line endings across batch boundaries and long lines.
+        for len in 0..=256 {
+            let text = "a".repeat(len);
+            let source = format!("{text}\r\n{text}\rβ\nγ");
+            let lines = source::lines(&source);
+            assert_eq!(lines.len(), 4);
+            assert_eq!(span_text(&source, lines[0].raw), text);
+            assert_eq!(span_text(&source, lines[0].ending()), "\r\n");
+            assert_eq!(span_text(&source, lines[1].raw), text);
+            assert_eq!(span_text(&source, lines[1].ending()), "\r");
+            assert_eq!(span_text(&source, lines[2].physical()), "β\n");
+            assert_eq!(span_text(&source, lines[3].physical()), "γ");
+        }
+    }
+
+    #[test]
     fn event_ranges() {
         let markdown = ParseOptions::default();
         let extended = ParseOptions {
