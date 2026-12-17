@@ -679,14 +679,27 @@ impl Codec<b::ObjectExpressionProperty> for n::ObjectPropertyKind {
                     c,
                 )?;
                 let body = Codec::write(&m.body, c)?;
-                let ty = Codec::write(&m.type_parameters, c)?;
-                let ret = Codec::write(&m.return_type, c)?;
+                let (this, ty, ret) = match c.typed_node(&m.base, n::NodeKind::Function) {
+                    Some(n::NodeKindData::Function(f)) => {
+                        super::statements::restore_params(f.params(c.ast), params, c.ast);
+                        (
+                            f.this_param(c.ast),
+                            f.type_parameters(c.ast),
+                            f.return_type(c.ast),
+                        )
+                    }
+                    _ => (
+                        None,
+                        Codec::write(&m.type_parameters, c)?,
+                        Codec::write(&m.return_type, c)?,
+                    ),
+                };
                 let f = c.ast.function(
                     span(&m.base),
                     n::FunctionType::FunctionExpression,
                     None,
                     ty,
-                    None,
+                    this,
                     params,
                     ret,
                     body,

@@ -181,6 +181,14 @@ fn preserve_chain_boundaries() {
     assert!(code.contains("v?.method<string>?.()"));
 }
 
+#[test]
+fn preserve_method_this_param() {
+    let src = "const handlers = { click(this: HTMLElement) { return this; } };\nexport const Card = () => <article />;";
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(code.contains("click(this: HTMLElement)"), "{code}");
+}
+
 fn round_trip_jsx_text(source: &str, parser: Options, edit: impl FnOnce(&mut String)) -> String {
     use react_compiler_ast::{expressions::Expression, jsx::JSXChild, statements::Statement};
 

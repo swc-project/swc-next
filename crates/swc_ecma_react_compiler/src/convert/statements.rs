@@ -109,7 +109,7 @@ impl Codec<b::CatchClause> for n::CatchClause {
 }
 // The compiler can replace a destructured parameter with a temporary identifier.
 // Parameter types and decorators still belong to that positional parameter.
-fn restore_params(old: n::FormalParameters, new: n::FormalParameters, ast: &mut n::Ast) {
+pub(super) fn restore_params(old: n::FormalParameters, new: n::FormalParameters, ast: &mut n::Ast) {
     for (old, new) in old.items(ast).iter().zip(new.items(ast).iter()) {
         let (
             n::FormalParameterItemData::FormalParameter(old),
