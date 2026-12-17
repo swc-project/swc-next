@@ -127,6 +127,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      - name: Run native React Compiler release tests
+        run: cargo test --release --locked -p swc_next_ecma_react_compiler
       - name: Test the packaged React Compiler guest
         env:
           SWC_VISITOR_WASM: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
