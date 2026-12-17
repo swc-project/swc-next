@@ -130,7 +130,7 @@ pub(super) fn split_line(source: &str) -> (&str, Option<&str>) {
     (&source[..ending.start], Some(&source[ending.end..]))
 }
 
-pub(super) fn lines(source: &str) -> impl Iterator<Item = &str> {
+pub(super) fn lines(source: &str) -> impl Iterator<Item = &str> + Clone {
     let mut remaining = Some(source);
     std::iter::from_fn(move || {
         let source = remaining?;

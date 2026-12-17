@@ -107,6 +107,96 @@ fn group_line_observations() {
     writer.end_group(group);
 }
 
+fn rollback_document(allocator: &Allocator) -> (Doc<'_>, Result<(), &'static str>, bool, bool) {
+    let mut writer = Writer::new(allocator);
+    let word = record(&mut writer, |w| w.text("x"));
+    let narrow = PrintOptions {
+        line_width: 3,
+        ..PrintOptions::default()
+    };
+    let discard = |w: &mut Writer<'_>| {
+        let _indent = w.begin_indent();
+        w.named_group(true, |w| w.hard_line());
+        Err("discard")
+    };
+
+    let group = writer.begin_group(GroupRequest::Auto, None);
+    writer.text("left");
+    writer.line();
+    let (result, observed) = writer
+        .write_with_intrinsic_lines(|w| Ok::<_, ()>(w.try_write(discard)))
+        .unwrap();
+    let fits = writer.flat_fits_on_continuation(word.try_flat().unwrap(), narrow);
+    writer.text("right");
+    writer.end_group(group);
+    (writer.finish(), result, observed, fits)
+}
+
+fn nested_write_document(allocator: &Allocator) -> (Doc<'_>, i32, Result<(), ()>) {
+    let mut writer = Writer::new(allocator);
+    let (value, nested) = writer
+        .try_write(|w| {
+            w.text("before");
+            let nested = w.try_write(|w| {
+                w.text("discard");
+                Err(())
+            });
+            w.hard_line();
+            w.text("after");
+            Ok::<_, ()>((42, nested))
+        })
+        .unwrap();
+    (writer.finish(), value, nested)
+}
+
+#[test]
+fn speculative_writes() {
+    let allocator = Allocator::new();
+    let options = PrintOptions::default();
+    let (doc, result, observed, fits) = rollback_document(&allocator);
+    assert_eq!(result, Err("discard"));
+    assert!(!observed);
+    assert!(fits);
+    assert_eq!(doc.group_count, 0);
+    assert!(matches!(
+        doc.root.elements()[0],
+        Instruction::StartGroupWithFlatWidth { .. }
+    ));
+    assert_eq!(doc.print(options), "left right");
+
+    let (doc, value, nested) = nested_write_document(&allocator);
+    assert_eq!(value, 42);
+    assert!(nested.is_err());
+    assert_eq!(doc.print(options), "before\nafter");
+}
+
+#[test]
+fn speculative_sequences() {
+    let allocator = Allocator::new();
+    // Check capacity before writing, midway through the sequence, or never.
+    for reserve in [0, 4, 16] {
+        let mut writer = Writer::new(&allocator);
+        writer.reserve_instructions(reserve);
+        let start = |w: &mut Writer<'_>| w.text("values");
+        let item = |w: &mut Writer<'_>, n| {
+            w.space();
+            w.text(if n { "yes" } else { "no" });
+        };
+
+        assert!(!writer.try_write_sequence(std::iter::empty(), 2, start, item));
+
+        let invalid = [Some(true), Some(false), None];
+        assert!(!writer.try_write_sequence(invalid.into_iter(), 2, start, item));
+
+        let valid = [Some(false), Some(true)];
+        assert!(writer.try_write_sequence(valid.into_iter(), 2, start, item));
+        assert_eq!(
+            writer.finish().print(PrintOptions::default()),
+            "values no yes"
+        );
+    }
+}
+
 fn line_request_document<'a>(
     allocator: &'a Allocator,
     line: impl FnOnce(&mut Writer<'a>),

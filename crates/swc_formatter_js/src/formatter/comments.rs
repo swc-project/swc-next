@@ -518,54 +518,56 @@ impl<'ast> PreparedTrailingRun<'ast> {
 
 enum CommentText<'ast> {
     Inline(&'ast str),
-    Literal { first: &'ast str, rest: &'ast str },
-    Aligned(StarredBlock<'ast>),
+    Multiline(MultilineBlock<'ast>),
 }
 
-struct StarredBlock<'ast> {
+struct MultilineBlock<'ast> {
     first: &'ast str,
     rest: &'ast str,
-    jsdoc: bool,
 }
 
 struct PreparedComment<'ast> {
     span: Span,
     kind: CommentKind,
     text: CommentText<'ast>,
+    // A following adjacent comment needs the result of writing this one.
+    aligned: Option<bool>,
 }
 
-impl PreparedComment<'_> {
+impl<'ast> PreparedComment<'ast> {
     fn is_alignable(&self) -> bool {
-        matches!(self.text, CommentText::Aligned(_))
+        self.aligned.unwrap_or_else(
+            || matches!(&self.text, CommentText::Multiline(block) if block.is_alignable()),
+        )
     }
-}
 
-impl<'ast> CommentText<'ast> {
-    fn write(&self, writer: &mut Writer<'ast>) {
-        match *self {
-            Self::Inline(text) => writer.text(text),
-            Self::Literal { first, rest } => {
-                writer.line_suffix_boundary();
-                writer.text(first);
-                for line in lines(rest) {
+    fn write(&mut self, writer: &mut Writer<'ast>) {
+        match self.text {
+            CommentText::Inline(text) => writer.text(text),
+            CommentText::Multiline(ref block) => {
+                let aligned = block.write_aligned(writer);
+                self.aligned = Some(aligned);
+                if !aligned {
+                    writer.line_suffix_boundary();
+                    writer.text(block.first);
                     writer.literal_line();
-                    writer.text(line);
+                    writer.literal_text(block.rest);
                 }
             }
-            Self::Aligned(ref block) => block.write(writer),
         }
     }
 }
 
-impl<'ast> StarredBlock<'ast> {
-    fn from_lines(first: &'ast str, rest: &'ast str) -> Option<Self> {
-        lines(rest)
-            .all(|line| Self::content(line).starts_with('*'))
-            .then_some(Self {
-                first,
-                rest,
-                jsdoc: first.starts_with("/**") && !first.starts_with("/***"),
-            })
+impl<'ast> MultilineBlock<'ast> {
+    fn starred_lines(&self) -> impl Iterator<Item = Option<&'ast str>> + Clone {
+        lines(self.rest).map(|line| {
+            let content = Self::content(line);
+            content.starts_with('*').then_some(content)
+        })
+    }
+
+    fn is_alignable(&self) -> bool {
+        self.starred_lines().all(|line| line.is_some())
     }
 
     fn content(line: &str) -> &str {
@@ -579,34 +581,45 @@ impl<'ast> StarredBlock<'ast> {
         ""
     }
 
-    fn write(&self, writer: &mut Writer<'ast>) {
-        writer.line_suffix_boundary();
-        writer.text(self.first.trim_end());
+    fn write_aligned(&self, writer: &mut Writer<'ast>) -> bool {
+        let jsdoc = self.first.starts_with("/**") && !self.first.starts_with("/***");
         let mut preserve_trailing = false;
-        for line in lines(self.rest) {
-            if preserve_trailing {
-                writer.literal_line_with_indent();
-            } else {
-                writer.hard_line();
-            }
-            writer.space();
-            let trimmed = Self::content(line).trim_end();
-            writer.text(trimmed);
-            preserve_trailing = self.jsdoc && trimmed != "*" && line.ends_with("  ");
-            if preserve_trailing {
+        writer.try_write_sequence(
+            self.starred_lines(),
+            4, // Break, space, content and optional trailing spaces.
+            |writer| {
+                writer.line_suffix_boundary();
+                writer.text(self.first.trim_end());
+            },
+            |writer, line| {
+                if preserve_trailing {
+                    writer.literal_line_with_indent();
+                } else {
+                    writer.hard_line();
+                }
+                writer.space();
+                let text = line.trim_end();
+                writer.text(text);
                 // Markdown uses two trailing spaces as a hard line break.
-                writer.text("  ");
-            }
-        }
+                preserve_trailing = jsdoc && text != "*" && line.ends_with("  ");
+                if preserve_trailing {
+                    writer.text("  ");
+                }
+            },
+        )
     }
 
-    fn write_reindented(&self, writer: &mut Writer<'ast>) {
-        writer.text(self.first);
-        for line in lines(self.rest) {
-            writer.literal_line_with_indent();
-            writer.space();
-            writer.text(Self::content(line));
-        }
+    fn write_reindented(&self, writer: &mut Writer<'ast>) -> bool {
+        writer.try_write_sequence(
+            self.starred_lines(),
+            3, // Preserve the complete line after the break and space.
+            |writer| writer.text(self.first),
+            |writer, line| {
+                writer.literal_line_with_indent();
+                writer.space();
+                writer.text(line);
+            },
+        )
     }
 }
 
@@ -636,11 +649,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let (mut start, comments) = self.claim_source_gap(span, writer)?;
         for &comment in comments {
-            let Some(block) = self.source_starred_block(comment) else {
+            let Some(block) = self.source_multiline_block(comment) else {
                 continue;
             };
+            // Keep unaligned comments inside the original, unsplit source gap.
+            if !block.is_alignable() {
+                continue;
+            }
             writer.literal_text(self.source(Span::new(start, comment.span.start)));
-            block.write(writer);
+            block.write_aligned(writer);
             start = comment.span.end;
         }
         writer.literal_text(self.source(Span::new(start, span.end)));
@@ -687,12 +704,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
-    fn source_starred_block(&self, comment: Comment) -> Option<StarredBlock<'ast>> {
+    fn source_multiline_block(&self, comment: Comment) -> Option<MultilineBlock<'ast>> {
         if comment.kind != CommentKind::Block {
             return None;
         }
         let (first, rest) = split_line(self.source(comment.span));
-        StarredBlock::from_lines(first, rest?)
+        Some(MultilineBlock { first, rest: rest? })
     }
 
     /// Write one already-owned comment without changing its surrounding gap.
@@ -703,15 +720,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) {
         if !matches!(policy, SourceCommentText::Literal)
-            && let Some(block) = self.source_starred_block(comment)
+            && let Some(block) = self.source_multiline_block(comment)
         {
-            match policy {
+            let written = match policy {
                 SourceCommentText::ReindentOwnLine => block.write_reindented(writer),
-                _ => block.write(writer),
+                _ => block.write_aligned(writer),
+            };
+            if written {
+                return;
             }
-        } else {
-            writer.literal_text(self.source(comment.span));
         }
+        writer.literal_text(self.source(comment.span));
     }
 
     fn comment_requires_line_start(&self, comment: Comment) -> bool {
@@ -1181,13 +1200,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let text = match rest {
             None => CommentText::Inline(source.trim_end()),
-            Some(rest) => StarredBlock::from_lines(first, rest)
-                .map_or(CommentText::Literal { first, rest }, CommentText::Aligned),
+            Some(rest) => CommentText::Multiline(MultilineBlock { first, rest }),
         };
         Ok(PreparedComment {
             span: comment.span,
             kind: comment.kind,
             text,
+            aligned: None,
         })
     }
 
@@ -1663,7 +1682,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut previous: Option<PreparedComment<'ast>> = None;
         let mut first = true;
         for &comment in comments {
-            let prepared = self.prepare_comment(comment)?;
+            let mut prepared = self.prepare_comment(comment)?;
             if let Some(previous) = previous.as_ref() {
                 let nestled = previous.span.end == prepared.span.start
                     && previous.is_alignable()
@@ -1676,7 +1695,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if comment.kind == CommentKind::Line {
                 writer.line_suffix_boundary();
             }
-            prepared.text.write(writer);
+            prepared.write(writer);
             previous = Some(prepared);
         }
         if let Some(previous) = previous {
@@ -1795,7 +1814,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 None
             };
-            let prepared = self.prepare_comment(comment)?;
+            let mut prepared = self.prepare_comment(comment)?;
             let source_gap = if let CommentRunLayout::SourceLineTail(start) = layout {
                 let end = previous.as_ref().map_or(start, |comment| comment.span.end);
                 Some((end, self.source_line_breaks(end, comment.span.start)))
@@ -1952,7 +1971,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 self.format_comment_line_suffix_with_opening(comment, opening, writer);
             } else {
-                prepared.text.write(writer);
+                prepared.write(writer);
             }
             previous = Some(prepared);
         }
@@ -2135,13 +2154,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .map(|comment| self.prepare_comment(comment))
             .transpose()?;
         for &comment in comments {
-            let prepared = self.prepare_comment(comment)?;
+            let mut prepared = self.prepare_comment(comment)?;
             if previous
                 .as_ref()
                 .is_some_and(|previous| previous.kind == CommentKind::Line)
             {
                 writer.hard_line();
-                prepared.text.write(writer);
+                prepared.write(writer);
             } else {
                 match comment.kind {
                     CommentKind::Line => {
@@ -2169,7 +2188,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 writer.space();
                             }
                         }
-                        prepared.text.write(writer);
+                        prepared.write(writer);
                     }
                 }
             }

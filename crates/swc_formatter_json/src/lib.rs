@@ -897,43 +897,58 @@ fn write_token_text<'a>(writer: &mut Writer<'a>, source: &'a str, event: Event) 
     }
 }
 
+// Keep multiline layout out of the path shared by all commented JSON tokens.
+#[inline(never)]
 fn write_multiline_comment<'a>(writer: &mut Writer<'a>, text: &'a str, first_end: usize) {
     let (first, mut rest) = text.split_at(first_end);
     let whitespace = |ch: char| ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}');
+    let skip_newline = |s: &'a str| &s[1 + usize::from(s.starts_with("\r\n"))..];
     // Reuse the first match. Each continuation starts at its preceding CR, LF or CRLF.
     let lines = std::iter::from_fn(move || {
         if rest.is_empty() {
             return None;
         }
-        let tail = &rest[1 + usize::from(rest.starts_with("\r\n"))..];
+        let tail = skip_newline(rest);
         let end = memchr::memchr2(b'\n', b'\r', tail.as_bytes()).unwrap_or(tail.len());
         let (line, next) = tail.split_at(end);
         rest = next;
-        Some(line.trim_start_matches(whitespace))
+        let mut line = line.trim_ascii_start();
+        if !line.starts_with('*') {
+            // Vertical tabs and non-ASCII whitespace use the full JSON predicate.
+            line = line.trim_start_matches(whitespace);
+        }
+        Some(line.starts_with('*').then_some(line))
     });
-    // Only reindent comments with a leading star on every continuation line.
-    if !lines.clone().all(|line| line.starts_with('*')) {
-        return writer.literal_text(text);
-    }
 
     let doc = first.starts_with("/**") && !first.starts_with("/***");
     let mut hard_break = false;
-    writer.line_suffix_boundary();
-    writer.text(first.trim_end_matches(whitespace));
-    for line in lines {
-        if hard_break {
-            writer.literal_line_with_indent();
-        } else {
-            writer.hard_line();
-        }
-        writer.space();
-        let content = line.trim_end_matches(whitespace);
-        writer.text(content);
-        // Two trailing spaces mark a Markdown hard break in a doc comment.
-        hard_break = doc && content != "*" && line.ends_with("  ");
-        if hard_break {
-            writer.text("  ");
-        }
+    let aligned = writer.try_write_sequence(
+        lines,
+        4, // Break, space, content and optional trailing spaces.
+        |writer| {
+            writer.line_suffix_boundary();
+            writer.text(first.trim_end_matches(whitespace));
+        },
+        |writer, line| {
+            if hard_break {
+                writer.literal_line_with_indent();
+            } else {
+                writer.hard_line();
+            }
+            writer.space();
+            let content = line.trim_end_matches(whitespace);
+            writer.text(content);
+            // Two trailing spaces mark a Markdown hard break in a doc comment.
+            hard_break = doc && content != "*" && line.ends_with("  ");
+            if hard_break {
+                writer.text("  ");
+            }
+        },
+    );
+    if !aligned {
+        writer.text(first);
+        writer.literal_line();
+        writer.literal_text(skip_newline(rest));
     }
 }
 
