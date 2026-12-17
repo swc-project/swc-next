@@ -1,8 +1,10 @@
 use std::{collections::BTreeMap, convert::Infallible};
-
-use swc_next_allocator::Allocator;
 #[cfg(feature = "bridge")]
 use swc_next_ecma_ast::AstCtx;
+#[cfg(feature = "bridge")]
+use swc_next_ecma_semantic::{AnalyzeOptions, Semantic, analyze};
+
+use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, SourceType};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
@@ -24,7 +26,7 @@ use crate::{
 };
 
 #[cfg(feature = "bridge")]
-use super::bridge::js_plugin::{self, JsPluginRunner};
+use super::bridge::js_plugin::{JsPluginRunner, PASS_FLAG_SEMANTIC, PluginPlan};
 use super::{
     JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
     JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
@@ -377,7 +379,7 @@ struct NoJsPlugins;
 impl JsPluginRunner for NoJsPlugins {
     type Error = Infallible;
 
-    fn plan(&self) -> &js_plugin::PluginPlan {
+    fn plan(&self) -> &PluginPlan {
         unreachable!("NoJsPlugins does not run plugin passes")
     }
 
@@ -385,7 +387,7 @@ impl JsPluginRunner for NoJsPlugins {
         &mut self,
         _pass_index: u32,
         _ast: &AstCtx<'a>,
-        _semantic: Option<&swc_next_ecma_semantic::Semantic<'a>>,
+        _semantic: Option<&Semantic<'a>>,
         _source: &'a str,
         _allocator: &'a Allocator,
     ) -> Result<AstCtx<'a>, Infallible> {
@@ -402,24 +404,17 @@ impl JsPluginRunner for NoJsPlugins {
 fn run_plugin_pass<'a, R: JsPluginRunner>(
     runner: &mut R,
     pass_index: u32,
-    pass_flags: u8,
-    precomputed_semantic: Option<&swc_next_ecma_semantic::Semantic<'a>>,
+    semantic: Option<&Semantic<'a>>,
     ast: &AstCtx<'a>,
     source: &'a str,
     allocator: &'a Allocator,
 ) -> Result<AstCtx<'a>, R::Error> {
+    use swc_next_allocator::vec::ArenaVec;
+
     let saved_comments = ast.comments().to_vec();
-    let analyzed = (precomputed_semantic.is_none()
-        && (pass_flags & js_plugin::PASS_FLAG_SEMANTIC) != 0)
-        .then(|| {
-            swc_next_ecma_semantic::analyze(ast, swc_next_ecma_semantic::AnalyzeOptions::default())
-        });
-    let semantic =
-        precomputed_semantic.or_else(|| analyzed.as_ref().map(|res| res.semantic.semantic()));
     let mut edited = runner.run_pass(pass_index, ast, semantic, source, allocator)?;
     if !saved_comments.is_empty() {
-        let mut comments =
-            swc_next_allocator::vec::ArenaVec::with_capacity_in(saved_comments.len(), allocator);
+        let mut comments = ArenaVec::with_capacity_in(saved_comments.len(), allocator);
         comments.extend_from_slice_copy(&saved_comments);
         // SAFETY: Comments come from the same original `source`.
         unsafe { edited.ast_mut() }.set_attached_comments(comments);
@@ -448,7 +443,7 @@ pub fn transform_js_recovering(source: &str, options: JsTransformApiOptions) -> 
         .unwrap_or_else(|err| match err {})
 }
 
-fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
+fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
     source: &str,
     options: JsTransformApiOptions,
     #[cfg_attr(not(feature = "bridge"), allow(unused_mut))] mut plugin_runner: Option<&mut R>,
@@ -506,7 +501,7 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
         let parser = Parser::init(&allocator, source, parser_options, NoTokenParserConfig);
         let parsed = parser.parse();
         output.diagnostics.extend(parsed.diagnostics);
-        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+        if RECOVERY && has_errors(&output.diagnostics) {
             return Ok(output);
         }
         parsed.ast
@@ -514,70 +509,64 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
 
     // ======================= Analyze, Plugins, and Transform =======================
     let semantic_errors = parser_options.semantic_errors.unwrap_or(false);
-    #[cfg(feature = "bridge")]
-    let first_after_parse_needs_semantic = plugin_runner.as_deref().is_some_and(|runner| {
-        runner
-            .plan()
-            .after_parse()
-            .first()
-            .is_some_and(|&flags| (flags & js_plugin::PASS_FLAG_SEMANTIC) != 0)
-    });
-    #[cfg(not(feature = "bridge"))]
-    let first_after_parse_needs_semantic = false;
 
-    if semantic_errors && !first_after_parse_needs_semantic {
+    #[cfg(feature = "bridge")]
+    let reuse_initial_analysis = {
+        let first_pass_has_semantic = plugin_runner.as_deref().is_some_and(|runner| {
+            let first_pass = runner.plan().after_parse().first();
+            first_pass.is_some_and(|&flags| (flags & PASS_FLAG_SEMANTIC) != 0)
+        });
+        semantic_errors && first_pass_has_semantic
+    };
+    #[cfg(not(feature = "bridge"))]
+    let reuse_initial_analysis = false;
+
+    if semantic_errors && !reuse_initial_analysis {
         output
             .diagnostics
             .extend(check_syntax(&ast, SyntaxChecks::all()));
-        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+        if RECOVERY && has_errors(&output.diagnostics) {
             return Ok(output);
         }
     }
 
     #[cfg(feature = "bridge")]
-    if let Some(runner) = plugin_runner.as_deref_mut()
-        && !runner.plan().after_parse().is_empty()
-    {
+    if let Some(runner) = plugin_runner.as_deref_mut() {
         let pass_count = runner.plan().after_parse().len();
         for index in 0..pass_count {
-            let flags = runner.plan().after_parse()[index];
-            if index == 0 && semantic_errors && first_after_parse_needs_semantic {
-                let analyzed = swc_next_ecma_semantic::analyze(
-                    &ast,
-                    swc_next_ecma_semantic::AnalyzeOptions {
-                        check_syntax: SyntaxChecks::all(),
-                    },
-                );
-                output.diagnostics.extend(analyzed.diagnostics);
-                if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+            let needs_semantic = (runner.plan().after_parse()[index] & PASS_FLAG_SEMANTIC) != 0;
+            let mut analyzed = needs_semantic.then(|| {
+                let check_syntax = if index == 0 && reuse_initial_analysis {
+                    SyntaxChecks::all()
+                } else {
+                    SyntaxChecks::empty()
+                };
+                analyze(&ast, AnalyzeOptions { check_syntax })
+            });
+            if index == 0
+                && reuse_initial_analysis
+                && let Some(analyzed) = &mut analyzed
+            {
+                output.diagnostics.append(&mut analyzed.diagnostics);
+                if RECOVERY && has_errors(&output.diagnostics) {
                     return Ok(output);
                 }
-                ast = run_plugin_pass(
-                    runner,
-                    0,
-                    flags,
-                    Some(analyzed.semantic.semantic()),
-                    &ast,
-                    source,
-                    &after_parse_allocator,
-                )?;
-            } else {
-                ast = run_plugin_pass(
-                    runner,
-                    index as u32,
-                    flags,
-                    None,
-                    &ast,
-                    source,
-                    &after_parse_allocator,
-                )?;
             }
+            let semantic = analyzed.as_ref().map(|res| res.semantic.semantic());
+            ast = run_plugin_pass(
+                runner,
+                index as u32,
+                semantic,
+                &ast,
+                source,
+                &after_parse_allocator,
+            )?;
         }
-        if semantic_errors {
+        if pass_count > 0 && semantic_errors {
             output
                 .diagnostics
                 .extend(check_syntax(&ast, SyntaxChecks::all()));
-            if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+            if RECOVERY && has_errors(&output.diagnostics) {
                 return Ok(output);
             }
         }
@@ -587,7 +576,7 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
         Ok(transform_options) => {
             let transformed = Transformer::transform(&mut ast, transform_options);
             output.diagnostics.extend(transformed.diagnostics);
-            if plugin_runner.is_some() && STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+            if plugin_runner.is_some() && RECOVERY && has_errors(&output.diagnostics) {
                 return Ok(output);
             }
         }
@@ -598,18 +587,17 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
     }
 
     #[cfg(feature = "bridge")]
-    if let Some(runner) = plugin_runner
-        && !runner.plan().before_codegen().is_empty()
-    {
+    if let Some(runner) = plugin_runner {
         let base_index = runner.plan().before_codegen_base_index();
         let pass_count = runner.plan().before_codegen().len();
         for offset in 0..pass_count {
-            let flags = runner.plan().before_codegen()[offset];
+            let needs_semantic = (runner.plan().before_codegen()[offset] & PASS_FLAG_SEMANTIC) != 0;
+            let analyzed = needs_semantic.then(|| analyze(&ast, AnalyzeOptions::default()));
+            let semantic = analyzed.as_ref().map(|res| res.semantic.semantic());
             ast = run_plugin_pass(
                 runner,
                 base_index + offset as u32,
-                flags,
-                None,
+                semantic,
                 &ast,
                 source,
                 &before_codegen_allocator,

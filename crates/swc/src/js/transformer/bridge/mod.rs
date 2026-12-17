@@ -552,12 +552,8 @@ pub unsafe fn transform_to_node_output_with_plugins<'env>(
     plugin_plan: Option<&[u8]>,
     plugin_callback: Option<JsPluginCallback<'env>>,
 ) -> napi::Result<NodeTransformOutput> {
-    let Some(plan) = plugin_plan
-        .map(js_plugin::PluginPlan::decode)
-        .transpose()
-        .map_err(invalid_arg)?
-        .flatten()
-    else {
+    let plugin_plan = plugin_plan.map(js_plugin::PluginPlan::decode).transpose();
+    let Some(plan) = plugin_plan.map_err(invalid_arg)?.flatten() else {
         return unsafe { transform_to_node_output(env, source, source_utf16_len, options) };
     };
     let callback = plugin_callback
