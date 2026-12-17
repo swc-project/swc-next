@@ -1,10 +1,10 @@
 use std::{borrow::Cow, range::Range};
 
-use crate::document::{Block, BlockExtension, BlockKind, Heading};
+use crate::document::{Block, BlockExtension, BlockKind, CodeBlock, Heading};
 use swc_next_formatter_core::{LabelId, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
-    Code, Dialect, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
+    CodeSource, Dialect, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
     html_interrupts_paragraph, span_text,
 };
 
@@ -84,7 +84,7 @@ fn needs_block_layout(block: &Block) -> bool {
 impl Block {
     // List markers and continuation lines must account for the printed form.
     // A mix of spaces and a tab in the opening indent produces a fence.
-    fn preserved_indented_code(&self, source: &str) -> Option<&Code> {
+    fn preserved_indented_code(&self, source: &str) -> Option<&CodeBlock<CodeSource>> {
         let BlockKind::IndentedCode(code) = &self.kind else {
             return None;
         };
@@ -919,13 +919,24 @@ fn indentation_before_code(block: &Block, source: &str) -> usize {
     };
     // A following code block must stay at a smaller column than the item body;
     // otherwise a second parse would consume it as part of the list.
-    let extra = code
-        .value
+    let (residual, line) = match &code.replacement {
+        Some(text) => (0, text.as_str()),
+        None => {
+            let Some(line) = code.syntax.lines.first() else {
+                return 0;
+            };
+            (
+                usize::from(line.virtual_spaces),
+                span_text(source, line.content),
+            )
+        }
+    };
+    let extra = line
         .bytes()
         .take_while(|byte| matches!(byte, b' ' | b'\t'))
         .map(|byte| if byte == b'\t' { 4 } else { 1 })
         .sum::<usize>();
-    5 + extra
+    5 + residual + extra
 }
 
 // Consult the lines before the parser stripped the footnote's four columns.

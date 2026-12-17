@@ -46,37 +46,29 @@ fn children<T>(stack: &mut Vec<T>, count: usize) -> Vec<T> {
     stack.split_off(stack.len() - count)
 }
 
-fn retain(nodes: &[Inline], store: &mut InlineStore) -> InlineNodes {
-    if nodes.is_empty() {
-        InlineNodes::default()
-    } else {
-        store.append(nodes)
-    }
-}
-
 impl Sink for Builder {
-    const LEXICAL: bool = false;
+    const SYNTAX_EVENTS: bool = false;
+    const INLINE_GROUPS: bool = true;
 
-    fn start(&mut self, blocks: usize, store: &mut InlineStore) {
+    fn start(&mut self, blocks: usize) {
         self.blocks.reserve_exact(blocks);
-        *store = InlineStore::with_capacity(blocks);
-    }
-
-    #[inline]
-    fn inlines(&mut self, nodes: &[Inline], store: &mut InlineStore) {
-        self.inlines = retain(nodes, store);
     }
 
     fn start_table(&mut self, cells: usize) {
         self.cells.reserve_exact(cells);
     }
 
-    fn cell(&mut self, cell: &md::TableCell, nodes: &[Inline], store: &mut InlineStore) {
-        self.cells.push(TableCell {
-            alignment: cell.alignment,
-            span: cell.span,
-            children: retain(nodes, store),
-        });
+    #[inline]
+    fn inlines(&mut self, nodes: InlineNodes, cell: Option<&md::TableCell>) {
+        if let Some(cell) = cell {
+            self.cells.push(TableCell {
+                alignment: cell.alignment,
+                span: cell.span,
+                children: nodes,
+            });
+        } else {
+            self.inlines = nodes;
+        }
     }
 
     #[inline(always)]
@@ -117,8 +109,14 @@ impl Sink for Builder {
                 start: start.unwrap_or_default(),
                 items: children(&mut self.items, items),
             }),
-            B::Fence(f) => K::Fence(f),
-            B::IndentedCode(code) => K::IndentedCode(code),
+            B::Fence(f) => K::Fence(CodeBlock {
+                syntax: f,
+                replacement: None,
+            }),
+            B::IndentedCode(code) => K::IndentedCode(CodeBlock {
+                syntax: code,
+                replacement: None,
+            }),
             B::Definition(definition) => K::Definition(definition),
             B::Table(table) => {
                 let row_ends = table.into_row_ends();
