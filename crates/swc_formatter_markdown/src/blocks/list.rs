@@ -21,6 +21,7 @@ pub(super) struct ListLayout {
     pub(super) minimum_indent: usize,
     empty_item_minimum_indent: usize,
     opening_bullets: BulletRun,
+    first_leading_limit: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -30,16 +31,19 @@ pub(crate) struct ItemLayout {
     pub(super) quote_end: QuoteEnd,
     pub(super) alternate_marker: bool,
     pub(super) continuation_indent: &'static str,
-    opening_bullets: BulletRun,
+    // None when the first child starts on its own line.
+    opening_bullets: Option<BulletRun>,
     task: Option<Task>,
 }
 
 impl ItemLayout {
     pub(super) fn block_prefix(
         &self,
-        kind: &BlockKind,
+        block: &Block,
+        source: &str,
         first: bool,
     ) -> (&'static str, &'static str) {
+        let kind = &block.kind;
         if first {
             return match self.task {
                 Some(task) if matches!(kind, BlockKind::Paragraph(_)) => {
@@ -53,8 +57,8 @@ impl ItemLayout {
             // Verbatim blocks carry their source indent. Indented code, math
             // and footnotes establish their own opening and body columns.
             kind if prints_verbatim(kind) => ("", ""),
-            BlockKind::IndentedCode(_)
-            | BlockKind::Extension(BlockExtension::Math { .. } | BlockExtension::Footnote { .. }) => {
+            _ if block.preserved_indented_code(source).is_some() => ("", ""),
+            BlockKind::Extension(BlockExtension::Math { .. } | BlockExtension::Footnote { .. }) => {
                 ("", "")
             }
             _ => (self.continuation_indent, self.continuation_indent),
@@ -107,9 +111,10 @@ impl<'a> Formatter<'a, '_, '_> {
         {
             let indent = minimum_list_indent_before(
                 list,
-                next,
+                &blocks[next_index..],
                 self.document.source,
                 next_index >= window.end,
+                container.continuation_indent(previous.is_none()).len(),
             );
             // A blank line closes an empty item before the following block.
             let empty_indent = if indent != 0
@@ -125,8 +130,20 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let opening_bullets = match container {
             Container::Item(item) if previous.is_none() => item.opening_bullets,
-            _ => BulletRun::default(),
+            _ => None,
         };
+        // On the parent's opening line, leading spaces become part of the
+        // parent marker's padding. Between lists, extra indentation can make
+        // the second list a child of the first.
+        let first_leading_limit = if opening_bullets.is_some() {
+            0
+        } else if let Some(BlockKind::List(previous)) = previous.map(|block| &block.kind) {
+            // Stay short of the preceding list's narrowest possible item.
+            1 + usize::from(previous.ordered)
+        } else {
+            3
+        };
+        let opening_bullets = opening_bullets.unwrap_or_default();
         let alternate_marker = if ignored {
             list.items
                 .first()
@@ -155,6 +172,7 @@ impl<'a> Formatter<'a, '_, '_> {
             alternate_marker,
             minimum_indent,
             empty_item_minimum_indent,
+            first_leading_limit,
             opening_bullets,
         }
     }
@@ -203,6 +221,8 @@ impl<'a> Formatter<'a, '_, '_> {
         let layout = block.list;
         let tab_width = usize::from(self.context.print_options().indent_width.value());
         let mut separated = false;
+        let leading_limit = 3usize.saturating_sub(before_marker);
+        let mut max_leading = layout.first_leading_limit.min(leading_limit);
         for (index, item) in list.items.iter().enumerate() {
             let blocks = item.blocks.as_slice();
             let marker_len = source_marker_len(item);
@@ -219,6 +239,7 @@ impl<'a> Formatter<'a, '_, '_> {
             } else {
                 layout.empty_item_minimum_indent
             };
+            let mut definition_indent = 0;
             let mut may_replay_html = first.is_some_and(|child| formats_children(&child.kind));
             if let Some(mut before) = first {
                 for child in children {
@@ -231,8 +252,12 @@ impl<'a> Formatter<'a, '_, '_> {
                     {
                         if line.starts_lazy_html(self.document.source) {
                             // The opening must fall short of the item's continuation indent.
-                            minimum_indent =
-                                minimum_indent.max(line.indent(self.document.source) + 1);
+                            let indent = line.indent(self.document.source) + 1;
+                            if matches!(before.kind, BlockKind::Definition(_)) {
+                                definition_indent = definition_indent.max(indent);
+                            } else {
+                                minimum_indent = minimum_indent.max(indent);
+                            }
                         } else {
                             may_replay_html = true;
                         }
@@ -242,12 +267,20 @@ impl<'a> Formatter<'a, '_, '_> {
                     before = child;
                 }
             }
+            // Loose items already separate a definition from HTML with a blank line.
+            if !loose {
+                minimum_indent = minimum_indent.max(definition_indent);
+            }
             let (max_padding, starts_on_next_line) = match first {
-                None
-                | Some(Block {
-                    kind: BlockKind::IndentedCode(_),
-                    ..
-                }) => (1, false),
+                None => (1, false),
+                Some(_) if needs_separate_marker(blocks, self.document.source) => (1, true),
+                Some(block)
+                    if block
+                        .preserved_indented_code(self.document.source)
+                        .is_some() =>
+                {
+                    (1, false)
+                }
                 Some(Block { kind, lines, .. })
                     if prints_verbatim(kind)
                         && !matches!(kind, BlockKind::Extension(BlockExtension::Liquid { .. }))
@@ -293,11 +326,11 @@ impl<'a> Formatter<'a, '_, '_> {
                 let number = number_at(index);
                 let delimiter = if layout.alternate_marker { ')' } else { '.' };
                 // Only the final nonempty item can absorb a following code block.
-                // Keep enough digits when three leading spaces, the delimiter,
+                // Keep enough digits when the available leading spaces, delimiter,
                 // and the permitted separator still fall short.
                 let digits = if index + 1 == list.items.len() && first.is_some() {
                     minimum_indent
-                        .saturating_sub(3 + 1 + max_padding)
+                        .saturating_sub(max_leading + 1 + max_padding)
                         .min(marker_len.saturating_sub(1))
                 } else {
                     0
@@ -317,7 +350,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 .saturating_sub(marker.len())
                 .max(aligned_padding)
                 .min(max_padding);
-            let leading = minimum_indent.saturating_sub(marker.len() + padding).min(3);
+            // Only the last item needs the full margin protecting the next block.
+            let limit = if next.is_none() {
+                leading_limit
+            } else {
+                max_leading
+            };
+            let leading = minimum_indent
+                .saturating_sub(marker.len() + padding)
+                .min(limit);
             let marker_end = leading + marker.len();
             let hanging = tab_width.saturating_sub(marker_end + padding).min(3);
             let starts_with_list =
@@ -330,6 +371,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 (padding, hanging)
             };
             let indent = marker_end + padding;
+            // Keep the next marker outside this item's content column.
+            max_leading = indent.saturating_sub(1).min(leading_limit);
             writer.text(&"   "[..leading]);
             writer.text(marker);
             if let Some(first) = first {
@@ -361,7 +404,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         QuoteEnd::None
                     },
                     alternate_marker: layout.alternate_marker,
-                    opening_bullets,
+                    opening_bullets: (!starts_on_next_line).then_some(opening_bullets),
                     continuation_indent: &"   "[..continuation],
                     task: item.task,
                 };
@@ -484,12 +527,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 .as_bytes()
                 .get(..2)
                 .is_some_and(|bytes| bytes.iter().all(u8::is_ascii_whitespace));
-            // A child list can force the outer marker to the first tab stop.
-            // The ordinary space and the resulting padding convey the same
-            // information. A different amount of padding is intentional.
+            // A child list forces the outer marker to the first tab stop.
+            // Only an explicit gap on the marker line that can be carried
+            // over to another item can signal alignment on the next pass.
             if matches!(first.kind, BlockKind::List(_))
                 && width + 1 < tab_width
-                && (!padded || gap.len() == padding)
+                && (list.items.len() == 1
+                    || !padded
+                    || gap.len() == padding
+                    || gap.contains(['\r', '\n']))
             {
                 continue;
             }
@@ -530,21 +576,51 @@ pub(super) fn prints_verbatim(kind: &BlockKind) -> bool {
     )
 }
 
+// Preserve a marker-only line when the nested list needs its own leading
+// spaces to keep a following block outside the list.
+fn needs_separate_marker(blocks: &[Block], source: &str) -> bool {
+    let [opening, first, rest @ ..] = blocks else {
+        return false;
+    };
+    matches!(opening.kind, BlockKind::Blank)
+        && matches!(&first.kind, BlockKind::List(inner)
+            if minimum_list_indent_before(inner, rest, source, false, 0) != 0)
+}
+
 fn minimum_list_indent_before(
     list: &List,
-    block: &Block,
+    following: &[Block],
     source: &str,
     unformatted: bool,
+    before_marker: usize,
 ) -> usize {
-    if unformatted || prints_verbatim(&block.kind) {
-        // A verbatim sibling must fall short of the preceding item's body.
-        let indent = block.lines.first().map_or(0, |line| line.indent(source));
-        let shortest_item = if list.ordered { 3 } else { 2 };
-        return if indent < shortest_item {
-            0
-        } else {
-            indent + 1
+    let mut siblings = following
+        .iter()
+        .filter(|b| !matches!(b.kind, BlockKind::Blank));
+    let Some(block) = siblings.next() else {
+        return 0;
+    };
+    let required = if unformatted || prints_verbatim(&block.kind) {
+        block.lines.first().map_or(0, |line| line.indent(source)) + 1
+    } else if let BlockKind::List(next) = &block.kind
+        && let [item] = next.items.as_slice()
+        && let Some(after) = siblings.next()
+    {
+        // A single-item list may itself need leading spaces to clear a code
+        // block. Keep those spaces outside the preceding item's body.
+        let padding = match item
+            .blocks
+            .iter()
+            .find(|b| !matches!(b.kind, BlockKind::Blank))
+        {
+            Some(first) if first.preserved_indented_code(source).is_some() => 1,
+            _ => 4,
         };
-    }
-    indentation_before_code(block)
+        indentation_before_code(after, source).saturating_sub(source_marker_len(item) + padding) + 1
+    } else {
+        indentation_before_code(block, source)
+    };
+    let shortest_item = if list.ordered { 3 } else { 2 };
+    let indent = required.saturating_sub(before_marker);
+    if indent > shortest_item { indent } else { 0 }
 }

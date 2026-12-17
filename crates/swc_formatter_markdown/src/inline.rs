@@ -217,10 +217,7 @@ impl<'a> InlineSource<'a> {
                     return None;
                 }
                 let source = self.document.source;
-                if self.document.dialect() == Dialect::Extended
-                    && (next.lazy || next.indent(source) >= 4)
-                    && next.has_description_marker(source)
-                {
+                if self.exposes_description(*next) {
                     return Some(LinePrefix::Indent);
                 }
                 // Prose after a Liquid closer keeps the node inline when dedented.
@@ -250,6 +247,63 @@ impl<'a> InlineSource<'a> {
         }
         self.line_index.set(index);
         None
+    }
+
+    fn exposes_description(&self, line: SourceLine) -> bool {
+        let source = self.document.source;
+        self.document.dialect() == Dialect::Extended
+            && (line.lazy || line.indent(source) >= 4)
+            && line.has_description_marker(source)
+    }
+
+    // Restoring an omitted container prefix makes a lazy row explicit.
+    // Moving a tab to a different column can also expose a block marker.
+    fn literal_needs_indent(&self, previous: SourceLine, line: SourceLine, column: usize) -> bool {
+        let source = self.document.source;
+        if line.with_column(column).indent(source) >= 4 {
+            return false;
+        }
+        line.lazy && setext_marker(self.document.text(line.content).trim_matches([' ', '\t']))
+            || line.indent_protects_paragraph(source, previous)
+            || line.normalization_opens_table(source, previous)
+            || self.exposes_description(line)
+    }
+
+    fn multiline_literal(&self, node: &Inline, column: usize) -> Option<String> {
+        let span = node.span;
+        let start = self
+            .lines
+            .partition_point(|line| line.ending().end <= span.start);
+        let lines = &self.lines[start..];
+        let mut text = String::with_capacity((span.end - span.start) as usize);
+        for (i, &line) in lines
+            .iter()
+            .enumerate()
+            .take_while(|(_, line)| line.raw.start < span.end)
+        {
+            let Some(fragment) = line.clipped(span) else {
+                continue;
+            };
+            if i != 0 && self.literal_needs_indent(lines[i - 1], line, column) {
+                // Paragraph parsing strips continuation indentation. Code spans
+                // keep it as data, so those must use the parsed value instead.
+                if matches!(node.kind, InlineKind::CodeSpan { .. }) {
+                    return None;
+                }
+                text.push_str("    ");
+                text.push_str(
+                    self.document
+                        .text(fragment.content)
+                        .trim_start_matches([' ', '\t']),
+                );
+            } else {
+                fragment.append(self.document.source, &mut text);
+            }
+            if !fragment.ending().is_empty() {
+                text.push('\n');
+            }
+        }
+        Some(text)
     }
 
     // A shorter code delimiter can pair with an earlier literal run, even across a link label.
@@ -1032,8 +1086,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 InlineKind::Html => {
                     prose.append(&self.inline_source(block, node.span), Fragment::Html)
                 }
-                InlineKind::Raw | InlineKind::Extension(_) | InlineKind::Recovery(_) => {
-                    self.raw_inline(block, node.span, prose);
+                InlineKind::Recovery(_) => {
+                    prose.atom(&self.inline_source(block, node.span));
                 }
                 InlineKind::SoftBreak | InlineKind::HardBreak => {
                     let separation = if matches!(node.kind, InlineKind::SoftBreak) {
@@ -1053,21 +1107,27 @@ impl<'a> Formatter<'a, '_, '_> {
                         prose.current.prefix = prefix;
                     }
                 }
-                InlineKind::CodeSpan { width, value } => {
+                InlineKind::Raw | InlineKind::Extension(_) | InlineKind::CodeSpan { .. } => {
                     let raw = self.text(node.span);
-                    if prose.wrap == ProseWrap::Preserve
+                    // Literal continuation lines omit the hanging indent.
+                    let column = self.prefix_columns - prose.alignment.len();
+                    if (prose.wrap == ProseWrap::Preserve
+                        || !matches!(node.kind, InlineKind::CodeSpan { .. }))
                         && memchr::memchr2(b'\r', b'\n', raw.as_bytes()).is_some()
+                        && let Some(text) = prose.source.multiline_literal(node, column)
                     {
-                        self.raw_inline(block, node.span, prose);
-                    } else {
+                        prose.atom(&text);
+                    } else if let InlineKind::CodeSpan { width, value } = node.kind {
                         write_code_span(
-                            self.document.inline_text(*value),
-                            *width,
+                            self.document.inline_text(value),
+                            width,
                             node.span.start,
                             raw,
                             matches!(block.kind, BlockKind::Table(_)),
                             prose,
                         );
+                    } else {
+                        prose.atom(raw);
                     }
                 }
                 InlineKind::Emphasis(children) | InlineKind::Strong(children) => {
@@ -1107,10 +1167,6 @@ impl<'a> Formatter<'a, '_, '_> {
         } else {
             Cow::Borrowed(text)
         }
-    }
-
-    fn raw_inline(&self, block: &Block, span: Span, prose: &mut Prose<'_>) {
-        prose.atom(&self.inline_source(block, span));
     }
 
     fn inline_container(
