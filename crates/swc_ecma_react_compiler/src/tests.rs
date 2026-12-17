@@ -87,6 +87,22 @@ fn linting() {
     let diagnostics = lint(&mut ctx, default_plugin_options()).unwrap();
     assert!(!diagnostics.is_empty());
     assert_eq!(generate(&ctx, Default::default()).code, before);
+
+    let a = Allocator::new();
+    let src = "function App({é, flag}) { if (flag) useState(0); return <div />; }";
+    let mut ctx = parse(&a, src);
+    let diagnostics = lint(&mut ctx, default_plugin_options()).unwrap();
+    let loc = diagnostics[0].loc.as_ref().unwrap();
+    assert_eq!(
+        (loc.start.line, loc.start.column, loc.start.index),
+        (1, 36, Some(37))
+    );
+
+    let src = "function App({flag}) {\rif (flag) useState(0); return <div />; }";
+    let mut ctx = parse(&a, src);
+    let diagnostics = lint(&mut ctx, default_plugin_options()).unwrap();
+    let loc = diagnostics[0].loc.as_ref().unwrap();
+    assert_eq!((loc.start.line, loc.start.column), (2, 10));
 }
 
 #[test]
@@ -137,10 +153,37 @@ fn eligibility() {
 }
 
 #[test]
+fn hygiene() {
+    let src = "const undefined = 2; export function View({x = 1}) { \"use memo\"; return x; }";
+    let (result, _) = compile_source(src, default_plugin_options());
+    assert!(!result.changed);
+
+    let src = "import { useMemoCache } from './cache'; export function View() { return <p>{useMemoCache(1)}</p>; }";
+    let (result, _) = compile_source(src, default_plugin_options());
+    assert!(!result.changed);
+
+    let src = "import { Infinity } from './icons'; export function View() { return <Infinity max={1 / 0} />; }";
+    let (result, _) = compile_source(src, default_plugin_options());
+    assert!(!result.changed);
+
+    let src = "const NaN = 'invalid'; export function View() { return <p>{0 / 0}</p>; }";
+    let (result, _) = compile_source(src, default_plugin_options());
+    assert!(!result.changed);
+
+    let src = "export function View({x}: any) { return <useMemoCache.Widget x={x} />; }";
+    let (result, _) = compile_source(src, default_plugin_options());
+    assert!(!result.changed);
+
+    let src = "export function View(o: any) { \"use memo\"; return (0, o.label)?.(); }";
+    let (result, _) = compile_source(src, default_plugin_options());
+    assert!(!result.changed);
+}
+
+#[test]
 fn preserve_chain_boundaries() {
     let src = "const pick = (v: any) => v?.profile!.name;\nexport const Card = () => <article />;";
     let (result, code) = compile_source(src, default_plugin_options());
-    assert!(result.changed);
+    assert!(!result.changed);
     assert!(code.contains("v?.profile!.name"));
 
     let src = "const pick = (v: any) => v?.method<string>?.();\nexport const Card = () => <i />;";
@@ -187,6 +230,19 @@ fn preserve_types() {
     let (result, code) = compile_source(src, default_plugin_options());
     assert!(result.changed);
     assert!(code.contains("tag<string>`plain`"), "{code}");
+}
+
+#[test]
+fn preserve_jsx() {
+    let src = "export function App() { return <div title=\"&amp;copy;\" />; }";
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(code.contains("title={\"&copy;\"}"), "{code}");
+
+    let src = "export function App({ label }: { label: string }) {\n    return <pre>a\tb</pre>;\n}";
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(code.contains("a\tb"), "{code}");
 }
 
 fn round_trip_jsx_text(source: &str, parser: Options, edit: impl FnOnce(&mut String)) -> String {
@@ -238,7 +294,7 @@ fn jsx_text() {
     };
     for parser in [raw, decoded] {
         let source = "<b>\r\n&amp;amp;&#32;\r\n</b>;";
-        let code = round_trip_jsx_text(source, parser, |v| assert_eq!(v, "\r\n&amp; \r\n"));
+        let code = round_trip_jsx_text(source, parser, |v| assert_eq!(v, "&amp; "));
         assert_eq!(code.trim_end(), source);
     }
 

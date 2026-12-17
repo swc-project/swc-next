@@ -3,9 +3,9 @@ export function useValue(list: any) {
     "use memo";
     const $ = _c(2);
     let t0;
-    if ($[0] !== list?.getName) {
+    if ($[0] !== list) {
         t0 = list?.getName?.();
-        $[0] = list?.getName;
+        $[0] = list;
         $[1] = t0;
     } else {
         t0 = $[1];

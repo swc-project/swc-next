@@ -85,7 +85,7 @@ export const objectShapes = {
         fallback.count = value ? 1 : 0;
     },
     ["computed" + fallback.count]: fallback.label,
-    __proto__: null
+    "__proto__": null
 };
 export function* generatedIds(seed: number) {
     yield seed;

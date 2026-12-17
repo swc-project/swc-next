@@ -263,6 +263,81 @@ fn read_special(v: n::ExprData, c: &Context) -> Result<b::Expression> {
         _ => return Err("unhandled expression"),
     })
 }
+fn plain_member_callee(expr: n::Expr, c: &Context) -> Option<(n::Expr, Vec<n::Expr>)> {
+    match c.ast.expr_data(expr) {
+        n::ExprData::MemberExpression(m) if !m.optional(c.ast) => Some((expr, Vec::new())),
+        n::ExprData::ParenthesizedExpression(p) => {
+            let (base, mut wrappers) = plain_member_callee(p.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsAsExpression(t) => {
+            let (base, mut wrappers) = plain_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsSatisfiesExpression(t) => {
+            let (base, mut wrappers) = plain_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsTypeAssertion(t) => {
+            let (base, mut wrappers) = plain_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsNonNullExpression(t) => {
+            let (base, mut wrappers) = plain_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsInstantiationExpression(t) => {
+            let (base, mut wrappers) = plain_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        _ => None,
+    }
+}
+
+fn ts_member_callee(expr: n::Expr, c: &Context) -> Option<(n::Expr, Vec<n::Expr>)> {
+    match c.ast.expr_data(expr) {
+        n::ExprData::MemberExpression(_) => Some((expr, Vec::new())),
+        n::ExprData::TsAsExpression(t) => {
+            let (base, mut wrappers) = ts_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsSatisfiesExpression(t) => {
+            let (base, mut wrappers) = ts_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsTypeAssertion(t) => {
+            let (base, mut wrappers) = ts_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsNonNullExpression(t) => {
+            let (base, mut wrappers) = ts_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        n::ExprData::TsInstantiationExpression(t) => {
+            let (base, mut wrappers) = ts_member_callee(t.expression(c.ast), c)?;
+            wrappers.push(expr);
+            Some((base, wrappers))
+        }
+        _ => None,
+    }
+}
+
+fn normalize_member_callee(expr: n::Expr, c: &Context) -> (n::Expr, Vec<n::Expr>) {
+    plain_member_callee(expr, c)
+        .or_else(|| ts_member_callee(expr, c))
+        .unwrap_or((expr, Vec::new()))
+}
+
 fn read_spine(v: n::Expr, c: &Context) -> Result<b::Expression> {
     // Only the callee/object spine shares the short circuit. Parentheses,
     // nested ChainExpressions, argument lists and computed keys are boundaries.
@@ -270,13 +345,23 @@ fn read_spine(v: n::Expr, c: &Context) -> Result<b::Expression> {
     let mut head = v;
     loop {
         let link = c.ast.expr_data(head);
-        head = match link {
+        let next = match link {
             n::ExprData::MemberExpression(m) => m.object(c.ast),
-            n::ExprData::CallExpression(m) => m.callee(c.ast),
+            n::ExprData::CallExpression(m) => {
+                let callee = m.callee(c.ast);
+                let (normalized, wrappers) = normalize_member_callee(callee, c);
+                if !wrappers.is_empty() {
+                    c.callee_wrappers
+                        .borrow_mut()
+                        .insert(m.node_id().raw(), wrappers);
+                }
+                normalized
+            }
             n::ExprData::TsNonNullExpression(t) => t.expression(c.ast),
             n::ExprData::TsInstantiationExpression(t) => t.expression(c.ast),
             _ => break,
         };
+        head = next;
         links.push(link);
     }
     let mut value: b::Expression = head.read(c)?;
@@ -386,19 +471,23 @@ fn write_spine(v: &b::Expression, c: &mut Context) -> Result<n::Expr> {
                 chained = true;
                 write_member(&m.base, inner, &m.property, m.computed, m.optional, c)?
             }
-            E::CallExpression(m) => write_call(
-                &m.base,
-                inner,
-                &m.arguments,
-                m.optional.unwrap_or(false),
-                m.type_parameters.as_ref().or(m.type_arguments.as_ref()),
-                c,
-            )?,
-            E::OptionalCallExpression(m) => {
-                chained = true;
+            E::CallExpression(m) => {
+                let callee = restore_callee(&m.base, inner, c)?;
                 write_call(
                     &m.base,
-                    inner,
+                    callee,
+                    &m.arguments,
+                    m.optional.unwrap_or(false),
+                    m.type_parameters.as_ref().or(m.type_arguments.as_ref()),
+                    c,
+                )?
+            }
+            E::OptionalCallExpression(m) => {
+                chained = true;
+                let callee = restore_callee(&m.base, inner, c)?;
+                write_call(
+                    &m.base,
+                    callee,
                     &m.arguments,
                     m.optional,
                     m.type_parameters.as_ref().or(m.type_arguments.as_ref()),
@@ -424,6 +513,46 @@ fn write_spine(v: &b::Expression, c: &mut Context) -> Result<n::Expr> {
     } else {
         inner
     })
+}
+
+fn restore_callee(base: &BaseNode, inner: n::Expr, c: &mut Context) -> Result<n::Expr> {
+    let wrappers = base
+        .node_id
+        .and_then(|id| c.callee_wrappers.borrow().get(&id).cloned());
+    let Some(wrappers) = wrappers else {
+        return Ok(inner);
+    };
+    let mut expr = inner;
+    for wrapper in wrappers {
+        expr = match c.ast.expr_data(wrapper) {
+            n::ExprData::ParenthesizedExpression(p) => n::Expr::ParenthesizedExpression(
+                c.ast.parenthesized_expression(p.span(c.ast), expr),
+            ),
+            n::ExprData::TsAsExpression(t) => n::Expr::TsAsExpression(c.ast.ts_as_expression(
+                t.span(c.ast),
+                expr,
+                t.type_annotation(c.ast),
+            )),
+            n::ExprData::TsSatisfiesExpression(t) => n::Expr::TsSatisfiesExpression(
+                c.ast
+                    .ts_satisfies_expression(t.span(c.ast), expr, t.type_annotation(c.ast)),
+            ),
+            n::ExprData::TsTypeAssertion(t) => n::Expr::TsTypeAssertion(c.ast.ts_type_assertion(
+                t.span(c.ast),
+                t.type_annotation(c.ast),
+                expr,
+            )),
+            n::ExprData::TsNonNullExpression(t) => {
+                n::Expr::TsNonNullExpression(c.ast.ts_non_null_expression(t.span(c.ast), expr))
+            }
+            n::ExprData::TsInstantiationExpression(t) => n::Expr::TsInstantiationExpression(
+                c.ast
+                    .ts_instantiation_expression(t.span(c.ast), expr, t.type_arguments(c.ast)),
+            ),
+            _ => unreachable!(),
+        };
+    }
+    Ok(expr)
 }
 
 fn write_member(
@@ -508,6 +637,20 @@ impl Codec<Box<b::Expression>> for n::PropertyKey {
         property_key(v, false, c)
     }
 }
+fn object_key(key: n::PropertyKey, computed: bool, c: &Context) -> Result<Box<b::Expression>> {
+    let key: Box<b::Expression> = key.read(c)?;
+    if computed && let b::Expression::StringLiteral(lit) = &*key {
+        let base = lit.base.clone();
+        return Ok(Box::new(b::Expression::ParenthesizedExpression(
+            b::ParenthesizedExpression {
+                base,
+                expression: key,
+            },
+        )));
+    }
+    Ok(key)
+}
+
 pub(super) fn property_key(
     v: &b::Expression,
     computed: bool,
@@ -628,7 +771,7 @@ impl Codec<b::ObjectExpressionProperty> for n::ObjectPropertyKind {
         Ok(match c.ast.object_property_kind_data(self) {
             n::ObjectPropertyKindData::SpreadElement(s) => P::SpreadElement(s.read(c)?),
             n::ObjectPropertyKindData::ObjectProperty(p) => {
-                let key = p.key(c.ast).read(c)?;
+                let key = object_key(p.key(c.ast), p.computed(c.ast), c)?;
                 if p.method(c.ast) || p.kind(c.ast) != n::PropertyKind::Init {
                     let n::ExprData::Function(f) = c.ast.expr_data(p.value(c.ast)) else {
                         return Err("invalid method");
@@ -654,12 +797,40 @@ impl Codec<b::ObjectExpressionProperty> for n::ObjectPropertyKind {
                         predicate: None,
                     })
                 } else {
+                    let mut computed = p.computed(c.ast);
+                    let mut shorthand = p.shorthand(c.ast);
+                    let mut key = key;
+                    let value: Box<b::Expression> = p.value(c.ast).read(c)?;
+                    if let b::Expression::Identifier(ident) = &*key
+                        && ident.name == "__proto__"
+                    {
+                        if shorthand {
+                            let base = ident.base.clone();
+                            let literal = b::Expression::StringLiteral(b::StringLiteral {
+                                base: base.clone(),
+                                value: "__proto__".into(),
+                            });
+                            key = Box::new(b::Expression::ParenthesizedExpression(
+                                b::ParenthesizedExpression {
+                                    base,
+                                    expression: Box::new(literal),
+                                },
+                            ));
+                            computed = true;
+                            shorthand = false;
+                        } else if !computed {
+                            key = Box::new(b::Expression::StringLiteral(b::StringLiteral {
+                                base: ident.base.clone(),
+                                value: "__proto__".into(),
+                            }));
+                        }
+                    }
                     P::ObjectProperty(b::ObjectProperty {
                         base: c.base(p),
                         key,
-                        value: p.value(c.ast).read(c)?,
-                        computed: p.computed(c.ast),
-                        shorthand: p.shorthand(c.ast),
+                        value,
+                        computed,
+                        shorthand,
                         method: Some(false),
                         decorators: None,
                     })

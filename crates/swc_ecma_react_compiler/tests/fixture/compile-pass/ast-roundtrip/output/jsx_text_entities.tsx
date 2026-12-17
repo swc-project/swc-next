@@ -75,7 +75,7 @@ export function Trimmed(t0) {
     const { label } = t0;
     let t1;
     if ($[0] !== label) {
-        t1 = <span>{label}</span>;
+        t1 = <span>{label}{" "}</span>;
         $[0] = label;
         $[1] = t1;
     } else {
