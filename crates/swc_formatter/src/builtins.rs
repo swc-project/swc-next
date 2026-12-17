@@ -68,7 +68,7 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                     .produce(&GraphqlDocumentProducer, request.source, &self.graphql)
                     .map_or(unsupported, DispatchOutcome::Formatted));
             }
-            language @ ("json" | "jsonc" | "json-stringify") => {
+            language @ ("json" | "jsonc" | "json.stringify") => {
                 let kind = match language {
                     "json" => SourceKind::Json,
                     "jsonc" => SourceKind::Jsonc,

@@ -11,7 +11,6 @@ export const languages = [
   {
     name: "JSON.stringify",
     parsers: ["swc-json-stringify"],
-    aliases: ["json-stringify"],
     extensions: [".importmap"],
     filenames: stringifyFilenames,
     vscodeLanguageIds: ["json"],
