@@ -1,4 +1,6 @@
+import { createRequire } from "node:module";
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
+import { printers as estreePrinters } from "prettier/plugins/estree";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
 import { withLocation } from "../result.js";
@@ -18,14 +20,14 @@ function sourceTypeForPath(path) {
   return "unambiguous";
 }
 
+const requirePlugin = createRequire(import.meta.url);
+
+// Keep the pragma hooks synchronous without loading Babel for ordinary formatting.
+function babelParser() {
+  return requirePlugin("prettier/plugins/babel").parsers.babel;
+}
+
 async function preprocess(node, options) {
-  if (
-    options.requirePragma ||
-    options.insertPragma ||
-    options.checkIgnorePragma
-  ) {
-    throw new Error("SWCFMT does not yet support pragma options");
-  }
   const binding = await import("../binding.js");
   const { source: printableSource, lang } = node;
   const range = options[requestedRange];
@@ -95,6 +97,8 @@ async function preprocess(node, options) {
 function parser(lang) {
   return {
     astFormat: "SWCFMT",
+    hasPragma: (source) => babelParser().hasPragma(source),
+    hasIgnorePragma: (source) => babelParser().hasIgnorePragma(source),
     locStart: (node) => node.start ?? 0,
     locEnd: (node) => node.end ?? node.source.length,
     parse: (source) => ({ type: "SWCFMT", source, lang }),
@@ -109,6 +113,7 @@ export const parsers = {
 
 export const printers = {
   SWCFMT: {
+    insertPragma: estreePrinters.estree.insertPragma,
     preprocess,
     getVisitorKeys: (node) => (node.embeds?.length ? ["embeds"] : []),
     embed({ node }, options) {
