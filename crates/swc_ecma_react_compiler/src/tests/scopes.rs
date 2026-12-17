@@ -103,9 +103,9 @@ fn declaration_bindings() {
 
 #[test]
 fn shadowing() {
-    let b = bindings(
-        "function useValue(x = fallback) { var fallback = 0; return x; }\nconst fallback = 1;",
-    );
+    let source =
+        "function useValue(x = fallback) { var fallback = 0; return x; }\nconst fallback = 1;";
+    let b = bindings(source);
     assert_eq!(b.at("fallback)").id, b.at("fallback = 1").id);
     assert_ne!(b.at("fallback)").id, b.at("fallback = 0").id);
 
@@ -116,9 +116,8 @@ fn shadowing() {
     assert_eq!(b.at("render)").id, param.id);
     assert_eq!(b.at("render;").id, param.id);
 
-    let b = bindings(
-        "try {} catch ({ [key]: value }) { const key = 'inner'; log(value); }\nconst key = 'outer';",
-    );
+    let source = "try {} catch ({ [key]: value }) { const key = 'inner'; log(value); }\nconst key = 'outer';";
+    let b = bindings(source);
     assert_eq!(b.at("key]").id, b.at("key = 'outer'").id);
     assert_ne!(b.at("key]").id, b.at("key = 'inner'").id);
     let caught = b.at("value }");
@@ -129,8 +128,8 @@ fn shadowing() {
     assert!(matches!(caught.kind, BindingKind::Let));
     assert_eq!(b.at("value)").id, caught.id);
 
-    let b =
-        bindings("const x = 1;\nclass C { static { var x = 2; } }\nfunction App() { return x; }");
+    let source = "const x = 1;\nclass C { static { var x = 2; } }\nfunction App() { return x; }";
+    let b = bindings(source);
     let local = b.at("x = 2");
     assert!(matches!(local.kind, BindingKind::Var));
     assert!(matches!(

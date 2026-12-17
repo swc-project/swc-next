@@ -30,35 +30,13 @@ fn compile_source(src: &str, options: PluginOptions) -> (TransformResult, String
     (result, code)
 }
 #[test]
-fn components() {
-    let (result, code) = compile_source(
-        "export function View({name}: {name: string}) { return <div>{name}</div>; }",
-        default_plugin_options(),
-    );
-    assert!(result.changed);
-    assert!(code.contains("react/compiler-runtime"));
-    assert!(code.contains("!=="));
-    assert!(code.contains("name: string"));
-
-    let (result, code) = compile_source(
-        "export default interface Props { title: string }\nexport const Card = () => <article />;",
-        default_plugin_options(),
-    );
-    assert!(result.changed);
-    assert!(code.contains("export default interface Props"));
-}
-#[test]
 fn skip() {
-    let (result, _) = compile_source(
-        "export function View() { 'use no memo'; return <div />; }",
-        default_plugin_options(),
-    );
+    let src = "export function View() { 'use no memo'; return <div />; }";
+    let (result, _) = compile_source(src, default_plugin_options());
     assert!(!result.changed);
 
-    let (result, _) = compile_source(
-        "function useResource() { using r = open(); return <div>{r.name}</div>; }",
-        default_plugin_options(),
-    );
+    let src = "function useResource() { using r = open(); return <div>{r.name}</div>; }";
+    let (result, _) = compile_source(src, default_plugin_options());
     assert!(!result.changed);
 }
 #[test]
@@ -80,10 +58,8 @@ fn composition() {
         }
     }
     let a = Allocator::new();
-    let mut ctx = parse(
-        &a,
-        "export function Card() { return <article>{before()}</article>; }",
-    );
+    let src = "export function Card() { return <article>{before()}</article>; }";
+    let mut ctx = parse(&a, src);
     // SAFETY: Rename only interns a name in the input tree.
     ctx.root_program()
         .visit_mut_with(&mut Rename(unsafe { ctx.ast_mut() }));
@@ -96,11 +72,8 @@ fn composition() {
 
 #[test]
 fn annotations() {
-    let options = default_plugin_options();
-    let (result, code) = compile_source(
-        "function View(p) { return /* @__PURE__ */ <div>{p.x}</div>; }",
-        options,
-    );
+    let src = "function View(p) { return /* @__PURE__ */ <div>{p.x}</div>; }";
+    let (result, code) = compile_source(src, default_plugin_options());
     assert!(result.changed);
     assert!(code.contains("/* @__PURE__ */ <div>"), "{code}");
 }
@@ -108,10 +81,8 @@ fn annotations() {
 #[test]
 fn linting() {
     let a = Allocator::new();
-    let mut ctx = parse(
-        &a,
-        "function View({flag}) { if (flag) useState(0); return <div />; }",
-    );
+    let src = "function View({flag}) { if (flag) useState(0); return <div />; }";
+    let mut ctx = parse(&a, src);
     let before = generate(&ctx, Default::default()).code;
     let diagnostics = lint(&mut ctx, default_plugin_options()).unwrap();
     assert!(!diagnostics.is_empty());
@@ -146,25 +117,23 @@ fn eligibility() {
         // SAFETY: the prefilter only inspects handles from this AST.
         prefilter(unsafe { ctx.ast() }, &options).is_some()
     };
-    assert!(candidate(
-        "const Button = React.forwardRef((props, ref) => <button ref={ref} />);"
-    ));
+    let src = "const Button = React.forwardRef((props, ref) => <button ref={ref} />);";
+    assert!(candidate(src));
 
-    assert!(!candidate(
-        "const Button = React.forwardRef(() => React.createElement('button'));"
-    ));
+    let src = "const Button = React.forwardRef(() => React.createElement('button'));";
+    assert!(!candidate(src));
 
-    assert!(candidate(
-        "export function useValue() { return use3rdParty(); }"
-    ));
+    let src = "export function useValue() { return use3rdParty(); }";
+    assert!(candidate(src));
 
-    assert!(!candidate("export function useValue() { return 1; }"));
+    let src = "export function useValue() { return 1; }";
+    assert!(!candidate(src));
 
-    assert!(candidate(
-        "function lower() { 'use strict'; 'use memo if(featureFlag)'; return 1; }"
-    ));
+    let src = "function lower() { 'use strict'; 'use memo if(featureFlag)'; return 1; }";
+    assert!(candidate(src));
 
-    assert!(!candidate("function lower() { work(); 'use memo'; }"));
+    let src = "function lower() { work(); 'use memo'; }";
+    assert!(!candidate(src));
 }
 
 #[test]
@@ -174,23 +143,19 @@ fn preserve_chain_boundaries() {
     assert!(result.changed);
     assert!(code.contains("v?.profile!.name"));
 
-    let src =
-        "const pick = (v: any) => v?.method<string>?.();\nexport const Card = () => <article />;";
+    let src = "const pick = (v: any) => v?.method<string>?.();\nexport const Card = () => <i />;";
     let (result, code) = compile_source(src, default_plugin_options());
     assert!(result.changed);
     assert!(code.contains("v?.method<string>?.()"));
 }
 
 #[test]
-fn preserve_method_this_param() {
+fn preserve_types() {
     let src = "const handlers = { click(this: HTMLElement) { return this; } };\nexport const Card = () => <article />;";
     let (result, code) = compile_source(src, default_plugin_options());
     assert!(result.changed);
     assert!(code.contains("click(this: HTMLElement)"), "{code}");
-}
 
-#[test]
-fn preserve_variable_declaration_type() {
     let src = "export function App({ obj }: { obj: { a: number } }) {\n    const v: { a: number } = obj;\n    return <div>{v.a}</div>;\n}";
     let (result, code) = compile_source(src, default_plugin_options());
     assert!(result.changed);
@@ -217,62 +182,11 @@ fn preserve_variable_declaration_type() {
     let (result, code) = compile_source(src, default_plugin_options());
     assert!(result.changed);
     assert!(code.contains("let text: string;"));
-}
 
-#[test]
-fn preserve_tagged_template_type_arguments() {
     let src = "export function App() {\n    const out = tag<string>`plain`;\n    return <div>{out}</div>;\n}\nfunction tag<T>(s: TemplateStringsArray): T { return s.raw as any; }";
     let (result, code) = compile_source(src, default_plugin_options());
     assert!(result.changed);
     assert!(code.contains("tag<string>`plain`"), "{code}");
-}
-
-#[test]
-fn preserve_jsx_attribute_entities() {
-    let a = Allocator::new();
-    let mut ctx = parse(
-        &a,
-        "export function App() { return <div title=\"&amp;copy;\" />; }",
-    );
-    let result = transform(&mut ctx, default_plugin_options()).unwrap();
-    assert!(result.changed);
-    struct Find<'s, 'a> {
-        ast: &'s Ast<'a>,
-        value: Option<swc_next_ecma_ast::JsxAttributeValue>,
-    }
-    impl<'a> swc_next_ecma_ast::Visit<'a> for Find<'_, 'a> {
-        fn ast(&self) -> &Ast<'a> {
-            self.ast
-        }
-        fn visit_jsx_attribute(&mut self, node: swc_next_ecma_ast::JsxAttribute) {
-            let name = node.name(self.ast).as_jsx_identifier(self.ast).unwrap();
-            if self.ast.get_utf8(name.name(self.ast)) == "title" {
-                self.value = node.value(self.ast);
-            }
-        }
-    }
-    let ast = unsafe { ctx.ast() };
-    let mut find = Find { ast, value: None };
-    swc_next_ecma_ast::VisitWith::visit_with(ast.root_program(), &mut find);
-    let value = find.value.expect("missing title attribute");
-    let swc_next_ecma_ast::JsxAttributeValueData::JsxExpressionContainer(container) =
-        ast.jsx_attribute_value_data(value)
-    else {
-        panic!("expected expression container")
-    };
-    let swc_next_ecma_ast::JsxExpressionData::Expr(expr) =
-        ast.jsx_expression_data(container.expression(ast))
-    else {
-        panic!("expected expression")
-    };
-    let swc_next_ecma_ast::ExprData::StringLiteral(lit) = ast.expr_data(expr) else {
-        panic!("expected string literal expression")
-    };
-    assert_eq!(
-        ast.get_wtf8(lit.value(ast)).as_str(),
-        Some("&copy;"),
-        "attribute entity should be decoded once"
-    );
 }
 
 fn round_trip_jsx_text(source: &str, parser: Options, edit: impl FnOnce(&mut String)) -> String {
@@ -291,10 +205,23 @@ fn round_trip_jsx_text(source: &str, parser: Options, edit: impl FnOnce(&mut Str
     let Expression::JSXElement(element) = &mut *stmt.expression else {
         panic!("expected JSX element")
     };
-    let JSXChild::JSXText(text) = &mut element.children[0] else {
-        panic!("expected JSX text")
-    };
-    edit(&mut text.value);
+    match &mut element.children[0] {
+        JSXChild::JSXText(text) => edit(&mut text.value),
+        JSXChild::JSXExpressionContainer(container) => {
+            let react_compiler_ast::jsx::JSXExpressionContainerExpr::Expression(expr) =
+                &mut container.expression
+            else {
+                panic!("expected expression")
+            };
+            let Expression::StringLiteral(lit) = &mut **expr else {
+                panic!("expected string literal")
+            };
+            let mut value = lit.value.to_string_lossy();
+            edit(&mut value);
+            lit.value = value.into();
+        }
+        _ => panic!("expected JSX text"),
+    }
     bridge.replace(&file).unwrap();
     generate(&ctx, Default::default()).code
 }

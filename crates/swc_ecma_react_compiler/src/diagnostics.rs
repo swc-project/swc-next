@@ -348,165 +348,70 @@ mod tests {
     }
 
     #[test]
-    fn maps_documented_react_compiler_rule_ids() {
-        let cases = [
-            ("Config", "config"),
-            ("ErrorBoundaries", "error-boundaries"),
-            ("Gating", "gating"),
-            ("Globals", "globals"),
-            ("Immutability", "immutability"),
-            ("IncompatibleLibrary", "incompatible-library"),
-            ("PreserveManualMemo", "preserve-manual-memoization"),
-            ("Purity", "purity"),
-            ("Refs", "refs"),
-            ("EffectSetState", "set-state-in-effect"),
-            ("RenderSetState", "set-state-in-render"),
-            ("StaticComponents", "static-components"),
-            ("UnsupportedSyntax", "unsupported-syntax"),
-            ("UseMemo", "use-memo"),
-        ];
+    fn diagnostic_rule_ids() {
+        let diagnostic = diagnostic_for("Config", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("Config"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("config"));
 
-        for (category, rule_id) in cases {
-            let diagnostic = diagnostic_for(category, "Error");
-            assert_eq!(diagnostic.category.as_deref(), Some(category));
-            assert_eq!(diagnostic.rule_id.as_deref(), Some(rule_id));
-        }
-    }
+        let diagnostic = diagnostic_for("ErrorBoundaries", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("ErrorBoundaries"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("error-boundaries"));
 
-    fn assert_category_maps_to_rule_id(category: &str, rule_id: &str) {
-        let diagnostic = diagnostic_for(category, "Error");
-        assert_eq!(diagnostic.category.as_deref(), Some(category));
-        assert_eq!(diagnostic.rule_id.as_deref(), Some(rule_id));
-    }
+        let diagnostic = diagnostic_for("Gating", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("Gating"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("gating"));
 
-    #[test]
-    fn react_docs_rule_id_config() {
-        assert_category_maps_to_rule_id("Config", "config");
-    }
+        let diagnostic = diagnostic_for("Globals", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("Globals"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("globals"));
 
-    #[test]
-    fn react_docs_rule_id_error_boundaries() {
-        assert_category_maps_to_rule_id("ErrorBoundaries", "error-boundaries");
-    }
+        let diagnostic = diagnostic_for("Immutability", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("Immutability"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("immutability"));
 
-    #[test]
-    fn react_docs_rule_id_gating() {
-        assert_category_maps_to_rule_id("Gating", "gating");
-    }
+        let diagnostic = diagnostic_for("IncompatibleLibrary", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("IncompatibleLibrary"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("incompatible-library"));
 
-    #[test]
-    fn react_docs_rule_id_globals() {
-        assert_category_maps_to_rule_id("Globals", "globals");
-    }
-
-    #[test]
-    fn react_docs_rule_id_immutability() {
-        assert_category_maps_to_rule_id("Immutability", "immutability");
-    }
-
-    #[test]
-    fn react_docs_rule_id_incompatible_library() {
-        assert_category_maps_to_rule_id("IncompatibleLibrary", "incompatible-library");
-    }
-
-    #[test]
-    fn react_docs_rule_id_preserve_manual_memoization() {
-        assert_category_maps_to_rule_id("PreserveManualMemo", "preserve-manual-memoization");
-    }
-
-    #[test]
-    fn react_docs_rule_id_purity() {
-        assert_category_maps_to_rule_id("Purity", "purity");
-    }
-
-    #[test]
-    fn react_docs_rule_id_refs() {
-        assert_category_maps_to_rule_id("Refs", "refs");
-    }
-
-    #[test]
-    fn react_docs_rule_id_set_state_in_effect() {
-        assert_category_maps_to_rule_id("EffectSetState", "set-state-in-effect");
-    }
-
-    #[test]
-    fn react_docs_rule_id_set_state_in_render() {
-        assert_category_maps_to_rule_id("RenderSetState", "set-state-in-render");
-    }
-
-    #[test]
-    fn react_docs_rule_id_static_components() {
-        assert_category_maps_to_rule_id("StaticComponents", "static-components");
-    }
-
-    #[test]
-    fn react_docs_rule_id_unsupported_syntax() {
-        assert_category_maps_to_rule_id("UnsupportedSyntax", "unsupported-syntax");
-    }
-
-    #[test]
-    fn react_docs_rule_id_use_memo() {
-        assert_category_maps_to_rule_id("UseMemo", "use-memo");
-    }
-
-    #[test]
-    fn react_docs_rule_id_exhaustive_deps_is_not_react_compiler_backed() {
-        assert!(
-            ![
-                "Config",
-                "ErrorBoundaries",
-                "Gating",
-                "Globals",
-                "Immutability",
-                "IncompatibleLibrary",
-                "PreserveManualMemo",
-                "Purity",
-                "Refs",
-                "EffectSetState",
-                "RenderSetState",
-                "StaticComponents",
-                "UnsupportedSyntax",
-                "UseMemo",
-            ]
-            .into_iter()
-            .any(|category| {
-                diagnostic_for(category, "Error").rule_id.as_deref() == Some("exhaustive-deps")
-            })
+        let diagnostic = diagnostic_for("PreserveManualMemo", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("PreserveManualMemo"));
+        assert_eq!(
+            diagnostic.rule_id.as_deref(),
+            Some("preserve-manual-memoization")
         );
-    }
 
-    #[test]
-    fn react_docs_rule_id_rules_of_hooks_is_not_the_compiler_hooks_id() {
+        let diagnostic = diagnostic_for("Purity", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("Purity"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("purity"));
+
+        let diagnostic = diagnostic_for("Refs", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("Refs"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("refs"));
+
+        let diagnostic = diagnostic_for("EffectSetState", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("EffectSetState"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("set-state-in-effect"));
+
+        let diagnostic = diagnostic_for("RenderSetState", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("RenderSetState"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("set-state-in-render"));
+
+        let diagnostic = diagnostic_for("StaticComponents", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("StaticComponents"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("static-components"));
+
+        let diagnostic = diagnostic_for("UnsupportedSyntax", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("UnsupportedSyntax"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("unsupported-syntax"));
+
+        let diagnostic = diagnostic_for("UseMemo", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("UseMemo"));
+        assert_eq!(diagnostic.rule_id.as_deref(), Some("use-memo"));
+
         let diagnostic = diagnostic_for("Hooks", "Error");
+        assert_eq!(diagnostic.category.as_deref(), Some("Hooks"));
         assert_eq!(diagnostic.rule_id.as_deref(), Some("hooks"));
         assert_ne!(diagnostic.rule_id.as_deref(), Some("rules-of-hooks"));
-    }
-
-    #[test]
-    fn react_docs_rule_id_component_hook_factories_is_deprecated_not_compiler_backed() {
-        assert!(
-            ![
-                "Config",
-                "ErrorBoundaries",
-                "Gating",
-                "Globals",
-                "Immutability",
-                "IncompatibleLibrary",
-                "PreserveManualMemo",
-                "Purity",
-                "Refs",
-                "EffectSetState",
-                "RenderSetState",
-                "StaticComponents",
-                "UnsupportedSyntax",
-                "UseMemo",
-            ]
-            .into_iter()
-            .any(|category| {
-                diagnostic_for(category, "Error").rule_id.as_deref()
-                    == Some("component-hook-factories")
-            })
-        );
     }
 
     #[test]
@@ -530,70 +435,5 @@ mod tests {
 
         assert!(matches!(diagnostic.severity, Severity::Warning));
         assert_eq!(diagnostic.rule_id.as_deref(), Some("unsupported-syntax"));
-    }
-
-    #[test]
-    fn maps_compiler_hooks_category_to_hooks_not_rules_of_hooks() {
-        let diagnostic = diagnostic_for("Hooks", "Error");
-
-        assert_eq!(diagnostic.category.as_deref(), Some("Hooks"));
-        assert_eq!(diagnostic.rule_id.as_deref(), Some("hooks"));
-    }
-
-    #[test]
-    fn documents_all_react_docs_recommended_rule_ids() {
-        let compiler_backed = [
-            "config",
-            "error-boundaries",
-            "gating",
-            "globals",
-            "immutability",
-            "incompatible-library",
-            "preserve-manual-memoization",
-            "purity",
-            "refs",
-            "set-state-in-effect",
-            "set-state-in-render",
-            "static-components",
-            "unsupported-syntax",
-            "use-memo",
-        ];
-        let non_compiler_backed_in_this_path = [
-            // Standalone eslint-plugin-react-hooks rules.
-            "exhaustive-deps",
-            "rules-of-hooks",
-            // Deprecated wrapper rule in the local React plugin index, not a
-            // React Compiler diagnostic category.
-            "component-hook-factories",
-        ];
-
-        let mut documented_recommended = compiler_backed
-            .into_iter()
-            .chain(non_compiler_backed_in_this_path)
-            .collect::<Vec<_>>();
-        documented_recommended.sort_unstable();
-
-        assert_eq!(
-            documented_recommended,
-            vec![
-                "component-hook-factories",
-                "config",
-                "error-boundaries",
-                "exhaustive-deps",
-                "gating",
-                "globals",
-                "immutability",
-                "incompatible-library",
-                "preserve-manual-memoization",
-                "purity",
-                "refs",
-                "rules-of-hooks",
-                "set-state-in-effect",
-                "set-state-in-render",
-                "static-components",
-                "unsupported-syntax",
-                "use-memo",
-            ]
-        );
     }
 }
