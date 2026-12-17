@@ -236,6 +236,11 @@ export function decodeSemantic(buffer) {
  * All ID methods return `-1` for absent IDs to stay monomorphic on V8 Smis.
  */
 export class SemanticBuffer {
+  #scopeSymbolOffsets = null;
+  #scopeSymbolIds = null;
+  #redeclarations = null;
+  #constantCache = null;
+
   constructor(
     version,
     hideEmptyGlobal,
@@ -279,12 +284,6 @@ export class SemanticBuffer {
     this.useRanges = useRanges;
     this.redeclared = redeclared;
     this.tsImportAliasSpaces = tsImportAliasSpaces;
-
-    // Lazily constructed secondary indexes (zero cost unless queried).
-    this._scopeSymbolOffsets = null;
-    this._scopeSymbolIds = null;
-    this._redeclarations = null;
-    this._constantCache = null;
   }
 
   // ====================== Node Semantic ======================
@@ -347,35 +346,31 @@ export class SemanticBuffer {
    * global export aliases). Lazily builds a CSR index on first call.
    */
   scopeSymbols(scopeId) {
-    if (this._scopeSymbolOffsets === null) {
-      this._buildScopeSymbols();
+    if (this.#scopeSymbolOffsets === null) {
+      this.#buildScopeSymbols();
     }
-    const start = this._scopeSymbolOffsets[scopeId];
-    const end = this._scopeSymbolOffsets[scopeId + 1];
-    return start === end ? EMPTY_I32 : this._scopeSymbolIds.subarray(start, end);
+    const start = this.#scopeSymbolOffsets[scopeId];
+    const end = this.#scopeSymbolOffsets[scopeId + 1];
+    return start === end ? EMPTY_I32 : this.#scopeSymbolIds.subarray(start, end);
   }
 
-  _buildScopeSymbols() {
+  #buildScopeSymbols() {
     const scopeCount = this.scopeCount;
     const declCount = this.declarationCount;
     const declarations = this.declarations;
 
     const offsets = new Int32Array(scopeCount + 1);
     if (declCount === 0) {
-      this._scopeSymbolOffsets = offsets;
-      this._scopeSymbolIds = EMPTY_I32;
+      this.#scopeSymbolOffsets = offsets;
+      this.#scopeSymbolIds = EMPTY_I32;
       return;
     }
 
-    // Track last scope seen per symbol to deduplicate redeclarations in the same scope
-    // without allocating Sets (merged declarations are almost always in the same scope,
-    // and we still check the small slice for cross-scope merged TS containers).
     const counts = new Int32Array(scopeCount);
     for (let i = 0; i < declCount; i++) {
       const base = i * DECLARATION_WORDS;
       if ((declarations[base + 3] & SymbolFlags.UMD_EXPORT) !== 0) continue;
-      const scopeId = ~declarations[base + 2];
-      counts[scopeId]++;
+      counts[~declarations[base + 2]]++;
     }
 
     let total = 0;
@@ -411,8 +406,8 @@ export class SemanticBuffer {
     }
 
     if (!hasDuplicates) {
-      this._scopeSymbolOffsets = offsets;
-      this._scopeSymbolIds = rawIds;
+      this.#scopeSymbolOffsets = offsets;
+      this.#scopeSymbolIds = rawIds;
       return;
     }
 
@@ -433,8 +428,8 @@ export class SemanticBuffer {
       }
     }
     compactOffsets[scopeCount] = out;
-    this._scopeSymbolOffsets = compactOffsets;
-    this._scopeSymbolIds = compactIds;
+    this.#scopeSymbolOffsets = compactOffsets;
+    this.#scopeSymbolIds = compactIds;
   }
 
   // ====================== Symbols & Declarations ======================
@@ -494,13 +489,13 @@ export class SemanticBuffer {
     if (!this.isRedeclared(symbolId)) {
       return [this.symbolPrimaryDeclaration(symbolId)];
     }
-    if (this._redeclarations === null) {
-      this._buildRedeclarations();
+    if (this.#redeclarations === null) {
+      this.#buildRedeclarations();
     }
-    return this._redeclarations.get(symbolId) ?? [this.symbolPrimaryDeclaration(symbolId)];
+    return this.#redeclarations.get(symbolId) ?? [this.symbolPrimaryDeclaration(symbolId)];
   }
 
-  _buildRedeclarations() {
+  #buildRedeclarations() {
     const map = new Map();
     const declCount = this.declarationCount;
     const declarations = this.declarations;
@@ -515,7 +510,7 @@ export class SemanticBuffer {
         list.push(declId);
       }
     }
-    this._redeclarations = map;
+    this.#redeclarations = map;
   }
 
   /**
@@ -567,10 +562,10 @@ export class SemanticBuffer {
    * declaration (matching `Semantic` constant-binding rules). Lazily memoized.
    */
   isConstantBinding(symbolId) {
-    let cache = this._constantCache;
+    let cache = this.#constantCache;
     if (cache === null) {
       cache = new Uint8Array((this.symbolCount + 3) >>> 2);
-      this._constantCache = cache;
+      this.#constantCache = cache;
     }
     const byteIndex = symbolId >>> 2;
     const shift = (symbolId & 3) << 1;
@@ -579,12 +574,12 @@ export class SemanticBuffer {
       return cached === CONST_TRUE;
     }
 
-    const result = this._computeIsConstantBinding(symbolId);
+    const result = this.#computeIsConstantBinding(symbolId);
     cache[byteIndex] |= (result ? CONST_TRUE : CONST_FALSE) << shift;
     return result;
   }
 
-  _computeIsConstantBinding(symbolId) {
+  #computeIsConstantBinding(symbolId) {
     const rangeBase = symbolId * USE_RANGE_WORDS;
     const start = this.useRanges[rangeBase];
     const len = this.useRanges[rangeBase + 1];

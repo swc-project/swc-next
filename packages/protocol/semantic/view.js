@@ -1,52 +1,47 @@
 // Internal SWC Next transport; this API and format do not follow semver.
-import { BindingKind, ReferenceSpace, ScopeKind } from "./constants.js";
+import { ReferenceSpace } from "./constants.js";
 import { SemanticBuffer, decodeSemantic } from "./decode.js";
 
+// Indexed by raw `ScopeKind` discriminant (see `constants.js`).
+const SCOPE_KIND_NAMES = [
+  "global",      // Global (0)
+  "module",      // Module (1)
+  "function",    // Function (2)
+  "block",       // Block (3)
+  "with",        // With (4)
+  "class",       // Class (5)
+  "block",       // ClassDecorator (6)
+  "staticBlock", // StaticBlock (7)
+  "tsModule",    // TsModule (8)
+  "block",       // TsTypeParameters (9)
+  "block",       // TsSignatureReturn (10)
+  "block",       // TsSignatureParameter (11)
+  "block",       // TsConditionalExtends (12)
+  "block",       // TsInferConstraint (13)
+  "function",    // FunctionBody (14)
+];
+
+// Indexed by `BindingKind` enum value (see `constants.js`).
+const BINDING_KIND_NAMES = [
+  "var",      // Var (0)
+  "let",      // Let (1)
+  "const",    // Const (2)
+  "param",    // Param (3)
+  "catch",    // Catch (4)
+  "function", // Function (5)
+  "class",    // Class (6)
+  "import",   // Import (7)
+  "type",     // Type (8)
+  "const",    // Enum (9)
+  "var",      // Namespace (10)
+];
+
 function scopeKindName(kind) {
-  switch (kind) {
-    case ScopeKind.Global:
-      return "global";
-    case ScopeKind.Module:
-      return "module";
-    case ScopeKind.Function:
-    case ScopeKind.FunctionBody:
-      return "function";
-    case ScopeKind.Class:
-      return "class";
-    case ScopeKind.StaticBlock:
-      return "staticBlock";
-    case ScopeKind.With:
-      return "with";
-    case ScopeKind.TsModule:
-      return "tsModule";
-    default:
-      return "block";
-  }
+  return SCOPE_KIND_NAMES[kind] ?? "block";
 }
 
 function bindingKindName(kind) {
-  switch (kind) {
-    case BindingKind.Var:
-    case BindingKind.Namespace:
-      return "var";
-    case BindingKind.Let:
-      return "let";
-    case BindingKind.Const:
-    case BindingKind.Enum:
-      return "const";
-    case BindingKind.Param:
-      return "param";
-    case BindingKind.Catch:
-      return "catch";
-    case BindingKind.Function:
-      return "function";
-    case BindingKind.Class:
-      return "class";
-    case BindingKind.Import:
-      return "import";
-    default:
-      return "type";
-  }
+  return BINDING_KIND_NAMES[kind] ?? "type";
 }
 
 function toIdentifierBase(name) {

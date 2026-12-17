@@ -70,6 +70,7 @@ class JsPluginRunner {
           pureCalls: isBeforeCodegen,
         });
 
+        let semanticContext;
         if (pass.semantic) {
           if (semanticBuffer === undefined) {
             throw new TypeError(`missing semantic buffer for plugin pass ${passIndex}`);
@@ -90,19 +91,7 @@ class JsPluginRunner {
             nodeIds,
             nodeNames,
           };
-
-          const { program } = decode(astBuffer, source, {
-            transformed: isBeforeCodegen,
-            sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
-            metadata,
-          });
-          pass.walker.walk(program, new SemanticWalkContext(semantic));
-          return encodeBuffer(program, {
-            source,
-            sourceByteLength: sourceBytes.byteLength,
-            metadata,
-            incomingBuffer: astBuffer,
-          });
+          semanticContext = new SemanticWalkContext(semantic);
         }
 
         const { program } = decode(astBuffer, source, {
@@ -110,7 +99,7 @@ class JsPluginRunner {
           sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
           metadata,
         });
-        pass.walker.walk(program);
+        pass.walker.walk(program, semanticContext);
         return encodeBuffer(program, {
           source,
           sourceByteLength: sourceBytes.byteLength,
@@ -144,39 +133,41 @@ class JsPluginRunner {
 }
 
 class SemanticWalkContext {
+  #semantic;
+  #raw = null;
+  #node = null;
+  #scope = undefined;
+
   constructor(semantic) {
-    this._semantic = semantic;
-    this._raw = null;
-    this._node = null;
-    this._scope = undefined;
+    this.#semantic = semantic;
   }
 
-  _bind(raw, node) {
-    this._raw = raw;
-    this._node = node;
-    this._scope = undefined;
+  bind(raw, node) {
+    this.#raw = raw;
+    this.#node = node;
+    this.#scope = undefined;
   }
 
-  _unbind() {
-    this._raw = null;
-    this._node = null;
-    this._scope = undefined;
+  unbind() {
+    this.#raw = null;
+    this.#node = null;
+    this.#scope = undefined;
   }
 
   get node() {
-    return this._raw.node;
+    return this.#raw.node;
   }
 
   get parent() {
-    return this._raw.parent;
+    return this.#raw.parent;
   }
 
   get key() {
-    return this._raw.key;
+    return this.#raw.key;
   }
 
   get index() {
-    return this._raw.index;
+    return this.#raw.index;
   }
 
   get state() {
@@ -184,42 +175,42 @@ class SemanticWalkContext {
   }
 
   get scope() {
-    if (this._scope === undefined) {
-      this._scope = resolveCurrentScope(this._semantic, this._node, this._raw);
+    if (this.#scope === undefined) {
+      this.#scope = resolveCurrentScope(this.#semantic, this.#node, this.#raw);
     }
-    return this._scope;
+    return this.#scope;
   }
 
   bindingOf(node) {
-    return this._semantic.bindingOf(node);
+    return this.#semantic.bindingOf(node);
   }
 
   ancestors() {
-    return this._raw.ancestors();
+    return this.#raw.ancestors();
   }
 
   skip() {
-    return this._raw.skip();
+    return this.#raw.skip();
   }
 
   stop() {
-    return this._raw.stop();
+    return this.#raw.stop();
   }
 
   replace(node) {
-    return this._raw.replace(node);
+    return this.#raw.replace(node);
   }
 
   remove() {
-    return this._raw.remove();
+    return this.#raw.remove();
   }
 
   insertBefore(nodes) {
-    return this._raw.insertBefore(nodes);
+    return this.#raw.insertBefore(nodes);
   }
 
   insertAfter(nodes) {
-    return this._raw.insertAfter(nodes);
+    return this.#raw.insertAfter(nodes);
   }
 }
 
@@ -299,11 +290,11 @@ function wrapSemanticVisitor(visitor) {
 function wrapSemanticHandler(handler) {
   return function semanticHandler(node, rawCtx) {
     const semCtx = rawCtx.state;
-    semCtx._bind(rawCtx, node);
+    semCtx.bind(rawCtx, node);
     try {
       return handler(node, semCtx);
     } finally {
-      semCtx._unbind();
+      semCtx.unbind();
     }
   };
 }
