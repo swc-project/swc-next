@@ -609,10 +609,13 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
     default:
       return nodeCold(index);
   }
-  if (semNodeSemantic !== undefined && semNodeSemantic[index] !== 0) {
-    semNodesById[index] = result;
-    semNodeIds.set(result, index);
-    if (result.name !== undefined) semNodeNames[index] = result.name;
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (sem !== 0) {
+      semNodesById[index] = result;
+      semNodeIds.set(result, index);
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
   }
   return result;
 } /* @swc-next-pife-end */);
@@ -1127,10 +1130,13 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
       throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
     }
   }
-  if (semNodeSemantic !== undefined && semNodeSemantic[index] !== 0) {
-    semNodesById[index] = result;
-    semNodeIds.set(result, index);
-    if (result.name !== undefined) semNodeNames[index] = result.name;
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (sem !== 0) {
+      semNodesById[index] = result;
+      semNodeIds.set(result, index);
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
   }
   return result;
 } /* @swc-next-pife-end */);

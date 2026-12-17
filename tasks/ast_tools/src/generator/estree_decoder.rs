@@ -1632,10 +1632,13 @@ const HOT_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
 const HOT_NODE_POSTAMBLE: &str = r#"    default:
       return nodeCold(index);
   }
-  if (semNodeSemantic !== undefined && semNodeSemantic[index] !== 0) {
-    semNodesById[index] = result;
-    semNodeIds.set(result, index);
-    if (result.name !== undefined) semNodeNames[index] = result.name;
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (sem !== 0) {
+      semNodesById[index] = result;
+      semNodeIds.set(result, index);
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
   }
   return result;
 "#;
@@ -1654,10 +1657,13 @@ const COLD_NODE_POSTAMBLE: &str = r#"    default: {
       throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
     }
   }
-  if (semNodeSemantic !== undefined && semNodeSemantic[index] !== 0) {
-    semNodesById[index] = result;
-    semNodeIds.set(result, index);
-    if (result.name !== undefined) semNodeNames[index] = result.name;
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (sem !== 0) {
+      semNodesById[index] = result;
+      semNodeIds.set(result, index);
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
   }
   return result;
 "#;

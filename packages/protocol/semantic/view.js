@@ -228,9 +228,9 @@ export class SemanticView {
 
   constructor(buffer) {
     this.raw = buffer instanceof SemanticBuffer ? buffer : decodeSemantic(buffer);
-    this.nodesById = [];
+    this.nodesById = new Array(this.raw.nodeCount);
     this.nodeIds = new WeakMap();
-    this.nodeNames = [];
+    this.nodeNames = new Array(this.raw.nodeCount);
     this.#scopes = new Array(this.raw.scopeCount);
     this.#bindings = new Array(this.raw.symbolCount);
     this.#references = new Array(this.raw.referenceCount);
