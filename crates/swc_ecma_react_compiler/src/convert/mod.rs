@@ -10,6 +10,9 @@ mod b {
     };
 }
 
+mod forward;
+mod reverse;
+
 type Result<T> = std::result::Result<T, &'static str>;
 
 pub(super) struct Context<'s, 'a> {
@@ -211,8 +214,8 @@ impl<'s, 'a> Context<'s, 'a> {
             base: base.clone(),
             program: babel::Program {
                 base,
-                body: root.body(self.ast).read(self)?,
-                directives: root.directives(self.ast).read(self)?,
+                body: self.read_stmt_list(root.body(self.ast))?,
+                directives: self.read_directive_list(root.directives(self.ast))?,
                 source_type: if self.ast.is_module() {
                     babel::SourceType::Module
                 } else {
@@ -235,8 +238,8 @@ impl<'s, 'a> Context<'s, 'a> {
         let extra_data = self.ast.extra_data_count();
         let lists = (|| {
             Ok((
-                Codec::write(&file.program.directives, self)?,
-                Codec::write(&file.program.body, self)?,
+                self.write_directive_list(&file.program.directives)?,
+                self.write_stmt_list(&file.program.body)?,
             ))
         })();
         let (directives, body) = match lists {
@@ -265,19 +268,6 @@ pub(super) fn has_binding_name(ast: &n::Ast, name: &str) -> bool {
     })
 }
 
-fn passthrough(id: n::NodeId, kind: n::NodeKind) -> Result<b::Statement> {
-    let tag = match kind {
-        n::NodeKind::TsImportEqualsDeclaration => "TSImportEqualsDeclaration",
-        n::NodeKind::TsExportAssignment => "TSExportAssignment",
-        n::NodeKind::TsNamespaceExportDeclaration => "TSNamespaceExportDeclaration",
-        n::NodeKind::TsGlobalDeclaration => "TSGlobalDeclaration",
-        _ => return Err("unsupported passthrough statement"),
-    };
-    let raw = b::RawNode::from_value(&serde_json::json!({"type": tag, "_nodeId": id.raw()}));
-    Ok(b::Statement::Unknown(
-        b::UnknownStatement::from_raw(raw).map_err(|_| "invalid passthrough statement")?,
-    ))
-}
 fn span(base: &BaseNode) -> n::Span {
     match (base.start, base.end) {
         (Some(start), Some(end)) => n::Span::new(start, end),
@@ -289,166 +279,84 @@ fn span(base: &BaseNode) -> n::Span {
     }
 }
 
-trait Codec<T>: Sized {
-    fn read(self, c: &Context) -> Result<T>;
-    fn write(value: &T, c: &mut Context) -> Result<Self>;
-}
-impl<N: Codec<T>, T> Codec<Option<T>> for Option<N> {
-    fn read(self, c: &Context) -> Result<Option<T>> {
-        self.map(|n| n.read(c)).transpose()
+fn decoded<'a>(value: &'a str, raw: Option<&str>) -> std::borrow::Cow<'a, str> {
+    // Next can keep source lexemes or decode entities while parsing. Avoid
+    // decoding twice (e.g. &amp;amp;) in the latter case.
+    if raw.is_some_and(|raw| {
+        raw != value
+            && n::jsx::decode_jsx_entities_wtf8(raw)
+                .and_then(|decoded| decoded.as_str().map(str::to_owned))
+                .as_deref()
+                == Some(value)
+    }) {
+        return value.into();
     }
-    fn write(v: &Option<T>, c: &mut Context) -> Result<Self> {
-        v.as_ref().map(|n| N::write(n, c)).transpose()
+    if let Some(decoded) = n::jsx::decode_jsx_entities_wtf8(value)
+        && let Some(text) = decoded.as_str()
+    {
+        return std::borrow::Cow::Owned(text.to_owned());
     }
+    n::jsx::decode_jsx_entities_utf8(value).map_or_else(|| value.into(), Into::into)
 }
-macro_rules! list {
-    ($node:ty) => {
-        impl<T> Codec<Vec<T>> for n::SubRange<$node>
-        where
-            $node: Codec<T>,
-        {
-            fn read(self, c: &Context) -> Result<Vec<T>> {
-                self.iter()
-                    .map(|i| c.ast.get_node_in_sub_range(i).read(c))
-                    .collect()
-            }
-            fn write(v: &Vec<T>, c: &mut Context) -> Result<Self> {
-                let nodes = v
-                    .iter()
-                    .map(|v| <$node>::write(v, c))
-                    .collect::<Result<Vec<_>>>()?;
-                Ok(c.ast.add_sub_range(nodes))
-            }
-        }
-    };
-}
-list!(n::Stmt);
-list!(n::Directive);
-list!(n::JsxChild);
-list!(n::JsxAttributeItem);
-list!(n::TemplateElement);
-list!(n::Expr);
-list!(n::Argument);
-list!(Option<n::Argument>);
-list!(n::ObjectPropertyKind);
-list!(Option<n::BindingPattern>);
-list!(n::SwitchCase);
-list!(n::VariableDeclarator);
-list!(n::ImportDeclarationSpecifier);
-list!(n::ExportSpecifier);
-macro_rules! boxed {
-    ($n:ident, $b:ident) => {
-        impl Codec<Box<b::$b>> for n::$n {
-            fn read(self, c: &Context) -> Result<Box<b::$b>> {
-                Ok(Box::new(self.read(c)?))
-            }
-            fn write(v: &Box<b::$b>, c: &mut Context) -> Result<Self> {
-                Self::write(&**v, c)
-            }
-        }
-    };
-}
-macro_rules! scalar {
-    ($t:ty) => {
-        impl Codec<$t> for $t {
-            fn read(self, _: &Context) -> Result<$t> {
-                Ok(self)
-            }
-            fn write(v: &$t, _: &mut Context) -> Result<Self> {
-                Ok(*v)
-            }
-        }
-    };
-}
-scalar!(bool);
-scalar!(f64);
-impl Codec<String> for n::AstUtf8 {
-    fn read(self, c: &Context) -> Result<String> {
-        Ok(c.ast.get_utf8(self).into())
+
+fn checked_expr(id: n::NodeId, c: &Context) -> Result<n::Expr> {
+    if !c.ast.node_kind(id).is_expr() {
+        return Err("incompatible compiler AST field");
     }
-    fn write(v: &String, c: &mut Context) -> Result<Self> {
-        Ok(c.ast.add_utf8(v))
+    // SAFETY: the id is from this context and the concrete kind belongs to Expr.
+    Ok(unsafe { n::Expr::from_node_id_unchecked(id) })
+}
+
+fn checked_stmt(id: n::NodeId, c: &Context) -> Result<n::Stmt> {
+    if !c.ast.node_kind(id).is_stmt() {
+        return Err("incompatible compiler AST field");
     }
+    // SAFETY: the id is from this context and the concrete kind belongs to Stmt.
+    Ok(unsafe { n::Stmt::from_node_id_unchecked(id) })
 }
-impl Codec<Option<bool>> for bool {
-    fn read(self, _: &Context) -> Result<Option<bool>> {
-        Ok(Some(self))
+
+fn checked_binding_pattern(id: n::NodeId, c: &Context) -> Result<n::BindingPattern> {
+    if !c.ast.node_kind(id).is_binding_pattern() {
+        return Err("incompatible compiler AST field");
     }
-    fn write(v: &Option<bool>, _: &mut Context) -> Result<Self> {
-        Ok(v.unwrap_or(false))
+    // SAFETY: the id is from this context and the concrete kind belongs to BindingPattern.
+    Ok(unsafe { n::BindingPattern::from_node_id_unchecked(id) })
+}
+
+fn checked_assignment_target(id: n::NodeId, c: &Context) -> Result<n::AssignmentTarget> {
+    if !c.ast.node_kind(id).is_assignment_target() {
+        return Err("incompatible compiler AST field");
     }
+    // SAFETY: the id is from this context and the concrete kind belongs to AssignmentTarget.
+    Ok(unsafe { n::AssignmentTarget::from_node_id_unchecked(id) })
 }
-// List fields in Next builder order. `babel: accessor` names a Next field
-// with a different spelling; fields after `;` exist only in the compiler AST.
-macro_rules! node {
-    ($next:ident, $build:ident => $babel:ident {
-        $($field:ident $(: $accessor:ident)?),* $(; $($extra:ident = $value:expr),*)?
-    }) => {
-        impl Codec<b::$babel> for n::$next {
-            fn read(self, c: &Context) -> Result<b::$babel> {
-                Ok(b::$babel {
-                    base: c.base(self),
-                    $($field: node!(@field self, c, $field $(, $accessor)?).read(c)?,)*
-                    $($($extra: $value,)*)?
-                })
-            }
-            fn write(v: &b::$babel, c: &mut Context) -> Result<Self> {
-                $(let $field = Codec::write(&v.$field, c)?;)*
-                Ok(c.ast.$build(span(&v.base), $($field),*))
-            }
-        }
-    };
-    (@field $n:ident, $c:ident, $field:ident) => { $n.$field($c.ast) };
-    (@field $n:ident, $c:ident, $field:ident, $accessor:ident) => { $n.$accessor($c.ast) };
-}
-macro_rules! variants {
-    ($n:ident, $data:ident, $get:ident => $b:ident { $($nv:ident => $bv:ident),* } $(; $read:path, $write:path)? ) => {
-        impl Codec<b::$b> for n::$n {
-            fn read(self, c: &Context) -> Result<b::$b> {
-                #[allow(unreachable_patterns)]
-                match c.ast.$get(self) {
-                    $(n::$data::$nv(v) => Ok(b::$b::$bv(v.read(c)?)),)*
-                    other => variants!(@other other,c,"unsupported Next node" $(,$read)?),
-                }
-            }
-            fn write(v: &b::$b, c: &mut Context) -> Result<Self> {
-                #[allow(unreachable_patterns)]
-                match v {
-                    $(b::$b::$bv(v) => Ok(n::$n::$nv(n::$nv::write(v,c)?)),)*
-                    other => variants!(@other other,c,"unsupported compiler node" $(,$write)?),
-                }
-            }
-        }
-    };
-    (@other $v:ident,$c:ident,$msg:literal) => {{let _=$v;Err($msg)}};
-    (@other $v:ident,$c:ident,$msg:literal,$f:path) => {$f($v,$c)};
-}
-// Pair the membership test with the target type in one place.
-trait Checked: AstNode + Sized {
-    fn accepts(kind: n::NodeKind) -> bool;
-    fn checked(id: n::NodeId, c: &Context) -> Result<Self> {
-        if !Self::accepts(c.ast.node_kind(id)) {
-            return Err("incompatible compiler AST field");
-        }
-        // SAFETY: the id is from this context and the concrete kind belongs to Self.
-        Ok(unsafe { Self::from_node_id_unchecked(id) })
+
+fn checked_simple_assignment_target(
+    id: n::NodeId,
+    c: &Context,
+) -> Result<n::SimpleAssignmentTarget> {
+    if !c.ast.node_kind(id).is_simple_assignment_target() {
+        return Err("incompatible compiler AST field");
     }
+    // SAFETY: the id is from this context and the concrete kind belongs to SimpleAssignmentTarget.
+    Ok(unsafe { n::SimpleAssignmentTarget::from_node_id_unchecked(id) })
 }
-macro_rules! checked {
-    ($($node:ident : $is:ident),*) => {$(
-        impl Checked for n::$node {
-            fn accepts(kind:n::NodeKind)->bool { kind.$is() }
-        }
-    )*};
+
+fn checked_formal_parameter_pattern(
+    id: n::NodeId,
+    c: &Context,
+) -> Result<n::FormalParameterPattern> {
+    if !c.ast.node_kind(id).is_formal_parameter_pattern() {
+        return Err("incompatible compiler AST field");
+    }
+    // SAFETY: the id is from this context and the concrete kind belongs to FormalParameterPattern.
+    Ok(unsafe { n::FormalParameterPattern::from_node_id_unchecked(id) })
 }
-checked!(
-    Expr: is_expr, Stmt: is_stmt, BindingPattern: is_binding_pattern,
-    AssignmentTarget: is_assignment_target, SimpleAssignmentTarget: is_simple_assignment_target,
-    FormalParameterPattern: is_formal_parameter_pattern, TsType: is_ts_type
-);
-mod expressions;
-mod jsx;
-mod modules;
-mod patterns;
-mod statements;
-mod types;
+
+fn checked_ts_type(id: n::NodeId, c: &Context) -> Result<n::TsType> {
+    if !c.ast.node_kind(id).is_ts_type() {
+        return Err("incompatible compiler AST field");
+    }
+    // SAFETY: the id is from this context and the concrete kind belongs to TsType.
+    Ok(unsafe { n::TsType::from_node_id_unchecked(id) })
+}
