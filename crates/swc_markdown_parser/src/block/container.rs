@@ -130,6 +130,11 @@ impl Parser<'_> {
                     next_item = Some(marker);
                     break;
                 }
+                // A blank row closes any open paragraph, so no local scan
+                // is needed to rule out a lazy continuation after it.
+                if parent.is_none() && body[i - 1].blank(source) {
+                    break;
+                }
                 if byte != b'{' && interrupts(source, line, self.options.dialect) {
                     break;
                 }
@@ -159,6 +164,39 @@ impl Parser<'_> {
             body.push(child);
         }
         let scanned = body.len();
+        // Blank rows can separate items. Keep them available to an open
+        // fence, but exclude them from ordinary block lookahead.
+        let end = match prefix {
+            ContainerPrefix::Quote => scanned,
+            ContainerPrefix::ListItem(_) | ContainerPrefix::Footnote => body
+                .iter()
+                .rposition(|line| !line.blank(source))
+                .map_or(1, |i| i + 1),
+        };
+        // With no following content, unindented text cannot become a
+        // heading, table or description list. Inline parsing still waits
+        // for definitions. MDX has additional block openers such as import.
+        if end == 1
+            && depth + 1 < self.options.max_nesting
+            && matches!(self.options.dialect, Dialect::Markdown | Dialect::Extended)
+            && first.virtual_spaces == 0
+            && matches!(
+                first.content_bytes(source).first(),
+                Some(b'a'..=b'z' | b'A'..=b'Z' | 0x80..)
+            )
+        {
+            self.records.push(Block {
+                lines: first.into(),
+                kind: BlockEvent::Paragraph,
+            });
+            return ContainerBody {
+                scanned,
+                next_item,
+                consumed: 1,
+                children: 1,
+                task: None,
+            };
+        }
         let shared = parent
             .or_else(|| local.as_mut().map(|scan| scan.cursor(input)))
             .filter(|cursor| !cursor.scan.records.is_empty() && !cursor.scan.reached_limit);
@@ -169,8 +207,11 @@ impl Parser<'_> {
         } else {
             let scope = match prefix {
                 ContainerPrefix::Quote => BlockScope::Nested,
-                ContainerPrefix::ListItem(_) => BlockScope::ListItem(&mut task),
-                ContainerPrefix::Footnote => BlockScope::Footnote,
+                ContainerPrefix::ListItem(_) => BlockScope::ListItem {
+                    end,
+                    task: &mut task,
+                },
+                ContainerPrefix::Footnote => BlockScope::Footnote { end },
             };
             self.blocks_in(body, depth + 1, scope, shared)
         };

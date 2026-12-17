@@ -768,6 +768,16 @@ mod tests {
             Some(BlockEvent::Recovery(RecoveryReason::Nesting))
         ));
 
+        let output = blocks("- text", limited);
+        assert!(matches!(
+            output.blocks.as_slice(),
+            [
+                BlockEvent::Recovery(RecoveryReason::Nesting),
+                BlockEvent::Item { children: 1, .. },
+                BlockEvent::List { items: 1, .. }
+            ]
+        ));
+
         let source = "> ~~~ts\r\n> body\r\n> ~~~";
         let output = blocks(source, markdown);
         let [BlockEvent::Fence(fence), BlockEvent::Quote(1)] = &output.blocks[..] else {

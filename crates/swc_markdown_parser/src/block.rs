@@ -47,8 +47,13 @@ struct BlockLookahead {
 enum BlockScope<'a> {
     Document,
     Nested,
-    ListItem(&'a mut Option<Task>),
-    Footnote,
+    ListItem {
+        end: usize,
+        task: &'a mut Option<Task>,
+    },
+    Footnote {
+        end: usize,
+    },
 }
 
 impl<'a> Parser<'a> {
@@ -112,25 +117,17 @@ impl<'a> Parser<'a> {
         mut containers: Option<ContainerCursor<'_>>,
     ) -> (usize, usize) {
         let source = self.source;
-        // Final blank rows can separate items. Only an open fence, possibly
-        // inside another item or footnote, owns them as literal content.
-        let end = match scope {
-            BlockScope::ListItem(_) | BlockScope::Footnote => lines
-                .iter()
-                .rposition(|line| !line.blank(source))
-                .map_or(1, |i| i + 1),
-            _ => lines.len(),
-        };
         let root = matches!(scope, BlockScope::Document);
+        let (end, mut first_task) = match scope {
+            BlockScope::ListItem { end, task } => (end, Some(task)),
+            BlockScope::Footnote { end } => (end, None),
+            BlockScope::Document | BlockScope::Nested => (lines.len(), None),
+        };
         let mut lookahead = BlockLookahead::default();
         #[cfg(feature = "mdx")]
         if MDX && !root {
             lookahead.projected = crate::mdx::Projection::new(source, &lines[..end]);
         }
-        let mut first_task = match scope {
-            BlockScope::ListItem(task) => Some(task),
-            _ => None,
-        };
         let mut count = 0;
         let mut projected_delimiters = ProjectedDelimiters::default();
         let mut last_description = None;
