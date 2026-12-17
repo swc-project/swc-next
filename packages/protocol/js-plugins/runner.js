@@ -3,6 +3,7 @@ import { createWalker } from "@swc-next/walker";
 import { encodeBuffer } from "../ast/encode.js";
 import { decode } from "../ast/decode.js";
 import { createRoundtripMetadata } from "../ast/roundtrip.js";
+import { createSemantic } from "../semantic/view.js";
 import { hasSourceMap } from "../transform.js";
 
 const AFTER_PARSE = 1;
@@ -17,7 +18,7 @@ const PASS_FLAG_SEMANTIC = 1 << 0;
  * Returns `null` when `plugins` is absent or empty, allowing callers to take
  * the direct Rust fast path with zero AST transfer.
  */
-export function createJsPluginRunner(plugins, createSemantic) {
+export function createJsPluginRunner(plugins) {
   if (plugins === undefined) return null;
   if (!Array.isArray(plugins)) throw new TypeError("plugins must be an array");
 
@@ -42,20 +43,14 @@ export function createJsPluginRunner(plugins, createSemantic) {
   const passes = afterParsePasses.concat(beforeCodegenPasses);
   if (passes.length === 0) return null;
 
-  const hasSemanticPass = passes.some((pass) => pass.semantic);
-  if (hasSemanticPass && typeof createSemantic !== "function") {
-    throw new TypeError("createSemantic factory is required for semantic plugins");
-  }
-
   const plan = encodePluginPlan(afterParsePasses.length, beforeCodegenPasses.length, passes);
-  return new JsPluginRunner(plan, passes, createSemantic);
+  return new JsPluginRunner(plan, passes);
 }
 
 class JsPluginRunner {
-  constructor(plan, passes, createSemantic) {
+  constructor(plan, passes) {
     this.plan = plan;
     this.passes = passes;
-    this.createSemantic = createSemantic;
   }
 
   run(transformSyncBinding, source, encodedSource, config) {
@@ -82,7 +77,7 @@ class JsPluginRunner {
           const nodesById = [];
           const nodeIds = new WeakMap();
           const nodeNames = [];
-          const semantic = this.createSemantic(semanticBuffer, {
+          const semantic = createSemantic(semanticBuffer, {
             resolver: {
               getNode: (nodeId) => nodesById[nodeId],
               getNodeId: (node) => nodeIds.get(node),

@@ -5,3 +5,4 @@ export {
   deriveBindingKind,
   flagsVisibleIn,
 } from "./decode.js";
+export { SemanticView, createSemantic } from "./view.js";

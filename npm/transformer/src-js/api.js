@@ -1,4 +1,3 @@
-import { createSemantic } from "@swc-next/semantic";
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
 import { decodeJsOutput } from "@swc-next/protocol/output";
@@ -12,7 +11,7 @@ export function createApi(binding) {
       throw new TypeError("source must be a string");
     const config = encodeTransformApiOptions(options, true);
     if (options?.plugins !== undefined) {
-      const runner = createJsPluginRunner(options.plugins, createSemantic);
+      const runner = createJsPluginRunner(options.plugins);
       if (runner !== null) {
         const filename = options.filename;
         const output = runner.run(

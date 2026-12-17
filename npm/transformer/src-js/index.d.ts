@@ -1,6 +1,7 @@
 import type { AstNode, NodeType, WalkContext, WalkHooks } from "@swc-next/walker";
-import type { Binding, Scope } from "@swc-next/semantic";
+import type { Binding, Scope } from "@swc-next/types/semantic";
 import type { Node } from "@swc-next/types";
+export type * from "@swc-next/types/semantic";
 import type {
   TransformApiOptions as BindingTransformApiOptions,
   TransformerConfig,
