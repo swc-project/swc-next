@@ -720,6 +720,18 @@ fn autolinks() {
         };
         assert_eq!(links("http://localhost", options), ["http://localhost"]);
 
+        let source = "Release 1.2.3: 请看 HtTpS://build/docs. More at WWw.example.org.";
+        assert_eq!(
+            links(source, options),
+            ["HtTpS://build/docs", "WWw.example.org"]
+        );
+
+        let source = "> Changelog:\r\n> (see https://example.org/f(a))).\r\n";
+        assert_eq!(links(source, options), ["https://example.org/f(a)"]);
+
+        let source = "cc @team: email first.last@example.org";
+        assert_eq!(links(source, options), ["first.last@example.org"]);
+
         assert_eq!(links("git+https://ci/repo", options), ["https://ci/repo"]);
 
         assert!(links("abchttp://ci", options).is_empty());
@@ -857,6 +869,15 @@ fn autolinks() {
 
         assert!(links("<urn:product\u{7f}id>", options).is_empty());
     }
+
+    let source = "Archive: FtP://downloads.example.org/pub";
+    assert!(links(source, ParseOptions::default()).is_empty());
+
+    let extended = ParseOptions {
+        dialect: Dialect::Extended,
+        ..Default::default()
+    };
+    assert_eq!(links(source, extended), ["FtP://downloads.example.org/pub"]);
 }
 
 #[test]

@@ -276,8 +276,21 @@ fn field_leaves<'a>(
     role: R,
     mut visit: impl FnMut(K, Span, &'a [SourceLine]),
 ) {
-    let (contents, _) = field_contents(source, span, role);
     let entities = matches!(role, R::Destination | R::Title);
+    let find = |bytes: &[u8]| {
+        if entities {
+            memchr::memchr2(b'\\', b'&', bytes)
+        } else {
+            memchr::memchr(b'\\', bytes)
+        }
+    };
+    // Only escapes and entities produce child events. Skip line lookup
+    // for ordinary fields and start projection at the first candidate.
+    let Some(first) = find(span_bytes(source, span)) else {
+        return;
+    };
+    let (mut contents, _) = field_contents(source, span, role);
+    contents.start = span.start + first as u32;
     for line in covering_lines(lines, contents) {
         let Some(field) = line.clipped(contents) else {
             continue;
@@ -285,11 +298,7 @@ fn field_leaves<'a>(
         let text = field.content_text(source);
         let bytes = text.as_bytes();
         let mut pos = 0;
-        while let Some(offset) = if entities {
-            memchr::memchr2(b'\\', b'&', &bytes[pos..])
-        } else {
-            memchr::memchr(b'\\', &bytes[pos..])
-        } {
+        while let Some(offset) = find(&bytes[pos..]) {
             pos += offset;
             let (kind, width) = if bytes[pos] == b'\\'
                 && pos + 1 < bytes.len()

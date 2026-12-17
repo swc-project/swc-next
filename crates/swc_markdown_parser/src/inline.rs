@@ -234,7 +234,9 @@ impl DefinitionIndex {
     }
 }
 
-type PendingNodes = SmallVec<[Inline; 1]>;
+// Keep the text, opener and body of a label like [see *here*] inline
+// until the closing delimiter folds the last two nodes into one.
+type PendingNodes = SmallVec<[Inline; 3]>;
 
 #[derive(Default)]
 pub(super) struct Scratch {
@@ -284,7 +286,7 @@ pub(crate) fn parse_with_original_lines<'s>(
         if bytes.is_empty() {
             return &[];
         }
-        if INLINE_MARKERS_OR_AUTOLINK.find(bytes).is_none() {
+        if marker_or_url(bytes).is_none() {
             let nodes = &mut options.scratch.nodes;
             nodes.clear();
             nodes.push(Inline {
@@ -298,10 +300,7 @@ pub(crate) fn parse_with_original_lines<'s>(
         && options.parse.max_nesting > 0
         && options.parse.max_inline_steps.is_none()
         && lines.iter().all(|line| {
-            line.virtual_spaces == 0
-                && INLINE_MARKERS_OR_AUTOLINK
-                    .find(line.content_bytes(source))
-                    .is_none()
+            line.virtual_spaces == 0 && marker_or_url(line.content_bytes(source)).is_none()
         })
     {
         // These physical spans already contain every token. A synthetic paragraph
@@ -340,10 +339,9 @@ pub(crate) fn parse_with_original_lines<'s>(
         return &[];
     }
     let bytes = input.text.as_bytes();
-    let emails = memchr::memchr(b'@', bytes).is_some();
     let autolinks = LiteralAutolinks {
-        urls: emails || memchr::memchr2(b':', b'.', bytes).is_some(),
-        emails,
+        urls: true,
+        emails: memchr::memchr(b'@', bytes).is_some(),
     };
     let budget = bytes
         .len()
@@ -556,13 +554,33 @@ const PLAIN_LABEL_MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"@]");
 const LABEL_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\x60<[]");
 const LABEL_AND_EXTENSIONS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"{$");
 const LABEL_WITH_ALL: AsciiByteSet = LABEL_AND_EXTENSIONS.with_bytes(b"*_~");
-// A scheme needs a colon, while a www link or an email needs a dot.
-const INLINE_MARKERS_OR_AUTOLINK: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
-
-// Bare URL schemes start with H, W or F.
-const INLINE_STARTS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"HhWwFf");
 const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
     autolink::EMAIL_LOCAL_BYTES.with_bytes(INLINE_MARKER_BYTES);
+
+// Scan for punctuation, so ordinary words containing H, W or F don't
+// interrupt the vectorized text scan. A URL prefix cannot cross a marker.
+#[inline]
+fn marker_or_url(bytes: &[u8]) -> Option<usize> {
+    const MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
+    const CANDIDATES: AsciiByteSet = MARKERS.with_bytes(b"@");
+    let mut start = 0;
+    while let Some(offset) = CANDIDATES.find(&bytes[start..]) {
+        let pos = start + offset;
+        match bytes[pos] {
+            b'.' | b':' => {
+                if let Some(begin) = autolink::url_start(bytes, pos) {
+                    return Some(begin);
+                }
+            }
+            // Only the plain-line check can encounter '@'. An email
+            // requires a dot, so an isolated mention still counts as text.
+            b'@' if start == 0 => return MARKERS.find(&bytes[pos + 1..]).map(|_| pos),
+            _ => return Some(pos),
+        }
+        start = pos + 1;
+    }
+    None
+}
 
 #[derive(Clone, Copy)]
 struct LiteralAutolinks {
@@ -574,11 +592,24 @@ impl LiteralAutolinks {
     fn starts(self) -> &'static AsciiByteSet {
         if self.emails {
             &INLINE_STARTS_WITH_EMAIL
-        } else if self.urls {
-            &INLINE_STARTS
         } else {
             &INLINE_MARKERS
         }
+    }
+
+    #[inline]
+    fn plain_len(self, bytes: &[u8], limit: usize) -> usize {
+        if !self.urls || self.emails {
+            return self.starts().find(&bytes[..limit]).unwrap_or(limit);
+        }
+        // The last byte within budget can start a URL. Look ahead through
+        // its prefix, but only charge text within the original limit.
+        let scan_end = bytes
+            .len()
+            .min(limit.saturating_add(autolink::MAX_PREFIX - 1));
+        marker_or_url(&bytes[..scan_end])
+            .unwrap_or(limit)
+            .min(limit)
     }
 }
 
@@ -643,15 +674,16 @@ impl<'a> Parser<'a> {
                 } else {
                     self.input.text.ceil_char_boundary(limit)
                 };
-                let plain = &bytes[p..limit];
-                let len = starts.find(plain).unwrap_or(plain.len());
-                self.work -= if self.ascii {
-                    len
-                } else {
-                    self.input.text[p..p + len].chars().count()
-                };
-                p += len;
-                continue;
+                let len = autolinks.plain_len(&bytes[p..end], limit - p);
+                if len != 0 {
+                    self.work -= if self.ascii {
+                        len
+                    } else {
+                        self.input.text[p..p + len].chars().count()
+                    };
+                    p += len;
+                    continue;
+                }
             }
             self.work -= 1;
             let value = match bytes[p] {
@@ -1457,10 +1489,10 @@ impl<'a> Parser<'a> {
                 && raw.contains('@')
                 && (image || !may_resolve()),
         };
-        let (label_openers, checkpoint) = if !raw.is_empty()
+        let (label_openers, checkpoint) = if plain_label
+            && !raw.is_empty()
             && depth + 1 < self.options.max_nesting
             && self.work >= raw.len()
-            && (plain_label || label_autolinks.starts().find(raw.as_bytes()).is_none())
         {
             // The label scan already mapped the source span. Plain text charges
             // the same scalar budget as the ordinary inline traversal.

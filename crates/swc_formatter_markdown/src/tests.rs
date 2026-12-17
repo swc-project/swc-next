@@ -1148,6 +1148,12 @@ fn inline_links() {
     let source = "[x](/path&#150;segment 'note &#xFFFE;')\n";
     assert_eq!(format(source, layout, options), source);
 
+    let source = "[**Guide**](/guide 'User &amp; API') and [*FAQ*](/faq 'FAQ')\n";
+    assert_eq!(
+        format(source, layout, options),
+        "[**Guide**](/guide 'User & API') and [_FAQ_](/faq 'FAQ')\n"
+    );
+
     let source = "[ref]: /path&#1; \"&#127;\"\n\n[ref]\n";
     assert_eq!(format(source, layout, options), source);
 
