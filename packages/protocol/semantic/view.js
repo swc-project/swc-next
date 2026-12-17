@@ -47,8 +47,7 @@ function bindingKindName(kind) {
 function toIdentifierBase(name) {
   const sanitized = name
     .replace(/[^a-zA-Z0-9_$]/g, "_")
-    .replace(/^_+/, "")
-    .replace(/^[0-9]+/, "");
+    .replace(/^[_0-9]+/, "");
   return sanitized.length > 0 ? sanitized : "temp";
 }
 
