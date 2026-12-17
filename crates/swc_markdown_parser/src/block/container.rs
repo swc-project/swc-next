@@ -10,7 +10,7 @@ use super::{
     can_continue, complete_html_tag,
     delimited::{DelimitedBlock, DelimitedBlocks, MathFence},
     extent, fence_close, fence_open, html_mode, interrupts, lazy_candidate, liquid_block_delimiter,
-    list_marker, paragraph_continuation, quote, table, thematic, visible,
+    list_marker, paragraph_continuation, quote, table, visible,
 };
 use crate::{
     Block, BlockEvent, Dialect, MAX_DEPTH, SourceLine, SourceLines, Span, Task, source::span_bytes,
@@ -79,7 +79,7 @@ impl Parser<'_> {
             items += 1;
             p += body.scanned;
             let Some(next) = body.next_item else { break };
-            if next.delimiter != first.delimiter || thematic(source, lines[p]) {
+            if next.delimiter != first.delimiter || next.is_thematic(source) {
                 break;
             }
             mark = next;
@@ -637,7 +637,7 @@ impl ContainerScan {
             let (prefix, child) = if let Some(child) = quote(source, line) {
                 (ContainerPrefix::Quote, child)
             } else if let Some(mark) = list_marker(source, line)
-                && !thematic(source, line)
+                && !mark.is_thematic(source)
             {
                 (ContainerPrefix::ListItem(mark.width), mark.body)
             } else {
