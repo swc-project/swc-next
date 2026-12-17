@@ -1,5 +1,6 @@
 // Internal SWC Next transport; these APIs and formats do not follow semver.
 import { createWalker } from "@swc-next/walker";
+import { createContextWalker } from "@swc-next/walker/internal";
 import { encodeBuffer } from "../ast/encode.js";
 import { decode } from "../ast/decode.js";
 import { createRoundtripMetadata } from "../ast/roundtrip.js";
@@ -70,7 +71,7 @@ class JsPluginRunner {
           pureCalls: isBeforeCodegen,
         });
 
-        let semanticContext;
+        let extendContext;
         if (pass.semantic) {
           if (semanticBuffer === undefined) {
             throw new TypeError(`missing semantic buffer for plugin pass ${passIndex}`);
@@ -91,7 +92,7 @@ class JsPluginRunner {
             nodeIds,
             nodeNames,
           };
-          semanticContext = new SemanticWalkContext(semantic);
+          extendContext = createSemanticContextExtender(semantic);
         }
 
         const { program } = decode(astBuffer, source, {
@@ -99,7 +100,7 @@ class JsPluginRunner {
           sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
           metadata,
         });
-        pass.walker.walk(program, semanticContext);
+        pass.walker.walk(program, undefined, extendContext);
         return encodeBuffer(program, {
           source,
           sourceByteLength: sourceBytes.byteLength,
@@ -132,102 +133,44 @@ class JsPluginRunner {
   }
 }
 
-class SemanticWalkContext {
-  #semantic;
-  #raw = null;
-  #node = null;
-  #scope = undefined;
-
-  constructor(semantic) {
-    this.#semantic = semantic;
-  }
-
-  bind(raw, node) {
-    this.#raw = raw;
-    this.#node = node;
-    this.#scope = undefined;
-  }
-
-  unbind() {
-    this.#raw = null;
-    this.#node = null;
-    this.#scope = undefined;
-  }
-
-  get node() {
-    return this.#raw.node;
-  }
-
-  get parent() {
-    return this.#raw.parent;
-  }
-
-  get key() {
-    return this.#raw.key;
-  }
-
-  get index() {
-    return this.#raw.index;
-  }
-
-  get state() {
-    return undefined;
-  }
-
-  get scope() {
-    if (this.#scope === undefined) {
-      this.#scope = resolveCurrentScope(this.#semantic, this.#node, this.#raw);
-    }
-    return this.#scope;
-  }
-
-  bindingOf(node) {
-    return this.#semantic.bindingOf(node);
-  }
-
-  ancestors() {
-    return this.#raw.ancestors();
-  }
-
-  skip() {
-    return this.#raw.skip();
-  }
-
-  stop() {
-    return this.#raw.stop();
-  }
-
-  replace(node) {
-    return this.#raw.replace(node);
-  }
-
-  remove() {
-    return this.#raw.remove();
-  }
-
-  insertBefore(nodes) {
-    return this.#raw.insertBefore(nodes);
-  }
-
-  insertAfter(nodes) {
-    return this.#raw.insertAfter(nodes);
-  }
+function createSemanticContextExtender(semantic) {
+  return (ctx) => {
+    let cachedNode = null;
+    let cachedScope = null;
+    Object.defineProperties(ctx, {
+      scope: {
+        get() {
+          const current = this.node;
+          if (current !== cachedNode) {
+            cachedNode = current;
+            cachedScope = resolveCurrentScope(semantic, current, this);
+          }
+          return cachedScope;
+        },
+      },
+      bindingOf: {
+        value(node) {
+          return semantic.bindingOf(node);
+        },
+      },
+    });
+  };
 }
 
-function resolveCurrentScope(semantic, node, rawCtx) {
+function resolveCurrentScope(semantic, node, ctx) {
   const ownScope = semantic.ownScopeOf(node);
   if (ownScope !== null) return ownScope;
   const ref = semantic.referenceOf(node);
   if (ref !== null) return ref.scope;
   const binding = semantic.bindingOf(node);
   if (binding !== null) return binding.scope;
-  const ancestors = rawCtx.ancestors();
+  const ancestors = ctx.ancestors();
   // `FunctionDeclaration.id` and `ClassDeclaration.id` bind in the outer scope,
   // not inside the scope created by their parent declaration.
   let start = ancestors.length - 1;
   if (
     start >= 0 &&
-    rawCtx.key === "id" &&
+    ctx.key === "id" &&
     (ancestors[start].type === "FunctionDeclaration" ||
       ancestors[start].type === "ClassDeclaration")
   ) {
@@ -251,11 +194,7 @@ function compileStagePasses(plugins, stage) {
         passes.push({ stage, semantic: false, walker: createWalker(pending) });
         pending = [];
       }
-      passes.push({
-        stage,
-        semantic: true,
-        walker: createWalker(wrapSemanticVisitor(plugin.visitor)),
-      });
+      passes.push({ stage, semantic: true, walker: createContextWalker(plugin.visitor) });
     } else {
       pending.push(plugin.visitor);
     }
@@ -265,38 +204,6 @@ function compileStagePasses(plugins, stage) {
     passes.push({ stage, semantic: false, walker: createWalker(pending) });
   }
   return passes;
-}
-
-function wrapSemanticVisitor(visitor) {
-  const wrapped = {};
-  for (const key of Object.keys(visitor)) {
-    const hook = visitor[key];
-    if (typeof hook === "function") {
-      wrapped[key] = wrapSemanticHandler(hook);
-    } else if (hook !== null && typeof hook === "object" && !Array.isArray(hook)) {
-      const next = {};
-      for (const phase of Object.keys(hook)) {
-        const fn = hook[phase];
-        next[phase] = typeof fn === "function" ? wrapSemanticHandler(fn) : fn;
-      }
-      wrapped[key] = next;
-    } else {
-      wrapped[key] = hook;
-    }
-  }
-  return wrapped;
-}
-
-function wrapSemanticHandler(handler) {
-  return function semanticHandler(node, rawCtx) {
-    const semCtx = rawCtx.state;
-    semCtx.bind(rawCtx, node);
-    try {
-      return handler(node, semCtx);
-    } finally {
-      semCtx.unbind();
-    }
-  };
 }
 
 function encodePluginPlan(afterParseCount, beforeCodegenCount, passes) {
