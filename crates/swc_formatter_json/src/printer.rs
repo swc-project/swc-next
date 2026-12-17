@@ -15,14 +15,15 @@ struct Frame {
     first: bool,
 }
 
-pub(super) struct Output {
+pub(super) struct Output<'a> {
     pub text: String,
     // A flat group forces all descendants flat. Only the start of a group
     // and the numbers in a broken fill need an exact column.
     column: usize,
     line: String,
     line_start: usize,
-    base_indent: usize,
+    base_indent: &'a str,
+    ending: LineEnding,
     indent: usize,
     style: IndentStyle,
 }
@@ -35,19 +36,18 @@ fn line_ending(ending: LineEnding) -> &'static str {
     }
 }
 
-impl Output {
-    pub fn new(capacity: usize, options: PrintOptions, position: Option<Position<'_>>) -> Self {
+impl<'a> Output<'a> {
+    pub fn new(source_len: usize, options: PrintOptions, position: Option<Position<'a>>) -> Self {
         let eol = line_ending(options.line_ending);
-        let mut line = eol.to_owned();
-        if let Some(position) = position {
-            line.push_str(position.indent);
-        }
+        let base_indent = position.map_or("", |p| p.indent);
+        let capacity = source_len + if position.is_none() { eol.len() } else { 0 };
         Self {
             text: String::with_capacity(capacity),
             column: position.map_or(0, |p| measure_text_width(p.prefix)),
-            base_indent: line.len() - eol.len(),
-            line_start: line.len(),
-            line,
+            base_indent,
+            ending: options.line_ending,
+            line_start: eol.len() + base_indent.len(),
+            line: String::new(),
             indent: usize::from(options.indent_width.value()),
             style: options.indent_style,
         }
@@ -55,7 +55,7 @@ impl Output {
 
     pub fn line(&mut self, depth: usize) {
         let columns = depth * self.indent;
-        self.column = self.base_indent + columns;
+        self.column = self.base_indent.len() + columns;
         let (unit, count) = match self.style {
             IndentStyle::Space => (' ', columns),
             IndentStyle::Tab => ('\t', depth),
@@ -71,6 +71,12 @@ impl Output {
 
     #[cold]
     fn grow_line(&mut self, unit: char, len: usize) {
+        // Build the prefix only when a group actually breaks.
+        if self.line.is_empty() {
+            self.line.reserve(len);
+            self.line.push_str(line_ending(self.ending));
+            self.line.push_str(self.base_indent);
+        }
         self.line
             .extend(std::iter::repeat_n(unit, len - self.line.len()));
         self.text.push_str(&self.line);

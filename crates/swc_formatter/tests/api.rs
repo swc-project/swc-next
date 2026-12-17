@@ -2276,6 +2276,12 @@ fn json_line_breaks() {
     let output = format_json("{\"a\":1,\n\"b\":2}", json, layout);
     assert_eq!(output, "{ \"a\": 1, \"b\": 2 }\n");
 
+    let output = format_json("{\"a\":1\n\n,\"b\":2}", json, layout);
+    assert_eq!(output, "{\n  \"a\": 1,\n\n  \"b\": 2\n}\n");
+
+    let output = format_json("{\"a\":1\n,\n\"b\":2}", json, layout);
+    assert_eq!(output, "{ \"a\": 1, \"b\": 2 }\n");
+
     let output = format_json("[\n1,\n2\n]", json, layout);
     assert_eq!(output, "[1, 2]\n");
 
@@ -2390,6 +2396,30 @@ fn json_comments() {
     let output = format_json("{\"a\":[1,2],\"b\":/* note */true}", jsonc, layout);
     assert_eq!(output, "{ \"a\": [1, 2], \"b\": /* note */ true }\n");
 
+    let output = format_json("{\"a\": // note\ntrue}", jsonc, layout);
+    assert_eq!(output, "{\n  // note\n  \"a\": true,\n}\n");
+
+    let output = format_json("{\"a\":\n// note\ntrue}", jsonc, layout);
+    assert_eq!(output, "{\n  \"a\":\n    // note\n    true,\n}\n");
+
+    let output = format_json("{\"a\":\n// note\n{\n\"b\":1},\"c\":2}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"a\":\n    // note\n    {\n      \"b\": 1,\n    },\n  \"c\": 2,\n}\n"
+    );
+
+    let output = format_json("{\n/**\r\n\t* note  \r\n*/\n\"a\":1}", jsonc, layout);
+    assert_eq!(output, "{\n  /**\n   * note  \n   */\n  \"a\": 1,\n}\n");
+
+    let output = format_json("{\n/*\n  note\n*/\n\"a\":1}", jsonc, layout);
+    assert_eq!(output, "{\n  /*\n  note\n*/\n  \"a\": 1,\n}\n");
+
+    let output = format_json("{\"a\":1,/*\n* note\n*/\n\"b\":2}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"a\": 1 /*\n   * note\n   */,\n  \"b\": 2,\n}\n"
+    );
+
     let output = format_json("{\"a\":1 // last\n}", jsonc, layout);
     assert_eq!(output, "{\n  \"a\": 1, // last\n}\n");
 
@@ -2459,6 +2489,31 @@ fn json_ignore() {
 
     let output = format_json("{\"x\": // prettier-ignore\n [1,2]}", jsonc, layout);
     assert_eq!(output, "{ \"x\": // prettier-ignore\n [1,2] }\n");
+
+    let output = format_json("{\"x\":\n// prettier-ignore\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    // prettier-ignore\n    [1,2],\n}\n"
+    );
+
+    let output = format_json("{\"x\": // prettier-ignore\n// note\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    // prettier-ignore\n    // note\n    [1,2],\n}\n"
+    );
+
+    let source = "{\"x\": /* prettier-ignore */ // note\n[1,2]}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    /* prettier-ignore */ // note\n    [1,2],\n}\n"
+    );
+
+    let output = format_json("{\"x\": // note\n// prettier-ignore\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  // note\n  \"x\":\n    // prettier-ignore\n    [1,2],\n}\n"
+    );
 
     assert!(format("// prettier-ignore\n[", jsonc, Default::default()).is_err());
     assert!(format("// prettier-ignore\n[1,,2]", jsonc, Default::default()).is_err());

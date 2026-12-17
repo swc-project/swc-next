@@ -170,8 +170,9 @@ fn select_value(source: &str, requested: Range<u32>) -> Result<Option<Selection<
         match ignore.observe(source, event) {
             Action::Format => {}
             Action::Skip => return,
-            Action::Verbatim(first) => {
-                ignored = first.span.start <= requested.start && requested.end <= event.span.end;
+            Action::Verbatim(target) => {
+                ignored =
+                    target.first.span.start <= requested.start && requested.end <= event.span.end;
                 return;
             }
         }
