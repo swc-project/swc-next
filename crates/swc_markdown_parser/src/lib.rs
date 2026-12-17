@@ -707,6 +707,17 @@ mod tests {
             ]
         );
 
+        let result = tokens("See [`items[0]`](api) and `next`", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "See "),
+                (SyntaxKind::CodeSpan, "`items[0]`"),
+                (SyntaxKind::Text, " and "),
+                (SyntaxKind::CodeSpan, "`next`"),
+            ]
+        );
+
         let limited = ParseOptions {
             max_inline_steps: Some(8),
             ..markdown

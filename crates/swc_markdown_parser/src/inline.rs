@@ -436,11 +436,12 @@ pub(crate) fn parse<'s>(
     merged_text(nodes)
 }
 
-/// Consecutive equal-width runs pair directly. Index the whole inline input once
-/// if different widths intervene or a link lookahead revisits an earlier run.
+/// Consecutive equal-width runs pair directly. A link label often revisits
+/// exactly the pair found by lookahead. Only index older or mixed-width runs.
 #[derive(Default)]
 pub(super) struct TickClosers {
-    scanned_to: usize,
+    /// Opener and closer offsets, or an empty range at the end of a failed scan.
+    last: Range<usize>,
     pairs: Option<HashMap<usize, usize>>,
 }
 
@@ -452,14 +453,19 @@ impl TickClosers {
         width: usize,
         end: usize,
     ) -> Option<usize> {
-        if self.pairs.is_none() && start >= self.scanned_to {
+        if self.pairs.is_none() && start >= self.last.end {
             let after = start + width;
-            let next = memchr::memchr(b'\x60', &bytes[after..end]).map(|offset| after + offset);
-            self.scanned_to = next.unwrap_or(end);
-            let next = next?;
+            let Some(offset) = memchr::memchr(b'\x60', &bytes[after..end]) else {
+                self.last = (end..end).into();
+                return None;
+            };
+            let next = after + offset;
             if run(bytes, next, bytes.len()) == width {
+                self.last = (start..next).into();
                 return (next + width <= end).then_some(next);
             }
+        } else if self.pairs.is_none() && start == self.last.start {
+            return (self.last.end + width <= end).then_some(self.last.end);
         }
         self.pairs
             .get_or_insert_with(|| Self::index(bytes))
