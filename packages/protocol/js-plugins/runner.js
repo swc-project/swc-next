@@ -71,7 +71,7 @@ class JsPluginRunner {
           pureCalls: isBeforeCodegen,
         });
 
-        let extendContext;
+        let createUserContext;
         if (pass.semantic) {
           if (semanticBuffer === undefined) {
             throw new TypeError(`missing semantic buffer for plugin pass ${passIndex}`);
@@ -83,7 +83,7 @@ class JsPluginRunner {
             nodeIds: semantic.nodeIds,
             nodeNames: semantic.nodeNames,
           };
-          extendContext = createSemanticContextExtender(semantic);
+          createUserContext = (ctx) => new SemanticWalkContext(ctx, semantic);
         }
 
         const { program } = decode(astBuffer, source, {
@@ -91,7 +91,7 @@ class JsPluginRunner {
           sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
           metadata,
         });
-        pass.walker.walk(program, undefined, extendContext);
+        pass.walker.walk(program, undefined, createUserContext);
         return encodeBuffer(program, {
           source,
           sourceByteLength: sourceBytes.byteLength,
@@ -124,28 +124,77 @@ class JsPluginRunner {
   }
 }
 
-function createSemanticContextExtender(semantic) {
-  return (ctx) => {
-    let cachedNode = null;
-    let cachedScope = null;
-    Object.defineProperties(ctx, {
-      scope: {
-        get() {
-          const current = this.node;
-          if (current !== cachedNode) {
-            cachedNode = current;
-            cachedScope = resolveCurrentScope(semantic, current, this);
-          }
-          return cachedScope;
-        },
-      },
-      bindingOf: {
-        value(node) {
-          return semantic.bindingOf(node);
-        },
-      },
-    });
-  };
+class SemanticWalkContext {
+  #base;
+  #semantic;
+  #cachedNode = null;
+  #cachedScope = null;
+
+  constructor(base, semantic) {
+    this.#base = base;
+    this.#semantic = semantic;
+  }
+
+  get node() {
+    return this.#base.node;
+  }
+
+  get parent() {
+    return this.#base.parent;
+  }
+
+  get key() {
+    return this.#base.key;
+  }
+
+  get index() {
+    return this.#base.index;
+  }
+
+  get state() {
+    return this.#base.state;
+  }
+
+  get scope() {
+    const current = this.#base.node;
+    if (current !== this.#cachedNode) {
+      this.#cachedNode = current;
+      this.#cachedScope = resolveCurrentScope(this.#semantic, current, this.#base);
+    }
+    return this.#cachedScope;
+  }
+
+  bindingOf(node) {
+    return this.#semantic.bindingOf(node);
+  }
+
+  ancestors() {
+    return this.#base.ancestors();
+  }
+
+  skip() {
+    return this.#base.skip();
+  }
+
+  stop() {
+    return this.#base.stop();
+  }
+
+  replace(node) {
+    return this.#base.replace(node);
+  }
+
+  remove() {
+    return this.#base.remove();
+  }
+
+  insertBefore(nodes) {
+    return this.#base.insertBefore(nodes);
+  }
+
+  insertAfter(nodes) {
+    return this.#base.insertAfter(nodes);
+  }
 }
 
 function resolveCurrentScope(semantic, node, ctx) {

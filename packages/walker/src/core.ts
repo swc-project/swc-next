@@ -136,7 +136,7 @@ export interface ContextCompiledWalker<State = unknown> {
   walk<Root extends AstNode>(
     root: Root,
     state?: State,
-    extendContext?: (ctx: WalkContext<State, any>) => void,
+    createUserContext?: (ctx: WalkContext<State, any>) => unknown,
   ): Root;
 }
 
@@ -372,6 +372,7 @@ class WalkerContext implements WalkContext, ChildWalker {
   #frame: Frame | undefined;
   #phase: "enter" | "leave" | undefined;
   #state: unknown;
+  #userCtx: unknown;
   #ancestors: AstNode[] = [];
   // Reuse depth slots instead of shrinking/growing the array for every node.
   // Only the live prefix is exposed; reset releases retained references.
@@ -391,12 +392,17 @@ class WalkerContext implements WalkContext, ChildWalker {
   };
   stopped = false;
 
-  constructor(state: unknown, compiled: CompiledHooks) {
+  constructor(
+    state: unknown,
+    compiled: CompiledHooks,
+    createUserContext?: (ctx: WalkContext<any, any>) => unknown,
+  ) {
     this.#state = state;
     this.#dispatch = compiled.dispatch;
     this.#walkers = compiled.walkers;
     this.#globalEnter = compiled.globalEnter;
     this.#globalLeave = compiled.globalLeave;
+    this.#userCtx = createUserContext !== undefined ? createUserContext(this) : this;
   }
 
   #check() {
@@ -504,12 +510,13 @@ class WalkerContext implements WalkContext, ChildWalker {
   invoke(handlers: Handlers, frame: Frame, phase: "enter" | "leave") {
     this.#frame = frame;
     this.#phase = phase;
+    const userCtx = this.#userCtx as WalkContext;
     if (typeof handlers === "function") {
-      assertSync(handlers(frame.node!, this));
+      assertSync(handlers(frame.node!, userCtx));
     } else {
       for (let i = 0; i < handlers.length; i++) {
         const handler = handlers[i];
-        assertSync(handler(frame.node!, this));
+        assertSync(handler(frame.node!, userCtx));
         if (
           this.stopped ||
           frame.flags & (REMOVED | REPLACED) ||
@@ -523,6 +530,7 @@ class WalkerContext implements WalkContext, ChildWalker {
 
   reset() {
     this.#frame = undefined;
+    this.#userCtx = undefined;
     this.#ancestors.length = 0;
     this.#depth = 0;
     this.#storage.node = this.#storage.parent = this.#storage.list = null;
@@ -648,10 +656,9 @@ function runWalk<Root extends AstNode>(
   root: Root,
   compiled: CompiledHooks,
   state: unknown,
-  extendContext?: (ctx: WalkContext<any, any>) => void,
+  createUserContext?: (ctx: WalkContext<any, any>) => unknown,
 ): Root {
-  const ctx = new WalkerContext(state, compiled);
-  if (extendContext !== undefined) extendContext(ctx);
+  const ctx = new WalkerContext(state, compiled, createUserContext);
   try {
     ctx.visit(root, null, null, null, 0);
   } finally {
@@ -820,10 +827,10 @@ export function createContextWalker<State = unknown, Node extends AstNode = AstN
     walk<Root extends AstNode>(
       root: Root,
       state?: State,
-      extendContext?: (ctx: WalkContext<State, any>) => void,
+      createUserContext?: (ctx: WalkContext<State, any>) => unknown,
     ): Root {
       assertNode(root);
-      return runWalk(root, compiled, state, extendContext);
+      return runWalk(root, compiled, state, createUserContext);
     },
   });
 }
