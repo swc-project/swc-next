@@ -65,6 +65,11 @@ const HONO_TYPES: &str = include_str!("../files/hono-types.ts");
 const EXCALIDRAW_APP: &str = include_str!("../files/App.tsx");
 const RADIX_UI_ADOPTION: &str = include_str!("../files/RadixUIAdoptionSection.jsx");
 const KITCHEN_SINK: &str = include_str!("../files/kitchen-sink.tsx");
+const GRAPHQL_BASE_INTROSPECTION: &str =
+    include_str!("../fixtures/graphql/base-introspection.graphql");
+const GRAPHQL_SUPERGRAPH: &str = include_str!("../fixtures/graphql/supergraph.graphql");
+const GRAPHQL_VSCODE_PULL_REQUESTS: &str =
+    include_str!("../fixtures/graphql/vscode-pull-requests.graphql");
 const SWC_NEXT_PACKAGE: &str = include_str!("../fixtures/json/swc-next-package.json");
 const VSCODE_EMMET: &str = include_str!("../fixtures/json/vscode-emmet.json");
 const TYPESCRIPT_DIAGNOSTICS: &str = include_str!("../fixtures/json/typescript-diagnostics.json");
@@ -108,6 +113,22 @@ mod parser_benches {
             )
             .parse(),
         );
+    }
+
+    // Keep parser calls outside the function where Callgrind toggles collection.
+    #[inline(never)]
+    fn parse_graphql(source: &str) {
+        swc_next_graphql_parser::parse(source, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::base_introspection(GRAPHQL_BASE_INTROSPECTION)]
+    #[bench::supergraph(GRAPHQL_SUPERGRAPH)]
+    #[bench::vscode_pull_requests(GRAPHQL_VSCODE_PULL_REQUESTS)]
+    pub fn bench_graphql(source: &str) {
+        parse_graphql(black_box(source));
     }
 
     fn parse_json(source: &str, options: JsonParseOptions) {
@@ -162,6 +183,7 @@ mod parser_benches {
         name = parser,
         benchmarks = [
             bench_javascript,
+            bench_graphql,
             bench_json,
             bench_jsonc,
             bench_markdown,

@@ -10,10 +10,25 @@ pipelines. Run commands from the workspace root.
 cargo bench -p benchmark --bench parser
 ```
 
-Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `json`, `markdown`, or `yaml`
-instead of `parser` for those components. The `codegen` benchmark measures the default,
+Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `graphql`,
+`json`, `markdown`, or `yaml` instead of `parser` for those components.
+The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
+
+The `graphql` target measures parsing time and throughput on three
+[documents](fixtures/graphql) using [Lumink's size ranges](https://github.com/swc-project/lumink/blob/24727afd3527d90b93ae2147320165c03ced5a2a/tools/benchmarks/README.md#inputs).
+The benchmark consumes each event without storing it.
+
+| Size | Input | Content |
+| --- | --- | --- |
+| Small (2.63 KiB) | `base-introspection.graphql` | Apollo Kotlin's schema introspection query and three fragments |
+| Medium (7.32 KiB) | `supergraph.graphql` | Apollo supergraph schema |
+| Large (29.32 KiB) | `vscode-pull-requests.graphql` | Queries, mutations and fragments from the GitHub Pull Requests extension for VS Code |
+
+```sh
+cargo bench --locked -p benchmark --bench graphql
+```
 
 The `json` target measures parsing and formatting separately for three JSON and
 three JSONC [documents](fixtures/json). The parser emits events without storing
@@ -36,8 +51,8 @@ cargo bench --locked -p benchmark --bench yaml
 ```
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
-`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `json`, `markdown`, and `yaml`
-benchmarks on CodSpeed Macro Runners. Pushes to `main` run on arm64. Manual
+`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `graphql`, `json`,
+`markdown`, and `yaml` benchmarks on CodSpeed Macro Runners. Pushes to `main` run on arm64. Manual
 dispatches and pull requests with the `Codspeed` label run on x86_64 and arm64.
 CodSpeed must be enabled for the repository, and the organization's runner
 group must allow this public repository to use Macro Runners.
@@ -82,6 +97,12 @@ cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 ```
 
 For the JavaScript N-API boundary, use [JavaScript API Gungraun](js/README.md).
+
+The `parser` group measures the same three inputs as the `graphql` wall-time target.
+
+```sh
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_graphql::*'
+```
 
 The `parser` and `formatter` groups use the same six [documents](fixtures/json)
 as the `json` wall-time target. The filter below selects both JSON and JSONC.
