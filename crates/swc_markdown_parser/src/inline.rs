@@ -263,11 +263,53 @@ pub(crate) struct Options<'a, 'scratch> {
     pub references: &'a DefinitionIndex,
 }
 
+/// Emit fully scanned lines and return their length in the projected paragraph.
+fn push_plain_lines(
+    source: &str,
+    lines: &[SourceLine],
+    count: usize,
+    nodes: &mut PendingNodes,
+) -> usize {
+    let mut bytes = 0;
+    nodes.reserve(count * 2 - usize::from(count == lines.len()));
+    for (index, line) in lines[..count].iter().enumerate() {
+        let text = line.content_text(source);
+        let last = index + 1 == lines.len();
+        // The projection uses one logical newline even for CRLF.
+        bytes += text.len() + usize::from(!last);
+        let hard = !last && text.ends_with("  ");
+        let end = if hard {
+            line.content.start + text.trim_end_matches(' ').len() as u32
+        } else {
+            line.content.end
+        };
+        if end > line.content.start {
+            nodes.push(Inline {
+                span: Span::from(line.content.start..end),
+                kind: InlineKind::Text,
+            });
+        }
+        if !last {
+            let (span, kind) = if hard {
+                (Span::from(end..line.ending().end), InlineKind::HardBreak)
+            } else {
+                (line.ending(), InlineKind::SoftBreak)
+            };
+            nodes.push(Inline { span, kind });
+        }
+    }
+    bytes
+}
+
 pub(crate) fn parse<'s>(
     source: &str,
     lines: &[SourceLine],
     options: Options<'_, 's>,
 ) -> &'s [Inline] {
+    let nodes = &mut options.scratch.nodes;
+    nodes.clear();
+    let mut complete = 0;
+    let mut prefix = 0;
     if let [line] = lines
         && line.virtual_spaces == 0
         && options.parse.max_nesting > 0
@@ -280,53 +322,33 @@ pub(crate) fn parse<'s>(
         if bytes.is_empty() {
             return &[];
         }
-        if marker_or_url(bytes).is_none() {
-            let nodes = &mut options.scratch.nodes;
-            nodes.clear();
+        if let Some(pos) = marker_or_url(bytes) {
+            prefix = pos;
+        } else {
             nodes.push(Inline {
                 span: line.content,
                 kind: InlineKind::Text,
             });
             return nodes;
         }
-    }
-    if lines.len() > 1
+    } else if lines.len() > 1
         && options.parse.max_nesting > 0
         && options.parse.max_inline_steps.is_none()
-        && lines.iter().all(|line| {
-            line.virtual_spaces == 0 && marker_or_url(line.content_bytes(source)).is_none()
-        })
     {
-        // These physical spans already contain every token. A synthetic paragraph
-        // and its index would only be used to translate them back to source offsets.
-        let nodes = &mut options.scratch.nodes;
-        nodes.clear();
-        nodes.reserve(lines.len() * 2 - 1);
-        for (index, line) in lines.iter().enumerate() {
-            let text = line.content_text(source);
-            let last = index + 1 == lines.len();
-            let hard = !last && text.ends_with("  ");
-            let end = if hard {
-                line.content.start + text.trim_end_matches(' ').len() as u32
-            } else {
-                line.content.end
-            };
-            if end > line.content.start {
-                nodes.push(Inline {
-                    span: Span::from(line.content.start..end),
-                    kind: InlineKind::Text,
-                });
+        for line in lines {
+            if line.virtual_spaces != 0 {
+                break;
             }
-            if !last {
-                let (span, kind) = if hard {
-                    (Span::from(end..line.ending().end), InlineKind::HardBreak)
-                } else {
-                    (line.ending(), InlineKind::SoftBreak)
-                };
-                nodes.push(Inline { span, kind });
+            if let Some(pos) = marker_or_url(line.content_bytes(source)) {
+                prefix = pos;
+                break;
             }
+            complete += 1;
         }
-        return nodes;
+        if complete == lines.len() {
+            push_plain_lines(source, lines, complete, nodes);
+            return nodes;
+        }
     }
     let input = Input::for_inlines(source, lines, &mut options.scratch.projection);
     if input.text.is_empty() {
@@ -342,32 +364,54 @@ pub(crate) fn parse<'s>(
         .saturating_mul(24)
         .saturating_add(128)
         .min(options.parse.max_inline_steps.unwrap_or(usize::MAX));
+    // An email can begin before the first '@'. Its lookahead also consumes work.
+    if autolinks.emails {
+        complete = 0;
+        prefix = 0;
+    }
+    let start = if complete == 0 {
+        0
+    } else {
+        push_plain_lines(source, lines, complete, nodes)
+    };
+    // The precheck only runs when the budget covers the entire plain prefix.
+    let scanned = start + prefix;
+    let ascii = input.text.is_ascii();
+    let cost = if ascii {
+        scanned
+    } else {
+        input.text[..scanned].chars().count()
+    };
+    let work = budget - cost;
     let mut parser = Parser {
         input: &input,
         store: options.store,
         source,
         ticks: TickClosers::default(),
-        ascii: input.text.is_ascii(),
+        ascii,
         label_angles: HashMap::new(),
         link_openers: SmallVec::new(),
         inactive_links: HashMap::new(),
         options: options.parse,
         table_cell: options.table_cell,
         references: options.references,
-        work: budget,
+        work,
         reference_emphasis: ReferenceEmphasis::default(),
     };
-    let nodes = &mut options.scratch.nodes;
+    // Resume at the candidate, keeping preceding text on that line pending.
+    let remaining = (start..bytes.len()).into();
     let checkpoint = parser.store.checkpoint();
-    parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
+    let retained = nodes.len();
+    parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
     if !parser.reference_emphasis.closers.is_empty() {
         // Replay only ambiguous paragraphs, now that actual delimiter pairs are known.
         parser.store.rewind(checkpoint);
         parser.inactive_links.clear();
         parser.label_angles.clear();
-        parser.work = budget;
+        parser.work = work;
+        nodes.truncate(retained);
         parser.reference_emphasis.replay = true;
-        parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
+        parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
     }
     input.recycle(&mut options.scratch.projection);
     merged_text(nodes)
@@ -614,14 +658,14 @@ impl LiteralAutolinks {
 impl<'a> Parser<'a> {
     fn nodes(
         &mut self,
-        start: usize,
-        end: usize,
+        span: Range<usize>,
+        prefix: usize,
         depth: usize,
         link_opener: Option<usize>,
         autolinks: LiteralAutolinks,
         nodes: &mut PendingNodes,
     ) -> SmallVec<[Opening; 2]> {
-        nodes.clear();
+        let Range { start, end } = span;
         if start == end {
             return SmallVec::new();
         }
@@ -645,7 +689,7 @@ impl<'a> Parser<'a> {
             single_math: &mut single_math,
         };
         let mut text_start = start;
-        let mut p = start;
+        let mut p = start + prefix;
         while p < end {
             if link_opener.is_some() && self.link_openers.last().copied() != link_opener {
                 nodes.clear();
@@ -673,13 +717,15 @@ impl<'a> Parser<'a> {
                     self.input.text.ceil_char_boundary(limit)
                 };
                 let len = autolinks.plain_len(&bytes[p..end], limit - p);
-                if len != 0 {
-                    self.work -= if self.ascii {
-                        len
-                    } else {
-                        self.input.text[p..p + len].chars().count()
-                    };
-                    p += len;
+                self.work -= if self.ascii {
+                    len
+                } else {
+                    self.input.text[p..p + len].chars().count()
+                };
+                p += len;
+                // A match before the scan limit has at least one step left.
+                // Dispatch it directly, including a possible URL prefix.
+                if p == limit {
                     continue;
                 }
             }
@@ -1483,8 +1529,8 @@ impl<'a> Parser<'a> {
                 self.link_openers.push(open);
             }
             let openers = self.nodes(
-                open + 1,
-                pos,
+                (open + 1..pos).into(),
+                0,
                 depth + 1,
                 opener,
                 label_autolinks,

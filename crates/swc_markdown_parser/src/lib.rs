@@ -688,6 +688,32 @@ mod tests {
                 (SyntaxKind::CodeSpan, "`x`"),
             ]
         );
+
+        let result = tokens("Write to me@example.org", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "Write to "),
+                (SyntaxKind::Autolink, "me@example.org")
+            ]
+        );
+
+        let result = tokens("See www.example.com", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "See "),
+                (SyntaxKind::Autolink, "www.example.com")
+            ]
+        );
+
+        let limited = ParseOptions {
+            max_inline_steps: Some(8),
+            ..markdown
+        };
+        let recovery = SyntaxKind::Recovery(RecoveryReason::InlineWork);
+        let result = tokens("Résumé 😀`x`", limited);
+        assert_eq!(result, [(SyntaxKind::Text, "Résumé 😀"), (recovery, "`x`")]);
     }
 
     #[test]
