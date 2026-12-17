@@ -466,6 +466,22 @@ importers:
         specifier: workspace:*
         version: link:../walker
 
+  packages/semantic:
+    dependencies:
+      '@swc-next/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@swc-next/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@rslib/core':
+        specifier: 'catalog:'
+        version: 1.1.2(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/types: {}
 
   packages/walker:

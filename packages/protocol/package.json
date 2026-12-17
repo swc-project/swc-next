@@ -60,6 +60,11 @@
       "module-sync": "./document.js",
       "default": "./document.js"
     },
+    "./semantic": {
+      "types": "./semantic/index.d.ts",
+      "module-sync": "./semantic/index.js",
+      "default": "./semantic/index.js"
+    },
     "./js-plugins": {
       "module-sync": "./js-plugins/index.js",
       "default": "./js-plugins/index.js"
@@ -80,6 +85,7 @@
     "output.js",
     "parser.d.ts",
     "parser.js",
+    "semantic",
     "source.d.ts",
     "source.js",
     "transform.d.ts",
