@@ -676,6 +676,9 @@ mod tests {
         }
 
         let markdown = ParseOptions::default();
+        let result = tokens("Read file_name.txt", markdown);
+        assert_eq!(result, [(SyntaxKind::Text, "Read file_name.txt")]);
+
         let result = tokens("> α  \r\n> β\r\n> see `x`", markdown);
         assert_eq!(
             result,

@@ -407,6 +407,7 @@ pub(crate) fn parse<'s>(
         store: options.store,
         source,
         ticks: TickClosers::default(),
+        needs_text_merge: false,
         ascii,
         label_angles: HashMap::new(),
         link_openers: SmallVec::new(),
@@ -432,8 +433,13 @@ pub(crate) fn parse<'s>(
         parser.reference_emphasis.replay = true;
         parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
     }
+    let group = if parser.needs_text_merge {
+        merged_text(nodes)
+    } else {
+        nodes
+    };
     input.recycle(&mut options.scratch.projection);
-    merged_text(nodes)
+    group
 }
 
 /// Consecutive equal-width runs pair directly. A link label often revisits
@@ -602,6 +608,8 @@ struct Parser<'a> {
     input: &'a Input<'a>,
     source: &'a str,
     ticks: TickClosers,
+    /// Only the outer group can skip merging. Nested groups are folded as they close.
+    needs_text_merge: bool,
     ascii: bool,
     /// Complete tokens found during label lookahead are reused when parsing its children.
     label_angles: HashMap<usize, (usize, AngleKind)>,
@@ -1175,6 +1183,9 @@ impl<'a> Parser<'a> {
             nodes.push(Inline { span, kind });
         }
         if right != start + width {
+            // A delimiter left as text can meet the literal on either side.
+            // Other tokens already separate the plain runs emitted by nodes().
+            self.needs_text_merge = true;
             if can_open {
                 openings.push(Opening {
                     mark,
