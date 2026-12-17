@@ -87,6 +87,16 @@ impl Word {
         &buffer[self.start..self.end]
     }
 
+    fn preserve_break(&mut self, previous: &str, text: &str) {
+        if setext_marker(text) {
+            self.prefix = LinePrefix::Escape;
+        }
+        if self.before == Separation::SourceLine {
+            self.before = Separation::HardLine;
+        }
+        protect_trailing_backslash(self, previous);
+    }
+
     fn value(self, buffer: &str) -> Cow<'_, str> {
         let value = self.text(buffer);
         match self.prefix {
@@ -129,6 +139,9 @@ struct Prose<'a> {
     alignment: &'a str,
     words: Vec<Word>,
     buffer: String,
+    // While borrowing, word offsets refer to the document and this span
+    // covers the unconsumed part of the current source line.
+    remaining: Option<Span>,
     current: Word,
     reference_suffixes: Vec<ReferenceSuffix>,
     source: &'a InlineSource<'a>,
@@ -288,22 +301,90 @@ impl<'a> Prose<'a> {
         wrap: ProseWrap,
         alignment: &'a str,
         mut buffers: ProseBuffers,
-        capacity: usize,
     ) -> Self {
         buffers.words.clear();
         buffers.text.clear();
-        buffers.text.reserve(capacity);
         Self {
             wrap,
             alignment,
             words: buffers.words,
             buffer: buffers.text,
+            remaining: None,
             current: Word::default(),
             reference_suffixes: Vec::new(),
             source,
         }
     }
 
+    fn reserve_text(&mut self) {
+        let nodes = self.source.nodes;
+        if let (Some(first), Some(last)) = (nodes.first(), nodes.last()) {
+            self.buffer
+                .reserve(last.span.end.saturating_sub(first.span.start) as usize);
+        }
+    }
+
+    fn borrow_line(&mut self, line: Span, before: Separation) {
+        let start = line.start as usize;
+        self.remaining = Some(line);
+        self.current = Word {
+            before,
+            start,
+            end: start,
+            ..Word::default()
+        };
+    }
+
+    // Move the borrowed prefix once when formatting changes a fragment or
+    // the paragraph needs reflow. A completed boundary occupies one space.
+    #[cold]
+    fn materialize(&mut self) {
+        let Some(line) = self.remaining.take() else {
+            return;
+        };
+        self.reserve_text();
+        let source = self.source.document.source;
+        for word in &mut self.words {
+            let text = word.text(source);
+            word.start = self.buffer.len();
+            self.buffer.push_str(text);
+            word.end = self.buffer.len();
+            self.buffer.push(' ');
+        }
+        let start = self.buffer.len();
+        self.buffer
+            .push_str(&source[self.current.start..line.start as usize]);
+        self.current.end = start + (self.current.end - self.current.start);
+        self.current.start = start;
+    }
+
+    fn current_text(&self) -> &str {
+        match self.remaining {
+            Some(line) => &self.source.document.source[self.current.start..line.start as usize],
+            None => &self.buffer[self.current.start..],
+        }
+    }
+
+    #[inline]
+    fn extend_source(&mut self, text: &str) -> bool {
+        let Some(line) = &mut self.remaining else {
+            return false;
+        };
+        let start = line.start as usize;
+        let end = start + text.len();
+        if end <= line.end as usize {
+            let next = &self.source.document.source.as_bytes()[start..end];
+            if next.as_ptr() == text.as_ptr() || next == text.as_bytes() {
+                line.start = end as u32;
+                self.current.end = end;
+                return true;
+            }
+        }
+        self.materialize();
+        false
+    }
+
+    #[inline(always)]
     fn append(&mut self, text: &str, fragment: Fragment) {
         if text.is_empty() {
             return;
@@ -316,6 +397,8 @@ impl<'a> Prose<'a> {
             self.current.ends_with_text = fragment == Fragment::Text;
             self.current.html_only =
                 fragment == Fragment::Html && (first || self.current.html_only);
+        } else if self.extend_source(text) {
+            return;
         }
         self.buffer.push_str(text);
         self.current.end = self.buffer.len();
@@ -331,6 +414,7 @@ impl<'a> Prose<'a> {
         }
     }
 
+    #[inline(always)]
     fn atom(&mut self, text: &str) {
         self.append(text, Fragment::Inline);
     }
@@ -366,14 +450,17 @@ impl<'a> Prose<'a> {
                 return self.normalize_text(text);
             }
             // This run shares the line. A pending separator supplies the leading space.
-            let value = if self.current.is_empty() || self.current.end < self.buffer.len() {
+            let end = self
+                .remaining
+                .map_or(self.buffer.len(), |line| line.start as usize);
+            let value = if self.current.is_empty() || self.current.end < end {
                 text.strip_prefix(' ').unwrap_or(text)
             } else {
                 text
             };
             if let Some(&last) = value.as_bytes().last() {
-                self.buffer.push_str(value);
-                self.current.end = self.buffer.len() - usize::from(last == b' ');
+                self.append(value, Fragment::Text);
+                self.current.end -= usize::from(last == b' ');
             }
             return;
         }
@@ -447,6 +534,16 @@ impl<'a> Prose<'a> {
                 self.current.before = self.current.before.max(separator);
             }
             return;
+        }
+        if self.remaining.is_some() {
+            if separator != Separation::Space
+                && let Some(next) = self.source.lines.get(self.words.len() + 1)
+            {
+                self.words.push(self.current);
+                self.borrow_line(next.content, separator);
+                return;
+            }
+            self.materialize();
         }
         if self.current.end == self.buffer.len() {
             self.buffer.push(' ');
@@ -551,6 +648,13 @@ impl<'a> Prose<'a> {
             return;
         }
         writer.hard_line();
+    }
+
+    fn into_buffers(self) -> ProseBuffers {
+        ProseBuffers {
+            words: self.words,
+            text: self.buffer,
+        }
     }
 
     fn into_text(mut self) -> String {
@@ -695,8 +799,44 @@ impl<'a> Prose<'a> {
         self.words.truncate(count);
     }
 
-    // Preserve already groups ordinary spaces. Only a possible join between
-    // source lines needs the reflow rules. Otherwise resolve the breaks in place.
+    // Preserve already groups ordinary spaces. Resolve each break on a copy so
+    // a later join can still reflow the original words.
+    fn try_write_preserved_lines<'doc>(&self, text: &'doc str, writer: &mut Writer<'doc>) -> bool {
+        // The last line is still in current. A single line needs no lookahead.
+        if self.current.is_empty() || self.current.prefix != LinePrefix::None {
+            return false;
+        }
+        let Some((first, rest)) = self.words.split_first() else {
+            writer.text(self.current.text(text));
+            return true;
+        };
+        if first.prefix != LinePrefix::None {
+            return false;
+        }
+        let first = first.text(text);
+        let mut previous = first;
+        let remaining = rest.iter().copied().chain([self.current]);
+        let lines = remaining.map(move |mut word| {
+            let line = word.text(text);
+            if may_join_source_line(word, line, ProseWrap::Preserve) {
+                return None;
+            }
+            word.preserve_break(previous, line);
+            previous = line;
+            (word.prefix == LinePrefix::None).then_some((word.before, line))
+        });
+        writer.try_write_sequence(
+            lines,
+            3, // Trailing spaces, line break and text.
+            |writer| writer.text(first),
+            |writer, (before, line)| {
+                writer.text(before.trailing_spaces());
+                write_separator(writer, before);
+                writer.text(line);
+            },
+        )
+    }
+
     fn finish_preserved_lines(&mut self) -> bool {
         let mut previous = self.words[0];
         let lines = &mut self.words[1..];
@@ -707,13 +847,7 @@ impl<'a> Prose<'a> {
             return false;
         }
         for next in lines {
-            if setext_marker(next.text(&self.buffer)) {
-                next.prefix = LinePrefix::Escape;
-            }
-            if next.before == Separation::SourceLine {
-                next.before = Separation::HardLine;
-            }
-            protect_trailing_backslash(next, previous.text(&self.buffer));
+            next.preserve_break(previous.text(&self.buffer), next.text(&self.buffer));
             previous = *next;
         }
         true
@@ -751,16 +885,23 @@ impl<'a> Formatter<'a, '_, '_> {
             wrap
         };
         let source = InlineSource::new(self.document, block, nodes);
-        let capacity = nodes.first().zip(nodes.last()).map_or(0, |(first, last)| {
-            last.span.end.saturating_sub(first.span.start) as usize
-        });
         let mut prose = Prose::new(
             &source,
             wrap,
             placement.hanging_indent(),
             std::mem::take(&mut self.prose_buffers),
-            capacity,
         );
+        if wrap == ProseWrap::Preserve
+            && matches!(
+                placement,
+                InlinePlacement::Body | InlinePlacement::Hanging(_)
+            )
+            && let Some(line) = block.lines.first()
+        {
+            prose.borrow_line(line.content, Separation::None);
+        } else {
+            prose.reserve_text();
+        }
         let emphasis = EmphasisScope::new(self.document, nodes);
         self.collect_inlines(
             block,
@@ -769,6 +910,18 @@ impl<'a> Formatter<'a, '_, '_> {
             emphasis.context(),
             &mut prose,
         );
+        if prose.remaining.is_some() {
+            if prose.try_write_preserved_lines(self.document.source, writer) {
+                self.prose_buffers = prose.into_buffers();
+                return;
+            }
+            prose.materialize();
+        }
+        // All words share the same text buffer. Borrow their slices from a single
+        // arena copy when there are no literal newlines to expand.
+        let flat_text = memchr::memchr2(b'\r', b'\n', prose.buffer.as_bytes())
+            .is_none()
+            .then(|| self.context.allocator().alloc_str(&prose.buffer));
         prose.finish(placement);
         if let InlinePlacement::AfterDefinition { blank, .. } = placement {
             prose.write_definition_prefix(blank, writer);
@@ -783,18 +936,14 @@ impl<'a> Formatter<'a, '_, '_> {
                 writer,
             );
         }
-        // All words share the same text buffer. Borrow their slices from a single
-        // arena copy when there are no literal newlines to expand.
-        let flat_text = memchr::memchr2(b'\r', b'\n', prose.buffer.as_bytes())
-            .is_none()
-            .then(|| self.context.allocator().alloc_str(&prose.buffer));
         let write_word = |part: &Word, writer: &mut Writer<'a>| match flat_text {
+            Some(text) if part.prefix == LinePrefix::None => writer.text(part.text(text)),
             Some(text) => writer.text(part.value(text)),
             None => write_inline_lines(writer, &part.value(&prose.buffer), prose.alignment),
         };
         if wrap == ProseWrap::Always && prose.words.len() > 1 {
             writer.fill(|writer| {
-                let mut parts = prose.words.iter().peekable();
+                let mut parts = prose.words.iter();
                 while let Some(part) = parts.next() {
                     if part.before != Separation::None {
                         writer.fill_entry(|writer| write_separator(writer, part.before));
@@ -803,7 +952,7 @@ impl<'a> Formatter<'a, '_, '_> {
                         write_word(part, writer);
                         // Measure the marker with this word, but keep the break
                         // in its own separator so the next word starts a new fit.
-                        if let Some(next) = parts.peek() {
+                        if let Some(next) = parts.as_slice().first() {
                             writer.text(next.before.trailing_spaces());
                         }
                     });
@@ -816,10 +965,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 write_word(part, writer);
             }
         }
-        self.prose_buffers = ProseBuffers {
-            words: prose.words,
-            text: prose.buffer,
-        };
+        self.prose_buffers = prose.into_buffers();
     }
 
     fn has_literal_wiki_opening(&self, nodes: &[Inline]) -> bool {
@@ -864,7 +1010,7 @@ impl<'a> Formatter<'a, '_, '_> {
             return Cow::Borrowed(text);
         }
         let source = InlineSource::new(self.document, block, nodes);
-        let mut prose = Prose::new(&source, ProseWrap::Never, "", ProseBuffers::default(), 0);
+        let mut prose = Prose::new(&source, ProseWrap::Never, "", ProseBuffers::default());
         let scope = EmphasisScope::new(self.document, nodes);
         let context = scope.context();
         self.collect_inlines(block, nodes, Separation::SourceLine, context, &mut prose);
@@ -1034,7 +1180,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     &label,
                     kind,
                     node.span.end,
-                    &prose.buffer[prose.current.start..],
+                    prose.current_text(),
                 );
             prose.append(if image { "![" } else { "[" }, bracket_fragment);
             if fold && !preserve_break {
@@ -1098,7 +1244,6 @@ impl<'a> Formatter<'a, '_, '_> {
                 label_wrap,
                 prose.alignment,
                 ProseBuffers::default(),
-                0,
             );
             label.atom("[");
             let scope = EmphasisScope::new(self.document, children);
@@ -1121,11 +1266,22 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             LinkTarget::Reference { label: None, .. } => {}
             LinkTarget::Inline { destination, title } => {
+                let value = link_text::destination(self.text(*destination), &block.kind);
+                // Keep the delimiters with an unchanged, contiguous destination.
+                if title.is_none()
+                    && let Some([open, close]) = link.target_delimiters
+                    && let Some(target) = self
+                        .document
+                        .source
+                        .get(open.start as usize..close.end as usize)
+                    && let Some(inner) = target.strip_prefix('(').and_then(|s| s.strip_suffix(')'))
+                    && std::ptr::eq(inner, &*value)
+                {
+                    prose.atom(target);
+                    return;
+                }
                 prose.atom("(");
-                prose.atom(&link_text::destination(
-                    self.text(*destination),
-                    &block.kind,
-                ));
+                prose.atom(&value);
                 if let Some(title) = title.and_then(|span| self.title(block, span)) {
                     prose.atom(" ");
                     prose.atom(&title);
