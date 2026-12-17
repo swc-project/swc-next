@@ -17,7 +17,7 @@ pub(super) struct Context<'s, 'a> {
     input_nodes: usize,
     lines: Vec<u32>,
     typed_nodes: rustc_hash::FxHashMap<(u8, u32, u32), n::NodeId>,
-    var_types: rustc_hash::FxHashMap<u32, Vec<Option<n::TsTypeAnnotation>>>,
+    binding_types: rustc_hash::FxHashMap<n::Span, Option<n::TsTypeAnnotation>>,
 }
 
 impl<'s, 'a> Context<'s, 'a> {
@@ -26,7 +26,7 @@ impl<'s, 'a> Context<'s, 'a> {
             .chain(ast.source().match_indices('\n').map(|(i, _)| i as u32 + 1))
             .collect();
         let mut typed_nodes = rustc_hash::FxHashMap::default();
-        let mut var_types = rustc_hash::FxHashMap::default();
+        let mut binding_types = rustc_hash::FxHashMap::default();
         if ast.is_ts() {
             for (id, &kind) in ast.node_kinds().iter_enumerated() {
                 let keep = match kind {
@@ -51,20 +51,18 @@ impl<'s, 'a> Context<'s, 'a> {
                         typed_nodes.insert((kind as u8, span.start, span.end), id);
                     }
                 }
-                if kind == n::NodeKind::VariableDeclaration {
-                    let n::NodeKindData::VariableDeclaration(d) = ast.kind_data(id) else {
+                if kind == n::NodeKind::VariableDeclarator {
+                    let n::NodeKindData::VariableDeclarator(d) = ast.kind_data(id) else {
                         unreachable!()
                     };
-                    let span = ast.span(id);
+                    // React retains the binding span even when it splits a declaration
+                    // or emits a standalone `let`. Earlier plugins can duplicate spans.
+                    let span = d.id(ast).span(ast);
                     if !span.is_dummy() {
-                        let types: Vec<_> = d
-                            .declarators(ast)
-                            .iter()
-                            .map(|s| ast.get_node_in_sub_range(s).type_annotation(ast))
-                            .collect();
-                        if types.iter().any(Option::is_some) {
-                            var_types.insert(span.start, types);
-                        }
+                        binding_types
+                            .entry(span)
+                            .and_modify(|ty| *ty = None)
+                            .or_insert(d.type_annotation(ast));
                     }
                 }
             }
@@ -74,7 +72,7 @@ impl<'s, 'a> Context<'s, 'a> {
             ast,
             lines,
             typed_nodes,
-            var_types,
+            binding_types,
         }
     }
     fn loc(&self, span: n::Span) -> SourceLocation {

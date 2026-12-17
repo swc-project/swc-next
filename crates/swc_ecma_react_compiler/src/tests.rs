@@ -195,6 +195,28 @@ fn preserve_variable_declaration_type() {
     let (result, code) = compile_source(src, default_plugin_options());
     assert!(result.changed);
     assert!(code.contains("const v: {"), "{code}");
+
+    let src = r#"export function App({value}: {value: number}) { "use memo"; const unused: number = 0, used: string = String(value); return <div title={used}>{value}</div>; }"#;
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(!code.contains("unused"));
+    assert!(code.contains("const used: string = String(value)"));
+
+    let src = "function App({value}) { const unused: number = 0, used = String(value); return <div>{used}</div>; }";
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(code.contains("const used = String(value)"));
+
+    let src = "function App({value}) { const a: number = value + 1, b: string = String(value); return <div title={b}>{a}</div>; }";
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(code.contains("const a: number"));
+    assert!(code.contains("const b: string"));
+
+    let src = "function App({value}) { let text: string; text = String(value); return <div>{text}</div>; }";
+    let (result, code) = compile_source(src, default_plugin_options());
+    assert!(result.changed);
+    assert!(code.contains("let text: string;"));
 }
 
 #[test]
