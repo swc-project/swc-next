@@ -205,6 +205,54 @@ fn preserve_tagged_template_type_arguments() {
     assert!(code.contains("tag<string>`plain`"), "{code}");
 }
 
+#[test]
+fn preserve_jsx_attribute_entities() {
+    let a = Allocator::new();
+    let mut ctx = parse(
+        &a,
+        "export function App() { return <div title=\"&amp;copy;\" />; }",
+    );
+    let result = transform(&mut ctx, default_plugin_options()).unwrap();
+    assert!(result.changed);
+    struct Find<'s, 'a> {
+        ast: &'s Ast<'a>,
+        value: Option<swc_next_ecma_ast::JsxAttributeValue>,
+    }
+    impl<'a> swc_next_ecma_ast::Visit<'a> for Find<'_, 'a> {
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+        fn visit_jsx_attribute(&mut self, node: swc_next_ecma_ast::JsxAttribute) {
+            let name = node.name(self.ast).as_jsx_identifier(self.ast).unwrap();
+            if self.ast.get_utf8(name.name(self.ast)) == "title" {
+                self.value = node.value(self.ast);
+            }
+        }
+    }
+    let ast = unsafe { ctx.ast() };
+    let mut find = Find { ast, value: None };
+    swc_next_ecma_ast::VisitWith::visit_with(ast.root_program(), &mut find);
+    let value = find.value.expect("missing title attribute");
+    let swc_next_ecma_ast::JsxAttributeValueData::JsxExpressionContainer(container) =
+        ast.jsx_attribute_value_data(value)
+    else {
+        panic!("expected expression container")
+    };
+    let swc_next_ecma_ast::JsxExpressionData::Expr(expr) =
+        ast.jsx_expression_data(container.expression(ast))
+    else {
+        panic!("expected expression")
+    };
+    let swc_next_ecma_ast::ExprData::StringLiteral(lit) = ast.expr_data(expr) else {
+        panic!("expected string literal expression")
+    };
+    assert_eq!(
+        ast.get_wtf8(lit.value(ast)).as_str(),
+        Some("&copy;"),
+        "attribute entity should be decoded once"
+    );
+}
+
 fn round_trip_jsx_text(source: &str, parser: Options, edit: impl FnOnce(&mut String)) -> String {
     use react_compiler_ast::{expressions::Expression, jsx::JSXChild, statements::Statement};
 

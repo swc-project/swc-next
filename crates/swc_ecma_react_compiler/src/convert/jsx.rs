@@ -131,7 +131,20 @@ fn write_attribute(v: &b::JSXAttributeValue, c: &mut Context) -> Result<n::JsxAt
     if let Some(n::NodeKindData::StringLiteral(old)) = c.original(&s.base) {
         return Ok(n::JsxAttributeValue::StringLiteral(old));
     }
-    Ok(n::JsxAttributeValue::StringLiteral(
-        n::StringLiteral::write(s, c)?,
-    ))
+    let literal = n::StringLiteral::write(s, c)?;
+    // The compiler hands back decoded strings. The JSX transform treats a
+    // quoted attribute as raw JSX and decodes entities again, so keep strings
+    // containing `&` in an expression container.
+    if c.ast
+        .get_wtf8(literal.value(c.ast))
+        .as_str()
+        .is_some_and(|value| value.contains('&'))
+    {
+        let span = span(&s.base);
+        let expression = n::JsxExpression::Expr(n::Expr::StringLiteral(literal));
+        return Ok(n::JsxAttributeValue::JsxExpressionContainer(
+            c.ast.jsx_expression_container(span, expression),
+        ));
+    }
+    Ok(n::JsxAttributeValue::StringLiteral(literal))
 }
