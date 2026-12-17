@@ -2,24 +2,14 @@ import type { Identifier, Node } from "@swc-next/types";
 import type { Binding, Reference, Scope } from "@swc-next/types/semantic";
 import type { SemanticBuffer } from "./decode.js";
 
-export interface SemanticNodeResolver<TNode = Node> {
-  getNode?(nodeId: number): TNode | undefined;
-  getNodeId?(node: TNode): number | undefined;
-  getNodeName?(nodeId: number): string | undefined;
-}
-
-export interface SemanticOptions<TNode = Node> {
-  resolver?: SemanticNodeResolver<TNode>;
-}
-
-export class SemanticView<TNode = Node> {
+export class SemanticView<TNode extends object = Node> {
   readonly raw: SemanticBuffer;
+  readonly nodesById: TNode[];
+  readonly nodeIds: WeakMap<TNode, number>;
+  readonly nodeNames: string[];
   readonly rootScope: Scope<TNode>;
 
-  constructor(
-    buffer: SemanticBuffer | ArrayBuffer | ArrayBufferView,
-    options?: SemanticOptions<TNode>,
-  );
+  constructor(buffer: SemanticBuffer | ArrayBuffer | ArrayBufferView);
 
   ownScopeOf(node: TNode): Scope<TNode> | null;
   bindingOf(node: TNode): Binding<TNode> | null;
@@ -28,7 +18,6 @@ export class SemanticView<TNode = Node> {
   generateUidIdentifier(name?: string): Identifier;
 }
 
-export function createSemantic<TNode = Node>(
+export function createSemantic<TNode extends object = Node>(
   buffer: SemanticBuffer | ArrayBuffer | ArrayBufferView,
-  options?: SemanticOptions<TNode>,
 ): SemanticView<TNode>;

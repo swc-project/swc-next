@@ -76,21 +76,12 @@ class JsPluginRunner {
           if (semanticBuffer === undefined) {
             throw new TypeError(`missing semantic buffer for plugin pass ${passIndex}`);
           }
-          const nodesById = [];
-          const nodeIds = new WeakMap();
-          const nodeNames = [];
-          const semantic = createSemantic(semanticBuffer, {
-            resolver: {
-              getNode: (nodeId) => nodesById[nodeId],
-              getNodeId: (node) => nodeIds.get(node),
-              getNodeName: (nodeId) => nodeNames[nodeId],
-            },
-          });
+          const semantic = createSemantic(semanticBuffer);
           metadata.semantic = {
             nodeSemantic: semantic.raw.nodeSemantic,
-            nodesById,
-            nodeIds,
-            nodeNames,
+            nodesById: semantic.nodesById,
+            nodeIds: semantic.nodeIds,
+            nodeNames: semantic.nodeNames,
           };
           extendContext = createSemanticContextExtender(semantic);
         }

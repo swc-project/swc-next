@@ -62,7 +62,7 @@ class ReferenceView {
   }
 
   get node() {
-    return this.#semantic.resolveNode(this.#semantic.raw.refNode(this.#id));
+    return this.#semantic.nodesById[this.#semantic.raw.refNode(this.#id)];
   }
 
   get scope() {
@@ -95,7 +95,7 @@ class BindingView {
   get name() {
     const raw = this.#semantic.raw;
     const declId = raw.symbolPrimaryDeclaration(this.#id);
-    return this.#semantic.resolveNodeName(raw.declNode(declId)) ?? "";
+    return this.#semantic.nodeNames[raw.declNode(declId)] ?? "";
   }
 
   get kind() {
@@ -104,7 +104,7 @@ class BindingView {
 
   get node() {
     const nodeId = this.#semantic.raw.symbolDeclNode(this.#id);
-    return nodeId === -1 ? undefined : this.#semantic.resolveNode(nodeId);
+    return nodeId === -1 ? undefined : this.#semantic.nodesById[nodeId];
   }
 
   get scope() {
@@ -156,7 +156,7 @@ class ScopeView {
   }
 
   get node() {
-    return this.#semantic.resolveNode(this.#semantic.raw.scopeNode(this.#id));
+    return this.#semantic.nodesById[this.#semantic.raw.scopeNode(this.#id)];
   }
 
   get parent() {
@@ -221,16 +221,17 @@ class ScopeView {
 }
 
 export class SemanticView {
-  #resolver;
   #scopes;
   #bindings;
   #references;
   #usedNames = null;
   #uidCounters = null;
 
-  constructor(buffer, options) {
+  constructor(buffer) {
     this.raw = buffer instanceof SemanticBuffer ? buffer : decodeSemantic(buffer);
-    this.#resolver = options?.resolver;
+    this.nodesById = [];
+    this.nodeIds = new WeakMap();
+    this.nodeNames = [];
     this.#scopes = new Array(this.raw.scopeCount);
     this.#bindings = new Array(this.raw.symbolCount);
     this.#references = new Array(this.raw.referenceCount);
@@ -241,15 +242,15 @@ export class SemanticView {
   }
 
   ownScopeOf(node) {
-    const nodeId = this.#resolveNodeId(node);
-    if (nodeId === -1) return null;
+    const nodeId = this.nodeIds.get(node);
+    if (nodeId === undefined) return null;
     const scopeId = this.raw.scopeOfNode(nodeId);
     return scopeId === -1 ? null : this.getScope(scopeId);
   }
 
   bindingOf(node) {
-    const nodeId = this.#resolveNodeId(node);
-    if (nodeId === -1) return null;
+    const nodeId = this.nodeIds.get(node);
+    if (nodeId === undefined) return null;
     const symbolId = this.raw.symbolOfNode(nodeId);
     if (symbolId !== -1) return this.getBinding(symbolId);
     const refId = this.raw.referenceOfNode(nodeId);
@@ -261,8 +262,8 @@ export class SemanticView {
   }
 
   referenceOf(node) {
-    const nodeId = this.#resolveNodeId(node);
-    if (nodeId === -1) return null;
+    const nodeId = this.nodeIds.get(node);
+    if (nodeId === undefined) return null;
     const refId = this.raw.referenceOfNode(nodeId);
     return refId === -1 ? null : this.getReference(refId);
   }
@@ -325,41 +326,20 @@ export class SemanticView {
     return ref;
   }
 
-  resolveNode(nodeId) {
-    return this.#resolver?.getNode?.(nodeId);
-  }
-
-  resolveNodeName(nodeId) {
-    const resolver = this.#resolver;
-    if (resolver === undefined) return undefined;
-    if (resolver.getNodeName !== undefined) {
-      return resolver.getNodeName(nodeId);
-    }
-    const node = resolver.getNode?.(nodeId);
-    if (node !== null && typeof node === "object" && typeof node.name === "string") {
-      return node.name;
-    }
-    return undefined;
-  }
-
-  #resolveNodeId(node) {
-    const id = this.#resolver?.getNodeId?.(node);
-    return id === undefined ? -1 : id;
-  }
-
   #collectUsedNames() {
     const used = new Set();
     const raw = this.raw;
+    const nodeNames = this.nodeNames;
 
     const declCount = raw.declarationCount;
     for (let i = 0; i < declCount; i++) {
-      const name = this.resolveNodeName(raw.declNode(i));
+      const name = nodeNames[raw.declNode(i)];
       if (name !== undefined) used.add(name);
     }
 
     const refCount = raw.referenceCount;
     for (let i = 0; i < refCount; i++) {
-      const name = this.resolveNodeName(raw.refNode(i));
+      const name = nodeNames[raw.refNode(i)];
       if (name !== undefined) used.add(name);
     }
 
@@ -367,6 +347,6 @@ export class SemanticView {
   }
 }
 
-export function createSemantic(buffer, options) {
-  return new SemanticView(buffer, options);
+export function createSemantic(buffer) {
+  return new SemanticView(buffer);
 }
