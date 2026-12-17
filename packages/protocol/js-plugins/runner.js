@@ -7,17 +7,22 @@ import { hasSourceMap } from "../transform.js";
 
 const AFTER_PARSE = 1;
 const BEFORE_CODEGEN = 2;
+const PASS_FLAG_SEMANTIC = 1 << 0;
 
 /**
- * Validate plugins and compile only stages that have at least one plugin.
+ * Validate plugins, partition each stage into passes (merging consecutive
+ * non-semantic plugins and isolating each `semantic: true` plugin into its own
+ * pass), and encode the pass plan for Rust.
  *
  * Returns `null` when `plugins` is absent or empty, allowing callers to take
  * the direct Rust fast path with zero AST transfer.
  */
-export function createJsPluginRunner(plugins) {
+export function createJsPluginRunner(plugins, createSemantic) {
   if (plugins === undefined) return null;
   if (!Array.isArray(plugins)) throw new TypeError("plugins must be an array");
-  const stages = { afterParse: [], beforeCodegen: [] };
+
+  const afterParsePlugins = [];
+  const beforeCodegenPlugins = [];
   for (let index = 0; index < plugins.length; index++) {
     const path = `plugins[${index}]`;
     if (!(index in plugins)) {
@@ -25,60 +30,106 @@ export function createJsPluginRunner(plugins) {
     }
     const plugin = plugins[index];
     validatePlugin(plugin, path);
-    stages[plugin.stage ?? "afterParse"].push(plugin.visitor);
+    const bucket =
+      (plugin.stage ?? "afterParse") === "afterParse"
+        ? afterParsePlugins
+        : beforeCodegenPlugins;
+    bucket.push(plugin);
   }
-  const afterParse = compileStage(stages.afterParse);
-  const beforeCodegen = compileStage(stages.beforeCodegen);
-  const stageMask = (afterParse ? AFTER_PARSE : 0) | (beforeCodegen ? BEFORE_CODEGEN : 0);
-  return stageMask === 0 ? null : new JsPluginRunner(stageMask, afterParse, beforeCodegen);
+
+  const afterParsePasses = compileStagePasses(afterParsePlugins, AFTER_PARSE);
+  const beforeCodegenPasses = compileStagePasses(beforeCodegenPlugins, BEFORE_CODEGEN);
+  const passes = afterParsePasses.concat(beforeCodegenPasses);
+  if (passes.length === 0) return null;
+
+  const hasSemanticPass = passes.some((pass) => pass.semantic);
+  if (hasSemanticPass && typeof createSemantic !== "function") {
+    throw new TypeError("createSemantic factory is required for semantic plugins");
+  }
+
+  const plan = encodePluginPlan(afterParsePasses.length, beforeCodegenPasses.length, passes);
+  return new JsPluginRunner(plan, passes, createSemantic);
 }
 
 class JsPluginRunner {
-  constructor(stages, afterParse, beforeCodegen) {
-    this.stages = stages;
-    this.afterParse = afterParse;
-    this.beforeCodegen = beforeCodegen;
+  constructor(plan, passes, createSemantic) {
+    this.plan = plan;
+    this.passes = passes;
+    this.createSemantic = createSemantic;
   }
 
   run(transformSyncBinding, source, encodedSource, config) {
     const sourceBytes = encodedSource.slice();
-    const afterParseMetadata =
-      (this.stages & AFTER_PARSE) !== 0
-        ? createRoundtripMetadata({
-            parameterSpans: hasSourceMap(config),
-          })
-        : undefined;
-    const beforeCodegenMetadata =
-      (this.stages & BEFORE_CODEGEN) !== 0
-        ? createRoundtripMetadata({
-            parameterSpans: hasSourceMap(config),
-            pureCalls: true,
-          })
-        : undefined;
+    const recordParameterSpans = hasSourceMap(config);
     let pluginFailure;
-    const onStage = (stage, buffer) => {
+
+    const onPass = (passIndex, astBuffer, semanticBuffer) => {
       try {
-        const isBeforeCodegen = stage === BEFORE_CODEGEN;
-        const metadata = isBeforeCodegen ? beforeCodegenMetadata : afterParseMetadata;
-        const { program } = decode(buffer, source, {
+        const pass = this.passes[passIndex];
+        if (pass === undefined) {
+          throw new RangeError(`invalid JavaScript plugin pass index: ${passIndex}`);
+        }
+        const isBeforeCodegen = pass.stage === BEFORE_CODEGEN;
+        const metadata = createRoundtripMetadata({
+          parameterSpans: recordParameterSpans,
+          pureCalls: isBeforeCodegen,
+        });
+
+        if (pass.semantic) {
+          if (semanticBuffer === undefined) {
+            throw new TypeError(`missing semantic buffer for plugin pass ${passIndex}`);
+          }
+          const nodesById = [];
+          const nodeIds = new WeakMap();
+          const nodeNames = [];
+          const semantic = this.createSemantic(semanticBuffer, {
+            resolver: {
+              getNode: (nodeId) => nodesById[nodeId],
+              getNodeId: (node) => nodeIds.get(node),
+              getNodeName: (nodeId) => nodeNames[nodeId],
+            },
+          });
+          metadata.semantic = {
+            nodeSemantic: semantic.raw.nodeSemantic,
+            nodesById,
+            nodeIds,
+            nodeNames,
+          };
+
+          const { program } = decode(astBuffer, source, {
+            transformed: isBeforeCodegen,
+            sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
+            metadata,
+          });
+          pass.walker.walk(program, new SemanticWalkContext(semantic));
+          return encodeBuffer(program, {
+            source,
+            sourceByteLength: sourceBytes.byteLength,
+            metadata,
+            incomingBuffer: astBuffer,
+          });
+        }
+
+        const { program } = decode(astBuffer, source, {
           transformed: isBeforeCodegen,
           sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
           metadata,
         });
-        (stage === AFTER_PARSE ? this.afterParse : this.beforeCodegen).walk(program);
+        pass.walker.walk(program);
         return encodeBuffer(program, {
           source,
           sourceByteLength: sourceBytes.byteLength,
           metadata,
-          incomingBuffer: buffer,
+          incomingBuffer: astBuffer,
         });
       } catch (error) {
         pluginFailure = { error };
         throw error;
       }
     };
+
     try {
-      return transformSyncBinding(sourceBytes, source.length, config, this.stages, onStage);
+      return transformSyncBinding(sourceBytes, source.length, config, this.plan, onPass);
     } catch (error) {
       if (pluginFailure !== undefined) throw pluginFailure.error;
       throw new TypeError(error?.message ?? String(error));
@@ -95,6 +146,186 @@ class JsPluginRunner {
     error.diagnostics = diagnostics;
     throw error;
   }
+}
+
+class SemanticWalkContext {
+  constructor(semantic) {
+    this._semantic = semantic;
+    this._raw = null;
+    this._node = null;
+    this._scope = undefined;
+  }
+
+  _bind(raw, node) {
+    this._raw = raw;
+    this._node = node;
+    this._scope = undefined;
+  }
+
+  _unbind() {
+    this._raw = null;
+    this._node = null;
+    this._scope = undefined;
+  }
+
+  get node() {
+    return this._raw.node;
+  }
+
+  get parent() {
+    return this._raw.parent;
+  }
+
+  get key() {
+    return this._raw.key;
+  }
+
+  get index() {
+    return this._raw.index;
+  }
+
+  get state() {
+    return undefined;
+  }
+
+  get scope() {
+    if (this._scope === undefined) {
+      this._scope = resolveCurrentScope(this._semantic, this._node, this._raw);
+    }
+    return this._scope;
+  }
+
+  bindingOf(node) {
+    return this._semantic.bindingOf(node);
+  }
+
+  ancestors() {
+    return this._raw.ancestors();
+  }
+
+  skip() {
+    return this._raw.skip();
+  }
+
+  stop() {
+    return this._raw.stop();
+  }
+
+  replace(node) {
+    return this._raw.replace(node);
+  }
+
+  remove() {
+    return this._raw.remove();
+  }
+
+  insertBefore(nodes) {
+    return this._raw.insertBefore(nodes);
+  }
+
+  insertAfter(nodes) {
+    return this._raw.insertAfter(nodes);
+  }
+}
+
+function resolveCurrentScope(semantic, node, rawCtx) {
+  const ownScope = semantic.ownScopeOf(node);
+  if (ownScope !== null) return ownScope;
+  const ref = semantic.referenceOf(node);
+  if (ref !== null) return ref.scope;
+  const binding = semantic.bindingOf(node);
+  if (binding !== null) return binding.scope;
+  const ancestors = rawCtx.ancestors();
+  // `FunctionDeclaration.id` and `ClassDeclaration.id` bind in the outer scope,
+  // not inside the scope created by their parent declaration.
+  let start = ancestors.length - 1;
+  if (
+    start >= 0 &&
+    rawCtx.key === "id" &&
+    (ancestors[start].type === "FunctionDeclaration" ||
+      ancestors[start].type === "ClassDeclaration")
+  ) {
+    start--;
+  }
+  for (let i = start; i >= 0; i--) {
+    const scope = semantic.ownScopeOf(ancestors[i]);
+    if (scope !== null) return scope;
+  }
+  return semantic.rootScope;
+}
+
+function compileStagePasses(plugins, stage) {
+  const passes = [];
+  let pending = [];
+
+  for (let i = 0; i < plugins.length; i++) {
+    const plugin = plugins[i];
+    if (plugin.semantic === true) {
+      if (pending.length > 0) {
+        passes.push({ stage, semantic: false, walker: createWalker(pending) });
+        pending = [];
+      }
+      passes.push({
+        stage,
+        semantic: true,
+        walker: createWalker(wrapSemanticVisitor(plugin.visitor)),
+      });
+    } else {
+      pending.push(plugin.visitor);
+    }
+  }
+
+  if (pending.length > 0) {
+    passes.push({ stage, semantic: false, walker: createWalker(pending) });
+  }
+  return passes;
+}
+
+function wrapSemanticVisitor(visitor) {
+  const wrapped = {};
+  for (const key of Object.keys(visitor)) {
+    const hook = visitor[key];
+    if (typeof hook === "function") {
+      wrapped[key] = wrapSemanticHandler(hook);
+    } else if (hook !== null && typeof hook === "object" && !Array.isArray(hook)) {
+      const next = {};
+      for (const phase of Object.keys(hook)) {
+        const fn = hook[phase];
+        next[phase] = typeof fn === "function" ? wrapSemanticHandler(fn) : fn;
+      }
+      wrapped[key] = next;
+    } else {
+      wrapped[key] = hook;
+    }
+  }
+  return wrapped;
+}
+
+function wrapSemanticHandler(handler) {
+  return function semanticHandler(node, rawCtx) {
+    const semCtx = rawCtx.state;
+    semCtx._bind(rawCtx, node);
+    try {
+      return handler(node, semCtx);
+    } finally {
+      semCtx._unbind();
+    }
+  };
+}
+
+function encodePluginPlan(afterParseCount, beforeCodegenCount, passes) {
+  if (afterParseCount > 0xffff || beforeCodegenCount > 0xffff) {
+    throw new RangeError("too many JavaScript plugin passes");
+  }
+  const plan = new Uint8Array(4 + passes.length);
+  plan[0] = afterParseCount & 0xff;
+  plan[1] = (afterParseCount >>> 8) & 0xff;
+  plan[2] = beforeCodegenCount & 0xff;
+  plan[3] = (beforeCodegenCount >>> 8) & 0xff;
+  for (let i = 0; i < passes.length; i++) {
+    plan[4 + i] = passes[i].semantic ? PASS_FLAG_SEMANTIC : 0;
+  }
+  return plan;
 }
 
 function utf16OffsetToLineColumn(source, offset) {
@@ -115,11 +346,6 @@ function utf16OffsetToLineColumn(source, offset) {
   return { line, column: limit - lineStart + 1 };
 }
 
-function compileStage(visitors) {
-  if (visitors.length === 0) return null;
-  return createWalker(visitors);
-}
-
 function isPlainObject(value) {
   if (value === null || typeof value !== "object") return false;
   const prototype = Object.getPrototypeOf(value);
@@ -135,7 +361,7 @@ function validatePlugin(plugin, path) {
     throw new TypeError(`${path} must be a plain object`);
   }
   for (const key in plugin) {
-    if (key !== "name" && key !== "stage" && key !== "visitor") {
+    if (key !== "name" && key !== "stage" && key !== "semantic" && key !== "visitor") {
       throw new TypeError(`Unsupported option ${path}.${key}`);
     }
   }
@@ -152,6 +378,9 @@ function validatePlugin(plugin, path) {
     plugin.stage !== "beforeCodegen"
   ) {
     throw new TypeError(`${path}.stage must be "afterParse" or "beforeCodegen"`);
+  }
+  if (plugin.semantic !== undefined && typeof plugin.semantic !== "boolean") {
+    throw new TypeError(`${path}.semantic must be a boolean`);
   }
   if (
     plugin.visitor === null ||

@@ -1,148 +1,83 @@
-import { ReferenceSpace, type ScopeKindValue } from "@swc-next/protocol/semantic";
-import type { Node } from "@swc-next/types";
+import { ReferenceSpace } from "@swc-next/protocol/semantic";
+import type { Identifier, Node } from "@swc-next/types";
 
 import type { Binding } from "./binding.js";
 import type { Semantic } from "./semantic.js";
-import {
-  type LookupSpace,
-  type ScopeKindName,
-  resolveLookupSpace,
-  scopeKindName,
-} from "./types.js";
+import { type ScopeKindName, scopeKindName } from "./types.js";
 
 /**
- * A lexical scope or TypeScript lookup view in the semantic model.
+ * A lexical scope in the semantic model.
  */
 export class Scope<TNode = Node> {
-  readonly id: number;
   readonly #semantic: Semantic<TNode>;
-  #ownBindings: readonly Binding<TNode>[] | null = null;
-  #bindingsByName: Map<string, Binding<TNode>> | null = null;
+  readonly #id: number;
+  #bindings: Map<string, Binding<TNode>> | null = null;
 
   /** @internal */
   constructor(semantic: Semantic<TNode>, id: number) {
     this.#semantic = semantic;
-    this.id = id;
+    this.#id = id;
   }
 
-  get nodeId(): number {
-    return this.#semantic.raw.scopeNode(this.id);
+  /** Coarse lexical scope kind. */
+  get kind(): ScopeKindName {
+    return scopeKindName(this.#semantic.raw.scopeKind(this.#id));
   }
 
+  /** AST node that created this scope. */
   get node(): TNode | undefined {
-    return this.#semantic.resolveNode(this.nodeId);
+    return this.#semantic.resolveNode(this.#semantic.raw.scopeNode(this.#id));
   }
 
-  get parentId(): number | null {
-    const parent = this.#semantic.raw.scopeParent(this.id);
-    return parent === -1 ? null : parent;
-  }
-
+  /** Enclosing parent scope, or `null` at the root. */
   get parent(): Scope<TNode> | null {
-    const parent = this.#semantic.raw.scopeParent(this.id);
+    const parent = this.#semantic.raw.scopeParent(this.#id);
     return parent === -1 ? null : this.#semantic.getScope(parent);
   }
 
-  get rawKind(): ScopeKindValue {
-    return this.#semantic.raw.scopeKind(this.id);
-  }
-
-  get kind(): ScopeKindName {
-    return scopeKindName(this.rawKind);
-  }
-
-  get flags(): number {
-    return this.#semantic.raw.scopeFlags(this.id);
-  }
-
-  get isStrict(): boolean {
-    return this.#semantic.raw.isStrictScope(this.id);
-  }
-
-  get isArgumentsBarrier(): boolean {
-    return this.#semantic.raw.isArgumentsBarrier(this.id);
-  }
-
-  /**
-   * Every binding declared in this scope, including internal names shadowed by
-   * a same-named type parameter (e.g. `function Foo<Foo>() {}`).
-   */
-  get ownBindings(): readonly Binding<TNode>[] {
-    if (this.#ownBindings === null) {
-      const symbolIds = this.#semantic.raw.scopeSymbols(this.id);
-      const list: Binding<TNode>[] = new Array(symbolIds.length);
-      for (let i = 0; i < symbolIds.length; i++) {
-        list[i] = this.#semantic.getBinding(symbolIds[i]);
-      }
-      this.#ownBindings = list;
-    }
-    return this.#ownBindings;
-  }
-
-  /**
-   * Lazily built name-to-binding map for bindings declared directly in this
-   * scope. When two distinct symbols share a name in different spaces (e.g. a
-   * function expression's internal name and a same-named type parameter), use
-   * {@link getOwnBinding} with an explicit `space` or inspect {@link ownBindings}.
-   */
+  /** Value-space bindings declared directly in this scope (lazily built). */
   get bindings(): ReadonlyMap<string, Binding<TNode>> {
-    if (this.#bindingsByName === null) {
+    if (this.#bindings === null) {
+      const raw = this.#semantic.raw;
+      const symbolIds = raw.scopeSymbols(this.#id);
       const map = new Map<string, Binding<TNode>>();
-      const own = this.ownBindings;
-      for (let i = 0; i < own.length; i++) {
-        const binding = own[i];
+      for (let i = 0; i < symbolIds.length; i++) {
+        const symId = symbolIds[i];
+        if (!raw.symbolVisibleIn(symId, ReferenceSpace.Value)) continue;
+        const binding = this.#semantic.getBinding(symId);
         const name = binding.name;
-        if (name !== undefined && !map.has(name)) {
+        if (name.length > 0 && !map.has(name)) {
           map.set(name, binding);
         }
       }
-      this.#bindingsByName = map;
+      this.#bindings = map;
     }
-    return this.#bindingsByName;
+    return this.#bindings;
   }
 
-  /** Look up a binding declared directly in this scope by name. */
-  getOwnBinding(name: string, space?: LookupSpace): Binding<TNode> | null {
-    const resolvedSpace = resolveLookupSpace(space);
-    if (resolvedSpace === ReferenceSpace.Any) {
-      return this.bindings.get(name) ?? null;
-    }
-    const raw = this.#semantic.raw;
-    const fast = this.bindings.get(name);
-    if (fast !== undefined && raw.symbolVisibleIn(fast.id, resolvedSpace)) {
-      return fast;
-    }
-    // Fallback for scopes where two symbols share a name across spaces.
-    const own = this.ownBindings;
-    for (let i = 0; i < own.length; i++) {
-      const binding = own[i];
-      if (binding.name === name && raw.symbolVisibleIn(binding.id, resolvedSpace)) {
-        return binding;
-      }
-    }
-    return null;
+  /** Look up a value-space binding declared directly in this scope. */
+  getOwnBinding(name: string): Binding<TNode> | null {
+    return this.bindings.get(name) ?? null;
   }
 
-  hasOwnBinding(name: string, space?: LookupSpace): boolean {
-    return this.getOwnBinding(name, space) !== null;
+  /** Whether this scope directly declares a value-space binding named `name`. */
+  hasOwnBinding(name: string): boolean {
+    return this.bindings.has(name);
   }
 
   /**
-   * Resolve a binding by name walking up the lexical scope chain.
-   *
-   * Respects `arguments` barriers when searching in `value` or `typeof` space.
+   * Look up a value-space binding by walking up the lexical scope chain.
+   * Respects `arguments` barriers at non-arrow functions and static blocks.
    */
-  getBinding(name: string, space?: LookupSpace): Binding<TNode> | null {
-    const resolvedSpace = resolveLookupSpace(space);
-    const stopAtArgumentsBarrier =
-      name === "arguments" &&
-      (resolvedSpace === ReferenceSpace.Value || resolvedSpace === ReferenceSpace.Typeof);
+  getBinding(name: string): Binding<TNode> | null {
+    const stopAtArgumentsBarrier = name === "arguments";
+    const raw = this.#semantic.raw;
 
     let current: Scope<TNode> | null = this;
     while (current !== null) {
-      const binding = current.getOwnBinding(name, resolvedSpace);
-      if (binding !== null) return binding;
-      if (stopAtArgumentsBarrier && current.isArgumentsBarrier) {
+      const binding = current.bindings.get(name);
+      if (binding !== undefined) return binding;
+      if (stopAtArgumentsBarrier && raw.isArgumentsBarrier(current.#id)) {
         return null;
       }
       current = current.parent;
@@ -150,21 +85,18 @@ export class Scope<TNode = Node> {
     return null;
   }
 
-  hasBinding(name: string, space?: LookupSpace): boolean {
-    return this.getBinding(name, space) !== null;
+  /** Whether a value-space binding named `name` is visible from this scope. */
+  hasBinding(name: string): boolean {
+    return this.getBinding(name) !== null;
   }
 
-  /** Whether `name` is referenced as an unresolved global in this program. */
-  hasGlobal(name: string): boolean {
-    return this.#semantic.hasGlobal(name);
-  }
-
-  /**
-   * Generate a unique identifier name that does not collide with any binding,
-   * unresolved global reference, or previously generated UID in this semantic
-   * model.
-   */
+  /** Generate a file-wide collision-free identifier name (does not mutate AST). */
   generateUid(name?: string): string {
     return this.#semantic.generateUid(name);
+  }
+
+  /** Generate an ESTree `Identifier` node with a unique name (does not mutate AST). */
+  generateUidIdentifier(name?: string): Identifier {
+    return this.#semantic.generateUidIdentifier(name);
   }
 }

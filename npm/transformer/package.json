@@ -29,7 +29,7 @@
   },
   "scripts": {
     "build": "napi build --platform --no-js --dts ../src-js/binding.d.ts --output-dir dist",
-    "build:js": "pnpm -w exec rslib build --lib transformer --lib transformer-wasm",
+    "build:js": "pnpm --filter @swc-next/walker --filter @swc-next/semantic build:js && pnpm -w exec rslib build --lib transformer --lib transformer-wasm",
     "build:wasm": "cargo run --quiet --locked -p bridge_cli -- build transformer --output-dir dist",
     "prepack": "pnpm build:js"
   },
@@ -75,6 +75,7 @@
     "@types/node": "catalog:"
   },
   "dependencies": {
+    "@swc-next/semantic": "workspace:*",
     "@swc-next/types": "workspace:*",
     "@swc-next/walker": "workspace:*"
   }

@@ -1,7 +1,6 @@
 import {
+  BindingKind,
   type BindingKindValue,
-  ReferenceSpace,
-  type ReferenceSpaceValue,
   ScopeKind,
   type ScopeKindValue,
 } from "@swc-next/protocol/semantic";
@@ -13,9 +12,9 @@ export type ScopeKindName =
   | "function"
   | "block"
   | "class"
-  | "static-block"
+  | "staticBlock"
   | "with"
-  | "ts-module";
+  | "tsModule";
 
 export type BindingKindName =
   | "var"
@@ -26,13 +25,7 @@ export type BindingKindName =
   | "function"
   | "class"
   | "import"
-  | "type"
-  | "enum"
-  | "namespace";
-
-export type ReferenceSpaceName = "value" | "type" | "namespace" | "typeof" | "any";
-
-export type LookupSpace = ReferenceSpaceName | ReferenceSpaceValue;
+  | "type";
 
 /**
  * Adapter connecting numeric `NodeId`s in the semantic buffer to JavaScript
@@ -67,59 +60,37 @@ export function scopeKindName(kind: ScopeKindValue): ScopeKindName {
     case ScopeKind.Class:
       return "class";
     case ScopeKind.StaticBlock:
-      return "static-block";
+      return "staticBlock";
     case ScopeKind.With:
       return "with";
     case ScopeKind.TsModule:
-      return "ts-module";
+      return "tsModule";
     default:
       return "block";
   }
 }
 
-const BINDING_KIND_NAMES: readonly BindingKindName[] = [
-  "var",
-  "let",
-  "const",
-  "param",
-  "catch",
-  "function",
-  "class",
-  "import",
-  "type",
-  "enum",
-  "namespace",
-];
-
 export function bindingKindName(kind: BindingKindValue): BindingKindName {
-  return BINDING_KIND_NAMES[kind] ?? "type";
-}
-
-const REFERENCE_SPACE_NAMES: readonly ReferenceSpaceName[] = [
-  "value",
-  "type",
-  "namespace",
-  "typeof",
-  "any",
-];
-
-export function referenceSpaceName(space: ReferenceSpaceValue): ReferenceSpaceName {
-  return REFERENCE_SPACE_NAMES[space] ?? "value";
-}
-
-export function resolveLookupSpace(space: LookupSpace | undefined): ReferenceSpaceValue {
-  if (space === undefined) return ReferenceSpace.Any;
-  if (typeof space === "number") return space;
-  switch (space) {
-    case "value":
-      return ReferenceSpace.Value;
-    case "type":
-      return ReferenceSpace.Type;
-    case "namespace":
-      return ReferenceSpace.Namespace;
-    case "typeof":
-      return ReferenceSpace.Typeof;
-    case "any":
-      return ReferenceSpace.Any;
+  switch (kind) {
+    case BindingKind.Var:
+    case BindingKind.Namespace:
+      return "var";
+    case BindingKind.Let:
+      return "let";
+    case BindingKind.Const:
+    case BindingKind.Enum:
+      return "const";
+    case BindingKind.Param:
+      return "param";
+    case BindingKind.Catch:
+      return "catch";
+    case BindingKind.Function:
+      return "function";
+    case BindingKind.Class:
+      return "class";
+    case BindingKind.Import:
+      return "import";
+    default:
+      return "type";
   }
 }

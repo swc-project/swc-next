@@ -2,35 +2,94 @@
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::AstCtx;
+use swc_next_ecma_semantic::Semantic;
 
-pub const STAGE_AFTER_PARSE: u32 = 1;
-pub const STAGE_BEFORE_CODEGEN: u32 = 2;
-const ALL_STAGES: u32 = STAGE_AFTER_PARSE | STAGE_BEFORE_CODEGEN;
+/// Pass flag indicating that Rust should run semantic analysis and pass the
+/// serialized semantic buffer to the JavaScript plugin pass.
+pub const PASS_FLAG_SEMANTIC: u8 = 1 << 0;
+const ALL_PASS_FLAGS: u8 = PASS_FLAG_SEMANTIC;
+const PLAN_HEADER_SIZE: usize = 4;
 
-pub fn validate_stages(stages: u32) -> Result<(), String> {
-    if stages & !ALL_STAGES != 0 {
-        return Err(format!("invalid JavaScript plugin stage mask: {stages}"));
+/// Decoded pass schedule for synchronous JavaScript plugins.
+///
+/// Wire layout of `plugin_plan`:
+/// - bytes `0..2`: `after_parse_count` (`u16` little-endian)
+/// - bytes `2..4`: `before_codegen_count` (`u16` little-endian)
+/// - bytes `4..4 + after_parse_count`: per-pass flags for `afterParse`
+/// - remaining bytes: per-pass flags for `beforeCodegen`
+#[derive(Debug, Clone)]
+pub struct PluginPlan {
+    after_parse_count: usize,
+    passes: Vec<u8>,
+}
+
+impl PluginPlan {
+    pub fn decode(bytes: &[u8]) -> Result<Option<Self>, String> {
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        if bytes.len() < PLAN_HEADER_SIZE {
+            return Err(format!(
+                "invalid JavaScript plugin plan: expected at least {PLAN_HEADER_SIZE} bytes, got {}",
+                bytes.len()
+            ));
+        }
+        let after_parse_count = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
+        let before_codegen_count = u16::from_le_bytes([bytes[2], bytes[3]]) as usize;
+        let total = after_parse_count + before_codegen_count;
+        if bytes.len() != PLAN_HEADER_SIZE + total {
+            return Err(format!(
+                "invalid JavaScript plugin plan length: expected {}, got {}",
+                PLAN_HEADER_SIZE + total,
+                bytes.len()
+            ));
+        }
+        if total == 0 {
+            return Ok(None);
+        }
+        let passes = &bytes[PLAN_HEADER_SIZE..];
+        for (index, &flags) in passes.iter().enumerate() {
+            if flags & !ALL_PASS_FLAGS != 0 {
+                return Err(format!(
+                    "invalid JavaScript plugin pass flags at index {index}: {flags}"
+                ));
+            }
+        }
+        Ok(Some(Self {
+            after_parse_count,
+            passes: passes.to_vec(),
+        }))
     }
-    Ok(())
+
+    #[inline]
+    pub fn after_parse(&self) -> &[u8] {
+        &self.passes[..self.after_parse_count]
+    }
+
+    #[inline]
+    pub fn before_codegen(&self) -> &[u8] {
+        &self.passes[self.after_parse_count..]
+    }
+
+    #[inline]
+    pub fn before_codegen_base_index(&self) -> u32 {
+        self.after_parse_count as u32
+    }
 }
 
 pub trait JsPluginRunner {
     type Error;
 
-    fn stages(&self) -> u32;
+    fn plan(&self) -> &PluginPlan;
 
-    fn run_stage<'a>(
+    fn run_pass<'a>(
         &mut self,
-        stage: u32,
+        pass_index: u32,
         ast: &AstCtx<'a>,
+        semantic: Option<&Semantic<'a>>,
         source: &'a str,
         allocator: &'a Allocator,
     ) -> Result<AstCtx<'a>, Self::Error>;
-
-    #[inline]
-    fn has_stage(&self, stage: u32) -> bool {
-        (self.stages() & stage) != 0
-    }
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -44,15 +103,17 @@ pub mod node {
         },
     };
     use swc_next_ecma_ast::{AstCtx, ffi::ast as ast_ffi};
+    use swc_next_ecma_semantic::{Semantic, ffi as semantic_ffi};
 
-    use super::JsPluginRunner;
+    use super::{JsPluginRunner, PluginPlan};
 
-    /// Node-API callback for synchronous JavaScript plugin stages.
-    pub type JsPluginCallback<'env> = Function<'env, FnArgs<(u32, Buffer)>, NativeBytes<'env>>;
+    /// Node-API callback for synchronous JavaScript plugin passes.
+    pub type JsPluginCallback<'env> =
+        Function<'env, FnArgs<(u32, Buffer, Option<Buffer>)>, NativeBytes<'env>>;
 
     pub struct JsPluginRunnerViaNapi<'env> {
         env: &'env napi::Env,
-        stages: u32,
+        plan: PluginPlan,
         source_utf16_len: usize,
         callback: JsPluginCallback<'env>,
     }
@@ -60,13 +121,13 @@ pub mod node {
     impl<'env> JsPluginRunnerViaNapi<'env> {
         pub fn new(
             env: &'env napi::Env,
-            stages: u32,
+            plan: PluginPlan,
             source_utf16_len: usize,
             callback: JsPluginCallback<'env>,
         ) -> Self {
             Self {
                 env,
-                stages,
+                plan,
                 source_utf16_len,
                 callback,
             }
@@ -77,21 +138,35 @@ pub mod node {
         type Error = napi::Error;
 
         #[inline]
-        fn stages(&self) -> u32 {
-            self.stages
+        fn plan(&self) -> &PluginPlan {
+            &self.plan
         }
 
-        fn run_stage<'a>(
+        fn run_pass<'a>(
             &mut self,
-            stage: u32,
+            pass_index: u32,
             ast: &AstCtx<'a>,
+            semantic: Option<&Semantic<'a>>,
             source: &'a str,
             allocator: &'a Allocator,
         ) -> Result<AstCtx<'a>, napi::Error> {
             let size = ast_ffi::buffer_size(ast, &[]);
             let mut buffer = create_buffer(self.env, size)?;
             ast_ffi::serialize_into(ast, &[], buffer.as_mut(), self.source_utf16_len);
-            let edited = self.callback.call(FnArgs::from((stage, buffer)))?;
+
+            let semantic_buffer = match semantic {
+                Some(sem) => {
+                    let sem_size = semantic_ffi::buffer_size(sem);
+                    let mut sem_buf = create_buffer(self.env, sem_size)?;
+                    semantic_ffi::serialize_into(sem, sem_buf.as_mut());
+                    Some(sem_buf)
+                }
+                None => None,
+            };
+
+            let edited = self
+                .callback
+                .call(FnArgs::from((pass_index, buffer, semantic_buffer)))?;
             // SAFETY: The JS plugin runner encodes a matching AST transfer buffer
             // against the same `source` and `source_utf16_len`.
             unsafe {
@@ -111,12 +186,19 @@ pub mod node {
 pub mod wasm {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{AstCtx, ffi::ast as ast_ffi};
+    use swc_next_ecma_semantic::{Semantic, ffi as semantic_ffi};
 
-    use super::JsPluginRunner;
+    use super::{JsPluginRunner, PluginPlan};
 
     #[link(wasm_import_module = "swc_js_plugin")]
     unsafe extern "C" {
-        fn invoke_js_plugin(stage: u32, ast_ptr: u32, ast_len: u32) -> u32;
+        fn invoke_js_plugin(
+            pass_index: u32,
+            ast_ptr: u32,
+            ast_len: u32,
+            sem_ptr: u32,
+            sem_len: u32,
+        ) -> u32;
     }
 
     struct WasmAllocationGuard(u32);
@@ -131,14 +213,14 @@ pub mod wasm {
     }
 
     pub struct JsPluginRunnerViaWasmImport {
-        stages: u32,
+        plan: PluginPlan,
         source_utf16_len: usize,
     }
 
     impl JsPluginRunnerViaWasmImport {
-        pub fn new(stages: u32, source_utf16_len: usize) -> Self {
+        pub fn new(plan: PluginPlan, source_utf16_len: usize) -> Self {
             Self {
-                stages,
+                plan,
                 source_utf16_len,
             }
         }
@@ -148,25 +230,39 @@ pub mod wasm {
         type Error = String;
 
         #[inline]
-        fn stages(&self) -> u32 {
-            self.stages
+        fn plan(&self) -> &PluginPlan {
+            &self.plan
         }
 
-        fn run_stage<'a>(
+        fn run_pass<'a>(
             &mut self,
-            stage: u32,
+            pass_index: u32,
             ast: &AstCtx<'a>,
+            semantic: Option<&Semantic<'a>>,
             source: &'a str,
             allocator: &'a Allocator,
         ) -> Result<AstCtx<'a>, String> {
             let size = ast_ffi::buffer_size(ast, &[]);
             let mut buffer = vec![0u8; size];
             ast_ffi::serialize_into(ast, &[], &mut buffer, self.source_utf16_len);
+
+            let sem_buffer = match semantic {
+                Some(sem) => {
+                    let sem_size = semantic_ffi::buffer_size(sem);
+                    let mut sem_buf = vec![0u8; sem_size];
+                    semantic_ffi::serialize_into(sem, &mut sem_buf);
+                    sem_buf
+                }
+                None => Vec::new(),
+            };
+
             let ptr = unsafe {
                 invoke_js_plugin(
-                    stage,
+                    pass_index,
                     buffer.as_ptr() as u32,
                     u32::try_from(buffer.len()).expect("AST buffer exceeds u32"),
+                    sem_buffer.as_ptr() as u32,
+                    u32::try_from(sem_buffer.len()).expect("semantic buffer exceeds u32"),
                 )
             };
             if ptr == 0 {

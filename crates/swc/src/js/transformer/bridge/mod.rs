@@ -490,17 +490,16 @@ pub unsafe fn transform_to_buffer_with_plugins(
     source: &[u8],
     source_utf16_len: u32,
     options: &[u8],
-    plugin_stages: u32,
+    plugin_plan: &[u8],
 ) -> Result<Vec<u8>, String> {
-    if plugin_stages == 0 {
+    let Some(plan) = js_plugin::PluginPlan::decode(plugin_plan)? else {
         return unsafe { transform_to_buffer(source, source_utf16_len, options) };
-    }
-    js_plugin::validate_stages(plugin_stages)?;
+    };
     let options =
         decode_options(options).ok_or_else(|| "invalid bridge value for `options`".to_owned())?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let mut runner =
-        js_plugin::wasm::JsPluginRunnerViaWasmImport::new(plugin_stages, source_utf16_len as usize);
+        js_plugin::wasm::JsPluginRunnerViaWasmImport::new(plan, source_utf16_len as usize);
     let output =
         v1::transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)?;
     Ok(js_bridge::output_to_vec(source, source_utf16_len, output))
@@ -550,25 +549,24 @@ pub unsafe fn transform_to_node_output_with_plugins<'env>(
     source: &[u8],
     source_utf16_len: u32,
     options: &[u8],
-    plugin_stages: Option<u32>,
+    plugin_plan: Option<&[u8]>,
     plugin_callback: Option<JsPluginCallback<'env>>,
 ) -> napi::Result<NodeTransformOutput> {
-    let stages = plugin_stages.unwrap_or(0);
-    if stages == 0 {
+    let Some(plan) = plugin_plan
+        .map(js_plugin::PluginPlan::decode)
+        .transpose()
+        .map_err(invalid_arg)?
+        .flatten()
+    else {
         return unsafe { transform_to_node_output(env, source, source_utf16_len, options) };
-    }
-    js_plugin::validate_stages(stages).map_err(invalid_arg)?;
+    };
     let callback = plugin_callback
-        .ok_or_else(|| invalid_arg("pluginCallback is required when pluginStages is non-zero"))?;
+        .ok_or_else(|| invalid_arg("pluginCallback is required when pluginPlan is non-empty"))?;
     let options =
         decode_options(options).ok_or_else(|| invalid_arg("invalid bridge value for `options`"))?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
-    let mut runner = js_plugin::node::JsPluginRunnerViaNapi::new(
-        env,
-        stages,
-        source_utf16_len as usize,
-        callback,
-    );
+    let mut runner =
+        js_plugin::node::JsPluginRunnerViaNapi::new(env, plan, source_utf16_len as usize, callback);
     let output =
         v1::transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)?;
     js_bridge::output_to_node(env, source, source_utf16_len, output)
