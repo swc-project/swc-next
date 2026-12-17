@@ -1,4 +1,5 @@
 //! Parse Markdown with [`parse`] and a closure or [`parse_with`] and a custom [`Sink`].
+//! Set [`ParseOptions::dialect`] to `Dialect::Mdx` for MDX input. The `mdx` feature is on by default.
 //! The parser buffers block boundaries for forward references and commits one inline group at a time.
 
 mod block;
@@ -6,6 +7,8 @@ mod footnote;
 mod inline;
 mod inline_store;
 mod link;
+#[cfg(feature = "mdx")]
+mod mdx;
 mod reference;
 mod source;
 pub mod syntax;
@@ -37,6 +40,9 @@ pub enum Dialect {
     Markdown,
     /// Includes alerts, description lists, footnote references, inline math and single-tilde strike.
     Extended,
+    /// Markdown with JSX, embedded expressions and module declarations.
+    #[cfg(feature = "mdx")]
+    Mdx,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -63,6 +69,8 @@ impl Default for ParseOptions {
 pub enum RecoveryReason {
     Nesting,
     InlineWork,
+    /// The parser could not safely bound an embedded module within its work limit.
+    EmbeddedWork,
     InputSize,
 }
 
@@ -424,6 +432,11 @@ pub enum InlineExtension {
     Math {
         display: bool,
     },
+    /// A JSX tag, including its attributes.
+    MdxJsx,
+    /// An opaque JavaScript expression in braces.
+    MdxExpression,
+    MdxComment,
 }
 
 #[derive(Debug)]
@@ -538,6 +551,122 @@ mod tests {
         assert_events("\u{feff}α\r\n", size);
     }
 
+    #[cfg(feature = "mdx")]
+    fn mdx_options() -> ParseOptions {
+        ParseOptions {
+            dialect: Dialect::Mdx,
+            ..Default::default()
+        }
+    }
+
+    #[cfg(feature = "mdx")]
+    #[test]
+    fn mdx_events() {
+        let mdx = mdx_options();
+        let source = "\u{feff}import A from 'a'\r\n\r\n> <A key={/}/.test(x)}/>\r\n\r\n😀 {x * y * z} {/*ok*/}";
+        assert_events(source, mdx);
+        let mut tokens = Vec::new();
+        parse(source, mdx, |event| {
+            if let EventKind::Token(
+                kind @ (SyntaxKind::MdxEsm
+                | SyntaxKind::MdxJsx
+                | SyntaxKind::MdxExpression
+                | SyntaxKind::MdxComment),
+            ) = event.kind
+            {
+                tokens.push((kind, span_text(source, event.span)));
+            }
+        });
+        assert_eq!(
+            tokens,
+            [
+                (SyntaxKind::MdxEsm, "import A from 'a'"),
+                (SyntaxKind::MdxJsx, "<A key={/}/.test(x)}/>"),
+                (SyntaxKind::MdxExpression, "{x * y * z}"),
+                (SyntaxKind::MdxComment, "{/*ok*/}"),
+            ]
+        );
+
+        let source = "[x][id]\n\nexport const note = `first\n\n[id]: /wrong\n`\n\n[id]: /right";
+        let mut destinations = Vec::new();
+        parse(source, mdx, |event| {
+            if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
+                let entry = event.reference_definition().unwrap();
+                destinations.push(span_text(source, entry.definition.destination));
+            }
+        });
+        assert_eq!(destinations, ["/right"]);
+    }
+
+    #[cfg(feature = "mdx")]
+    #[test]
+    fn mdx_inline_jsx() {
+        fn tags(source: &str) -> Vec<&str> {
+            let mdx = mdx_options();
+            assert_events(source, mdx);
+            let mut tags = Vec::new();
+            parse(source, mdx, |event| {
+                if event.kind == EventKind::Token(SyntaxKind::MdxJsx) {
+                    tags.push(span_text(source, event.span));
+                }
+            });
+            tags
+        }
+
+        let source = "Inline <X value={a > b ? '>' : '}'} /> and `{code}`.\n\n```mdx\n<Y/>\n```";
+        assert_eq!(tags(source), ["<X value={a > b ? '>' : '}'} />"]);
+
+        let source = "Try <X a='one\n[^x]: hi' /> <Y\n b='two\n#   label' />.\n# Title";
+        assert_eq!(
+            tags(source),
+            ["<X a='one\n[^x]: hi' />", "<Y\n b='two\n#   label' />"]
+        );
+
+        let source = "> 文 <Demo\r\n>   label=\"first\r\n> [^a]: 文\r\n> tail\" />.";
+        assert_eq!(
+            tags(source),
+            ["<Demo\r\n>   label=\"first\r\n> [^a]: 文\r\n> tail\" />"]
+        );
+    }
+
+    #[cfg(feature = "mdx")]
+    #[test]
+    fn mdx_modules() {
+        fn modules(source: &str) -> Vec<&str> {
+            let mut modules = Vec::new();
+            parse(source, mdx_options(), |event| {
+                if event.kind == EventKind::Token(SyntaxKind::MdxEsm) {
+                    modules.push(span_text(source, event.span));
+                }
+            });
+            modules
+        }
+
+        let source = "export const 名 = {\r\n \t\r\n  n: 1,\r\n}\r\n\t\r\n- first";
+        assert_events(source, mdx_options());
+        assert_eq!(
+            modules(source),
+            ["export const 名 = {\r\n \t\r\n  n: 1,\r\n}"]
+        );
+
+        let source = "import A from 'a'\n{/* prettier-ignore */}\n<A  />";
+        assert_eq!(modules(source), ["import A from 'a'"]);
+
+        let items = "  1,\n\n".repeat(80);
+        let source = format!("export const items = [\n{items}]\n\n- first");
+        assert_events(&source, mdx_options());
+        let mut recovery = None;
+        parse(&source, mdx_options(), |event| {
+            if let EventKind::Token(SyntaxKind::Recovery(why)) = event.kind {
+                recovery = Some((why, span_text(&source, event.span)));
+            }
+        });
+        assert_eq!(
+            recovery,
+            Some((RecoveryReason::EmbeddedWork, source.as_str()))
+        );
+    }
+
     #[test]
     fn event_ranges() {
         let markdown = ParseOptions::default();
@@ -550,7 +679,13 @@ mod tests {
             max_nesting: 2,
             ..extended
         };
-        for options in [markdown, extended, limited] {
+        for options in [
+            markdown,
+            extended,
+            limited,
+            #[cfg(feature = "mdx")]
+            mdx_options(),
+        ] {
             for newline in ["\n", "\r", "\r\n"] {
                 for depth in 0..=4 {
                     let quote = "> ".repeat(depth);

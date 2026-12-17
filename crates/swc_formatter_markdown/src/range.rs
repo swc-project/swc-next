@@ -1,6 +1,6 @@
 use std::range::Range;
 
-use crate::document::{Block, BlockExtension, BlockKind, Document, parse_document};
+use crate::document::{Block, BlockExtension, BlockKind, Document};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer, selected_text,
@@ -25,7 +25,7 @@ impl RangeDocumentProducer for MarkdownDocumentProducer {
         let Some(selected) = selection(source, requested)? else {
             return Ok(None);
         };
-        Formatter::new(&parse_document(source), context, *options, None)
+        Formatter::new(&options.parse(source), context, *options, None)
             .range(selected)
             .map_err(Into::into)
     }

@@ -99,6 +99,11 @@ pub enum BlockEvent {
         closing: Span,
     },
     Recovery(RecoveryReason),
+    MdxEsm,
+    MdxJsx {
+        has_text: bool,
+    },
+    MdxExpression,
 }
 
 /// Receive syntax events in source order. A consumer that needs owned block

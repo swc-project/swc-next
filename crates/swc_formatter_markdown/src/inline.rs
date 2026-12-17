@@ -857,6 +857,9 @@ impl<'a> Prose<'a> {
             if word.before == Separation::Space
                 && (join
                     || word.keep_with_previous
+                    // An isolated MDX tag or expression becomes a flow block.
+                    || (word.html_only || previous_group.html_only)
+                        && self.source.document.dialect() == Dialect::Mdx
                     || wrap != ProseWrap::Always
                     || index <= join_through
                     || previous_group.ends_with_text && word.starts_with_text && cjk()
@@ -950,7 +953,17 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.text(text);
             return;
         }
-        let wrap = if wrap != ProseWrap::Preserve
+        let wrap = if wrap == ProseWrap::Preserve
+            && self.document.dialect() == Dialect::Mdx
+            && block.lines.len() == 1
+            && matches!(
+                nodes.first().map(|node| node.kind),
+                Some(InlineKind::Extension(InlineExtension::MdxJsx))
+            ) {
+            // Prettier lays out leading JSX at the document width. Keep it
+            // in the paragraph so its children retain Markdown semantics.
+            ProseWrap::Always
+        } else if wrap != ProseWrap::Preserve
             && self.text(block.span()).contains("]]")
             && self.has_literal_wiki_opening(nodes)
         {
@@ -1105,7 +1118,16 @@ impl<'a> Formatter<'a, '_, '_> {
             match &node.kind {
                 InlineKind::Text => prose.text(self.text(node.span)),
                 InlineKind::Escape | InlineKind::Autolink => prose.atom(self.text(node.span)),
-                InlineKind::Html => {
+                InlineKind::Extension(InlineExtension::MdxComment) => {
+                    let text = self.inline_source(block, node.span);
+                    let body = text[1..text.len() - 1].trim();
+                    prose.append(
+                        &format!("{{/* {} */}}", body[2..body.len() - 2].trim()),
+                        Fragment::Html,
+                    );
+                }
+                InlineKind::Html
+                | InlineKind::Extension(InlineExtension::MdxJsx | InlineExtension::MdxExpression) => {
                     prose.append(&self.inline_source(block, node.span), Fragment::Html)
                 }
                 InlineKind::Recovery(_) => {

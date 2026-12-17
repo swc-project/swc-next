@@ -1,5 +1,7 @@
 /** Markdown syntax, embedded formatting and layout for one native request. */
 export interface FormatRangeOptions {
+  /** Source dialect. Defaults to Markdown. */
+  dialect?: "markdown" | "mdx";
   proseWrap?: "preserve" | "always" | "never";
   singleQuote?: boolean;
   lineWidth?: number;

@@ -138,6 +138,11 @@ pub enum BlockExtension {
         opening: Span,
         closing: Span,
     },
+    MdxEsm,
+    MdxJsx {
+        has_text: bool,
+    },
+    MdxExpression,
 }
 #[derive(Debug)]
 pub struct DescriptionEntry {

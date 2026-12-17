@@ -126,6 +126,9 @@ impl Sink for Builder {
                 K::Table(Table { cells, row_ends })
             }
             B::FrontMatter(front) => K::FrontMatter(front),
+            B::MdxEsm => K::Extension(E::MdxEsm),
+            B::MdxJsx { has_text } => K::Extension(E::MdxJsx { has_text }),
+            B::MdxExpression => K::Extension(E::MdxExpression),
             B::Html => K::Html,
             B::Ignore(ignore) => K::Ignore(ignore),
             B::Blank => K::Blank,

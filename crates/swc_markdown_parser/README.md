@@ -23,7 +23,15 @@ Use `parse_with` and a `Sink` to consume completed blocks and inline groups.
 
 The default dialect supports tables, task lists, front matter and fenced code.
 The extended dialect adds alerts, description lists, footnote references and
-inline math. Resource limits produce recovery events. Full CommonMark and GFM
+inline math.
+
+Set `ParseOptions::dialect` to `Dialect::Mdx` to recognize JSX, JavaScript
+expressions, comments, and module declarations. MDX events retain their source
+ranges and leave embedded code available to the host. The `mdx` Cargo feature
+is enabled by default. Set `default-features = false` on the parser dependency
+to omit MDX and the JavaScript parser.
+Resource limits produce recovery events. Full CommonMark and GFM
 conformance is under development.
 
-Run `cargo test -p swc_next_markdown_parser` to test the crate.
+Run `cargo test -p swc_next_markdown_parser` to test the default build. Add
+`--no-default-features` to test without MDX.

@@ -4,8 +4,49 @@ import { requestedRange } from "../range.js";
 import { resolveEmbeddedLanguage } from "./embedded-language.js";
 import { frontMatterCloser } from "./front-matter.js";
 
+function validateModule({ program }) {
+  if (
+    program.body.some(
+      ({ type }) =>
+        ![
+          "ImportDeclaration",
+          "ExportNamedDeclaration",
+          "ExportDefaultDeclaration",
+          "ExportAllDeclaration",
+        ].includes(type),
+    )
+  )
+    throw new SyntaxError("Expected an import or export declaration");
+}
+
 export async function embedBlock(block, options, textToDoc) {
   const depth = options.__swcMarkdownEmbedDepth ?? 0;
+  if (block.mdx) {
+    const mixed = block.language === "mdx-jsx-text";
+    const printWidth = mixed ? 65535 : block.bodyWidth;
+    const jsx = mixed || block.language === "mdx-jsx";
+    try {
+      const doc = await textToDoc(jsx ? `<$>${block.body}</$>` : block.body, {
+        parser: jsx ? "__js_expression" : "babel",
+        rootMarker: jsx ? "mdx" : undefined,
+        __onHtmlBindingRoot: jsx ? undefined : validateModule,
+        printWidth,
+        [requestedRange]: undefined,
+        __swcMarkdownEmbedDepth: depth + 1,
+      });
+      if (!mixed) return doc;
+      // Keep JSX text on the same logical lines as in the native host.
+      const { formatted } = printer.printDocToString(doc, {
+        ...options,
+        printWidth,
+        endOfLine: "lf",
+      });
+      return utils.replaceEndOfLine(formatted);
+    } catch {
+      // A partial tag or prose starting with "import" retains its source.
+      return;
+    }
+  }
   const frontMatter = "opening" in block;
   if (frontMatter && !block.body) return printFrontMatter(block, "");
   const child =
@@ -24,13 +65,28 @@ export async function embedBlock(block, options, textToDoc) {
     const complete = child.parser === "swc-yaml";
     const source =
       frontMatter || complete ? block.body : block.body.replace(/\n$/u, "");
-    const doc = await textToDoc(source, {
+    const config = {
       ...child,
       printWidth: block.bodyWidth ?? options.printWidth,
       // The guest formats its own source, independently of the Markdown selection.
       [requestedRange]: undefined,
       __swcMarkdownEmbedDepth: depth + 1,
-    });
+    };
+    let doc;
+    if (
+      options.parser === "swc-mdx" &&
+      block.language === "jsx" &&
+      source.trimStart().startsWith("<")
+    ) {
+      // Prettier suppresses the statement terminator for one JSX expression
+      // only when it recognizes its parent parser.
+      try {
+        doc = await textToDoc(source, { ...config, parser: "__js_expression" });
+      } catch {
+        // A JSX fence may also contain a complete program.
+      }
+    }
+    doc ??= await textToDoc(source, config);
     if (frontMatter) {
       // A guest can return either a fragment or a complete document with a
       // significant final newline, as in a YAML keep-chomped block scalar.

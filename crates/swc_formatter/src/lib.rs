@@ -6,7 +6,8 @@
 //! These internal APIs and binary formats do not follow semantic versioning.
 //! Use matching SWC Next JavaScript wrappers and native/Wasm bindings.
 //!
-//! Provides JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown and YAML formatting and configuration.
+//! Provides formatting and configuration for JavaScript, TypeScript, JSON, JSONC,
+//! GraphQL, Markdown (including MDX) and YAML.
 //! Range formatting uses half-open UTF-8 byte offsets for inputs up to [`u32::MAX`]
 //! bytes. Pass a range literal such as `0..5` or a [`std::range::Range<u32>`].
 //! Apply a returned edit with [`FormatEdit::apply_to`].

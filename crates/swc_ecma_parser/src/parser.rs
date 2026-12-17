@@ -1720,6 +1720,35 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    /// Whether module syntax stopped at a premature end of the input.
+    /// Host grammars can use this to distinguish a separator inside a
+    /// declaration from the end of a complete (or invalid) module.
+    #[doc(hidden)]
+    pub fn module_needs_more_input(mut self) -> bool {
+        self.enter_program_context(SourceType::Module);
+        let complete = self.advance().is_some() && self.parse_program_body().is_some();
+        !complete && self.lexer.cursor as usize == self.source.len()
+    }
+
+    /// Find the end of a leading `{ expression }` in a host language.
+    /// The closing brace belongs to the host. Never lex the text after it as JS.
+    /// Accept empty, comment-only and JSX spread containers.
+    #[doc(hidden)]
+    pub fn expression_container_end(mut self) -> Option<u32> {
+        self.enter_program_context(SourceType::Module);
+        self.advance()?;
+        if self.current_token.tag() != TokenTag::LeftBrace {
+            return None;
+        }
+        self.advance()?;
+        if self.current_token.tag() != TokenTag::RightBrace {
+            self.eat(TokenTag::Spread)?;
+            self.parse_value_expression(Precedence::Lowest)?;
+        }
+        (self.current_token.tag() == TokenTag::RightBrace && !self.diagnostics.has_errors())
+            .then(|| self.current_token.end())
+    }
+
     /// Parses the source as exactly one expression in `fragment_context`.
     pub fn parse_expression_fragment(
         mut self,

@@ -57,6 +57,10 @@ pub enum SyntaxKind {
         display: bool,
     },
     Entity,
+    MdxEsm,
+    MdxJsx,
+    MdxExpression,
+    MdxComment,
     Recovery(RecoveryReason),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

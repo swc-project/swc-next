@@ -15,7 +15,7 @@ use tempfile::NamedTempFile;
 
 #[derive(Parser)]
 #[command(
-    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, GraphQL, Markdown, or YAML"
+    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, GraphQL, Markdown, MDX, or YAML"
 )]
 struct Args {
     /// Files to format. With no files, read stdin.
@@ -59,6 +59,7 @@ enum InputParser {
     JsonStringify,
     #[value(alias = "md")]
     Markdown,
+    Mdx,
     #[value(alias = "yml")]
     Yaml,
 }
@@ -67,7 +68,7 @@ enum InputFormat {
     Ecma(ParserOptions),
     Graphql,
     Json(json::SourceKind),
-    Markdown,
+    Markdown(markdown::Dialect),
     Yaml,
 }
 
@@ -97,12 +98,15 @@ impl InputFormat {
                 }));
             }
             (Some(InputParser::Yaml), _) | (None, Some("yaml" | "yml")) => return Ok(Self::Yaml),
+            (Some(InputParser::Mdx), _) | (None, Some("mdx")) => {
+                return Ok(Self::Markdown(markdown::Dialect::Mdx));
+            }
             (Some(InputParser::Markdown), _)
             | (
                 None,
                 Some("md" | "markdown" | "mdown" | "mdwn" | "mkd" | "mkdn" | "mkdown" | "ronn"),
             ) => {
-                return Ok(Self::Markdown);
+                return Ok(Self::Markdown(markdown::Dialect::Markdown));
             }
             (Some(InputParser::Js | InputParser::Jsx), _)
             | (None, Some("js" | "jsx" | "mjs" | "cjs")) => Lang::Jsx,
@@ -130,7 +134,11 @@ impl InputFormat {
                 options.syntax.sort_package_json = args.sort_package_json;
                 Ok(json::format(source, kind, options)?)
             }
-            Self::Markdown => Ok(markdown::format(source, Default::default())?),
+            Self::Markdown(dialect) => {
+                let mut options = markdown::FormatOptions::default();
+                options.syntax.dialect = dialect;
+                Ok(markdown::format(source, options)?)
+            }
             Self::Graphql => Ok(graphql::format(source, Default::default())?),
             Self::Yaml => Ok(yaml::format(source, Default::default())?),
         }

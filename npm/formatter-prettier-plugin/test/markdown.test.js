@@ -52,6 +52,30 @@ function appendLabelData(buffer, ...records) {
   return framed;
 }
 
+test("selects MDX by path or parser and forwards embedded formatting options", async () => {
+  const source = "import X from 'x'\n\n<X n={1+2}/>\n";
+  const options = { filepath: "page.mdx", plugins: [markdown], semi: false };
+  const info = await prettier.getFileInfo(options.filepath, options);
+  assert.equal(info.inferredParser, "swc-mdx");
+  const expected = await prettier.format(source, {
+    parser: "mdx",
+    semi: false,
+  });
+  assert.equal(await formatWithPlugin(source, options), expected);
+  assert.equal(
+    await formatWithPlugin(source, { parser: "swc-mdx", semi: false }),
+    expected,
+  );
+  assert.equal(
+    await formatWithPlugin(source, {
+      ...options,
+      embeddedLanguageFormatting: "off",
+    }),
+    source,
+  );
+  assert.equal(await formatWithPlugin(source), source);
+});
+
 test("reads SWCD label records and retains external label identities", () => {
   const opaque = {};
   const symbol = Symbol();

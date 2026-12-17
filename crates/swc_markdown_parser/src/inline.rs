@@ -383,13 +383,19 @@ pub(crate) fn parse_with_original_lines<'s>(
 /// Consecutive equal-width runs pair directly. Index the whole inline input once
 /// if different widths intervene or a link lookahead revisits an earlier run.
 #[derive(Default)]
-struct TickClosers {
+pub(super) struct TickClosers {
     scanned_to: usize,
     pairs: Option<HashMap<usize, usize>>,
 }
 
 impl TickClosers {
-    fn closing(&mut self, bytes: &[u8], start: usize, width: usize, end: usize) -> Option<usize> {
+    pub(super) fn closing(
+        &mut self,
+        bytes: &[u8],
+        start: usize,
+        width: usize,
+        end: usize,
+    ) -> Option<usize> {
         if self.pairs.is_none() && start >= self.scanned_to {
             let after = start + width;
             let next = memchr::memchr(b'\x60', &bytes[after..end]).map(|offset| after + offset);
@@ -770,6 +776,8 @@ impl<'a> Parser<'a> {
                 },
                 b'<' => self.angle(p, end).map(|(next, kind)| {
                     let kind = match kind {
+                        #[cfg(feature = "mdx")]
+                        AngleKind::Jsx => InlineKind::Extension(InlineExtension::MdxJsx),
                         AngleKind::Html => InlineKind::Html,
                         AngleKind::Autolink => InlineKind::Autolink,
                     };
@@ -941,6 +949,12 @@ impl<'a> Parser<'a> {
     ) -> (usize, Option<InlineKind>) {
         let end = range.end;
         let bytes = self.input.text.as_bytes();
+        #[cfg(feature = "mdx")]
+        if bytes[p] == b'{' && self.options.dialect == Dialect::Mdx {
+            let (size, kind) = crate::mdx::expression(&self.input.text[p..end]);
+            self.work = self.work.saturating_sub(size);
+            return (p + size, Some(InlineKind::Extension(kind)));
+        }
         if bytes[p] == b'$' && self.options.dialect == Dialect::Extended {
             let width = run(bytes, p, end);
             return match self.math(p, width, range) {
@@ -1058,6 +1072,12 @@ impl<'a> Parser<'a> {
         }
 
         let limit = src.len().min(self.work.saturating_add(1));
+        #[cfg(feature = "mdx")]
+        if self.options.dialect == Dialect::Mdx && crate::mdx::starts_tag(src) {
+            let size = crate::mdx::tag_end(src).unwrap_or(src.len());
+            self.work = self.work.saturating_sub(size);
+            return Some((p + size, AngleKind::Jsx));
+        }
         match html_tag(&src.as_bytes()[..limit]) {
             Ok(length) => {
                 self.work = self.work.saturating_sub(length - 1);
@@ -1716,6 +1736,8 @@ impl<'a> Parser<'a> {
 
 #[derive(Clone, Copy)]
 enum AngleKind {
+    #[cfg(feature = "mdx")]
+    Jsx,
     Html,
     Autolink,
 }

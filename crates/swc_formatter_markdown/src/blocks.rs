@@ -1,15 +1,15 @@
-use std::range::Range;
+use std::{borrow::Cow, range::Range};
 
 use crate::document::{Block, BlockExtension, BlockKind, Heading};
-use swc_next_formatter_core::Writer;
-use swc_next_formatter_host::EmbeddedError;
+use swc_next_formatter_core::{LabelId, Writer};
+use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
     Code, Dialect, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
     html_interrupts_paragraph, span_text,
 };
 
 use self::list::{ItemLayout, ListLayout};
-use crate::{BlankPrefix, Formatter, Prefix, ProseWrap};
+use crate::{BlankPrefix, DeferredBlock, EmbeddedBlock, Formatter, Prefix, ProseWrap};
 
 mod list;
 
@@ -567,6 +567,17 @@ impl<'a> Formatter<'a, '_, '_> {
                     writer,
                 );
             }
+            BlockKind::Extension(BlockExtension::MdxEsm) => {
+                self.mdx(block, container, "mdx-esm", writer)?;
+            }
+            BlockKind::Extension(BlockExtension::MdxJsx { has_text }) => {
+                self.mdx(
+                    block,
+                    container,
+                    if *has_text { "mdx-jsx-text" } else { "mdx-jsx" },
+                    writer,
+                )?;
+            }
             BlockKind::FrontMatter(matter) => self.front_matter(block, matter, writer)?,
             BlockKind::Html
             | BlockKind::Ignore(_)
@@ -660,13 +671,17 @@ impl<'a> Formatter<'a, '_, '_> {
                 _ => {}
             }
         }
-        if matches!(
-            previous.kind,
-            BlockKind::Extension(BlockExtension::Liquid { .. })
-        ) || matches!(
-            next.kind,
-            BlockKind::Extension(BlockExtension::Liquid { .. })
-        ) {
+        let preserve_gap = |block: &Block| {
+            matches!(
+                block.kind,
+                BlockKind::Extension(
+                    BlockExtension::Liquid { .. }
+                        | BlockExtension::MdxJsx { .. }
+                        | BlockExtension::MdxExpression
+                )
+            )
+        };
+        if preserve_gap(previous) || preserve_gap(next) {
             return source_blank();
         }
         if matches!(&next.kind, BlockKind::Html | BlockKind::Ignore(_))
@@ -690,6 +705,70 @@ impl<'a> Formatter<'a, '_, '_> {
             }
         }
         true
+    }
+
+    #[inline(never)]
+    fn mdx(
+        &mut self,
+        block: &Block,
+        container: Container<'_>,
+        language: &'static str,
+        writer: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        if self.slots.is_none() && !self.context.embedding_enabled() {
+            self.raw_block(block, container, writer);
+            return Ok(());
+        }
+        let span = block.span();
+        let body =
+            if matches!(container, Container::Document { .. }) && !self.text(span).contains('\r') {
+                Cow::Borrowed(self.text(span).trim_start_matches([' ', '\t']))
+            } else {
+                let mut text = block.logical_text(self.document.source, span);
+                text.drain(..text.len() - text.trim_start_matches([' ', '\t']).len());
+                Cow::Owned(text)
+            };
+        let mut options = self.context.print_options();
+        options.line_width = usize::from(options.line_width)
+            .saturating_sub(self.prefix_columns)
+            .max(1) as u16;
+        if let Some(slots) = self.slots.as_mut() {
+            let id = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
+            slots.push(DeferredBlock {
+                block: EmbeddedBlock::Mdx {
+                    start: span.start,
+                    end: span.end,
+                    language,
+                    body: body.into_owned(),
+                    body_width: options.line_width,
+                },
+                fence: None,
+            });
+            writer.label(id, |writer| self.raw_block(block, container, writer));
+        } else {
+            // Breaking JSX text can insert explicit space expressions or
+            // turn an inline element into a flow element with a paragraph.
+            let mixed = language == "mdx-jsx-text";
+            if mixed {
+                options.line_width = u16::MAX;
+            }
+            let child = self.context.with_print_options(options);
+            match child.embed_text(
+                if mixed { "mdx-jsx" } else { language },
+                InputKind::Fragment,
+                body,
+            )? {
+                DispatchOutcome::Formatted(doc) if mixed => {
+                    options.line_ending = swc_next_formatter_core::LineEnding::Lf;
+                    write_source_lines(writer, &doc.strip_trailing_hardline().print(options));
+                }
+                DispatchOutcome::Formatted(doc) => {
+                    writer.write_doc(&doc.strip_trailing_hardline().replace_end_of_line())
+                }
+                DispatchOutcome::Fallback(_) => self.raw_block(block, container, writer),
+            }
+        }
+        Ok(())
     }
 
     fn raw_block(&self, block: &Block, container: Container<'_>, writer: &mut Writer<'a>) {
