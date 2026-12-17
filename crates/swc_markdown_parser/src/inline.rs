@@ -14,8 +14,8 @@ use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCa
 use crate::inline_store::{Checkpoint, InlineStore};
 use crate::link;
 use crate::{
-    DefinitionIndex, Dialect, Inline, InlineExtension, InlineKind, InlineNodes, Link, LinkTarget,
-    ParseOptions, RecoveryReason, ReferenceKind, SourceLine, Span, span_text,
+    DefinitionIndex, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget, ParseOptions,
+    RecoveryReason, ReferenceKind, SourceLine, Span, span_text,
 };
 
 // A page contains at most this many line starts, even in a paragraph of empty lines.
@@ -228,29 +228,9 @@ impl<'a> Input<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum References<'a> {
-    Pending(&'a Cell<bool>),
-    Indexed(&'a DefinitionIndex),
-}
-
-impl References<'_> {
-    fn may_resolve_label(self, label: &str) -> bool {
-        self.contains(|index| index.links.contains_key(&link::identifier(label)))
-    }
-
-    fn may_resolve_footnote(self, label: &str) -> bool {
-        self.contains(|index| index.footnotes.contains(&link::identifier(label)))
-    }
-
-    fn contains(self, matches: impl FnOnce(&DefinitionIndex) -> bool) -> bool {
-        match self {
-            Self::Pending(needs_lookup) => {
-                needs_lookup.set(true);
-                true
-            }
-            Self::Indexed(index) => matches(index),
-        }
+impl DefinitionIndex {
+    fn resolves_footnote(&self, label: &str) -> bool {
+        !self.footnotes.is_empty() && self.footnotes.contains(link::lookup_key(label).as_ref())
     }
 }
 
@@ -270,24 +250,28 @@ pub(super) struct Projection {
     lines: Vec<(usize, SourceLine)>,
 }
 
-pub(crate) struct Options<'a> {
+pub(crate) struct Options<'a, 'scratch> {
     pub parse: ParseOptions,
     pub store: &'a mut InlineStore,
-    pub scratch: &'a mut Scratch,
+    pub scratch: &'scratch mut Scratch,
     pub table_cell: bool,
-    pub references: References<'a>,
+    pub references: &'a DefinitionIndex,
 }
 
-pub(crate) fn parse(source: &str, lines: &[SourceLine], options: Options<'_>) -> InlineNodes {
+pub(crate) fn parse<'s>(
+    source: &str,
+    lines: &[SourceLine],
+    options: Options<'_, 's>,
+) -> &'s [Inline] {
     parse_with_original_lines(source, lines, lines, options)
 }
 
-pub(crate) fn parse_with_original_lines(
+pub(crate) fn parse_with_original_lines<'s>(
     source: &str,
     lines: &[SourceLine],
     original_lines: &[SourceLine],
-    options: Options<'_>,
-) -> InlineNodes {
+    options: Options<'_, 's>,
+) -> &'s [Inline] {
     if let [line] = lines
         && line.virtual_spaces == 0
         && options.parse.max_nesting > 0
@@ -298,13 +282,16 @@ pub(crate) fn parse_with_original_lines(
     {
         let bytes = line.content_bytes(source);
         if bytes.is_empty() {
-            return InlineNodes::default();
+            return &[];
         }
         if INLINE_MARKERS_OR_AUTOLINK.find(bytes).is_none() {
-            return options.store.append(&[Inline {
+            let nodes = &mut options.scratch.nodes;
+            nodes.clear();
+            nodes.push(Inline {
                 span: line.content,
                 kind: InlineKind::Text,
-            }]);
+            });
+            return nodes;
         }
     }
     if lines.len() > 1
@@ -346,11 +333,11 @@ pub(crate) fn parse_with_original_lines(
                 nodes.push(Inline { span, kind });
             }
         }
-        return options.store.append(nodes);
+        return nodes;
     }
     let input = Input::for_inlines(source, lines, &mut options.scratch.projection);
     if input.text.is_empty() {
-        return InlineNodes::default();
+        return &[];
     }
     let bytes = input.text.as_bytes();
     let emails = memchr::memchr(b'@', bytes).is_some();
@@ -391,9 +378,8 @@ pub(crate) fn parse_with_original_lines(
         parser.reference_emphasis.replay = true;
         parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
     }
-    let result = parser.store.append(merged_text(nodes));
     input.recycle(&mut options.scratch.projection);
-    result
+    merged_text(nodes)
 }
 
 /// Consecutive equal-width runs pair directly. Index the whole inline input once
@@ -499,10 +485,10 @@ enum CandidateTarget<'a> {
 }
 
 impl CandidateTarget<'_> {
-    fn may_resolve(&self, references: References<'_>) -> bool {
+    fn may_resolve(&self, references: &DefinitionIndex) -> bool {
         match self {
             Self::Inline { .. } => true,
-            Self::Reference { raw, .. } => references.may_resolve_label(raw),
+            Self::Reference { raw, .. } => references.links.lookup(raw).is_some(),
         }
     }
 }
@@ -562,7 +548,7 @@ struct Parser<'a> {
     work: usize,
     options: ParseOptions,
     table_cell: bool,
-    references: References<'a>,
+    references: &'a DefinitionIndex,
 }
 const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~&[$!<{";
 const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);
@@ -867,7 +853,7 @@ impl<'a> Parser<'a> {
             && !matches!(self.inactive_links.get(&start), Some(InactiveLink::All))
             && !self
                 .references
-                .may_resolve_footnote(span_text(self.source, label))
+                .resolves_footnote(span_text(self.source, label))
             && let Some(link) = self.explicit_link_at(next - 1, end)
         {
             return self.finish_link(

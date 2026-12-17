@@ -67,7 +67,7 @@ assert_eq!(output, "items: [tea, coffee]\n");
 ```
 
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
-document produced by `swc_next_markdown_parser::parse`. JavaScript, JSX,
+document produced by `markdown::parse_document`. JavaScript, JSX,
 TypeScript, TSX, JSON, JSONC, GraphQL, Markdown and YAML code fences use the built-in
 formatters. YAML front matter uses the same formatter as YAML fences. Unknown
 languages and incomplete code examples retain their contents.

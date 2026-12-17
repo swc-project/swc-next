@@ -40,9 +40,10 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
+use swc_next_formatter::markdown::{Document, parse_document};
 use swc_next_formatter::{graphql, json, markdown, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
-use swc_next_markdown_parser::{Document, parse as parse_markdown};
+use swc_next_markdown_parser as markdown_parser;
 use swc_next_type_strip::strip_types;
 
 const MINIFIER_SEMANTIC: &str =
@@ -154,12 +155,19 @@ mod parser_benches {
         parse_json(source, JsonParseOptions::JSONC);
     }
 
+    #[inline(never)]
+    fn parse_markdown(source: &str) {
+        markdown_parser::parse(source, markdown_parser::ParseOptions::default(), |event| {
+            black_box(event);
+        });
+    }
+
     #[library_benchmark]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
     #[bench::nix_changelog(NIX_CHANGELOG)]
-    pub fn bench_markdown(source: &'static str) -> Document<'static> {
-        parse_markdown(black_box(source))
+    pub fn bench_markdown(source: &str) {
+        parse_markdown(black_box(source));
     }
 
     // Callgrind toggles collection at bench_yaml. Keep the parser out of
@@ -364,7 +372,7 @@ mod formatter_benches {
         graphql::format(black_box(source), graphql::FormatOptions::default()).unwrap()
     }
 
-    #[library_benchmark(setup = parse_markdown)]
+    #[library_benchmark(setup = parse_document)]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
     #[bench::nix_changelog(NIX_CHANGELOG)]

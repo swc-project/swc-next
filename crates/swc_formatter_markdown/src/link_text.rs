@@ -2,7 +2,8 @@
 
 use std::borrow::Cow;
 
-use swc_next_markdown_parser::{BlockKind, character_reference};
+use crate::document::BlockKind;
+use swc_next_markdown_parser::character_reference;
 use swc_next_simd::memchr::AsciiByteSet;
 
 pub(super) struct Decoded<'a> {

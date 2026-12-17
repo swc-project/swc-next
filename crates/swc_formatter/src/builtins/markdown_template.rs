@@ -6,8 +6,7 @@ use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, FallbackReason, FormatContext, TemplateDocument,
     TemplateLayout, TemplateQuasi,
 };
-use swc_next_formatter_markdown::{SyntaxOptions, ast_to_writer};
-use swc_next_markdown_parser::{BlockKind, parse};
+use swc_next_formatter_markdown::{BlockKind, SyntaxOptions, ast_to_writer, parse_document};
 
 pub(super) fn format<'a>(
     context: FormatContext<'a, '_>,
@@ -42,7 +41,7 @@ pub(super) fn format<'a>(
     } else {
         text
     };
-    let document = parse(source);
+    let document = parse_document(source);
     // A second pass could strip residual code indentation as a new margin.
     if document
         .blocks

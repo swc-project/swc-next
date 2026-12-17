@@ -3,9 +3,9 @@
 //! A host can keep the encoded fallback while awaiting a guest formatter.
 //! A successful fence replacement uses its own locally labeled template.
 
+use crate::document::Document;
 use swc_next_formatter_core::Doc;
 use swc_next_formatter_host::{EmbeddedError, FormatContext};
-use swc_next_markdown_parser::Document;
 
 use crate::{EmbeddedBlock, Formatter, SyntaxOptions};
 pub use crate::{

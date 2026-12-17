@@ -51,9 +51,12 @@ pub fn format_markdown_doc_buffer_sync(
         return Ok(doc.encode());
     }
     u32::try_from(source.len()).map_err(|_| "Markdown source exceeds u32::MAX bytes")?;
-    let (doc, blocks) =
-        deferred_document(&swc_next_markdown_parser::parse(&source), context, options)
-            .map_err(|error| error.to_string())?;
+    let (doc, blocks) = deferred_document(
+        &swc_next_formatter_markdown::parse_document(&source),
+        context,
+        options,
+    )
+    .map_err(|error| error.to_string())?;
     let records = blocks
         .into_iter()
         .map(|block| encode_block(block, &session))
@@ -94,7 +97,7 @@ pub fn format_markdown_range_doc_buffer_sync(
     )?;
     let session = FormatSession::new(layout);
     let requested = utf8_range(&source, start..end)?;
-    let ast = swc_next_markdown_parser::parse(&source);
+    let ast = swc_next_formatter_markdown::parse_document(&source);
     let builtin = BuiltinFormatters::for_markdown(options);
     let selected = if include_embeds && defer_embeds {
         deferred_range_document(&ast, requested, session.context(), options)

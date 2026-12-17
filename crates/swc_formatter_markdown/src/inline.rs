@@ -4,13 +4,13 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
+use crate::document::{Block, BlockKind, Document};
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
-    Block, BlockKind, Definition, Dialect, Document, Inline, InlineExtension, InlineKind, Link,
-    LinkTarget, ReferenceKind, SourceLine, Span, can_continue_link_definition,
-    html_interrupts_paragraph, interrupts_paragraph, is_standalone_html_tag,
-    is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
-    starts_display_math, starts_footnote_definition,
+    Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget, ReferenceKind,
+    SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
+    interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
+    link_title_end, liquid_block_delimiter, starts_display_math, starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 

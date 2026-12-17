@@ -9,9 +9,9 @@ use swc_next_formatter_core::{Doc, PrintOptions};
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatSession};
 use swc_next_formatter_markdown::ast_to_writer;
 pub use swc_next_formatter_markdown::{
-    FormatRangeError, MarkdownDocumentProducer, ProseWrap, SyntaxOptions,
+    BlockKind, Dialect, Document, FormatRangeError, MarkdownDocumentProducer, ParseOptions,
+    ProseWrap, SyntaxOptions, parse_document, parse_document_with_options,
 };
-use swc_next_markdown_parser::Document;
 
 pub use crate::FormatEdit;
 use crate::{BuiltinFormatters, print_source_document_with_capacity, printed_edit};

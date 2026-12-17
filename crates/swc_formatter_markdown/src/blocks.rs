@@ -1,10 +1,11 @@
 use std::range::Range;
 
+use crate::document::{Block, BlockExtension, BlockKind, Heading};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
-    Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, SourceLine,
-    alert_label, front_matter_opener, html_interrupts_paragraph,
+    Dialect, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
+    html_interrupts_paragraph,
 };
 
 use self::list::{ItemLayout, ListLayout};
@@ -105,7 +106,7 @@ fn needs_quote_marker(mut blocks: &[Block], end: QuoteEnd) -> bool {
             }
             BlockKind::Paragraph(_) | BlockKind::Definition(_) => return true,
             // Extensions such as Liquid can be plain text to another renderer.
-            BlockKind::Raw | BlockKind::Recovery(_) | BlockKind::Extension(_) => return has_marker,
+            BlockKind::Recovery(_) | BlockKind::Extension(_) => return has_marker,
             _ => return false,
         }
     }
@@ -545,8 +546,7 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::Html
             | BlockKind::Ignore(_)
             | BlockKind::Extension(_)
-            | BlockKind::Recovery(_)
-            | BlockKind::Raw => {
+            | BlockKind::Recovery(_) => {
                 self.raw_block(block, container, writer);
             }
             BlockKind::Blank => {}
@@ -743,7 +743,6 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             BlockKind::Extension(BlockExtension::DescriptionList { .. })
             | BlockKind::Recovery(_)
-            | BlockKind::Raw
                 if line.virtual_spaces == 0 =>
             {
                 content

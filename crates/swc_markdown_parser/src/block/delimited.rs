@@ -3,7 +3,7 @@
 use std::iter;
 
 use super::{trim, visible};
-use crate::{BlockExtension, BlockKind, Dialect, SourceLine, Span, span_text};
+use crate::{BlockEvent, Dialect, SourceLine, Span, span_text};
 
 #[derive(Default)]
 pub(super) struct DelimitedBlocks {
@@ -208,16 +208,13 @@ impl DelimitedBlock {
         source: &str,
         lines: &[SourceLine],
         row: usize,
-    ) -> Option<(usize, BlockKind)> {
+    ) -> Option<(usize, BlockEvent)> {
         Some(match self {
             Self::Liquid {
                 opening,
                 closing,
                 end,
-            } => (
-                end - row + 1,
-                BlockKind::Extension(BlockExtension::Liquid { opening, closing }),
-            ),
+            } => (end - row + 1, BlockEvent::Liquid { opening, closing }),
             Self::Math { fence, closing } => {
                 let (end, closing) = match closing {
                     Some((end, span)) => (end, Some(span)),
@@ -235,11 +232,11 @@ impl DelimitedBlock {
                     .collect();
                 (
                     body_end + usize::from(closing.is_some()),
-                    BlockKind::Extension(BlockExtension::Math {
+                    BlockEvent::Math {
                         opening_end: opening.end,
                         closing,
                         body,
-                    }),
+                    },
                 )
             }
             Self::Interrupted { .. } => return None,

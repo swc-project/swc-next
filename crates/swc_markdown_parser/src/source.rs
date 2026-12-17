@@ -9,7 +9,7 @@ use std::{
 
 /// Half-open UTF-8 byte offsets into the original input.
 ///
-/// Pass a span or a `start..end` range to [`crate::Document::text`] or [`span_text`].
+/// Pass a span or a `start..end` range to [`span_text`].
 pub type Span = Range<u32>;
 
 fn indices(span: impl Into<Span>) -> Range<usize> {
@@ -72,6 +72,12 @@ impl SharedLines {
     #[inline]
     fn as_slice(&self) -> &[SourceLine] {
         &self.rows[self.start as usize..self.end.get() as usize]
+    }
+}
+
+impl Default for SourceLines {
+    fn default() -> Self {
+        Self(LineStorage::Local(None))
     }
 }
 
@@ -194,25 +200,34 @@ impl fmt::Debug for SourceLines {
 }
 
 pub(crate) fn lines(source: &str) -> SourceLines {
-    let mut bytes = source.as_bytes();
-    let mut lines = smallvec::SmallVec::<[SourceLine; 8]>::new();
+    let bytes = source.as_bytes();
+    // Estimate the first allocation without counting newlines in a separate pass.
+    // Bound it for documents dominated by a single long line.
+    let mut lines = smallvec::SmallVec::<[SourceLine; 8]>::with_capacity(
+        (bytes.len() / 32).min(4096).next_power_of_two(),
+    );
     let mut start = 0;
-    while !bytes.is_empty() {
-        let len = memchr::memchr2(b'\r', b'\n', bytes).unwrap_or(bytes.len());
-        let end = start + len as u32;
-        let ending = match &bytes[len..] {
-            [b'\r', b'\n', ..] => 2,
-            [] => 0,
-            _ => 1,
-        };
-        let next = end + ending;
-        let mut line = SourceLine::new(Span { start, end }, (end..next).into());
-        if start == 0 && source.starts_with('\u{feff}') {
-            line.content.start = 3;
+    for end in memchr::memchr2_iter(b'\r', b'\n', bytes) {
+        if end < start {
+            continue;
         }
-        lines.push(line);
-        bytes = &bytes[len + ending as usize..];
+        let crlf = bytes[end] == b'\r' && bytes.get(end + 1) == Some(&b'\n');
+        let next = end + 1 + usize::from(crlf);
+        lines.push(SourceLine::new(
+            (start as u32..end as u32).into(),
+            (end as u32..next as u32).into(),
+        ));
         start = next;
+    }
+    if start < source.len() {
+        let end = source.len() as u32;
+        lines.push(SourceLine::new(
+            (start as u32..end).into(),
+            (end..end).into(),
+        ));
+    }
+    if source.starts_with('\u{feff}') {
+        lines[0].content.start = 3;
     }
     SourceLines::from(lines.as_slice())
 }
@@ -359,7 +374,7 @@ impl SourceLine {
         self.advance(columns);
         self
     }
-    pub(crate) fn clipped(&self, span: Span) -> Option<Self> {
+    pub fn clipped(&self, span: Span) -> Option<Self> {
         if span.end <= self.start() || self.ending().end <= span.start {
             return None;
         }

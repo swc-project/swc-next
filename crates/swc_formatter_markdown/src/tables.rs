@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 
+use crate::document::{Block, Table, TableCell};
 use swc_next_formatter_core::{Writer, measure_text_width};
-use swc_next_markdown_parser::{Alignment, Block, Table, TableCell};
+use swc_next_markdown_parser::Alignment;
 
 use crate::{Formatter, ProseWrap};
 

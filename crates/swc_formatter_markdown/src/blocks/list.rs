@@ -1,10 +1,9 @@
 use std::borrow::Cow;
 
+use crate::document::{Block, BlockExtension, BlockKind, List, ListItem};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
-use swc_next_markdown_parser::{
-    Block, BlockExtension, BlockKind, Dialect, Ignore, List, ListItem, Task,
-};
+use swc_next_markdown_parser::{Dialect, Ignore, Task};
 
 use super::{
     BlockLayout, Container, QuoteEnd, has_blank_line, indentation_before_code, inline_math_width,
@@ -522,7 +521,6 @@ pub(super) fn prints_verbatim(kind: &BlockKind) -> bool {
         kind,
         BlockKind::Html
             | BlockKind::Ignore(_)
-            | BlockKind::Raw
             | BlockKind::Recovery(_)
             | BlockKind::Extension(
                 BlockExtension::Liquid { .. }

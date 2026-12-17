@@ -1,10 +1,10 @@
 use smallvec::SmallVec;
 
 use super::{Parser, can_continue, complete_html_tag, list_marker, trim, visible};
-use crate::{Alignment, BlockKind, SourceLine, Span, Table, TableCell, inline, source::span_bytes};
+use crate::{Alignment, BlockEvent, SourceLine, Span, Table, TableCell, source::span_bytes};
 
 impl Parser<'_> {
-    pub(super) fn table(&mut self, lines: &[SourceLine], header: Header) -> (usize, BlockKind) {
+    pub(super) fn table(&mut self, lines: &[SourceLine], header: Header) -> (usize, BlockEvent) {
         let source = self.source;
         let columns = header.cells.len();
         let mut cell_capacity = columns;
@@ -20,26 +20,25 @@ impl Parser<'_> {
 
         let mut cells = Vec::with_capacity(cell_capacity);
         let mut row_ends = Vec::with_capacity(end - 1);
-        let mut push_row = |line, spans: &[Span]| {
-            cells.extend(
-                spans
-                    .iter()
-                    .map(|&span| table_cell(source, line, span, self.inline_options())),
-            );
+        let mut push_row = |spans: &[Span]| {
+            cells.extend(spans.iter().map(|&span| TableCell {
+                alignment: Alignment::None,
+                span,
+            }));
             row_ends.push(cells.len() as u32);
         };
         let mut spans = header.cells;
-        push_row(lines[0], &spans);
+        push_row(&spans);
         for &line in &lines[2..end] {
             cell_spans(source, line.content, &mut spans);
-            push_row(line, &spans);
+            push_row(&spans);
         }
         for (cell, align) in cells.iter_mut().zip(header.alignments) {
             cell.alignment = align;
         }
         (
             end,
-            BlockKind::Table(Table {
+            BlockEvent::Table(Table {
                 cells: cells.into_boxed_slice(),
                 row_ends: row_ends.into_boxed_slice(),
             }),
@@ -134,20 +133,4 @@ pub(super) fn is_body_row(source: &str, line: SourceLine) -> bool {
         && can_continue(source, line)
         && list_marker(source, line).is_none()
         && !complete_html_tag(source, line)
-}
-
-fn table_cell(
-    source: &str,
-    mut line: SourceLine,
-    span: Span,
-    mut options: inline::Options<'_>,
-) -> TableCell {
-    line.content = span;
-    line.virtual_spaces = 0;
-    options.table_cell = true;
-    TableCell {
-        alignment: Alignment::None,
-        span,
-        children: inline::parse(source, &[line], options),
-    }
 }

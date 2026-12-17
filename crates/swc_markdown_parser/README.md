@@ -1,19 +1,29 @@
 # Markdown parser
 
-`swc_next_markdown_parser` parses Markdown into source-backed block and inline trees. It is experimental.
+`swc_next_markdown_parser` emits source-backed Markdown events for highlighters
+and formatters. The API is experimental.
 
 ```rust
-use swc_next_markdown_parser::{BlockKind, parse};
+use swc_next_markdown_parser::{EventKind, ParseOptions, SyntaxKind, parse, span_text};
 
-let document = parse("> hello\r\n> world");
-let BlockKind::BlockQuote(blocks) = &document.blocks[0].kind else { unreachable!() };
-assert_eq!(blocks[0].logical_text(document.source(), blocks[0].span()), "hello\nworld");
+let source = "[guide][docs]\n\n[docs]: /start";
+parse(source, ParseOptions::default(), |event| {
+    if let EventKind::Start(SyntaxKind::Link { .. }) = event.kind {
+        let entry = event.reference_definition().unwrap();
+        assert_eq!(span_text(source, entry.definition.destination), "/start");
+    }
+});
 ```
 
-The tree includes headings, lists and tasks, block quotes, links and reference definitions, tables, front matter, ignore markers, and code. It also recognizes footnote definitions, display math, wiki links, and Liquid tags and expressions. Code fences expose their original markers, info string, logical body, and a mapping back to UTF-8 byte offsets. Definitions remain in document order, and lookup selects the first matching definition. Standalone unresolved references retain their source nodes.
+The parser buffers block boundaries and definitions, then resolves inline
+content in source order. The first matching definition wins. Events expose
+UTF-8 byte spans, punctuation and field roles, logical lines, and mappings
+back to the original source, including container prefixes and line endings.
+Use `parse_with` and a `Sink` to consume completed blocks and inline groups.
 
-Use `Document::syntax()` to visit lexical nodes in source order and read their fields into a reusable buffer. The cursor exposes marker roles, field ranges, and gaps between children. Empty fields retain their insertion offsets. On a quote, alert, or list item, `container_lines` exposes the content and prefix of each physical line, including blank lines and lazy continuations. For guest ranges within code fences, `Code::source_fragments` maps cooked offsets through original line endings, indentation, and container prefixes.
-
-`parse_with_options` accepts resource limits and an extended dialect with alerts, description lists, footnote references, inline math, character references, and single-tilde strikethrough. Recovery nodes identify the limit reached and retain the affected source. HTML and unsupported extension syntax can retain opaque source. Deeply nested or unusually ambiguous input can produce raw nodes. The parser does not validate or execute embedded languages. Full CommonMark and GFM conformance is under development.
+The default dialect supports tables, task lists, front matter and fenced code.
+The extended dialect adds alerts, description lists, footnote references and
+inline math. Resource limits produce recovery events. Full CommonMark and GFM
+conformance is under development.
 
 Run `cargo test -p swc_next_markdown_parser` to test the crate.

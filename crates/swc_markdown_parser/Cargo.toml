@@ -1,5 +1,5 @@
 [package]
-description           = "Source-backed Markdown parser"
+description           = "Event-based Markdown parser with source spans and error recovery"
 edition               = "2024"
 homepage.workspace    = true
 license.workspace     = true

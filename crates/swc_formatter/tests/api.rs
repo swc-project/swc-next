@@ -2855,7 +2855,11 @@ fn markdown_source_and_ast() {
     let output = format(input, options).unwrap();
     assert_eq!(output, expected);
     assert_eq!(
-        format_ast(&swc_next_markdown_parser::parse(input), options).unwrap(),
+        format_ast(
+            &swc_next_formatter::markdown::parse_document(input),
+            options
+        )
+        .unwrap(),
         expected
     );
     assert_eq!(format(&output, options).unwrap(), output);
@@ -2869,7 +2873,7 @@ fn markdown_edit(
     use swc_next_formatter::markdown::{format_ast_range, format_range};
     let requested = text_range(source, selected);
     let edit = format_range(source, requested, options).unwrap();
-    let ast = swc_next_markdown_parser::parse(source);
+    let ast = swc_next_formatter::markdown::parse_document(source);
     assert_eq!(format_ast_range(&ast, requested, options).unwrap(), edit);
     edit
 }
@@ -3033,8 +3037,8 @@ fn markdown_range_embeds() {
     let start = source.find("number").unwrap() as u32;
     assert!(markdown::format_range(source, start..start + 1, limited).is_err());
 
-    let mut ast = swc_next_markdown_parser::parse(source);
-    let swc_next_markdown_parser::BlockKind::Heading(heading) = &mut ast.blocks[0].kind else {
+    let mut ast = swc_next_formatter::markdown::parse_document(source);
+    let swc_next_formatter_markdown::BlockKind::Heading(heading) = &mut ast.blocks[0].kind else {
         unreachable!()
     };
     heading.level = 2;
@@ -3166,7 +3170,7 @@ fn markdown_embedded_host() {
         producer: EcmaDocumentProducer::default(),
         syntax: formatters.js,
     };
-    let ast = swc_next_markdown_parser::parse(input);
+    let ast = swc_next_formatter::markdown::parse_document(input);
     let output = markdown::format_ast_with_dispatcher(&ast, options, &dispatcher).unwrap();
     assert_eq!(output, input);
 }
@@ -3174,7 +3178,7 @@ fn markdown_embedded_host() {
 #[test]
 fn markdown_front_matter_dispatch() {
     use swc_next_formatter::markdown;
-    use swc_next_markdown_parser::{BlockKind, parse};
+    use swc_next_formatter_markdown::{BlockKind, parse_document};
 
     struct Guest<'a>(&'a str);
 
@@ -3195,7 +3199,7 @@ fn markdown_front_matter_dispatch() {
         let options = markdown::FormatOptions::default();
         let dispatcher = Guest(guest);
         let formatted = markdown::format_with_dispatcher(source, options, &dispatcher).unwrap();
-        let parsed = parse(&formatted);
+        let parsed = parse_document(&formatted);
         let [block] = parsed.blocks.as_slice() else {
             panic!("expected one front matter block");
         };

@@ -1,0 +1,566 @@
+//! Block recognition settles container boundaries, line projections, and all definitions.
+//! Drive the sink from that plan, committing inlines one paragraph or cell at a time.
+
+use super::{
+    SyntaxKind as K, SyntaxPart, container_lines, covering_lines,
+    fields::{
+        block_kind, block_parts, definition_leaves, escape_marker, inline_kind, inline_parts,
+        link_leaves, row_parts,
+    },
+    fragments_in,
+};
+use crate::{
+    Block, Code, Definition, DefinitionEntry, DefinitionIndex, Definitions, Fence, FrontMatter,
+    Heading, Ignore, Inline, InlineKind, LinkTarget, ParseOptions, RecoveryReason, SourceLine,
+    SourceLines, Span, Table, Task, block, inline, inline_store::InlineStore, source,
+};
+
+#[derive(Clone, Copy)]
+enum Origin<'a> {
+    Document,
+    Block(&'a Block),
+    Inline(&'a Inline),
+    Row,
+    Cell,
+    FieldLeaf,
+}
+
+impl Origin<'_> {
+    fn write_parts(
+        self,
+        source: &str,
+        store: &InlineStore,
+        kind: K,
+        span: Span,
+        output: &mut Vec<SyntaxPart>,
+    ) {
+        match self {
+            Origin::Block(block) => block_parts(source, block, output),
+            Origin::Inline(inline) => inline_parts(source, store, inline, kind, output),
+            Origin::Row => row_parts(source, span, output),
+            Origin::FieldLeaf if kind == K::Escape => output.push(escape_marker(span)),
+            _ => {}
+        }
+    }
+}
+
+/// Structural events carry owned data when each block closes. The number of
+/// immediate children refers to previously completed blocks, items or entries.
+#[derive(Debug)]
+pub enum BlockEvent {
+    Paragraph,
+    Term,
+    Heading(Heading),
+    ThematicBreak,
+    Quote(usize),
+    Item {
+        span: Span,
+        marker: Span,
+        task: Option<Task>,
+        children: usize,
+    },
+    List {
+        start: Option<u32>,
+        items: usize,
+    },
+    Fence(Box<Fence>),
+    IndentedCode(Box<Code>),
+    Definition(std::sync::Arc<Definition>),
+    Table(Table),
+    FrontMatter(FrontMatter),
+    Html,
+    Ignore(Ignore),
+    Blank,
+    Alert {
+        label: Span,
+        children: usize,
+    },
+    Footnote {
+        label: Span,
+        children: usize,
+    },
+    Description {
+        marker: Span,
+        span: Span,
+        children: usize,
+    },
+    Entry {
+        terms: usize,
+        descriptions: usize,
+    },
+    DescriptionList(usize),
+    Math {
+        opening_end: u32,
+        closing: Option<Span>,
+        body: Box<[SourceLine]>,
+    },
+    Liquid {
+        opening: Span,
+        closing: Span,
+    },
+    Recovery(RecoveryReason),
+}
+
+/// Receive syntax events in source order. A consumer that needs owned block
+/// payloads can instead subscribe to completed blocks and final inline groups.
+pub trait Sink {
+    /// Expand groups into lexical events, including marker fields in links.
+    const LEXICAL: bool = true;
+
+    /// A source-ordered event when [`Sink::LEXICAL`] is enabled.
+    fn event(&mut self, _event: Event<'_>) {}
+
+    /// Called once with the top-level block count before the first event.
+    fn start(&mut self, _blocks: usize, _store: &mut InlineStore) {}
+
+    /// Final siblings for one paragraph, heading, term or table cell.
+    /// The default implementation discards the payloads and reuses the storage.
+    /// Call [`InlineStore::append`] to retain the group until [`Sink::finish`].
+    fn inlines(&mut self, _nodes: &[Inline], store: &mut InlineStore) {
+        store.clear();
+    }
+
+    /// Number of cells in the following table, including the header.
+    fn start_table(&mut self, _cells: usize) {}
+
+    /// Table cells arrive in row order before their table closes.
+    fn cell(&mut self, _cell: &crate::TableCell, nodes: &[Inline], store: &mut InlineStore) {
+        self.inlines(nodes, store);
+    }
+
+    /// Completed block, after all of its child blocks and inline groups.
+    /// Items and descriptions use their own spans within the enclosing list.
+    /// They and the grouping [`BlockEvent::Entry`] have no separate line table.
+    fn block(&mut self, _lines: SourceLines, _event: BlockEvent) {}
+
+    /// Transfer the source mapping, definitions and any retained inline storage.
+    fn finish(
+        &mut self,
+        _lines: SourceLines,
+        _definitions: Vec<DefinitionEntry>,
+        _index: Definitions,
+        _store: InlineStore,
+    ) {
+    }
+}
+
+impl<F: FnMut(Event<'_>)> Sink for F {
+    #[inline]
+    fn event(&mut self, event: Event<'_>) {
+        self(event);
+    }
+}
+
+/// Parse Markdown, calling `emit` for each event. Retain kinds and spans across callbacks.
+///
+/// # Panics
+///
+/// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
+pub fn parse(source: &str, options: ParseOptions, mut emit: impl FnMut(Event<'_>)) {
+    parse_with(source, options, &mut emit);
+}
+
+/// Parse with a custom [`Sink`]. Block metadata and definitions are buffered for
+/// forward references. Inline storage is reused after each paragraph, heading or cell.
+///
+/// # Panics
+///
+/// Panics before emitting any events if the input exceeds [`u32::MAX`] bytes.
+pub fn parse_with(source: &str, mut options: ParseOptions, sink: &mut impl Sink) {
+    let span = source::full_span(source);
+    options.max_nesting = options.max_nesting.min(crate::MAX_DEPTH);
+    let lines = source::lines(source);
+    let mut parser = block::Parser::new(source, options);
+    let blocks = parser.blocks(lines.clone());
+    let mut emitter = Emitter {
+        cx: Context {
+            source,
+            options,
+            index: parser.definition_index,
+            definitions: parser.definitions,
+            store: InlineStore::default(),
+        },
+        scratch: inline::Scratch::default(),
+        sink,
+    };
+    emitter.sink.start(blocks, &mut emitter.cx.store);
+    emitter.start(K::Document, span, &lines, Origin::Document);
+    for chunk in parser
+        .chunks
+        .into_iter()
+        .chain(std::iter::once(parser.records))
+    {
+        let mut records = chunk.into_iter();
+        while let Some(block) = records.next() {
+            emitter.block(block, &mut records, &lines);
+        }
+    }
+    emitter.end(K::Document, span);
+    let cx = emitter.cx;
+    emitter
+        .sink
+        .finish(lines, cx.definitions, cx.index.links, cx.store);
+}
+
+/// Regions include their markers and descendants. Tokens have no children.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EventKind {
+    Start(K),
+    Token(K),
+    End(K),
+}
+
+/// A finalized syntax event. The borrowed source mapping is valid during this callback.
+#[derive(Clone, Copy)]
+pub struct Event<'a> {
+    pub kind: EventKind,
+    /// The full physical UTF-8 span for a start or token, empty at the end of a region.
+    pub span: Span,
+    lines: &'a [SourceLine],
+    origin: Origin<'a>,
+    context: &'a Context<'a>,
+}
+
+impl std::fmt::Debug for Event<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Event")
+            .field("kind", &self.kind)
+            .field("span", &self.span)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Event<'a> {
+    /// Read markers, roles and fields without materializing a syntax tree.
+    pub fn parts<'b>(&self, scratch: &'b mut Vec<SyntaxPart>) -> &'b [SyntaxPart] {
+        scratch.clear();
+        if let EventKind::Start(kind) | EventKind::Token(kind) = self.kind {
+            self.origin.write_parts(
+                self.context.source,
+                &self.context.store,
+                kind,
+                self.span,
+                scratch,
+            );
+        }
+        scratch
+    }
+
+    /// Logical lines covered by this event. Code exposes the guest body.
+    pub fn lines(&self) -> &'a [SourceLine] {
+        if let Some(code) = self.code() {
+            &code.lines
+        } else {
+            self.surface_lines()
+        }
+    }
+
+    /// Lines including fence delimiters and excluding outer container prefixes.
+    pub fn surface_lines(&self) -> &'a [SourceLine] {
+        if matches!(self.origin, Origin::Inline(_))
+            || matches!(self.kind, EventKind::Start(K::ListItem | K::Description))
+        {
+            covering_lines(self.lines, self.span)
+        } else {
+            self.lines
+        }
+    }
+
+    /// Original fragments of this event, excluding enclosing prefixes.
+    pub fn fragments(&self) -> impl Iterator<Item = Span> + 'a {
+        self.fragments_in(self.span)
+    }
+
+    /// Original fragments excluding enclosing prefixes. Empty fields retain their offsets.
+    pub fn fragments_in(&self, span: impl Into<Span>) -> impl Iterator<Item = Span> + 'a {
+        let span = span.into();
+        let lines = if self.span.start <= span.start && self.span.end >= span.end {
+            self.lines
+        } else {
+            self.surface_lines()
+        };
+        fragments_in(lines, span)
+    }
+
+    /// Project a quote, alert or list item through its own prefix, including lazy rows.
+    pub fn container_lines(&self) -> Option<impl Iterator<Item = SourceLine> + 'a> {
+        let EventKind::Start(kind) = self.kind else {
+            return None;
+        };
+        container_lines(kind, self.lines(), self.context.source)
+    }
+
+    /// Logical code and the mapping of cooked byte offsets back to source.
+    pub fn code(&self) -> Option<&'a Code> {
+        let Origin::Block(block) = self.origin else {
+            return None;
+        };
+        match &block.kind {
+            BlockEvent::Fence(f) => Some(&f.code),
+            BlockEvent::IndentedCode(code) => Some(code),
+            _ => None,
+        }
+    }
+
+    /// First matching definition for a reference link or image, even when it follows the link.
+    pub fn reference_definition(&self) -> Option<&'a DefinitionEntry> {
+        let Origin::Inline(i) = self.origin else {
+            return None;
+        };
+        let (InlineKind::Link(id) | InlineKind::Image(id)) = i.kind else {
+            return None;
+        };
+        let store = &self.context.store;
+        let LinkTarget::Reference { identifier, .. } = store.link(id).target else {
+            return None;
+        };
+        let index = self.context.index.links.get(store.text(identifier))?;
+        Some(&self.context.definitions[index])
+    }
+}
+
+struct Context<'a> {
+    source: &'a str,
+    options: ParseOptions,
+    index: DefinitionIndex,
+    definitions: Vec<DefinitionEntry>,
+    store: InlineStore,
+}
+
+impl Context<'_> {
+    fn options<'s>(&mut self, scratch: &'s mut inline::Scratch) -> inline::Options<'_, 's> {
+        inline::Options {
+            parse: self.options,
+            store: &mut self.store,
+            scratch,
+            table_cell: false,
+            references: &self.index,
+        }
+    }
+}
+
+struct Emitter<'a, 's, S> {
+    cx: Context<'a>,
+    scratch: inline::Scratch,
+    sink: &'s mut S,
+}
+
+impl<S: Sink> Emitter<'_, '_, S> {
+    #[inline]
+    fn start(&mut self, kind: K, span: Span, lines: &[SourceLine], origin: Origin<'_>) {
+        if S::LEXICAL {
+            self.sink.event(Event {
+                kind: EventKind::Start(kind),
+                span,
+                lines,
+                origin,
+                context: &self.cx,
+            });
+        }
+    }
+
+    #[inline]
+    fn end(&mut self, kind: K, span: Span) {
+        if S::LEXICAL {
+            self.sink.event(end(&self.cx, kind, span));
+        }
+    }
+
+    fn open(&mut self, block: &Block, lines: &[SourceLine]) -> Option<(K, Span)> {
+        if !S::LEXICAL {
+            return None;
+        }
+        let kind = block_kind(block)?;
+        let span = block.span();
+        self.sink.event(Event {
+            kind,
+            span,
+            lines,
+            origin: Origin::Block(block),
+            context: &self.cx,
+        });
+        if let BlockEvent::Definition(d) = &block.kind {
+            definition_leaves(self.cx.source, lines, d, |kind, span, row| {
+                self.sink.event(field(&self.cx, kind, span, row));
+            });
+        }
+        match kind {
+            EventKind::Start(kind) => Some((kind, span)),
+            _ => None,
+        }
+    }
+
+    fn blocks(
+        &mut self,
+        records: &mut std::vec::IntoIter<Block>,
+        count: usize,
+        parent: &[SourceLine],
+    ) {
+        for _ in 0..count {
+            self.block(
+                records.next().expect("container child count"),
+                records,
+                parent,
+            );
+        }
+    }
+
+    fn block(
+        &mut self,
+        mut block: Block,
+        records: &mut std::vec::IntoIter<Block>,
+        parent: &[SourceLine],
+    ) {
+        use BlockEvent as B;
+        let source = self.cx.source;
+        let lines = if block.lines.is_empty() {
+            parent
+        } else {
+            &block.lines
+        };
+        let atx = match &mut block.kind {
+            B::Heading(h) if h.opening().is_some() => Some(atx_body(source, lines[0], h)),
+            _ => None,
+        };
+        let close = self.open(&block, lines);
+        match &block.kind {
+            B::Paragraph | B::Term => {
+                let group =
+                    block::paragraph_inline(source, lines, self.cx.options(&mut self.scratch));
+                send_group(self.sink, &mut self.cx, lines, group);
+            }
+            B::Heading(_) => {
+                let options = self.cx.options(&mut self.scratch);
+                let group = match atx {
+                    Some(line) => inline::parse(source, &[line], options),
+                    None => block::paragraph_inline(source, &lines[..lines.len() - 1], options),
+                };
+                send_group(self.sink, &mut self.cx, lines, group);
+            }
+            B::Table(table) => self.table(lines, table),
+            B::Quote(children)
+            | B::List {
+                items: children, ..
+            }
+            | B::Item { children, .. }
+            | B::Alert { children, .. }
+            | B::Footnote { children, .. }
+            | B::Description { children, .. }
+            | B::DescriptionList(children) => self.blocks(records, *children, lines),
+            B::Entry {
+                terms,
+                descriptions,
+            } => self.blocks(records, terms + descriptions, lines),
+            _ => {}
+        }
+        if let Some((kind, span)) = close {
+            self.end(kind, span);
+        }
+        self.sink.block(block.lines, block.kind);
+    }
+
+    fn table(&mut self, lines: &[SourceLine], table: &Table) {
+        let source = self.cx.source;
+        self.sink.start_table(table.cells.len());
+        for (i, (line, cells)) in lines[..1]
+            .iter()
+            .chain(&lines[2..])
+            .zip(table.rows())
+            .enumerate()
+        {
+            let row = K::Row { header: i == 0 };
+            let lines = std::slice::from_ref(line);
+            self.start(row, line.content, lines, Origin::Row);
+            for cell in cells {
+                self.start(K::Cell, cell.span, lines, Origin::Cell);
+                let input = SourceLine {
+                    content: cell.span,
+                    virtual_spaces: 0,
+                    ..*line
+                };
+                let mut options = self.cx.options(&mut self.scratch);
+                options.table_cell = true;
+                let group = inline::parse(source, &[input], options);
+                if S::LEXICAL {
+                    emit_inlines(self.sink, &self.cx, lines, group);
+                }
+                self.sink.cell(cell, group, &mut self.cx.store);
+                self.end(K::Cell, cell.span);
+            }
+            self.end(row, line.content);
+        }
+    }
+}
+
+#[inline]
+fn send_group<S: Sink>(sink: &mut S, cx: &mut Context<'_>, lines: &[SourceLine], group: &[Inline]) {
+    if S::LEXICAL {
+        emit_inlines(sink, cx, lines, group);
+    }
+    sink.inlines(group, &mut cx.store);
+}
+
+fn atx_body(source: &str, mut line: SourceLine, heading: &mut Heading) -> SourceLine {
+    line.virtual_spaces = 0;
+    line.content = block::trim(source, heading.opening.end..line.content.end);
+    let value = line.content_text(source);
+    let rest = value.trim_end_matches('#');
+    if rest.len() != value.len() && (rest.is_empty() || rest.ends_with([' ', '\t'])) {
+        let start = line.content.start + rest.len() as u32;
+        heading.closing = Some(Span::from(start..line.content.end));
+        line.content = block::trim(source, line.content.start..start);
+    }
+    line
+}
+
+fn end<'a>(cx: &'a Context<'_>, kind: K, span: Span) -> Event<'a> {
+    Event {
+        kind: EventKind::End(kind),
+        span: (span.end..span.end).into(),
+        lines: &[],
+        origin: Origin::FieldLeaf,
+        context: cx,
+    }
+}
+
+fn field<'a>(cx: &'a Context<'_>, kind: K, span: Span, lines: &'a [SourceLine]) -> Event<'a> {
+    Event {
+        kind: EventKind::Token(kind),
+        span,
+        lines,
+        origin: Origin::FieldLeaf,
+        context: cx,
+    }
+}
+
+fn emit_inlines(sink: &mut impl Sink, cx: &Context<'_>, lines: &[SourceLine], group: &[Inline]) {
+    let store = &cx.store;
+    for node in group {
+        let kind = inline_kind(store, node);
+        let children = match node.kind {
+            InlineKind::Emphasis(g) | InlineKind::Strong(g) | InlineKind::Delete(g) => Some(g),
+            InlineKind::Link(id) | InlineKind::Image(id) => Some(store.link(id).children),
+            _ => None,
+        };
+        sink.event(Event {
+            kind: if children.is_some() {
+                EventKind::Start(kind)
+            } else {
+                EventKind::Token(kind)
+            },
+            span: node.span,
+            lines,
+            origin: Origin::Inline(node),
+            context: cx,
+        });
+        if let Some(children) = children {
+            emit_inlines(sink, cx, lines, store.nodes(children));
+            if let InlineKind::Link(id) | InlineKind::Image(id) = node.kind {
+                link_leaves(cx.source, lines, store.link(id), |kind, span, row| {
+                    sink.event(field(cx, kind, span, row));
+                });
+            }
+            sink.event(end(cx, kind, node.span));
+        }
+    }
+}

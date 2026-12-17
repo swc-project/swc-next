@@ -1,14 +1,15 @@
 use std::cell::Cell;
 
+use crate::document::{
+    BlockExtension, BlockKind, Document, parse_document as parse,
+    parse_document_with_options as parse_with_options,
+};
 use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
     EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind, TextRequest,
 };
-use swc_next_markdown_parser::{
-    BlockExtension, BlockKind, Dialect, Document, Inline, InlineKind, ParseOptions, parse,
-    parse_with_options,
-};
+use swc_next_markdown_parser::{Dialect, Inline, InlineKind, ParseOptions};
 
 use crate::{MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_to_writer, plugin_document};
 
@@ -373,7 +374,7 @@ fn list_markers() {
 
 #[test]
 fn list_html() {
-    use swc_next_markdown_parser::Block;
+    use crate::document::Block;
 
     fn quoted(blocks: &[Block]) -> &[Block] {
         let [
@@ -1661,7 +1662,8 @@ fn description_lists() {
 
 #[test]
 fn display_math() {
-    use swc_next_markdown_parser::{Block, BlockExtension, Document, SourceLine};
+    use crate::document::{Block, BlockExtension, Document};
+    use swc_next_markdown_parser::SourceLine;
 
     fn body(document: &Document<'_>) -> String {
         fn math_lines(blocks: &[Block]) -> Option<&[SourceLine]> {

@@ -1,7 +1,7 @@
 //! A source-order, read-only view for tools that consume punctuation, fields or syntax ranges.
 use crate::{
-    Block, BlockExtension, BlockKind, Document, Inline, InlineExtension, InlineKind, LinkTarget,
-    RecoveryReason, ReferenceKind, SourceLine, Span, TableCell, source::span_bytes,
+    Block, BlockEvent, Inline, InlineExtension, InlineKind, LinkTarget, RecoveryReason,
+    ReferenceKind, SourceLine, Span, source::span_bytes,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,9 +80,7 @@ pub struct SyntaxPart {
     pub span: Span,
 }
 
-mod cursor;
-pub use cursor::{SyntaxCursor, SyntaxView};
-
+pub(crate) mod event;
 mod fields;
 
 fn container_lines<'a>(
@@ -105,7 +103,7 @@ fn container_lines<'a>(
     }))
 }
 
-fn fragments_in(surface_lines: &[SourceLine], span: Span) -> impl Iterator<Item = Span> + '_ {
+pub fn fragments_in(surface_lines: &[SourceLine], span: Span) -> impl Iterator<Item = Span> + '_ {
     span.is_empty().then_some(span).into_iter().chain(
         covering_lines(surface_lines, span)
             .iter()
