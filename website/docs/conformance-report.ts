@@ -30,7 +30,7 @@ export function parseConformanceHeader(snapshot: string, header: string): Confor
   const fields = new Map<string, { value: number; total?: number }>();
   let start = 0;
   if (kind === "formatter") {
-    const reference = lines[0].match(/^formatter \* prettier \d+\.\d+\.\d+ \* (js|typescript|json|jsonc|json-stringify|markdown|yaml)$/);
+    const reference = lines[0].match(/^formatter \* prettier \d+\.\d+\.\d+ \* (js|typescript|json|jsonc|json-stringify|graphql|markdown|yaml)$/);
     start = lines.findIndex((line) => line.startsWith("Passed:"));
     if (!reference || reference[1] !== suite || !/^=+$/.test(lines[1]) || start < 2) throw new Error(`Invalid conformance header: ${snapshot}`);
   } else if (!["estree", "codec"].includes(kind)) {

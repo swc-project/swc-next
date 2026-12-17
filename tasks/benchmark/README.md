@@ -16,9 +16,9 @@ The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
 
-The `graphql` target measures parsing time and throughput on three
+The `graphql` target measures time and throughput separately for parsing and formatting three
 [documents](fixtures/graphql) using [Lumink's size ranges](https://github.com/swc-project/lumink/blob/24727afd3527d90b93ae2147320165c03ced5a2a/tools/benchmarks/README.md#inputs).
-The benchmark consumes each event without storing it.
+The parsing benchmark consumes each event without storing it.
 
 | Size | Input | Content |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 
 For the JavaScript N-API boundary, use [JavaScript API Gungraun](js/README.md).
 
-The `parser` group measures the same three inputs as the `graphql` wall-time target.
+The `parser` and `formatter` groups measure the same three inputs as the `graphql` wall-time target.
 
 ```sh
 cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_graphql::*'

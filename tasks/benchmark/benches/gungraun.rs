@@ -40,7 +40,7 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
-use swc_next_formatter::{json, markdown, yaml};
+use swc_next_formatter::{graphql, json, markdown, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
 use swc_next_markdown_parser::{Document, parse as parse_markdown};
 use swc_next_type_strip::strip_types;
@@ -356,6 +356,14 @@ mod formatter_benches {
         .unwrap()
     }
 
+    #[library_benchmark]
+    #[bench::base_introspection(GRAPHQL_BASE_INTROSPECTION)]
+    #[bench::supergraph(GRAPHQL_SUPERGRAPH)]
+    #[bench::vscode_pull_requests(GRAPHQL_VSCODE_PULL_REQUESTS)]
+    pub fn bench_graphql(source: &str) -> String {
+        graphql::format(black_box(source), graphql::FormatOptions::default()).unwrap()
+    }
+
     #[library_benchmark(setup = parse_markdown)]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
@@ -384,6 +392,7 @@ mod formatter_benches {
             bench_javascript,
             bench_json,
             bench_jsonc,
+            bench_graphql,
             bench_markdown,
             bench_yaml
         ]

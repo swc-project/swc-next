@@ -3,6 +3,14 @@
   "version": "0.11.0",
   "type": "module",
   "exports": {
+    "./graphql": {
+      "types": "./dist/graphql/index.d.ts",
+      "import": "./dist/graphql/index.js"
+    },
+    "./graphql/native": {
+      "types": "./dist/graphql/native.d.ts",
+      "import": "./dist/graphql/native.js"
+    },
     "./javascript": {
       "types": "./dist/javascript/index.d.ts",
       "module-sync": "./dist/javascript/index.js",
@@ -39,6 +47,8 @@
   "files": [
     "dist/**/*.js",
     "dist/binding.js",
+    "dist/graphql/index.d.ts",
+    "dist/graphql/native.d.ts",
     "dist/javascript/index.d.ts",
     "dist/javascript/index.js",
     "dist/javascript/native.d.ts",
@@ -58,7 +68,7 @@
       "optional": true
     }
   },
-  "description": "Experimental and unstable JavaScript, TypeScript, JSON, JSONC, Markdown, and YAML formatting through SWC and Prettier",
+  "description": "Experimental and unstable JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown, and YAML formatting through SWC and Prettier",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/swc-project/swc-next.git",

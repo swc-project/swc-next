@@ -1,0 +1,9 @@
+formatter * prettier 3.10.1 * graphql
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 118/118 (100.00%)
+Snapshot matched: 118/118
+Mismatched: 0/118
+Parse errors: 0/118
+Not idempotent: 0/117

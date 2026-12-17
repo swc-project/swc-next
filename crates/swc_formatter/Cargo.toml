@@ -18,6 +18,7 @@ swc_next_bridge             = { workspace = true, optional = true }
 swc_next_ecma_ast           = { workspace = true }
 swc_next_ecma_parser        = { workspace = true }
 swc_next_formatter_core     = { workspace = true }
+swc_next_formatter_graphql  = { workspace = true }
 swc_next_formatter_host     = { workspace = true }
 swc_next_formatter_js       = { workspace = true }
 swc_next_formatter_json     = { workspace = true }

@@ -885,6 +885,37 @@ fn javascript_template_dispatch() {
 }
 
 #[test]
+fn graphql_templates() {
+    let parser = ParserOptions::default();
+    let options = FormatOptions::prettier();
+
+    let output = format_checked("gql`query{a} ${fragment}`", parser, options);
+    assert_eq!(output, "gql`\n  query {\n    a\n  }\n  ${fragment}\n`;\n");
+
+    let output = format_checked("graphql(schema, `query{one two}`)", parser, options);
+    assert_eq!(
+        output,
+        "graphql(\n  schema,\n  `\n    query {\n      one\n      two\n    }\n  `,\n);\n"
+    );
+
+    let compact = FormatOptions {
+        bracket_spacing: false,
+        ..options
+    };
+    let output = format_checked("gql`{ f(x:{a:1 b:2}) }`", parser, compact);
+    assert_eq!(output, "gql`\n  {\n    f(x: {a: 1, b: 2})\n  }\n`;\n");
+
+    let output = format_checked(r#"gql`{ f(x:"\\n") }`"#, parser, options);
+    assert_eq!(output, "gql`\n  {\n    f(x: \"\\\\n\")\n  }\n`;\n");
+
+    let output = format_checked("gql`{ f(x:${user}) }`", parser, options);
+    assert_eq!(output, "gql`{ f(x:${user}) }`;\n");
+
+    let output = format_checked("gql`# ${user}`", parser, options);
+    assert_eq!(output, "gql`# ${user}`;\n");
+}
+
+#[test]
 fn markdown_template_layout() {
     let parser = ParserOptions {
         comments: CommentMode::Flat,
@@ -2557,6 +2588,81 @@ fn json_range_validation() {
     let start = source.find('1').unwrap() as u32;
     let invalid = format_range(source, start..start + 1, SourceKind::Jsonc, options);
     assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
+}
+
+#[test]
+fn graphql_documents() {
+    use swc_next_formatter::graphql::{FormatOptions, format};
+
+    let mut options = FormatOptions::default();
+    options.layout.line_ending = LineEnding::CrLf;
+    options.insert_pragma = true;
+    let output = format("\u{feff}{a}", options).unwrap();
+    assert_eq!(output, "\u{feff}# @format\r\n\r\n{\r\n  a\r\n}\r\n");
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.require_pragma = true;
+    let output = format("query{a}", options).unwrap();
+    assert_eq!(output, "query{a}");
+
+    let output = format("# @prettier\nquery{a}", options).unwrap();
+    assert_eq!(output, "# @prettier\r\nquery {\r\n  a\r\n}\r\n");
+
+    let source = "query { f(x: \"😀\") ? }";
+    let error = format(source, FormatOptions::default()).unwrap_err();
+    assert_eq!(error.span, text_range(source, "?"));
+}
+
+#[test]
+fn graphql_ranges() {
+    use swc_next_formatter::graphql::{FormatOptions, format_range};
+
+    let options = FormatOptions::default();
+    let source = "# 😀\nquery A{a}\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "b"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.source_range, text_range(source, "query B{b}"));
+    assert_eq!(
+        apply_edit(source, edit),
+        "# 😀\nquery A{a}\nquery B {\n  b\n}\n"
+    );
+
+    let result = format_range(source, 3..4, options);
+    assert!(result.is_err());
+
+    let source = "# prettier-ignore\nquery A{a}\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "a"), options).unwrap();
+    assert!(edit.is_none());
+
+    let source = "query A{a} # prettier-ignore\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "a"), options).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "b"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.source_range, text_range(source, "query B{b}"));
+    assert_eq!(
+        apply_edit(source, edit),
+        "query A{a} # prettier-ignore\nquery B {\n  b\n}\n"
+    );
+
+    let source = "query A{a} # prettier-ignore\n# prettier-ignore\nquery B{b}\n";
+    let edit = format_range(source, 0..source.len() as u32 - 1, options).unwrap();
+    assert!(edit.is_none());
+}
+
+#[test]
+fn markdown_graphql() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```gql\nquery{a}\n```\n", options).unwrap();
+    assert_eq!(output, "```gql\nquery {\n  a\n}\n```\n");
+
+    let source = "```graphql\nquery{  a\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
 }
 
 fn format_yaml(source: &str, options: swc_next_formatter::yaml::FormatOptions) -> String {

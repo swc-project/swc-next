@@ -1,4 +1,4 @@
-//! Prettier conformance for JavaScript, JSX, TypeScript, JSON, JSONC, Markdown and YAML formatting.
+//! Prettier conformance for JavaScript, JSX, TypeScript, JSON, JSONC, GraphQL, Markdown and YAML formatting.
 //!
 //! The runner reads Prettier's own `runFormatTest` specifications and committed
 //! Jest snapshots. This keeps the oracle independent from both our formatter
@@ -21,6 +21,7 @@ use std::{
 
 mod divergences;
 mod embedded;
+mod graphql;
 mod json;
 mod markdown;
 mod options;
@@ -29,6 +30,7 @@ mod range;
 mod snapshot;
 mod yaml;
 
+pub use graphql::run_graphql_conformance;
 pub use json::run_json_conformance;
 pub use markdown::run_markdown_conformance;
 pub use yaml::run_yaml_conformance;

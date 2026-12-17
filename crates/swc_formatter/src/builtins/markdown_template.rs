@@ -1,7 +1,6 @@
 //! Adapt Markdown text and its returned Doc to JavaScript template delimiters.
 
-use std::borrow::Cow;
-
+use super::escape_template_text;
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, FallbackReason, FormatContext, TemplateDocument,
@@ -129,22 +128,4 @@ fn common_indent(text: &str) -> &str {
         indent = &indent[..width];
     }
     indent
-}
-
-fn escape_template_text(source: &str) -> Cow<'_, str> {
-    if !source.contains(['\\', '`', '\r']) && !source.contains("${") {
-        return Cow::Borrowed(source);
-    }
-    let mut text = String::with_capacity(source.len());
-    for (index, c) in source.char_indices() {
-        if c == '\r' {
-            text.push_str("\\r");
-            continue;
-        }
-        if matches!(c, '\\' | '`') || (c == '$' && source[index + 1..].starts_with('{')) {
-            text.push('\\');
-        }
-        text.push(c);
-    }
-    Cow::Owned(text)
 }
