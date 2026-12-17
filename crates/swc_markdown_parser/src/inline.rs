@@ -95,18 +95,25 @@ impl<'a> Input<'a> {
         if let Some(span) = crate::source::contiguous_content(source, lines) {
             return Self::direct(span_text(source, span), span.start);
         }
-        // A discontinuous paragraph will need both buffers, even if its
-        // first few lines could be borrowed. Start in owned storage.
-        let mut input = Self {
-            text: Cow::Owned(std::mem::take(&mut scratch.text)),
-            lines: std::mem::take(&mut scratch.lines),
-            ..Self::direct("", 0)
-        };
-        input.lines.reserve(lines.len());
+        // The paragraph is known to be discontinuous. Fill the scratch buffers
+        // directly. Only a growing definition can switch from borrowed to owned.
+        let Projection {
+            mut text,
+            lines: mut offsets,
+        } = std::mem::take(scratch);
+        offsets.reserve(lines.len());
         for &line in lines {
-            input.append_line(source, line);
+            if !offsets.is_empty() {
+                text.push('\n');
+            }
+            offsets.push((text.len(), line));
+            line.append(source, &mut text);
         }
-        input
+        Self {
+            text: Cow::Owned(text),
+            lines: offsets,
+            ..Self::direct("", 0)
+        }
     }
 
     fn recycle(self, scratch: &mut Projection) {
@@ -124,20 +131,10 @@ impl<'a> Input<'a> {
         if self.lines.is_empty() {
             self.lines.push((0, first));
         }
-        self.append_line(source, line);
-        // New page boundaries fall in the appended line, including an empty line at EOF.
-        if let Some(earlier) = self.earlier.get_mut() {
-            earlier
-                .pages
-                .resize(self.text.len() / PAGE_BYTES + 1, self.lines.len() - 1);
-        }
-    }
-
-    fn append_line(&mut self, source: &'a str, line: SourceLine) {
-        let offset = self.text.len() + usize::from(!self.lines.is_empty());
+        let offset = self.text.len() + 1;
         if line.virtual_spaces == 0
             && matches!(self.text, Cow::Borrowed(_))
-            && self.lines.last().is_none_or(|(_, previous)| {
+            && self.lines.last().is_some_and(|(_, previous)| {
                 previous.content.end + 1 == line.content.start
                     && source.as_bytes().get(previous.content.end as usize) == Some(&b'\n')
             })
@@ -145,12 +142,16 @@ impl<'a> Input<'a> {
             self.text = Cow::Borrowed(span_text(source, self.base..line.content.end));
         } else {
             let text = self.text.to_mut();
-            if !self.lines.is_empty() {
-                text.push('\n');
-            }
+            text.push('\n');
             line.append(source, text);
         }
         self.lines.push((offset, line));
+        // New page boundaries fall in the appended line, including an empty line at EOF.
+        if let Some(earlier) = self.earlier.get_mut() {
+            earlier
+                .pages
+                .resize(self.text.len() / PAGE_BYTES + 1, self.lines.len() - 1);
+        }
     }
 
     fn line_index(&self, offset: usize) -> usize {
@@ -209,22 +210,24 @@ impl<'a> Input<'a> {
 
     #[inline(never)]
     fn projected_span(&self, start: usize, end: usize) -> Span {
-        let index = self.line_index(start);
-        let (base, line) = self.lines[index];
+        // Most spans stay on the current line. Its contents alone prove that
+        // both offsets belong to it, without a search for the next line.
+        let (base, line) = self.lines[self.last_line.get()];
         let content = base + usize::from(line.virtual_spaces);
-        // Within a physical run both endpoints have the same displacement.
-        // An empty span at its end can instead start on the original line ending.
         if start < end && start >= content && end <= content + line.content_len() {
             let begin = line.content.start + (start - content) as u32;
             return Span::from(begin..begin + (end - start) as u32);
         }
-        let begin = self.byte_on_line(start, index).start;
-        let end = if start == end {
-            begin
-        } else {
-            self.byte_on_line(end - 1, self.line_index(end - 1)).end
-        };
-        (begin..end).into()
+        let first = self.byte_on_line(start, self.line_index(start));
+        match end - start {
+            0 => Span::from(first.start..first.start),
+            // One logical newline can cover both bytes of a CRLF.
+            1 => first,
+            _ => {
+                let last = self.byte_on_line(end - 1, self.line_index(end - 1));
+                Span::from(first.start..last.end)
+            }
+        }
     }
 }
 

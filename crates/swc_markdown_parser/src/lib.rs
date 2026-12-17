@@ -664,6 +664,33 @@ mod tests {
     }
 
     #[test]
+    fn inline_text() {
+        fn tokens(source: &str, options: ParseOptions) -> Vec<(SyntaxKind, &str)> {
+            let mut tokens = Vec::new();
+            parse(source, options, |event| {
+                if let EventKind::Token(kind) = event.kind {
+                    tokens.push((kind, span_text(source, event.span)));
+                }
+            });
+            tokens
+        }
+
+        let markdown = ParseOptions::default();
+        let result = tokens("> α  \r\n> β\r\n> see `x`", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "α"),
+                (SyntaxKind::HardBreak, "  \r\n"),
+                (SyntaxKind::Text, "β"),
+                (SyntaxKind::SoftBreak, "\r\n"),
+                (SyntaxKind::Text, "see "),
+                (SyntaxKind::CodeSpan, "`x`"),
+            ]
+        );
+    }
+
+    #[test]
     fn inline_groups() {
         let options = ParseOptions::default();
         let source = "# *a*\n\n| b |\n| --- |\n| [c][d] |\n\n[d]: /url";
