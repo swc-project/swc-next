@@ -12,11 +12,36 @@ const PLAN_HEADER_SIZE: usize = 4;
 
 /// Decoded pass schedule for synchronous JavaScript plugins.
 ///
-/// Wire layout of `plugin_plan`:
+/// The JS runner groups consecutive non-semantic plugins in the same stage into
+/// one pass and isolates each `semantic: true` plugin into its own pass, then
+/// encodes the resulting schedule as a flat byte slice:
+///
 /// - bytes `0..2`: `after_parse_count` (`u16` little-endian)
 /// - bytes `2..4`: `before_codegen_count` (`u16` little-endian)
 /// - bytes `4..4 + after_parse_count`: per-pass flags for `afterParse`
 /// - remaining bytes: per-pass flags for `beforeCodegen`
+///
+/// Each pass byte is `0x00` (plain AST pass) or [`PASS_FLAG_SEMANTIC`] (`0x01`,
+/// analyze the current AST and attach a serialized semantic buffer). Pass
+/// callbacks receive a flat 0-based `pass_index` covering `afterParse` followed
+/// by `beforeCodegen`.
+///
+/// # Example
+///
+/// Given `afterParse` plugins `[p1(false), p2(false), p3(true), p4(false)]` and
+/// `beforeCodegen` plugins `[p5(true), p6(false)]`:
+///
+/// - `afterParse` compiles to 3 passes: `0: [p1, p2]`, `1: [p3]` (semantic), `2: [p4]`.
+/// - `beforeCodegen` compiles to 2 passes: `3: [p5]` (semantic), `4: [p6]`.
+///
+/// ```text
+/// [ 0x03, 0x00,   0x02, 0x00,   0x00, 0x01, 0x00,   0x01, 0x00 ]
+///   └── 3 ────┘   └── 2 ────┘   └── afterParse ─┘   └ before ─┘
+///                               pass 0   1    2      pass 3   4
+/// ```
+///
+/// An empty slice or a header with `0` total passes decodes to `Ok(None)` and
+/// takes the zero-transfer Rust fast path.
 #[derive(Debug, Clone)]
 pub struct PluginPlan {
     after_parse_count: usize,
