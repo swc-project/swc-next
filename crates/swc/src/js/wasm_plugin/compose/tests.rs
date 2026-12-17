@@ -15,14 +15,17 @@ use super::*;
 
 // LLVM's dylink.0 MemInfo describes the whole static region, including BSS.
 fn pic(body: &str, memory: (u32, u32), table: (u32, u32)) -> Vec<u8> {
+    pic_pages(body, memory.0.div_ceil(65536), memory, table)
+}
+
+fn pic_pages(body: &str, pages: u32, memory: (u32, u32), table: (u32, u32)) -> Vec<u8> {
     let wat = format!(
         r#"(module
-        (import "env" "memory" (memory {}))
+        (import "env" "memory" (memory {pages}))
         (import "env" "__stack_pointer" (global $sp (mut i32)))
         (import "env" "__memory_base" (global $base i32))
         (import "env" "__table_base" (global $table i32))
-        {body})"#,
-        u64::from(memory.0).div_ceil(65536)
+        {body})"#
     );
     let wasm = wat::parse_str(wat).unwrap();
     let mut fields = Vec::new();
@@ -198,12 +201,8 @@ fn linking() {
 fn provider_callees() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = runtime(&provider_bytes(), dir.path());
-    let step = pic(
-        r#"(import "swc_ast" "ast_step" (func $step (param i32) (result i32)))
-        (func (export "swc_ast_transform_ctx") (param i32 i32) (result i32) local.get 0 call $step)"#,
-        (0, 0),
-        (0, 0),
-    );
+    let step_wat = "(import \"swc_ast\" \"ast_step\" (func $step (param i32) (result i32)))\n(func (export \"swc_ast_transform_ctx\") (param i32 i32) (result i32) local.get 0 call $step)";
+    let step = pic(step_wat, (0, 0), (0, 0));
     let artifacts = runtime.relink_plugins(&[&step, &step]).unwrap();
     let secondary = Module::from_binary(&Engine::default(), &artifacts[1]).unwrap();
     let imports: Vec<_> = secondary
@@ -247,26 +246,10 @@ fn provider_compatibility() {
 fn shared_allocator() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = runtime(&provider_bytes(), dir.path());
-    let first = pic(
-        r#"
-        (import "swc_ast" "swc_ast_alloc" (func $alloc (param i32 i32) (result i32)))
-        (func (export "swc_ast_transform_ctx") (param i32 i32) (result i32) (local $p i32)
-            i32.const 4 i32.const 4 call $alloc local.tee $p local.get 0 i32.store local.get $p)"#,
-        (0, 0),
-        (0, 0),
-    );
-    let later = pic(
-        r#"
-        (import "swc_ast" "swc_ast_alloc" (func $alloc (param i32 i32) (result i32)))
-        (import "swc_ast" "swc_ast_realloc" (func $realloc (param i32 i32 i32 i32) (result i32)))
-        (import "swc_ast" "swc_ast_dealloc" (func $free (param i32 i32 i32)))
-        (func (export "swc_ast_transform_ctx") (param i32 i32) (result i32) (local $p i32)
-            i32.const 8 i32.const 4 call $alloc i32.const 8 i32.const 4 call $free
-            local.get 0 i32.const 4 i32.const 4 i32.const 8 call $realloc local.tee $p i32.load
-            local.get $p i32.const 8 i32.const 4 call $free)"#,
-        (0, 0),
-        (0, 0),
-    );
+    let first_wat = "(import \"swc_ast\" \"swc_ast_alloc\" (func $alloc (param i32 i32) (result i32)))\n(func (export \"swc_ast_transform_ctx\") (param i32 i32) (result i32) (local $p i32) i32.const 4 i32.const 4 call $alloc local.tee $p local.get 0 i32.store local.get $p)";
+    let first = pic(first_wat, (0, 0), (0, 0));
+    let later_wat = "(import \"swc_ast\" \"swc_ast_alloc\" (func $alloc (param i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_ast_realloc\" (func $realloc (param i32 i32 i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_ast_dealloc\" (func $free (param i32 i32 i32)))\n(func (export \"swc_ast_transform_ctx\") (param i32 i32) (result i32) (local $p i32) i32.const 8 i32.const 4 call $alloc i32.const 8 i32.const 4 call $free local.get 0 i32.const 4 i32.const 4 i32.const 8 call $realloc local.tee $p i32.load local.get $p i32.const 8 i32.const 4 call $free)";
+    let later = pic(later_wat, (0, 0), (0, 0));
     let artifacts = runtime.relink_plugins(&[&first, &later]).unwrap();
     assert_eq!(entry_calls(&artifacts[0]), [runtime.provider.heap.alloc]);
     let engine = Engine::default();
@@ -288,6 +271,22 @@ fn shared_allocator() {
     // SAFETY: The second guest grows and frees the first guest's allocation in the same heap.
     let compiled = unsafe { runtime.compile_plugins(&[&first, &later]) }.unwrap();
     assert_eq!(run_compiled(&compiled, 37), 37);
+}
+
+#[test]
+fn grows_shared_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = runtime(&provider_bytes(), dir.path());
+    let wat = "(func (export \"swc_ast_transform_ctx\") (param i32 i32) (result i32) local.get 0)";
+    let large = pic_pages(wat, 32, (0, 0), (0, 0));
+    // The main artifact raises the provider memory's initial pages.
+    // SAFETY: The fixture and temporary cache are trusted.
+    let compiled = unsafe { runtime.compile_plugins(&[&large]) }.unwrap();
+    assert_eq!(run_compiled(&compiled, 7), 7);
+    // A secondary artifact grows the shared memory before instantiation.
+    // SAFETY: The fixtures and temporary cache are trusted.
+    let compiled = unsafe { runtime.compile_plugins(&[&guest(), &large]) }.unwrap();
+    assert_eq!(run_compiled(&compiled, 64), 54);
 }
 
 fn digit(value: u8) -> Vec<u8> {

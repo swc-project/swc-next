@@ -327,6 +327,15 @@ impl PluginInstance {
                 .get_table(&mut store, "__indirect_function_table")
                 .context("missing main plugin table")?;
             for (i, (module, layout)) in rest.iter().enumerate() {
+                for import in module.imports() {
+                    if let wasmtime::ExternType::Memory(ty) = import.ty() {
+                        let current = memory.size(&store);
+                        let minimum = ty.minimum();
+                        if current < minimum {
+                            memory.grow(&mut store, minimum - current)?;
+                        }
+                    }
+                }
                 define_bases(&mut linker, &mut store, memory, table, &alloc, *layout)?;
                 let guest = linker
                     .instantiate(&mut store, module)

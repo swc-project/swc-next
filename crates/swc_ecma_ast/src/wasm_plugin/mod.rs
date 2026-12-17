@@ -31,6 +31,10 @@ use ast::{encode_span, pack, unpack};
 /// The final context, including any replacement, must have a valid `Program`
 /// root and preserve the exact input source bytes. The host keeps the original
 /// source and resolves returned spans and source-backed strings against it.
+///
+/// PIC guests cannot take the address of an imported provider function. The
+/// linker emits a `GOT.func` import for such references, which the SWC Next
+/// plugin relinker rejects. Keep provider function references as direct calls.
 #[macro_export]
 macro_rules! wasm_plugin {
     ($transform:path) => {

@@ -99,17 +99,6 @@ pub(super) fn relink(provider: &Prepared, bytes: &[u8], role: Role) -> Result<Ve
         "invalid swc_ast_transform_ctx signature"
     );
     ensure!(
-        main.memory
-            .initial
-            .max(u64::from(side.size).div_ceil(65536))
-            >= guest.memory.initial
-            && guest
-                .memory
-                .maximum
-                .is_none_or(|max| main.memory.maximum.is_some_and(|n| n <= max)),
-        "incompatible plugin memory limits"
-    );
-    ensure!(
         side.table.is_some() || side.allocation().table_size == 0,
         "missing plugin table import"
     );
@@ -121,10 +110,33 @@ pub(super) fn relink(provider: &Prepared, bytes: &[u8], role: Role) -> Result<Ve
     let mut sections = Sections::default();
     let mut init = Function::new([]);
     let (mut map, external_funcs) = match role {
-        Role::Main => (
-            sections.main_indices(provider, &side, &roots, &mut init)?,
-            0,
-        ),
+        Role::Main => {
+            let mut memory = main.memory;
+            let initial = main
+                .memory
+                .initial
+                .max(u64::from(side.size).div_ceil(65536))
+                .max(guest.memory.initial);
+            let maximum = match (main.memory.maximum, guest.memory.maximum) {
+                (Some(provider), Some(guest)) => {
+                    ensure!(provider <= guest, "incompatible plugin memory limits");
+                    Some(provider)
+                }
+                (Some(provider), None) => Some(provider),
+                (None, Some(guest)) => Some(guest),
+                (None, None) => None,
+            };
+            ensure!(
+                maximum.is_none_or(|max| initial <= max),
+                "incompatible plugin memory limits"
+            );
+            memory.initial = initial;
+            memory.maximum = maximum;
+            (
+                sections.main_indices(provider, &side, &roots, &mut init, memory.into())?,
+                0,
+            )
+        }
         Role::Side => sections.side_indices(provider, &guest, &side, &roots)?,
     };
     let accessors = Accessors::find(provider, bytes, &roots, &map.imports, external_funcs)?;
@@ -495,6 +507,7 @@ impl Sections {
         side: &'a SideModule,
         roots: &[u32],
         init: &mut Function,
+        memory: wasm_encoder::MemoryType,
     ) -> Result<Indices<'a>> {
         let main = &provider.info;
         self.add(
@@ -504,7 +517,7 @@ impl Sections {
             &Accessors::default(),
             None,
         )?;
-        self.memories.memory(main.memory.into());
+        self.memories.memory(memory);
         let (table, table_base) = side.main_table(main.table)?;
         self.tables.table(table);
         self.exports.export("memory", ExportKind::Memory, 0);

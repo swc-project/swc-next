@@ -116,6 +116,11 @@ impl SideModule {
 
     pub fn import(&mut self, import: Import<'_>) -> Result<()> {
         ensure!(
+            import.module != "GOT.func",
+            "PIC plugins that take the address of imported functions are not supported (GOT.func {})",
+            import.name
+        );
+        ensure!(
             import.module == "env",
             "unexpected plugin import {}.{}",
             import.module,
