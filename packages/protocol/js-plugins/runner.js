@@ -164,6 +164,10 @@ class SemanticWalkContext {
     return this.#cachedScope;
   }
 
+  referenceOf(node) {
+    return this.#semantic.referenceOf(node);
+  }
+
   bindingOf(node) {
     return this.#semantic.bindingOf(node);
   }

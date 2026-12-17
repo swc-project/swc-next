@@ -1,5 +1,5 @@
 import type { WalkContext, WalkHooks } from "@swc-next/walker";
-import type { Binding, Scope } from "@swc-next/types/semantic";
+import type { Binding, Reference, Scope } from "@swc-next/types/semantic";
 import type { Node, Program } from "@swc-next/types";
 export type * from "@swc-next/types";
 export type * from "@swc-next/types/semantic";
@@ -85,10 +85,16 @@ export declare function transformSync(
   options?: TransformApiOptions | undefined | null,
 ): JsOutput;
 
-/** Traversal context for `semantic: true` plugins, exposing `scope` and `bindingOf`. */
+/** Traversal context for `semantic: true` plugins, exposing `scope`, `referenceOf`, and `bindingOf`. */
 export interface PluginContext extends WalkContext<unknown, Node> {
   /** Enclosing lexical scope of the current node. */
   readonly scope: Scope<Node>;
+  /**
+   * Look up the reference at `node` (only returns non-null for reference
+   * `Identifier` / `JSXIdentifier` sites; returns `null` for declarations,
+   * property names, labels, or newly created nodes).
+   */
+  referenceOf(node: Node): Reference<Node> | null;
   /**
    * Look up the binding for a declaration `Identifier` or resolved reference
    * `Identifier` / `JSXIdentifier`. Returns `null` for unresolved globals,

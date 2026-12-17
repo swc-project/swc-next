@@ -645,3 +645,54 @@ test("semantic scope, bindingOf, and generateUid across JS and TypeScript", () =
     assert.match(code, /function _scope_f\(/);
   }
 });
+
+test("semantic referenceOf, scope.root, and binding.declarations", () => {
+  for (const [, transformSync] of transforms) {
+    const info = { devRefs: [], helperRefs: [] };
+    transformSync(
+      'const helper = () => 1; function format(x: string): number; function format(x: any) { return x; } enum E { A } namespace N { export const v = 1; } const obj = { __DEV__: 1 }; function run(a: typeof helper) { return [obj.__DEV__, __DEV__, helper(), format("a"), E.A, N.v, a]; }',
+      {
+        filename: "mod.ts",
+        plugins: [
+          {
+            name: "query-apis",
+            semantic: true,
+            visitor: {
+              Program(_node, ctx) {
+                info.formatDeclCount = ctx.scope.getBinding("format")?.declarations.length;
+                info.enumKind = ctx.scope.getBinding("E")?.kind;
+                info.nsKind = ctx.scope.getBinding("N")?.kind;
+              },
+              ReturnStatement(_node, ctx) {
+                info.rootSameAsParent = ctx.scope.root === ctx.scope.parent;
+                info.rootKind = ctx.scope.root.kind;
+              },
+              Identifier(node, ctx) {
+                if (node.name === "__DEV__") {
+                  const ref = ctx.referenceOf(node);
+                  info.devRefs.push(ref ? [ref.binding === null, ref.isRead, ref.isWrite, ref.isType] : null);
+                } else if (node.name === "helper") {
+                  const ref = ctx.referenceOf(node);
+                  if (ref) info.helperRefs.push([ref.binding?.name, ref.isType, ref.isRead]);
+                }
+              },
+            },
+          },
+        ],
+      },
+    );
+
+    assert.equal(info.formatDeclCount, 2);
+    assert.equal(info.enumKind, "enum");
+    assert.equal(info.nsKind, "namespace");
+    assert.equal(info.rootSameAsParent, true);
+    assert.equal(info.rootKind, "global");
+    // `{ __DEV__: 1 }` -> null, `obj.__DEV__` -> null, `__DEV__` -> global read ref
+    assert.deepEqual(info.devRefs, [null, null, [true, true, false, false]]);
+    // `typeof helper` -> type ref, `helper()` -> value read ref
+    assert.deepEqual(info.helperRefs, [
+      ["helper", true, false],
+      ["helper", false, true],
+    ]);
+  }
+});

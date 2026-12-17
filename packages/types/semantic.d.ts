@@ -19,6 +19,8 @@ export type BindingKind =
   | "function"
   | "class"
   | "import"
+  | "enum"
+  | "namespace"
   | "type";
 
 /** A single identifier reference site in the semantic model. */
@@ -27,6 +29,8 @@ export interface Reference<TNode = Node> {
   readonly node: TNode | undefined;
   /** Enclosing lexical scope of this reference. */
   readonly scope: Scope<TNode>;
+  /** Resolved binding, or `null` when unresolved (e.g. a global reference). */
+  readonly binding: Binding<TNode> | null;
   /** Whether evaluating this reference reads the binding. */
   readonly isRead: boolean;
   /** Whether evaluating this reference writes to the binding. */
@@ -43,6 +47,8 @@ export interface Binding<TNode = Node> {
   readonly kind: BindingKind;
   /** Primary declaration `Identifier` AST node. */
   readonly node: TNode | undefined;
+  /** All declaration AST nodes contributing to this binding in source order (e.g. TS overloads or merged declarations). */
+  readonly declarations: readonly TNode[];
   /** Scope owning this binding's primary declaration. */
   readonly scope: Scope<TNode>;
   /** All resolved references targeting this binding in source order. */
@@ -65,6 +71,8 @@ export interface Scope<TNode = Node> {
   readonly node: TNode | undefined;
   /** Enclosing parent scope, or `null` at the root. */
   readonly parent: Scope<TNode> | null;
+  /** Top-level program scope. */
+  readonly root: Scope<TNode>;
   /** Value-space bindings declared directly in this scope (lazily built). */
   readonly bindings: ReadonlyMap<string, Binding<TNode>>;
 

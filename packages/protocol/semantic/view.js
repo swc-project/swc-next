@@ -31,9 +31,9 @@ const BINDING_KIND_NAMES = [
   "function", // Function (5)
   "class",    // Class (6)
   "import",   // Import (7)
-  "type",     // Type (8)
-  "const",    // Enum (9)
-  "var",      // Namespace (10)
+  "type",      // Type (8)
+  "enum",      // Enum (9)
+  "namespace", // Namespace (10)
 ];
 
 function scopeKindName(kind) {
@@ -68,6 +68,11 @@ class ReferenceView {
     return this.#semantic.getScope(this.#semantic.raw.refScope(this.#id));
   }
 
+  get binding() {
+    const symId = this.#semantic.raw.refSymbol(this.#id);
+    return symId === -1 ? null : this.#semantic.getBinding(symId);
+  }
+
   get isRead() {
     return this.#semantic.raw.isRefRead(this.#id);
   }
@@ -84,6 +89,7 @@ class ReferenceView {
 class BindingView {
   #semantic;
   #id;
+  #declarations = null;
   #references = null;
 
   constructor(semantic, id) {
@@ -104,6 +110,21 @@ class BindingView {
   get node() {
     const nodeId = this.#semantic.raw.symbolDeclNode(this.#id);
     return nodeId === -1 ? undefined : this.#semantic.nodesById[nodeId];
+  }
+
+  get declarations() {
+    if (this.#declarations === null) {
+      const raw = this.#semantic.raw;
+      const nodesById = this.#semantic.nodesById;
+      const declIds = raw.symbolAllDeclarations(this.#id);
+      const list = [];
+      for (let i = 0; i < declIds.length; i++) {
+        const node = nodesById[raw.declNode(declIds[i])];
+        if (node !== undefined) list.push(node);
+      }
+      this.#declarations = list;
+    }
+    return this.#declarations;
   }
 
   get scope() {
@@ -161,6 +182,10 @@ class ScopeView {
   get parent() {
     const parent = this.#semantic.raw.scopeParent(this.#id);
     return parent === -1 ? null : this.#semantic.getScope(parent);
+  }
+
+  get root() {
+    return this.#semantic.rootScope;
   }
 
   get bindings() {
