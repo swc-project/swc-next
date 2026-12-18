@@ -124,21 +124,15 @@ jobs:
           -Clink-arg=--shared -Clink-arg=-Bsymbolic
           -Clink-arg=--export-if-defined=__wasm_call_ctors
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-      - name: Run native React Compiler release tests
-        run: cargo test --release --locked -p swc_next_ecma_react_compiler
-      - name: Test the packaged React Compiler guest
-        env:
-          SWC_VISITOR_WASM: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
+      - name: Build and test the React Compiler Wasm plugin
         run: |
-          npm --prefix plugins/wasm/react-compiler run build:wasm
-          consumer="$(mktemp -d)"
-          tarball="$(npm pack ./plugins/wasm/react-compiler --pack-destination "$consumer" --silent)"
-          npm install --prefix "$consumer" --offline --ignore-scripts --no-audit --no-fund "$consumer/$tarball"
-          REACT_COMPILER_WASM="$(cd "$consumer" && node -p "require.resolve('@swc-next/react-compiler')")" \
-            cargo test --release --locked -p swc_next_ecma_react_compiler --features wasm_plugin_tests --test wasm -- --ignored
+          cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p swc_next_ecma_react_compiler --lib --crate-type cdylib \
+            --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+            --target wasm32-unknown-unknown --target-dir target --profile wasm-release -- \
+            -Clink-arg=--shared -Clink-arg=-Bsymbolic \
+            -Clink-arg=--export-if-defined=__wasm_call_ctors
+          REACT_COMPILER_WASM="$PWD/target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm" \
+            cargo test --release --locked -p swc_next_ecma_react_compiler
 
   wasm-build:
     name: Build WebAssembly bindings

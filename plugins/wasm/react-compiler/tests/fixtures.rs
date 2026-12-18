@@ -21,8 +21,9 @@ fn plugin_module() -> Option<&'static WasmPluginModule> {
                     panic!("failed to read REACT_COMPILER_WASM ({path:?}): {e}")
                 })
             } else {
-                let default =
-                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dist/react-compiler.wasm");
+                let default = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+                    "../../../target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm",
+                );
                 if !default.is_file() {
                     return None;
                 }
