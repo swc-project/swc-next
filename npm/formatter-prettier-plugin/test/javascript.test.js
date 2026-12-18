@@ -380,10 +380,17 @@ test("Markdown template margins and front matter agree across hosts", async () =
     assert.equal(formatNative(source), expected);
     assert.equal(formatNative(expected), expected);
     await check(source, expected);
+    await check(source, expected, { useTabs: true });
+    await check(source, expected, { tabWidth: 4 });
   }
 
   await checkTemplate("const doc = md`\n  # Title\n`;");
   await checkTemplate("const doc = markdown`\n  Hello world\n`;");
+  await checkTemplate("const doc = markdown`\n   ~~~\n     x\n   ~~~\n`;");
+  await check(
+    "function f() { return md`\n # Title\n\n * one\n`; }",
+    "function f() {\n  return md`\n # Title\n\n - one\n  `;\n}\n",
+  );
   await checkTemplate(
     "const doc = md`---\ntitle: Example\n---\n\n# Heading\n`;",
   );

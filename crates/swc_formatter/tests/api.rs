@@ -923,14 +923,28 @@ fn markdown_template_layout() {
         ..Default::default()
     };
     let options = FormatOptions::prettier();
+    let tabs = FormatOptions::default();
+    let four_spaces = FormatOptions {
+        indent_width: IndentWidth::try_from(4).unwrap(),
+        ..options
+    };
+    for layout in [options, tabs, four_spaces] {
+        let output = format_checked("md`\n  # Title\n`;", parser, layout);
+        assert_eq!(output, "md`\n  # Title\n`;\n");
 
-    let source = "md`\n  # Title\n`;";
-    let output = format_checked(source, parser, options);
-    assert_eq!(output, "md`\n  # Title\n`;\n");
+        let output = format_checked("markdown`\n  Hello world\n`;", parser, layout);
+        assert_eq!(output, "markdown`\n  Hello world\n`;\n");
 
-    let source = "markdown`\n  Hello world\n`;";
+        let output = format_checked("md`\n # Title\n\n * one\n`;", parser, layout);
+        assert_eq!(output, "md`\n # Title\n\n - one\n`;\n");
+
+        let source = "md`\n   ~~~\n     x\n   ~~~\n`;\n";
+        assert_eq!(format_checked(source, parser, layout), source);
+    }
+
+    let source = "function f() { return md`\n  # Title\n`; }";
     let output = format_checked(source, parser, options);
-    assert_eq!(output, "markdown`\n  Hello world\n`;\n");
+    assert_eq!(output, "function f() {\n  return md`\n  # Title\n  `;\n}\n");
 
     let source = "md`---\ntitle: Example\n---\n\n# Heading\n`;";
     let output = format_checked(source, parser, options);

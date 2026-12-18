@@ -385,7 +385,7 @@ pub mod bridge {
     use swc_next_ecma_ast::Severity;
     use swc_next_ecma_parser::Options as ParserOptions;
     use swc_next_formatter_core::Writer;
-    use swc_next_formatter_host::FormatSession;
+    use swc_next_formatter_host::{FormatSession, TemplateRequest};
     use swc_next_formatter_js::{
         EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, FormatRangeError,
     };
@@ -416,14 +416,27 @@ pub mod bridge {
     ) -> Result<FormatDocOutput, String> {
         let options = FormatOptions::try_from(options.unwrap_or_default())
             .map_err(|error| error.to_string())?;
-        let format = if include_embeds {
-            swc_next_formatter_js::format_to_doc_buffer_with_embeds
+        let parser = parser.unwrap_or_default();
+        let result = if include_embeds {
+            let session = FormatSession::new(options.into());
+            EcmaDocumentProducer::new(parser)
+                .produce_with_embeds(session.context(), &source, options.into())
+                .and_then(|doc| doc.encode_with_template_data(encode_template_data))
         } else {
-            swc_next_formatter_js::format_to_doc_buffer
+            swc_next_formatter_js::format_to_doc_buffer(&source, parser, options)
         };
-        match format(&source, parser.unwrap_or_default(), options) {
+        match result {
             Ok(document) => Ok(FormatDocOutput::Document(document)),
             Err(error) => FormatDocOutput::from_error(error),
+        }
+    }
+
+    fn encode_template_data(request: TemplateRequest<'_, '_>, data: &mut Vec<u8>) {
+        if let ("markdown", [quasi]) = (request.language, request.quasis) {
+            let text = quasi.cooked.expect("validated cooked text");
+            let margin = crate::builtins::markdown_template::margin(text);
+            data.push(u8::from(margin.fixed));
+            data.extend_from_slice(margin.indent.as_bytes());
         }
     }
 
@@ -482,7 +495,7 @@ pub mod bridge {
         };
         let bounds = utf16_range_record(&source, selected.source_range());
         selected
-            .encode(bounds)
+            .encode_with_template_data(bounds, encode_template_data)
             .map(FormatDocOutput::Document)
             .map_err(|error| error.to_string())
     }

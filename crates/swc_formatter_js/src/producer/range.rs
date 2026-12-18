@@ -2,7 +2,9 @@ use std::range::Range;
 
 use swc_next_ecma_ast::{AstCtx, Span};
 use swc_next_formatter_core::Writer;
-use swc_next_formatter_host::{FormatContext, RangeDocument, RangeDocumentProducer, selected_text};
+use swc_next_formatter_host::{
+    FormatContext, RangeDocument, RangeDocumentProducer, TemplateRequest, selected_text,
+};
 
 use super::{
     EcmaDocumentProducer, PluginDocument, ast_to_writer, prepare_document, program_formatter,
@@ -98,10 +100,20 @@ impl<'a> PluginRangeDocument<'a> {
 
     /// Append the host's UTF-16 bounds after the template records.
     pub fn encode(self, range_record: [u8; 8]) -> Result<Vec<u8>, FormatError> {
+        self.encode_with_template_data(range_record, |_, _| {})
+    }
+
+    /// As in [`Self::encode`], with host data appended to each template record.
+    pub fn encode_with_template_data(
+        self,
+        range_record: [u8; 8],
+        template_data: fn(TemplateRequest<'_, '_>, &mut Vec<u8>),
+    ) -> Result<Vec<u8>, FormatError> {
         super::encode_plugin_doc(
             self.selection.into_document(),
             self.templates.as_deref(),
             Some(range_record),
+            template_data,
         )
     }
 

@@ -1,5 +1,5 @@
 mod graphql_template;
-mod markdown_template;
+pub(crate) mod markdown_template;
 
 use std::borrow::Cow;
 

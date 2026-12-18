@@ -6,7 +6,7 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, NodeKind, Severity};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_formatter_core::{Doc, Writer};
-use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession};
+use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession, TemplateRequest};
 
 use crate::{
     FormatError, FormatErrorKind, FormatOptions, SyntaxOptions,
@@ -286,8 +286,16 @@ impl<'a> PluginDocument<'a> {
 
     /// Encode the root, template sites, and complete JS interpolation fragments together.
     pub fn encode(self) -> Result<Vec<u8>, FormatError> {
+        self.encode_with_template_data(|_, _| {})
+    }
+
+    /// As in [`Self::encode`], with host data appended to each template record.
+    pub fn encode_with_template_data(
+        self,
+        template_data: fn(TemplateRequest<'_, '_>, &mut Vec<u8>),
+    ) -> Result<Vec<u8>, FormatError> {
         self.writer
-            .with_doc(|doc| encode_plugin_doc(doc, self.templates.as_deref(), None))
+            .with_doc(|doc| encode_plugin_doc(doc, self.templates.as_deref(), None, template_data))
     }
 }
 
@@ -295,11 +303,12 @@ fn encode_plugin_doc<'a>(
     doc: Doc<'a>,
     templates: Option<&EmbeddedTemplates<'a>>,
     range_record: Option<[u8; 8]>,
+    template_data: fn(TemplateRequest<'_, '_>, &mut Vec<u8>),
 ) -> Result<Vec<u8>, FormatError> {
     if let Some(templates) = templates
         && !templates.is_empty()
     {
-        return templates.encode(doc, range_record);
+        return templates.encode(doc, range_record, template_data);
     }
     doc.encode_with_label_data(range_record.as_slice())
         .map_err(|_| FormatError::unsupported("document size", None, Default::default()))

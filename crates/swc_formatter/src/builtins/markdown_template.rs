@@ -24,12 +24,12 @@ pub(super) fn format<'a>(
             layout: TemplateLayout::Ordinary,
         }));
     }
-    let indent = common_indent(text);
+    let Margin { indent, fixed } = margin(text);
     let indented = !indent.is_empty();
     // Only a shared margin on its own template lines can account for the
     // original four columns of a code block.
     let shared_margin = text.starts_with('\n') && code_indent(indent);
-    if indented && !shared_margin && indented_code(text) {
+    if indented && !shared_margin && all_indented_code(text) {
         return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
     }
     let source = if indented {
@@ -72,10 +72,15 @@ pub(super) fn format<'a>(
         }
     } else if indented {
         // A flat first pass would discard the template margin.
-        writer.indent(|w| {
+        let body = |w: &mut Writer<'a>| {
             w.hard_line();
             w.write_doc(&doc);
-        });
+        };
+        if fixed {
+            writer.dedent_to_root(|w| w.align_text(indent, body));
+        } else {
+            writer.indent(body);
+        }
         writer.hard_line();
     } else {
         writer.literal_line();
@@ -106,9 +111,33 @@ fn code_indent(line: &str) -> bool {
     line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t')
 }
 
-fn indented_code(text: &str) -> bool {
+fn all_indented_code(text: &str) -> bool {
     text.lines()
         .all(|line| line.trim().is_empty() || code_indent(line))
+}
+
+pub(crate) struct Margin<'a> {
+    pub indent: &'a str,
+    pub fixed: bool,
+}
+
+pub(crate) fn margin(text: &str) -> Margin<'_> {
+    let indent = common_indent(text);
+    // A JS tab or several levels of JS indentation can turn one to three
+    // spaces before a heading into a CommonMark code block. Keep the existing
+    // layout for documents that already contain top-level indented code.
+    let fixed = !indent.is_empty() && !code_indent(indent) && !has_top_level_indented_code(text);
+    Margin { indent, fixed }
+}
+
+fn has_top_level_indented_code(text: &str) -> bool {
+    // Lines inside a fence, list or paragraph can also reach four columns.
+    text.lines()
+        .any(|line| code_indent(line) && !line.trim().is_empty())
+        && parse_document(text)
+            .blocks
+            .iter()
+            .any(|block| matches!(block.kind, BlockKind::IndentedCode(_)))
 }
 
 fn common_indent(text: &str) -> &str {
