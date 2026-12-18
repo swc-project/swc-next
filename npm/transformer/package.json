@@ -66,7 +66,8 @@
     "binaryName": "swc-next-transformer",
     "packageName": "@swc-next/transformer-wasm",
     "exports": [
-      "transformSync"
+      "transformSync",
+      "mergePlugins"
     ]
   },
   "devDependencies": {

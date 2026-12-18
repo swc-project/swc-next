@@ -72,7 +72,8 @@
     "exports": [
       "parseSync",
       "generateSync",
-      "transformSync"
+      "transformSync",
+      "mergePlugins"
     ],
     "bindingExports": [
       "langFromPath",

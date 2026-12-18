@@ -1,7 +1,7 @@
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
 import { decodeJsOutput } from "@swc-next/protocol/output";
-import { createJsPluginRunner } from "@swc-next/protocol/js-plugins";
+import { createJsPluginRunner, mergePlugins } from "@swc-next/protocol/js-plugins";
 import { decode, hasDiagnostics } from "@swc-next/protocol/ast/decode";
 import {
   decodeWithSemantic,
@@ -59,5 +59,5 @@ export function createApi(binding) {
     return decodeJsOutput(output, source, options?.filename);
   }
 
-  return { parseSync, generateSync, transformSync };
+  return { parseSync, generateSync, transformSync, mergePlugins };
 }

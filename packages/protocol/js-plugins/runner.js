@@ -1,5 +1,5 @@
 // Internal SWC Next transport; these APIs and formats do not follow semver.
-import { createWalker } from "@swc-next/walker";
+import { createWalker, merge } from "@swc-next/walker";
 import { createContextWalker } from "@swc-next/walker/internal";
 import { encodeBuffer } from "../ast/encode.js";
 import { decode } from "../ast/decode.js";
@@ -10,6 +10,46 @@ import { hasSourceMap } from "../transform.js";
 const AFTER_PARSE = 1;
 const BEFORE_CODEGEN = 2;
 const PASS_FLAG_SEMANTIC = 1 << 0;
+
+/**
+ * Merge non-semantic plugins in the same stage into a single plugin that runs
+ * in one walk. Throws a `TypeError` if any plugin sets `semantic: true` or if
+ * plugins belong to different stages.
+ */
+export function mergePlugins(plugins) {
+  if (!Array.isArray(plugins)) throw new TypeError("plugins must be an array");
+
+  let stage;
+  const names = [];
+  const visitors = [];
+  for (let index = 0; index < plugins.length; index++) {
+    const path = `plugins[${index}]`;
+    if (!(index in plugins)) {
+      throw new TypeError(`${path} must be a plain object`);
+    }
+    const plugin = plugins[index];
+    validatePlugin(plugin, path);
+    if (plugin.semantic === true) {
+      throw new TypeError(`Cannot merge plugin "${plugin.name}" with semantic: true`);
+    }
+    const pluginStage = plugin.stage ?? "afterParse";
+    if (stage === undefined) {
+      stage = pluginStage;
+    } else if (stage !== pluginStage) {
+      throw new TypeError(
+        `Cannot merge plugins with different stages: "${stage}" and "${pluginStage}"`,
+      );
+    }
+    names.push(plugin.name);
+    visitors.push(plugin.visitor);
+  }
+
+  return {
+    name: names.length > 0 ? names.join("+") : "merged",
+    stage: stage ?? "afterParse",
+    visitor: merge(visitors),
+  };
+}
 
 /**
  * Validate plugins, partition each stage into passes (grouping consecutive
