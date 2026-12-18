@@ -1,28 +1,5 @@
-AST Parsed     : 47664/47664 (100.00%)
-Positive Passed: 47632/47664 (99.93%)
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/Duration/from/argument-duration-out-of-range.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/Duration/from/argument-string-invalid.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/Instant/from/argument-string-invalid.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/Instant/from/argument-zoneddatetime.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/PlainDate/from/argument-string-invalid.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/PlainDate/from/calendarresolvefields-error-ordering.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/PlainDateTime/from/argument-string-invalid.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/PlainDateTime/from/calendarresolvefields-error-ordering.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/PlainTime/from/argument-string-invalid.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/PlainYearMonth/from/calendarresolvefields-error-ordering.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Temporal/ZonedDateTime/from/calendarresolvefields-error-ordering.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Uint8Array/fromHex/results.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Uint8Array/prototype/toHex/results.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/PlainDate/from/islamic-rgsa.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/PlainDate/from/islamic.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/PlainDateTime/from/islamic-rgsa.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/PlainDateTime/from/islamic.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/PlainMonthDay/from/islamic-rgsa.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/PlainMonthDay/from/islamic.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/PlainYearMonth/from/islamic-rgsa.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/PlainYearMonth/from/islamic.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/ZonedDateTime/from/islamic-rgsa.js
-Mismatch: tasks/testsuite/fixtures/test262/test/intl402/Temporal/ZonedDateTime/from/islamic.js
+AST Parsed     : 47707/47707 (100.00%)
+Positive Passed: 47698/47707 (99.98%)
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/assignment/fn-name-lhs-cover.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/assignment/target-cover-id.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/postfix-decrement/target-cover-id.js
