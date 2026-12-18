@@ -46,19 +46,10 @@ pub fn transform(
             return Ok(TransformResult::default());
         }
     }
-    // The React compiler recursively lowers and drops owned expression trees.
-    // Keep that work on a compiler stack, including in the Wasm guest.
-    let stack = if cfg!(target_family = "wasm") {
-        16 << 20
-    } else {
-        64 << 20
-    };
-    stacker::maybe_grow(stack, stack, || {
-        if check_using && has_live_using(unsafe { ctx.ast() }) {
-            return Ok(TransformResult::default());
-        }
-        compile(ctx, options)
-    })
+    if check_using && has_live_using(unsafe { ctx.ast() }) {
+        return Ok(TransformResult::default());
+    }
+    compile(ctx, options)
 }
 
 fn compile(ctx: &mut AstCtx, options: PluginOptions) -> Result<TransformResult, &'static str> {
@@ -593,6 +584,3 @@ fn compile_wasm<'a>(_: &'a swc_next_allocator::Allocator, ctx: &mut AstCtx<'a>) 
     // program unchanged; Rust callers can inspect the result of `transform`.
     let _ = transform(ctx, default_plugin_options());
 }
-
-#[cfg(test)]
-mod tests;

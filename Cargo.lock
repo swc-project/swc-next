@@ -4506,11 +4506,10 @@ dependencies = [
 name = "swc_next_ecma_react_compiler"
 version = "0.11.0"
 dependencies = [
- "anyhow",
+ "insta",
  "rustc-hash",
  "serde",
  "serde_json",
- "stacker",
  "swc_fork_react_compiler",
  "swc_fork_react_compiler_ast",
  "swc_fork_react_compiler_diagnostics",

@@ -1,0 +1,24 @@
+---
+source: plugins/wasm/react-compiler/tests/fixtures.rs
+---
+import { c as _c } from "react/compiler-runtime";
+export function App(t0: {
+  obj: {
+    a: number;
+  };
+}) {
+  const $ = _c(2);
+  const { obj } = t0;
+  const v: {
+    a: number;
+  } = obj;
+  let t1;
+  if ($[0] !== v.a) {
+    t1 = <div>{v.a}</div>;
+    $[0] = v.a;
+    $[1] = t1;
+  } else {
+    t1 = $[1];
+  }
+  return t1;
+}

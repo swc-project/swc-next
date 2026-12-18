@@ -1,0 +1,20 @@
+---
+source: plugins/wasm/react-compiler/tests/fixtures.rs
+---
+const { c: _c } = require("react/compiler-runtime");
+function App(t0) {
+  const $ = _c(3);
+  const { value } = t0;
+  const a: number = value + 1;
+  const b: string = String(value);
+  let t1;
+  if ($[0] !== a || $[1] !== b) {
+    t1 = <div title={b}>{a}</div>;
+    $[0] = a;
+    $[1] = b;
+    $[2] = t1;
+  } else {
+    t1 = $[2];
+  }
+  return t1;
+}

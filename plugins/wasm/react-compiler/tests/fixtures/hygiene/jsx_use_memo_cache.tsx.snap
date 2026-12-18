@@ -1,0 +1,6 @@
+---
+source: plugins/wasm/react-compiler/tests/fixtures.rs
+---
+export function View({ x }: any) {
+  return <useMemoCache.Widget x={x} />;
+}
