@@ -1,6 +1,7 @@
 packages:
   - npm/*
   - packages/*
+  - plugins/wasm/*
   - tasks/benchmark/js-plugin
   - website/*
 

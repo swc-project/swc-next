@@ -4,182 +4,182 @@ use super::super::encode_span;
 use crate::*;
 #[link(wasm_import_module = "swc_ast")]
 unsafe extern "C" {
-    fn ast_new_program(ctx: u32, span: u64) -> u32;
-    fn ast_new_super(ctx: u32, span: u64) -> u32;
-    fn ast_new_this_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_string_literal(ctx: u32, span: u64) -> u32;
-    fn ast_new_numeric_literal(ctx: u32, span: u64) -> u32;
-    fn ast_new_big_int_literal(ctx: u32, span: u64) -> u32;
-    fn ast_new_boolean_literal(ctx: u32, span: u64) -> u32;
-    fn ast_new_null_literal(ctx: u32, span: u64) -> u32;
-    fn ast_new_reg_exp_literal(ctx: u32, span: u64) -> u32;
-    fn ast_new_template_literal(ctx: u32, span: u64) -> u32;
-    fn ast_new_template_element(ctx: u32, span: u64) -> u32;
-    fn ast_new_identifier_reference(ctx: u32, span: u64) -> u32;
-    fn ast_new_private_identifier(ctx: u32, span: u64) -> u32;
-    fn ast_new_binding_identifier(ctx: u32, span: u64) -> u32;
-    fn ast_new_identifier_name(ctx: u32, span: u64) -> u32;
-    fn ast_new_label_identifier(ctx: u32, span: u64) -> u32;
-    fn ast_new_assignment_pattern(ctx: u32, span: u64) -> u32;
-    fn ast_new_binding_rest_element(ctx: u32, span: u64) -> u32;
-    fn ast_new_array_pattern(ctx: u32, span: u64) -> u32;
-    fn ast_new_object_pattern(ctx: u32, span: u64) -> u32;
-    fn ast_new_binding_property(ctx: u32, span: u64) -> u32;
-    fn ast_new_binary_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_logical_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_conditional_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_unary_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_update_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_assignment_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_variable_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_variable_declarator(ctx: u32, span: u64) -> u32;
-    fn ast_new_if_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_switch_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_switch_case(ctx: u32, span: u64) -> u32;
-    fn ast_new_for_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_for_in_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_for_of_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_try_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_catch_clause(ctx: u32, span: u64) -> u32;
-    fn ast_new_break_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_continue_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_labeled_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_expression_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_return_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_throw_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_debugger_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_empty_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_directive(ctx: u32, span: u64) -> u32;
-    fn ast_new_decorator(ctx: u32, span: u64) -> u32;
-    fn ast_new_class(ctx: u32, span: u64) -> u32;
-    fn ast_new_class_body(ctx: u32, span: u64) -> u32;
-    fn ast_new_method_definition(ctx: u32, span: u64) -> u32;
-    fn ast_new_property_definition(ctx: u32, span: u64) -> u32;
-    fn ast_new_static_block(ctx: u32, span: u64) -> u32;
-    fn ast_new_function(ctx: u32, span: u64) -> u32;
-    fn ast_new_function_body(ctx: u32, span: u64) -> u32;
-    fn ast_new_block_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_while_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_do_while_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_with_statement(ctx: u32, span: u64) -> u32;
-    fn ast_new_formal_parameters(ctx: u32, span: u64) -> u32;
-    fn ast_new_formal_parameter(ctx: u32, span: u64) -> u32;
-    fn ast_new_formal_parameter_rest(ctx: u32, span: u64) -> u32;
-    fn ast_new_array_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_object_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_spread_element(ctx: u32, span: u64) -> u32;
-    fn ast_new_object_property(ctx: u32, span: u64) -> u32;
-    fn ast_new_parenthesized_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_arrow_function_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_sequence_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_member_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_call_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_chain_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_tagged_template_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_new_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_await_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_yield_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_meta_property(ctx: u32, span: u64) -> u32;
-    fn ast_new_import_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_import_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_import_specifier(ctx: u32, span: u64) -> u32;
-    fn ast_new_import_default_specifier(ctx: u32, span: u64) -> u32;
-    fn ast_new_import_namespace_specifier(ctx: u32, span: u64) -> u32;
-    fn ast_new_import_attribute(ctx: u32, span: u64) -> u32;
-    fn ast_new_export_named_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_export_default_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_export_all_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_export_specifier(ctx: u32, span: u64) -> u32;
-    fn ast_new_hashbang(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_function(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_method_definition(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_annotation(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_any_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_unknown_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_never_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_void_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_null_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_undefined_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_string_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_number_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_big_int_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_boolean_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_symbol_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_object_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_intrinsic_keyword(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_this_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_reference(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_qualified_name(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_query(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_import_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_parameter(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_parameter_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_parameter_instantiation(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_literal_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_template_literal_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_array_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_indexed_access_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_tuple_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_named_tuple_member(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_optional_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_rest_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_js_doc_nullable_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_js_doc_non_nullable_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_js_doc_unknown_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_union_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_intersection_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_conditional_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_infer_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_operator(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_parenthesized_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_function_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_constructor_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_predicate(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_literal(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_mapped_type(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_property_signature(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_method_signature(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_call_signature_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_construct_signature_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_index_signature(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_alias_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_interface_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_interface_body(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_interface_heritage(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_class_implements(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_enum_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_enum_body(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_enum_member(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_module_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_module_block(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_global_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_parameter_property(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_this_parameter(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_as_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_satisfies_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_type_assertion(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_non_null_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_instantiation_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_export_assignment(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_namespace_export_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_import_equals_declaration(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_external_module_reference(ctx: u32, span: u64) -> u32;
-    fn ast_new_ts_index_signature_parameter(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_element(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_opening_element(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_closing_element(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_fragment(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_opening_fragment(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_closing_fragment(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_identifier(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_namespaced_name(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_member_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_attribute(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_spread_attribute(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_expression_container(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_empty_expression(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_text(ctx: u32, span: u64) -> u32;
-    fn ast_new_jsx_spread_child(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_program(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_super(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_this_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_string_literal(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_numeric_literal(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_big_int_literal(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_boolean_literal(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_null_literal(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_reg_exp_literal(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_template_literal(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_template_element(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_identifier_reference(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_private_identifier(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_binding_identifier(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_identifier_name(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_label_identifier(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_assignment_pattern(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_binding_rest_element(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_array_pattern(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_object_pattern(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_binding_property(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_binary_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_logical_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_conditional_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_unary_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_update_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_assignment_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_variable_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_variable_declarator(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_if_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_switch_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_switch_case(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_for_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_for_in_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_for_of_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_try_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_catch_clause(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_break_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_continue_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_labeled_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_expression_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_return_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_throw_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_debugger_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_empty_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_directive(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_decorator(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_class(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_class_body(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_method_definition(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_property_definition(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_static_block(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_function(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_function_body(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_block_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_while_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_do_while_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_with_statement(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_formal_parameters(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_formal_parameter(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_formal_parameter_rest(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_array_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_object_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_spread_element(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_object_property(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_parenthesized_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_arrow_function_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_sequence_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_member_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_call_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_chain_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_tagged_template_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_new_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_await_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_yield_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_meta_property(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_import_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_import_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_import_specifier(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_import_default_specifier(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_import_namespace_specifier(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_import_attribute(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_export_named_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_export_default_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_export_all_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_export_specifier(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_hashbang(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_function(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_method_definition(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_annotation(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_any_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_unknown_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_never_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_void_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_null_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_undefined_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_string_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_number_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_big_int_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_boolean_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_symbol_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_object_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_intrinsic_keyword(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_this_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_reference(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_qualified_name(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_query(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_import_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_parameter(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_parameter_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_parameter_instantiation(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_literal_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_template_literal_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_array_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_indexed_access_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_tuple_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_named_tuple_member(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_optional_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_rest_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_js_doc_nullable_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_js_doc_non_nullable_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_js_doc_unknown_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_union_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_intersection_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_conditional_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_infer_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_operator(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_parenthesized_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_function_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_constructor_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_predicate(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_literal(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_mapped_type(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_property_signature(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_method_signature(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_call_signature_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_construct_signature_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_index_signature(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_alias_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_interface_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_interface_body(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_interface_heritage(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_class_implements(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_enum_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_enum_body(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_enum_member(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_module_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_module_block(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_global_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_parameter_property(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_this_parameter(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_as_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_satisfies_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_type_assertion(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_non_null_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_instantiation_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_export_assignment(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_namespace_export_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_import_equals_declaration(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_external_module_reference(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_ts_index_signature_parameter(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_element(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_opening_element(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_closing_element(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_fragment(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_opening_fragment(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_closing_fragment(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_identifier(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_namespaced_name(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_member_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_attribute(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_spread_attribute(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_expression_container(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_empty_expression(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_text(ctx: u32, span: u64) -> u32;
+    fn swc_provider_ast_new_jsx_spread_child(ctx: u32, span: u64) -> u32;
 }
 impl<B> Ast<'_, B> {
     #[inline]
@@ -191,7 +191,7 @@ impl<B> Ast<'_, B> {
         hashbang: Option<Hashbang<B>>,
     ) -> Program<B> {
         let node = unsafe {
-            Program::from_node_id_unchecked(NodeId::new(ast_new_program(
+            Program::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_program(
                 self.handle,
                 encode_span(span),
             )))
@@ -204,7 +204,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn super_(&mut self, span: Span) -> Super<B> {
         unsafe {
-            Super::from_node_id_unchecked(NodeId::new(ast_new_super(
+            Super::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_super(
                 self.handle,
                 encode_span(span),
             )))
@@ -213,10 +213,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn this_expression(&mut self, span: Span) -> ThisExpression<B> {
         unsafe {
-            ThisExpression::from_node_id_unchecked(NodeId::new(ast_new_this_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            ThisExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_this_expression(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
@@ -227,7 +226,7 @@ impl<B> Ast<'_, B> {
         raw: AstUtf8<B>,
     ) -> StringLiteral<B> {
         let node = unsafe {
-            StringLiteral::from_node_id_unchecked(NodeId::new(ast_new_string_literal(
+            StringLiteral::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_string_literal(
                 self.handle,
                 encode_span(span),
             )))
@@ -244,10 +243,9 @@ impl<B> Ast<'_, B> {
         raw: Option<AstUtf8<B>>,
     ) -> NumericLiteral<B> {
         let node = unsafe {
-            NumericLiteral::from_node_id_unchecked(NodeId::new(ast_new_numeric_literal(
-                self.handle,
-                encode_span(span),
-            )))
+            NumericLiteral::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_numeric_literal(self.handle, encode_span(span)),
+            ))
         };
         node.set_value(self, value);
         node.set_raw(self, raw);
@@ -256,10 +254,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn big_int_literal(&mut self, span: Span, raw: AstUtf8<B>) -> BigIntLiteral<B> {
         let node = unsafe {
-            BigIntLiteral::from_node_id_unchecked(NodeId::new(ast_new_big_int_literal(
-                self.handle,
-                encode_span(span),
-            )))
+            BigIntLiteral::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_big_int_literal(self.handle, encode_span(span)),
+            ))
         };
         node.set_raw(self, raw);
         node
@@ -267,10 +264,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn boolean_literal(&mut self, span: Span, value: bool) -> BooleanLiteral<B> {
         let node = unsafe {
-            BooleanLiteral::from_node_id_unchecked(NodeId::new(ast_new_boolean_literal(
-                self.handle,
-                encode_span(span),
-            )))
+            BooleanLiteral::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_boolean_literal(self.handle, encode_span(span)),
+            ))
         };
         node.set_value(self, value);
         node
@@ -278,7 +274,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn null_literal(&mut self, span: Span) -> NullLiteral<B> {
         unsafe {
-            NullLiteral::from_node_id_unchecked(NodeId::new(ast_new_null_literal(
+            NullLiteral::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_null_literal(
                 self.handle,
                 encode_span(span),
             )))
@@ -292,10 +288,9 @@ impl<B> Ast<'_, B> {
         flags: AstUtf8<B>,
     ) -> RegExpLiteral<B> {
         let node = unsafe {
-            RegExpLiteral::from_node_id_unchecked(NodeId::new(ast_new_reg_exp_literal(
-                self.handle,
-                encode_span(span),
-            )))
+            RegExpLiteral::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_reg_exp_literal(self.handle, encode_span(span)),
+            ))
         };
         node.set_pattern(self, pattern);
         node.set_flags(self, flags);
@@ -309,10 +304,9 @@ impl<B> Ast<'_, B> {
         expressions: SubRange<Expr<B>>,
     ) -> TemplateLiteral<B> {
         let node = unsafe {
-            TemplateLiteral::from_node_id_unchecked(NodeId::new(ast_new_template_literal(
-                self.handle,
-                encode_span(span),
-            )))
+            TemplateLiteral::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_template_literal(self.handle, encode_span(span)),
+            ))
         };
         node.set_quasis(self, quasis);
         node.set_expressions(self, expressions);
@@ -328,10 +322,9 @@ impl<B> Ast<'_, B> {
         is_cooked_undefined: bool,
     ) -> TemplateElement<B> {
         let node = unsafe {
-            TemplateElement::from_node_id_unchecked(NodeId::new(ast_new_template_element(
-                self.handle,
-                encode_span(span),
-            )))
+            TemplateElement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_template_element(self.handle, encode_span(span)),
+            ))
         };
         node.set_cooked(self, cooked);
         node.set_raw(self, raw);
@@ -342,10 +335,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn identifier_reference(&mut self, span: Span, name: AstUtf8<B>) -> IdentifierReference<B> {
         let node = unsafe {
-            IdentifierReference::from_node_id_unchecked(NodeId::new(ast_new_identifier_reference(
-                self.handle,
-                encode_span(span),
-            )))
+            IdentifierReference::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_identifier_reference(self.handle, encode_span(span)),
+            ))
         };
         node.set_name(self, name);
         node
@@ -353,10 +345,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn private_identifier(&mut self, span: Span, name: AstUtf8<B>) -> PrivateIdentifier<B> {
         let node = unsafe {
-            PrivateIdentifier::from_node_id_unchecked(NodeId::new(ast_new_private_identifier(
-                self.handle,
-                encode_span(span),
-            )))
+            PrivateIdentifier::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_private_identifier(self.handle, encode_span(span)),
+            ))
         };
         node.set_name(self, name);
         node
@@ -364,10 +355,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn binding_identifier(&mut self, span: Span, name: AstUtf8<B>) -> BindingIdentifier<B> {
         let node = unsafe {
-            BindingIdentifier::from_node_id_unchecked(NodeId::new(ast_new_binding_identifier(
-                self.handle,
-                encode_span(span),
-            )))
+            BindingIdentifier::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_binding_identifier(self.handle, encode_span(span)),
+            ))
         };
         node.set_name(self, name);
         node
@@ -375,10 +365,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn identifier_name(&mut self, span: Span, name: AstUtf8<B>) -> IdentifierName<B> {
         let node = unsafe {
-            IdentifierName::from_node_id_unchecked(NodeId::new(ast_new_identifier_name(
-                self.handle,
-                encode_span(span),
-            )))
+            IdentifierName::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_identifier_name(self.handle, encode_span(span)),
+            ))
         };
         node.set_name(self, name);
         node
@@ -386,10 +375,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn label_identifier(&mut self, span: Span, name: AstUtf8<B>) -> LabelIdentifier<B> {
         let node = unsafe {
-            LabelIdentifier::from_node_id_unchecked(NodeId::new(ast_new_label_identifier(
-                self.handle,
-                encode_span(span),
-            )))
+            LabelIdentifier::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_label_identifier(self.handle, encode_span(span)),
+            ))
         };
         node.set_name(self, name);
         node
@@ -402,10 +390,9 @@ impl<B> Ast<'_, B> {
         right: Expr<B>,
     ) -> AssignmentPattern<B> {
         let node = unsafe {
-            AssignmentPattern::from_node_id_unchecked(NodeId::new(ast_new_assignment_pattern(
-                self.handle,
-                encode_span(span),
-            )))
+            AssignmentPattern::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_assignment_pattern(self.handle, encode_span(span)),
+            ))
         };
         node.set_left(self, left);
         node.set_right(self, right);
@@ -418,10 +405,9 @@ impl<B> Ast<'_, B> {
         argument: BindingPattern<B>,
     ) -> BindingRestElement<B> {
         let node = unsafe {
-            BindingRestElement::from_node_id_unchecked(NodeId::new(ast_new_binding_rest_element(
-                self.handle,
-                encode_span(span),
-            )))
+            BindingRestElement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_binding_rest_element(self.handle, encode_span(span)),
+            ))
         };
         node.set_argument(self, argument);
         node
@@ -434,7 +420,7 @@ impl<B> Ast<'_, B> {
         rest: Option<BindingRestElement<B>>,
     ) -> ArrayPattern<B> {
         let node = unsafe {
-            ArrayPattern::from_node_id_unchecked(NodeId::new(ast_new_array_pattern(
+            ArrayPattern::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_array_pattern(
                 self.handle,
                 encode_span(span),
             )))
@@ -451,7 +437,7 @@ impl<B> Ast<'_, B> {
         rest: Option<BindingRestElement<B>>,
     ) -> ObjectPattern<B> {
         let node = unsafe {
-            ObjectPattern::from_node_id_unchecked(NodeId::new(ast_new_object_pattern(
+            ObjectPattern::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_object_pattern(
                 self.handle,
                 encode_span(span),
             )))
@@ -470,10 +456,9 @@ impl<B> Ast<'_, B> {
         computed: bool,
     ) -> BindingProperty<B> {
         let node = unsafe {
-            BindingProperty::from_node_id_unchecked(NodeId::new(ast_new_binding_property(
-                self.handle,
-                encode_span(span),
-            )))
+            BindingProperty::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_binding_property(self.handle, encode_span(span)),
+            ))
         };
         node.set_key(self, key);
         node.set_value(self, value);
@@ -490,10 +475,9 @@ impl<B> Ast<'_, B> {
         operator: BinaryOperator,
     ) -> BinaryExpression<B> {
         let node = unsafe {
-            BinaryExpression::from_node_id_unchecked(NodeId::new(ast_new_binary_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            BinaryExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_binary_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_left(self, left);
         node.set_right(self, right);
@@ -509,10 +493,9 @@ impl<B> Ast<'_, B> {
         operator: LogicalOperator,
     ) -> LogicalExpression<B> {
         let node = unsafe {
-            LogicalExpression::from_node_id_unchecked(NodeId::new(ast_new_logical_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            LogicalExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_logical_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_left(self, left);
         node.set_right(self, right);
@@ -529,7 +512,7 @@ impl<B> Ast<'_, B> {
     ) -> ConditionalExpression<B> {
         let node = unsafe {
             ConditionalExpression::from_node_id_unchecked(NodeId::new(
-                ast_new_conditional_expression(self.handle, encode_span(span)),
+                swc_provider_ast_new_conditional_expression(self.handle, encode_span(span)),
             ))
         };
         node.set_test(self, test);
@@ -545,10 +528,9 @@ impl<B> Ast<'_, B> {
         operator: UnaryOperator,
     ) -> UnaryExpression<B> {
         let node = unsafe {
-            UnaryExpression::from_node_id_unchecked(NodeId::new(ast_new_unary_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            UnaryExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_unary_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_argument(self, argument);
         node.set_operator(self, operator);
@@ -563,10 +545,9 @@ impl<B> Ast<'_, B> {
         prefix: bool,
     ) -> UpdateExpression<B> {
         let node = unsafe {
-            UpdateExpression::from_node_id_unchecked(NodeId::new(ast_new_update_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            UpdateExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_update_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_argument(self, argument);
         node.set_operator(self, operator);
@@ -583,7 +564,7 @@ impl<B> Ast<'_, B> {
     ) -> AssignmentExpression<B> {
         let node = unsafe {
             AssignmentExpression::from_node_id_unchecked(NodeId::new(
-                ast_new_assignment_expression(self.handle, encode_span(span)),
+                swc_provider_ast_new_assignment_expression(self.handle, encode_span(span)),
             ))
         };
         node.set_left(self, left);
@@ -600,10 +581,9 @@ impl<B> Ast<'_, B> {
         declare: bool,
     ) -> VariableDeclaration<B> {
         let node = unsafe {
-            VariableDeclaration::from_node_id_unchecked(NodeId::new(ast_new_variable_declaration(
-                self.handle,
-                encode_span(span),
-            )))
+            VariableDeclaration::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_variable_declaration(self.handle, encode_span(span)),
+            ))
         };
         node.set_kind(self, kind);
         node.set_declarators(self, declarators);
@@ -620,10 +600,9 @@ impl<B> Ast<'_, B> {
         definite: bool,
     ) -> VariableDeclarator<B> {
         let node = unsafe {
-            VariableDeclarator::from_node_id_unchecked(NodeId::new(ast_new_variable_declarator(
-                self.handle,
-                encode_span(span),
-            )))
+            VariableDeclarator::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_variable_declarator(self.handle, encode_span(span)),
+            ))
         };
         node.set_id(self, id);
         node.set_type_annotation(self, type_annotation);
@@ -640,7 +619,7 @@ impl<B> Ast<'_, B> {
         alternate: Option<Stmt<B>>,
     ) -> IfStatement<B> {
         let node = unsafe {
-            IfStatement::from_node_id_unchecked(NodeId::new(ast_new_if_statement(
+            IfStatement::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_if_statement(
                 self.handle,
                 encode_span(span),
             )))
@@ -658,10 +637,9 @@ impl<B> Ast<'_, B> {
         cases: SubRange<SwitchCase<B>>,
     ) -> SwitchStatement<B> {
         let node = unsafe {
-            SwitchStatement::from_node_id_unchecked(NodeId::new(ast_new_switch_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            SwitchStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_switch_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_discriminant(self, discriminant);
         node.set_cases(self, cases);
@@ -675,7 +653,7 @@ impl<B> Ast<'_, B> {
         consequent: SubRange<Stmt<B>>,
     ) -> SwitchCase<B> {
         let node = unsafe {
-            SwitchCase::from_node_id_unchecked(NodeId::new(ast_new_switch_case(
+            SwitchCase::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_switch_case(
                 self.handle,
                 encode_span(span),
             )))
@@ -694,7 +672,7 @@ impl<B> Ast<'_, B> {
         body: Stmt<B>,
     ) -> ForStatement<B> {
         let node = unsafe {
-            ForStatement::from_node_id_unchecked(NodeId::new(ast_new_for_statement(
+            ForStatement::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_for_statement(
                 self.handle,
                 encode_span(span),
             )))
@@ -714,10 +692,9 @@ impl<B> Ast<'_, B> {
         body: Stmt<B>,
     ) -> ForInStatement<B> {
         let node = unsafe {
-            ForInStatement::from_node_id_unchecked(NodeId::new(ast_new_for_in_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            ForInStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_for_in_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_left(self, left);
         node.set_right(self, right);
@@ -734,10 +711,9 @@ impl<B> Ast<'_, B> {
         r#await: bool,
     ) -> ForOfStatement<B> {
         let node = unsafe {
-            ForOfStatement::from_node_id_unchecked(NodeId::new(ast_new_for_of_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            ForOfStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_for_of_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_left(self, left);
         node.set_right(self, right);
@@ -754,7 +730,7 @@ impl<B> Ast<'_, B> {
         finalizer: Option<BlockStatement<B>>,
     ) -> TryStatement<B> {
         let node = unsafe {
-            TryStatement::from_node_id_unchecked(NodeId::new(ast_new_try_statement(
+            TryStatement::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_try_statement(
                 self.handle,
                 encode_span(span),
             )))
@@ -773,7 +749,7 @@ impl<B> Ast<'_, B> {
         body: BlockStatement<B>,
     ) -> CatchClause<B> {
         let node = unsafe {
-            CatchClause::from_node_id_unchecked(NodeId::new(ast_new_catch_clause(
+            CatchClause::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_catch_clause(
                 self.handle,
                 encode_span(span),
             )))
@@ -790,10 +766,9 @@ impl<B> Ast<'_, B> {
         label: Option<LabelIdentifier<B>>,
     ) -> BreakStatement<B> {
         let node = unsafe {
-            BreakStatement::from_node_id_unchecked(NodeId::new(ast_new_break_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            BreakStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_break_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_label(self, label);
         node
@@ -805,10 +780,9 @@ impl<B> Ast<'_, B> {
         label: Option<LabelIdentifier<B>>,
     ) -> ContinueStatement<B> {
         let node = unsafe {
-            ContinueStatement::from_node_id_unchecked(NodeId::new(ast_new_continue_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            ContinueStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_continue_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_label(self, label);
         node
@@ -821,10 +795,9 @@ impl<B> Ast<'_, B> {
         body: Stmt<B>,
     ) -> LabeledStatement<B> {
         let node = unsafe {
-            LabeledStatement::from_node_id_unchecked(NodeId::new(ast_new_labeled_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            LabeledStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_labeled_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_label(self, label);
         node.set_body(self, body);
@@ -837,10 +810,9 @@ impl<B> Ast<'_, B> {
         expression: Expr<B>,
     ) -> ExpressionStatement<B> {
         let node = unsafe {
-            ExpressionStatement::from_node_id_unchecked(NodeId::new(ast_new_expression_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            ExpressionStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_expression_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_expression(self, expression);
         node
@@ -852,10 +824,9 @@ impl<B> Ast<'_, B> {
         argument: Option<Expr<B>>,
     ) -> ReturnStatement<B> {
         let node = unsafe {
-            ReturnStatement::from_node_id_unchecked(NodeId::new(ast_new_return_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            ReturnStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_return_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_argument(self, argument);
         node
@@ -863,10 +834,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn throw_statement(&mut self, span: Span, argument: Expr<B>) -> ThrowStatement<B> {
         let node = unsafe {
-            ThrowStatement::from_node_id_unchecked(NodeId::new(ast_new_throw_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            ThrowStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_throw_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_argument(self, argument);
         node
@@ -874,19 +844,17 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn debugger_statement(&mut self, span: Span) -> DebuggerStatement<B> {
         unsafe {
-            DebuggerStatement::from_node_id_unchecked(NodeId::new(ast_new_debugger_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            DebuggerStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_debugger_statement(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn empty_statement(&mut self, span: Span) -> EmptyStatement<B> {
         unsafe {
-            EmptyStatement::from_node_id_unchecked(NodeId::new(ast_new_empty_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            EmptyStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_empty_statement(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
@@ -897,7 +865,7 @@ impl<B> Ast<'_, B> {
         value: AstUtf8<B>,
     ) -> Directive<B> {
         let node = unsafe {
-            Directive::from_node_id_unchecked(NodeId::new(ast_new_directive(
+            Directive::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_directive(
                 self.handle,
                 encode_span(span),
             )))
@@ -909,7 +877,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn decorator(&mut self, span: Span, expression: Expr<B>) -> Decorator<B> {
         let node = unsafe {
-            Decorator::from_node_id_unchecked(NodeId::new(ast_new_decorator(
+            Decorator::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_decorator(
                 self.handle,
                 encode_span(span),
             )))
@@ -933,7 +901,7 @@ impl<B> Ast<'_, B> {
         declare: bool,
     ) -> Class<B> {
         let node = unsafe {
-            Class::from_node_id_unchecked(NodeId::new(ast_new_class(
+            Class::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_class(
                 self.handle,
                 encode_span(span),
             )))
@@ -953,7 +921,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn class_body(&mut self, span: Span, body: SubRange<ClassElement<B>>) -> ClassBody<B> {
         let node = unsafe {
-            ClassBody::from_node_id_unchecked(NodeId::new(ast_new_class_body(
+            ClassBody::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_class_body(
                 self.handle,
                 encode_span(span),
             )))
@@ -977,10 +945,9 @@ impl<B> Ast<'_, B> {
         accessibility: Accessibility,
     ) -> MethodDefinition<B> {
         let node = unsafe {
-            MethodDefinition::from_node_id_unchecked(NodeId::new(ast_new_method_definition(
-                self.handle,
-                encode_span(span),
-            )))
+            MethodDefinition::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_method_definition(self.handle, encode_span(span)),
+            ))
         };
         node.set_decorators(self, decorators);
         node.set_key(self, key);
@@ -1014,10 +981,9 @@ impl<B> Ast<'_, B> {
         accessibility: Accessibility,
     ) -> PropertyDefinition<B> {
         let node = unsafe {
-            PropertyDefinition::from_node_id_unchecked(NodeId::new(ast_new_property_definition(
-                self.handle,
-                encode_span(span),
-            )))
+            PropertyDefinition::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_property_definition(self.handle, encode_span(span)),
+            ))
         };
         node.set_decorators(self, decorators);
         node.set_key(self, key);
@@ -1038,7 +1004,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn static_block(&mut self, span: Span, body: SubRange<Stmt<B>>) -> StaticBlock<B> {
         let node = unsafe {
-            StaticBlock::from_node_id_unchecked(NodeId::new(ast_new_static_block(
+            StaticBlock::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_static_block(
                 self.handle,
                 encode_span(span),
             )))
@@ -1061,7 +1027,7 @@ impl<B> Ast<'_, B> {
         r#async: bool,
     ) -> Function<B> {
         let node = unsafe {
-            Function::from_node_id_unchecked(NodeId::new(ast_new_function(
+            Function::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_function(
                 self.handle,
                 encode_span(span),
             )))
@@ -1085,7 +1051,7 @@ impl<B> Ast<'_, B> {
         body: SubRange<Stmt<B>>,
     ) -> FunctionBody<B> {
         let node = unsafe {
-            FunctionBody::from_node_id_unchecked(NodeId::new(ast_new_function_body(
+            FunctionBody::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_function_body(
                 self.handle,
                 encode_span(span),
             )))
@@ -1097,10 +1063,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn block_statement(&mut self, span: Span, body: SubRange<Stmt<B>>) -> BlockStatement<B> {
         let node = unsafe {
-            BlockStatement::from_node_id_unchecked(NodeId::new(ast_new_block_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            BlockStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_block_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_body(self, body);
         node
@@ -1113,10 +1078,9 @@ impl<B> Ast<'_, B> {
         body: Stmt<B>,
     ) -> WhileStatement<B> {
         let node = unsafe {
-            WhileStatement::from_node_id_unchecked(NodeId::new(ast_new_while_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            WhileStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_while_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_test(self, test);
         node.set_body(self, body);
@@ -1130,10 +1094,9 @@ impl<B> Ast<'_, B> {
         test: Expr<B>,
     ) -> DoWhileStatement<B> {
         let node = unsafe {
-            DoWhileStatement::from_node_id_unchecked(NodeId::new(ast_new_do_while_statement(
-                self.handle,
-                encode_span(span),
-            )))
+            DoWhileStatement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_do_while_statement(self.handle, encode_span(span)),
+            ))
         };
         node.set_body(self, body);
         node.set_test(self, test);
@@ -1147,7 +1110,7 @@ impl<B> Ast<'_, B> {
         body: Stmt<B>,
     ) -> WithStatement<B> {
         let node = unsafe {
-            WithStatement::from_node_id_unchecked(NodeId::new(ast_new_with_statement(
+            WithStatement::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_with_statement(
                 self.handle,
                 encode_span(span),
             )))
@@ -1165,10 +1128,9 @@ impl<B> Ast<'_, B> {
         kind: FormalParameterKind,
     ) -> FormalParameters<B> {
         let node = unsafe {
-            FormalParameters::from_node_id_unchecked(NodeId::new(ast_new_formal_parameters(
-                self.handle,
-                encode_span(span),
-            )))
+            FormalParameters::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_formal_parameters(self.handle, encode_span(span)),
+            ))
         };
         node.set_items(self, items);
         node.set_rest(self, rest);
@@ -1186,10 +1148,9 @@ impl<B> Ast<'_, B> {
         optional: bool,
     ) -> FormalParameter<B> {
         let node = unsafe {
-            FormalParameter::from_node_id_unchecked(NodeId::new(ast_new_formal_parameter(
-                self.handle,
-                encode_span(span),
-            )))
+            FormalParameter::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_formal_parameter(self.handle, encode_span(span)),
+            ))
         };
         node.set_decorators(self, decorators);
         node.set_pattern(self, pattern);
@@ -1207,10 +1168,9 @@ impl<B> Ast<'_, B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) -> FormalParameterRest<B> {
         let node = unsafe {
-            FormalParameterRest::from_node_id_unchecked(NodeId::new(ast_new_formal_parameter_rest(
-                self.handle,
-                encode_span(span),
-            )))
+            FormalParameterRest::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_formal_parameter_rest(self.handle, encode_span(span)),
+            ))
         };
         node.set_decorators(self, decorators);
         node.set_argument(self, argument);
@@ -1224,10 +1184,9 @@ impl<B> Ast<'_, B> {
         elements: SubRange<Option<Argument<B>>>,
     ) -> ArrayExpression<B> {
         let node = unsafe {
-            ArrayExpression::from_node_id_unchecked(NodeId::new(ast_new_array_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            ArrayExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_array_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_elements(self, elements);
         node
@@ -1239,10 +1198,9 @@ impl<B> Ast<'_, B> {
         properties: SubRange<ObjectPropertyKind<B>>,
     ) -> ObjectExpression<B> {
         let node = unsafe {
-            ObjectExpression::from_node_id_unchecked(NodeId::new(ast_new_object_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            ObjectExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_object_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_properties(self, properties);
         node
@@ -1250,7 +1208,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn spread_element(&mut self, span: Span, argument: Expr<B>) -> SpreadElement<B> {
         let node = unsafe {
-            SpreadElement::from_node_id_unchecked(NodeId::new(ast_new_spread_element(
+            SpreadElement::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_spread_element(
                 self.handle,
                 encode_span(span),
             )))
@@ -1270,10 +1228,9 @@ impl<B> Ast<'_, B> {
         computed: bool,
     ) -> ObjectProperty<B> {
         let node = unsafe {
-            ObjectProperty::from_node_id_unchecked(NodeId::new(ast_new_object_property(
-                self.handle,
-                encode_span(span),
-            )))
+            ObjectProperty::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_object_property(self.handle, encode_span(span)),
+            ))
         };
         node.set_key(self, key);
         node.set_value(self, value);
@@ -1291,7 +1248,7 @@ impl<B> Ast<'_, B> {
     ) -> ParenthesizedExpression<B> {
         let node = unsafe {
             ParenthesizedExpression::from_node_id_unchecked(NodeId::new(
-                ast_new_parenthesized_expression(self.handle, encode_span(span)),
+                swc_provider_ast_new_parenthesized_expression(self.handle, encode_span(span)),
             ))
         };
         node.set_expression(self, expression);
@@ -1310,7 +1267,7 @@ impl<B> Ast<'_, B> {
     ) -> ArrowFunctionExpression<B> {
         let node = unsafe {
             ArrowFunctionExpression::from_node_id_unchecked(NodeId::new(
-                ast_new_arrow_function_expression(self.handle, encode_span(span)),
+                swc_provider_ast_new_arrow_function_expression(self.handle, encode_span(span)),
             ))
         };
         node.set_expression(self, expression);
@@ -1328,10 +1285,9 @@ impl<B> Ast<'_, B> {
         expressions: SubRange<Expr<B>>,
     ) -> SequenceExpression<B> {
         let node = unsafe {
-            SequenceExpression::from_node_id_unchecked(NodeId::new(ast_new_sequence_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            SequenceExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_sequence_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_expressions(self, expressions);
         node
@@ -1346,10 +1302,9 @@ impl<B> Ast<'_, B> {
         optional: bool,
     ) -> MemberExpression<B> {
         let node = unsafe {
-            MemberExpression::from_node_id_unchecked(NodeId::new(ast_new_member_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            MemberExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_member_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_object(self, object);
         node.set_property(self, property);
@@ -1368,10 +1323,9 @@ impl<B> Ast<'_, B> {
         pure: bool,
     ) -> CallExpression<B> {
         let node = unsafe {
-            CallExpression::from_node_id_unchecked(NodeId::new(ast_new_call_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            CallExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_call_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_callee(self, callee);
         node.set_type_arguments(self, type_arguments);
@@ -1383,10 +1337,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn chain_expression(&mut self, span: Span, expression: Expr<B>) -> ChainExpression<B> {
         let node = unsafe {
-            ChainExpression::from_node_id_unchecked(NodeId::new(ast_new_chain_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            ChainExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_chain_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_expression(self, expression);
         node
@@ -1401,7 +1354,7 @@ impl<B> Ast<'_, B> {
     ) -> TaggedTemplateExpression<B> {
         let node = unsafe {
             TaggedTemplateExpression::from_node_id_unchecked(NodeId::new(
-                ast_new_tagged_template_expression(self.handle, encode_span(span)),
+                swc_provider_ast_new_tagged_template_expression(self.handle, encode_span(span)),
             ))
         };
         node.set_tag(self, tag);
@@ -1418,7 +1371,7 @@ impl<B> Ast<'_, B> {
         arguments: SubRange<Argument<B>>,
     ) -> NewExpression<B> {
         let node = unsafe {
-            NewExpression::from_node_id_unchecked(NodeId::new(ast_new_new_expression(
+            NewExpression::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_new_expression(
                 self.handle,
                 encode_span(span),
             )))
@@ -1431,10 +1384,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn await_expression(&mut self, span: Span, argument: Expr<B>) -> AwaitExpression<B> {
         let node = unsafe {
-            AwaitExpression::from_node_id_unchecked(NodeId::new(ast_new_await_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            AwaitExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_await_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_argument(self, argument);
         node
@@ -1447,10 +1399,9 @@ impl<B> Ast<'_, B> {
         delegate: bool,
     ) -> YieldExpression<B> {
         let node = unsafe {
-            YieldExpression::from_node_id_unchecked(NodeId::new(ast_new_yield_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            YieldExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_yield_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_argument(self, argument);
         node.set_delegate(self, delegate);
@@ -1464,7 +1415,7 @@ impl<B> Ast<'_, B> {
         property: IdentifierName<B>,
     ) -> MetaProperty<B> {
         let node = unsafe {
-            MetaProperty::from_node_id_unchecked(NodeId::new(ast_new_meta_property(
+            MetaProperty::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_meta_property(
                 self.handle,
                 encode_span(span),
             )))
@@ -1483,10 +1434,9 @@ impl<B> Ast<'_, B> {
         sync: bool,
     ) -> ImportExpression<B> {
         let node = unsafe {
-            ImportExpression::from_node_id_unchecked(NodeId::new(ast_new_import_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            ImportExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_import_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_source(self, source);
         node.set_options(self, options);
@@ -1505,10 +1455,9 @@ impl<B> Ast<'_, B> {
         import_kind: ImportOrExportKind,
     ) -> ImportDeclaration<B> {
         let node = unsafe {
-            ImportDeclaration::from_node_id_unchecked(NodeId::new(ast_new_import_declaration(
-                self.handle,
-                encode_span(span),
-            )))
+            ImportDeclaration::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_import_declaration(self.handle, encode_span(span)),
+            ))
         };
         node.set_specifiers(self, specifiers);
         node.set_source(self, source);
@@ -1526,10 +1475,9 @@ impl<B> Ast<'_, B> {
         import_kind: ImportOrExportKind,
     ) -> ImportSpecifier<B> {
         let node = unsafe {
-            ImportSpecifier::from_node_id_unchecked(NodeId::new(ast_new_import_specifier(
-                self.handle,
-                encode_span(span),
-            )))
+            ImportSpecifier::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_import_specifier(self.handle, encode_span(span)),
+            ))
         };
         node.set_imported(self, imported);
         node.set_local(self, local);
@@ -1544,7 +1492,7 @@ impl<B> Ast<'_, B> {
     ) -> ImportDefaultSpecifier<B> {
         let node = unsafe {
             ImportDefaultSpecifier::from_node_id_unchecked(NodeId::new(
-                ast_new_import_default_specifier(self.handle, encode_span(span)),
+                swc_provider_ast_new_import_default_specifier(self.handle, encode_span(span)),
             ))
         };
         node.set_local(self, local);
@@ -1558,7 +1506,7 @@ impl<B> Ast<'_, B> {
     ) -> ImportNamespaceSpecifier<B> {
         let node = unsafe {
             ImportNamespaceSpecifier::from_node_id_unchecked(NodeId::new(
-                ast_new_import_namespace_specifier(self.handle, encode_span(span)),
+                swc_provider_ast_new_import_namespace_specifier(self.handle, encode_span(span)),
             ))
         };
         node.set_local(self, local);
@@ -1572,10 +1520,9 @@ impl<B> Ast<'_, B> {
         value: StringLiteral<B>,
     ) -> ImportAttribute<B> {
         let node = unsafe {
-            ImportAttribute::from_node_id_unchecked(NodeId::new(ast_new_import_attribute(
-                self.handle,
-                encode_span(span),
-            )))
+            ImportAttribute::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_import_attribute(self.handle, encode_span(span)),
+            ))
         };
         node.set_key(self, key);
         node.set_value(self, value);
@@ -1593,7 +1540,7 @@ impl<B> Ast<'_, B> {
     ) -> ExportNamedDeclaration<B> {
         let node = unsafe {
             ExportNamedDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_export_named_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_export_named_declaration(self.handle, encode_span(span)),
             ))
         };
         node.set_declaration(self, declaration);
@@ -1611,7 +1558,7 @@ impl<B> Ast<'_, B> {
     ) -> ExportDefaultDeclaration<B> {
         let node = unsafe {
             ExportDefaultDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_export_default_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_export_default_declaration(self.handle, encode_span(span)),
             ))
         };
         node.set_declaration(self, declaration);
@@ -1628,7 +1575,7 @@ impl<B> Ast<'_, B> {
     ) -> ExportAllDeclaration<B> {
         let node = unsafe {
             ExportAllDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_export_all_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_export_all_declaration(self.handle, encode_span(span)),
             ))
         };
         node.set_exported(self, exported);
@@ -1646,10 +1593,9 @@ impl<B> Ast<'_, B> {
         export_kind: ImportOrExportKind,
     ) -> ExportSpecifier<B> {
         let node = unsafe {
-            ExportSpecifier::from_node_id_unchecked(NodeId::new(ast_new_export_specifier(
-                self.handle,
-                encode_span(span),
-            )))
+            ExportSpecifier::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_export_specifier(self.handle, encode_span(span)),
+            ))
         };
         node.set_local(self, local);
         node.set_exported(self, exported);
@@ -1659,7 +1605,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn hashbang(&mut self, span: Span, value: AstUtf8<B>) -> Hashbang<B> {
         let node = unsafe {
-            Hashbang::from_node_id_unchecked(NodeId::new(ast_new_hashbang(
+            Hashbang::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_hashbang(
                 self.handle,
                 encode_span(span),
             )))
@@ -1681,7 +1627,7 @@ impl<B> Ast<'_, B> {
         declare: bool,
     ) -> TsFunction<B> {
         let node = unsafe {
-            TsFunction::from_node_id_unchecked(NodeId::new(ast_new_ts_function(
+            TsFunction::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_function(
                 self.handle,
                 encode_span(span),
             )))
@@ -1712,10 +1658,9 @@ impl<B> Ast<'_, B> {
         accessibility: Accessibility,
     ) -> TsMethodDefinition<B> {
         let node = unsafe {
-            TsMethodDefinition::from_node_id_unchecked(NodeId::new(ast_new_ts_method_definition(
-                self.handle,
-                encode_span(span),
-            )))
+            TsMethodDefinition::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_method_definition(self.handle, encode_span(span)),
+            ))
         };
         node.set_decorators(self, decorators);
         node.set_key(self, key);
@@ -1736,10 +1681,9 @@ impl<B> Ast<'_, B> {
         type_annotation: TsType<B>,
     ) -> TsTypeAnnotation<B> {
         let node = unsafe {
-            TsTypeAnnotation::from_node_id_unchecked(NodeId::new(ast_new_ts_type_annotation(
-                self.handle,
-                encode_span(span),
-            )))
+            TsTypeAnnotation::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_type_annotation(self.handle, encode_span(span)),
+            ))
         };
         node.set_type_annotation(self, type_annotation);
         node
@@ -1747,7 +1691,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn ts_any_keyword(&mut self, span: Span) -> TsAnyKeyword<B> {
         unsafe {
-            TsAnyKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_any_keyword(
+            TsAnyKeyword::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_any_keyword(
                 self.handle,
                 encode_span(span),
             )))
@@ -1756,115 +1700,103 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn ts_unknown_keyword(&mut self, span: Span) -> TsUnknownKeyword<B> {
         unsafe {
-            TsUnknownKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_unknown_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsUnknownKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_unknown_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_never_keyword(&mut self, span: Span) -> TsNeverKeyword<B> {
         unsafe {
-            TsNeverKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_never_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsNeverKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_never_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_void_keyword(&mut self, span: Span) -> TsVoidKeyword<B> {
         unsafe {
-            TsVoidKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_void_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsVoidKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_void_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_null_keyword(&mut self, span: Span) -> TsNullKeyword<B> {
         unsafe {
-            TsNullKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_null_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsNullKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_null_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_undefined_keyword(&mut self, span: Span) -> TsUndefinedKeyword<B> {
         unsafe {
-            TsUndefinedKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_undefined_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsUndefinedKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_undefined_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_string_keyword(&mut self, span: Span) -> TsStringKeyword<B> {
         unsafe {
-            TsStringKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_string_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsStringKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_string_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_number_keyword(&mut self, span: Span) -> TsNumberKeyword<B> {
         unsafe {
-            TsNumberKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_number_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsNumberKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_number_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_big_int_keyword(&mut self, span: Span) -> TsBigIntKeyword<B> {
         unsafe {
-            TsBigIntKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_big_int_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsBigIntKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_big_int_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_boolean_keyword(&mut self, span: Span) -> TsBooleanKeyword<B> {
         unsafe {
-            TsBooleanKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_boolean_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsBooleanKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_boolean_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_symbol_keyword(&mut self, span: Span) -> TsSymbolKeyword<B> {
         unsafe {
-            TsSymbolKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_symbol_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsSymbolKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_symbol_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_object_keyword(&mut self, span: Span) -> TsObjectKeyword<B> {
         unsafe {
-            TsObjectKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_object_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsObjectKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_object_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_intrinsic_keyword(&mut self, span: Span) -> TsIntrinsicKeyword<B> {
         unsafe {
-            TsIntrinsicKeyword::from_node_id_unchecked(NodeId::new(ast_new_ts_intrinsic_keyword(
-                self.handle,
-                encode_span(span),
-            )))
+            TsIntrinsicKeyword::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_intrinsic_keyword(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_this_type(&mut self, span: Span) -> TsThisType<B> {
         unsafe {
-            TsThisType::from_node_id_unchecked(NodeId::new(ast_new_ts_this_type(
+            TsThisType::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_this_type(
                 self.handle,
                 encode_span(span),
             )))
@@ -1878,10 +1810,9 @@ impl<B> Ast<'_, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) -> TsTypeReference<B> {
         let node = unsafe {
-            TsTypeReference::from_node_id_unchecked(NodeId::new(ast_new_ts_type_reference(
-                self.handle,
-                encode_span(span),
-            )))
+            TsTypeReference::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_type_reference(self.handle, encode_span(span)),
+            ))
         };
         node.set_type_name(self, type_name);
         node.set_type_arguments(self, type_arguments);
@@ -1895,10 +1826,9 @@ impl<B> Ast<'_, B> {
         right: IdentifierName<B>,
     ) -> TsQualifiedName<B> {
         let node = unsafe {
-            TsQualifiedName::from_node_id_unchecked(NodeId::new(ast_new_ts_qualified_name(
-                self.handle,
-                encode_span(span),
-            )))
+            TsQualifiedName::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_qualified_name(self.handle, encode_span(span)),
+            ))
         };
         node.set_left(self, left);
         node.set_right(self, right);
@@ -1912,7 +1842,7 @@ impl<B> Ast<'_, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) -> TsTypeQuery<B> {
         let node = unsafe {
-            TsTypeQuery::from_node_id_unchecked(NodeId::new(ast_new_ts_type_query(
+            TsTypeQuery::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_type_query(
                 self.handle,
                 encode_span(span),
             )))
@@ -1931,7 +1861,7 @@ impl<B> Ast<'_, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) -> TsImportType<B> {
         let node = unsafe {
-            TsImportType::from_node_id_unchecked(NodeId::new(ast_new_ts_import_type(
+            TsImportType::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_import_type(
                 self.handle,
                 encode_span(span),
             )))
@@ -1954,10 +1884,9 @@ impl<B> Ast<'_, B> {
         r#const: bool,
     ) -> TsTypeParameter<B> {
         let node = unsafe {
-            TsTypeParameter::from_node_id_unchecked(NodeId::new(ast_new_ts_type_parameter(
-                self.handle,
-                encode_span(span),
-            )))
+            TsTypeParameter::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_type_parameter(self.handle, encode_span(span)),
+            ))
         };
         node.set_name(self, name);
         node.set_constraint(self, constraint);
@@ -1975,7 +1904,7 @@ impl<B> Ast<'_, B> {
     ) -> TsTypeParameterDeclaration<B> {
         let node = unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_type_parameter_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_type_parameter_declaration(self.handle, encode_span(span)),
             ))
         };
         node.set_params(self, params);
@@ -1989,7 +1918,10 @@ impl<B> Ast<'_, B> {
     ) -> TsTypeParameterInstantiation<B> {
         let node = unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_type_parameter_instantiation(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_type_parameter_instantiation(
+                    self.handle,
+                    encode_span(span),
+                ),
             ))
         };
         node.set_params(self, params);
@@ -1998,10 +1930,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn ts_literal_type(&mut self, span: Span, literal: TsLiteral<B>) -> TsLiteralType<B> {
         let node = unsafe {
-            TsLiteralType::from_node_id_unchecked(NodeId::new(ast_new_ts_literal_type(
-                self.handle,
-                encode_span(span),
-            )))
+            TsLiteralType::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_literal_type(self.handle, encode_span(span)),
+            ))
         };
         node.set_literal(self, literal);
         node
@@ -2015,7 +1946,7 @@ impl<B> Ast<'_, B> {
     ) -> TsTemplateLiteralType<B> {
         let node = unsafe {
             TsTemplateLiteralType::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_template_literal_type(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_template_literal_type(self.handle, encode_span(span)),
             ))
         };
         node.set_quasis(self, quasis);
@@ -2025,7 +1956,7 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn ts_array_type(&mut self, span: Span, element_type: TsType<B>) -> TsArrayType<B> {
         let node = unsafe {
-            TsArrayType::from_node_id_unchecked(NodeId::new(ast_new_ts_array_type(
+            TsArrayType::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_array_type(
                 self.handle,
                 encode_span(span),
             )))
@@ -2042,7 +1973,7 @@ impl<B> Ast<'_, B> {
     ) -> TsIndexedAccessType<B> {
         let node = unsafe {
             TsIndexedAccessType::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_indexed_access_type(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_indexed_access_type(self.handle, encode_span(span)),
             ))
         };
         node.set_object_type(self, object_type);
@@ -2056,7 +1987,7 @@ impl<B> Ast<'_, B> {
         element_types: SubRange<TsTupleElement<B>>,
     ) -> TsTupleType<B> {
         let node = unsafe {
-            TsTupleType::from_node_id_unchecked(NodeId::new(ast_new_ts_tuple_type(
+            TsTupleType::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_tuple_type(
                 self.handle,
                 encode_span(span),
             )))
@@ -2073,10 +2004,9 @@ impl<B> Ast<'_, B> {
         optional: bool,
     ) -> TsNamedTupleMember<B> {
         let node = unsafe {
-            TsNamedTupleMember::from_node_id_unchecked(NodeId::new(ast_new_ts_named_tuple_member(
-                self.handle,
-                encode_span(span),
-            )))
+            TsNamedTupleMember::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_named_tuple_member(self.handle, encode_span(span)),
+            ))
         };
         node.set_label(self, label);
         node.set_element_type(self, element_type);
@@ -2090,10 +2020,9 @@ impl<B> Ast<'_, B> {
         type_annotation: TsType<B>,
     ) -> TsOptionalType<B> {
         let node = unsafe {
-            TsOptionalType::from_node_id_unchecked(NodeId::new(ast_new_ts_optional_type(
-                self.handle,
-                encode_span(span),
-            )))
+            TsOptionalType::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_optional_type(self.handle, encode_span(span)),
+            ))
         };
         node.set_type_annotation(self, type_annotation);
         node
@@ -2105,7 +2034,7 @@ impl<B> Ast<'_, B> {
         type_annotation: TsTupleElement<B>,
     ) -> TsRestType<B> {
         let node = unsafe {
-            TsRestType::from_node_id_unchecked(NodeId::new(ast_new_ts_rest_type(
+            TsRestType::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_rest_type(
                 self.handle,
                 encode_span(span),
             )))
@@ -2122,7 +2051,7 @@ impl<B> Ast<'_, B> {
     ) -> TsJsDocNullableType<B> {
         let node = unsafe {
             TsJsDocNullableType::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_js_doc_nullable_type(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_js_doc_nullable_type(self.handle, encode_span(span)),
             ))
         };
         node.set_type_annotation(self, type_annotation);
@@ -2138,7 +2067,7 @@ impl<B> Ast<'_, B> {
     ) -> TsJsDocNonNullableType<B> {
         let node = unsafe {
             TsJsDocNonNullableType::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_js_doc_non_nullable_type(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_js_doc_non_nullable_type(self.handle, encode_span(span)),
             ))
         };
         node.set_type_annotation(self, type_annotation);
@@ -2148,16 +2077,15 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn ts_js_doc_unknown_type(&mut self, span: Span) -> TsJsDocUnknownType<B> {
         unsafe {
-            TsJsDocUnknownType::from_node_id_unchecked(NodeId::new(ast_new_ts_js_doc_unknown_type(
-                self.handle,
-                encode_span(span),
-            )))
+            TsJsDocUnknownType::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_js_doc_unknown_type(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn ts_union_type(&mut self, span: Span, types: SubRange<TsType<B>>) -> TsUnionType<B> {
         let node = unsafe {
-            TsUnionType::from_node_id_unchecked(NodeId::new(ast_new_ts_union_type(
+            TsUnionType::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_union_type(
                 self.handle,
                 encode_span(span),
             )))
@@ -2172,10 +2100,9 @@ impl<B> Ast<'_, B> {
         types: SubRange<TsType<B>>,
     ) -> TsIntersectionType<B> {
         let node = unsafe {
-            TsIntersectionType::from_node_id_unchecked(NodeId::new(ast_new_ts_intersection_type(
-                self.handle,
-                encode_span(span),
-            )))
+            TsIntersectionType::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_intersection_type(self.handle, encode_span(span)),
+            ))
         };
         node.set_types(self, types);
         node
@@ -2190,10 +2117,9 @@ impl<B> Ast<'_, B> {
         false_type: TsType<B>,
     ) -> TsConditionalType<B> {
         let node = unsafe {
-            TsConditionalType::from_node_id_unchecked(NodeId::new(ast_new_ts_conditional_type(
-                self.handle,
-                encode_span(span),
-            )))
+            TsConditionalType::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_conditional_type(self.handle, encode_span(span)),
+            ))
         };
         node.set_check_type(self, check_type);
         node.set_extends_type(self, extends_type);
@@ -2208,7 +2134,7 @@ impl<B> Ast<'_, B> {
         type_parameter: TsTypeParameter<B>,
     ) -> TsInferType<B> {
         let node = unsafe {
-            TsInferType::from_node_id_unchecked(NodeId::new(ast_new_ts_infer_type(
+            TsInferType::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_infer_type(
                 self.handle,
                 encode_span(span),
             )))
@@ -2224,10 +2150,9 @@ impl<B> Ast<'_, B> {
         type_annotation: TsType<B>,
     ) -> TsTypeOperator<B> {
         let node = unsafe {
-            TsTypeOperator::from_node_id_unchecked(NodeId::new(ast_new_ts_type_operator(
-                self.handle,
-                encode_span(span),
-            )))
+            TsTypeOperator::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_type_operator(self.handle, encode_span(span)),
+            ))
         };
         node.set_operator(self, operator);
         node.set_type_annotation(self, type_annotation);
@@ -2240,10 +2165,9 @@ impl<B> Ast<'_, B> {
         type_annotation: TsType<B>,
     ) -> TsParenthesizedType<B> {
         let node = unsafe {
-            TsParenthesizedType::from_node_id_unchecked(NodeId::new(ast_new_ts_parenthesized_type(
-                self.handle,
-                encode_span(span),
-            )))
+            TsParenthesizedType::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_parenthesized_type(self.handle, encode_span(span)),
+            ))
         };
         node.set_type_annotation(self, type_annotation);
         node
@@ -2258,10 +2182,9 @@ impl<B> Ast<'_, B> {
         return_type: TsTypeAnnotation<B>,
     ) -> TsFunctionType<B> {
         let node = unsafe {
-            TsFunctionType::from_node_id_unchecked(NodeId::new(ast_new_ts_function_type(
-                self.handle,
-                encode_span(span),
-            )))
+            TsFunctionType::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_function_type(self.handle, encode_span(span)),
+            ))
         };
         node.set_type_parameters(self, type_parameters);
         node.set_this_param(self, this_param);
@@ -2279,10 +2202,9 @@ impl<B> Ast<'_, B> {
         r#abstract: bool,
     ) -> TsConstructorType<B> {
         let node = unsafe {
-            TsConstructorType::from_node_id_unchecked(NodeId::new(ast_new_ts_constructor_type(
-                self.handle,
-                encode_span(span),
-            )))
+            TsConstructorType::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_constructor_type(self.handle, encode_span(span)),
+            ))
         };
         node.set_type_parameters(self, type_parameters);
         node.set_params(self, params);
@@ -2299,10 +2221,9 @@ impl<B> Ast<'_, B> {
         asserts: bool,
     ) -> TsTypePredicate<B> {
         let node = unsafe {
-            TsTypePredicate::from_node_id_unchecked(NodeId::new(ast_new_ts_type_predicate(
-                self.handle,
-                encode_span(span),
-            )))
+            TsTypePredicate::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_type_predicate(self.handle, encode_span(span)),
+            ))
         };
         node.set_parameter_name(self, parameter_name);
         node.set_type_annotation(self, type_annotation);
@@ -2316,10 +2237,9 @@ impl<B> Ast<'_, B> {
         members: SubRange<TsTypeElement<B>>,
     ) -> TsTypeLiteral<B> {
         let node = unsafe {
-            TsTypeLiteral::from_node_id_unchecked(NodeId::new(ast_new_ts_type_literal(
-                self.handle,
-                encode_span(span),
-            )))
+            TsTypeLiteral::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_type_literal(self.handle, encode_span(span)),
+            ))
         };
         node.set_members(self, members);
         node
@@ -2336,7 +2256,7 @@ impl<B> Ast<'_, B> {
         readonly: TsMappedTypeModifier,
     ) -> TsMappedType<B> {
         let node = unsafe {
-            TsMappedType::from_node_id_unchecked(NodeId::new(ast_new_ts_mapped_type(
+            TsMappedType::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_mapped_type(
                 self.handle,
                 encode_span(span),
             )))
@@ -2360,10 +2280,9 @@ impl<B> Ast<'_, B> {
         readonly: bool,
     ) -> TsPropertySignature<B> {
         let node = unsafe {
-            TsPropertySignature::from_node_id_unchecked(NodeId::new(ast_new_ts_property_signature(
-                self.handle,
-                encode_span(span),
-            )))
+            TsPropertySignature::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_property_signature(self.handle, encode_span(span)),
+            ))
         };
         node.set_key(self, key);
         node.set_type_annotation(self, type_annotation);
@@ -2386,10 +2305,9 @@ impl<B> Ast<'_, B> {
         optional: bool,
     ) -> TsMethodSignature<B> {
         let node = unsafe {
-            TsMethodSignature::from_node_id_unchecked(NodeId::new(ast_new_ts_method_signature(
-                self.handle,
-                encode_span(span),
-            )))
+            TsMethodSignature::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_method_signature(self.handle, encode_span(span)),
+            ))
         };
         node.set_key(self, key);
         node.set_type_parameters(self, type_parameters);
@@ -2412,7 +2330,7 @@ impl<B> Ast<'_, B> {
     ) -> TsCallSignatureDeclaration<B> {
         let node = unsafe {
             TsCallSignatureDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_call_signature_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_call_signature_declaration(self.handle, encode_span(span)),
             ))
         };
         node.set_type_parameters(self, type_parameters);
@@ -2431,7 +2349,10 @@ impl<B> Ast<'_, B> {
     ) -> TsConstructSignatureDeclaration<B> {
         let node = unsafe {
             TsConstructSignatureDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_construct_signature_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_construct_signature_declaration(
+                    self.handle,
+                    encode_span(span),
+                ),
             ))
         };
         node.set_type_parameters(self, type_parameters);
@@ -2449,10 +2370,9 @@ impl<B> Ast<'_, B> {
         r#static: bool,
     ) -> TsIndexSignature<B> {
         let node = unsafe {
-            TsIndexSignature::from_node_id_unchecked(NodeId::new(ast_new_ts_index_signature(
-                self.handle,
-                encode_span(span),
-            )))
+            TsIndexSignature::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_index_signature(self.handle, encode_span(span)),
+            ))
         };
         node.set_parameters(self, parameters);
         node.set_type_annotation(self, type_annotation);
@@ -2471,7 +2391,7 @@ impl<B> Ast<'_, B> {
     ) -> TsTypeAliasDeclaration<B> {
         let node = unsafe {
             TsTypeAliasDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_type_alias_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_type_alias_declaration(self.handle, encode_span(span)),
             ))
         };
         node.set_id(self, id);
@@ -2492,7 +2412,7 @@ impl<B> Ast<'_, B> {
     ) -> TsInterfaceDeclaration<B> {
         let node = unsafe {
             TsInterfaceDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_interface_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_interface_declaration(self.handle, encode_span(span)),
             ))
         };
         node.set_id(self, id);
@@ -2509,10 +2429,9 @@ impl<B> Ast<'_, B> {
         body: SubRange<TsTypeElement<B>>,
     ) -> TsInterfaceBody<B> {
         let node = unsafe {
-            TsInterfaceBody::from_node_id_unchecked(NodeId::new(ast_new_ts_interface_body(
-                self.handle,
-                encode_span(span),
-            )))
+            TsInterfaceBody::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_interface_body(self.handle, encode_span(span)),
+            ))
         };
         node.set_body(self, body);
         node
@@ -2525,10 +2444,9 @@ impl<B> Ast<'_, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) -> TsInterfaceHeritage<B> {
         let node = unsafe {
-            TsInterfaceHeritage::from_node_id_unchecked(NodeId::new(ast_new_ts_interface_heritage(
-                self.handle,
-                encode_span(span),
-            )))
+            TsInterfaceHeritage::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_interface_heritage(self.handle, encode_span(span)),
+            ))
         };
         node.set_expression(self, expression);
         node.set_type_arguments(self, type_arguments);
@@ -2542,10 +2460,9 @@ impl<B> Ast<'_, B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) -> TsClassImplements<B> {
         let node = unsafe {
-            TsClassImplements::from_node_id_unchecked(NodeId::new(ast_new_ts_class_implements(
-                self.handle,
-                encode_span(span),
-            )))
+            TsClassImplements::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_class_implements(self.handle, encode_span(span)),
+            ))
         };
         node.set_expression(self, expression);
         node.set_type_arguments(self, type_arguments);
@@ -2561,10 +2478,9 @@ impl<B> Ast<'_, B> {
         declare: bool,
     ) -> TsEnumDeclaration<B> {
         let node = unsafe {
-            TsEnumDeclaration::from_node_id_unchecked(NodeId::new(ast_new_ts_enum_declaration(
-                self.handle,
-                encode_span(span),
-            )))
+            TsEnumDeclaration::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_enum_declaration(self.handle, encode_span(span)),
+            ))
         };
         node.set_id(self, id);
         node.set_body(self, body);
@@ -2579,7 +2495,7 @@ impl<B> Ast<'_, B> {
         members: SubRange<TsEnumMember<B>>,
     ) -> TsEnumBody<B> {
         let node = unsafe {
-            TsEnumBody::from_node_id_unchecked(NodeId::new(ast_new_ts_enum_body(
+            TsEnumBody::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_enum_body(
                 self.handle,
                 encode_span(span),
             )))
@@ -2596,7 +2512,7 @@ impl<B> Ast<'_, B> {
         computed: bool,
     ) -> TsEnumMember<B> {
         let node = unsafe {
-            TsEnumMember::from_node_id_unchecked(NodeId::new(ast_new_ts_enum_member(
+            TsEnumMember::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_ts_enum_member(
                 self.handle,
                 encode_span(span),
             )))
@@ -2617,10 +2533,9 @@ impl<B> Ast<'_, B> {
         declare: bool,
     ) -> TsModuleDeclaration<B> {
         let node = unsafe {
-            TsModuleDeclaration::from_node_id_unchecked(NodeId::new(ast_new_ts_module_declaration(
-                self.handle,
-                encode_span(span),
-            )))
+            TsModuleDeclaration::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_module_declaration(self.handle, encode_span(span)),
+            ))
         };
         node.set_id(self, id);
         node.set_attributes(self, attributes);
@@ -2637,10 +2552,9 @@ impl<B> Ast<'_, B> {
         body: SubRange<Stmt<B>>,
     ) -> TsModuleBlock<B> {
         let node = unsafe {
-            TsModuleBlock::from_node_id_unchecked(NodeId::new(ast_new_ts_module_block(
-                self.handle,
-                encode_span(span),
-            )))
+            TsModuleBlock::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_module_block(self.handle, encode_span(span)),
+            ))
         };
         node.set_directives(self, directives);
         node.set_body(self, body);
@@ -2655,10 +2569,9 @@ impl<B> Ast<'_, B> {
         declare: bool,
     ) -> TsGlobalDeclaration<B> {
         let node = unsafe {
-            TsGlobalDeclaration::from_node_id_unchecked(NodeId::new(ast_new_ts_global_declaration(
-                self.handle,
-                encode_span(span),
-            )))
+            TsGlobalDeclaration::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_global_declaration(self.handle, encode_span(span)),
+            ))
         };
         node.set_id(self, id);
         node.set_body(self, body);
@@ -2676,10 +2589,9 @@ impl<B> Ast<'_, B> {
         accessibility: Accessibility,
     ) -> TsParameterProperty<B> {
         let node = unsafe {
-            TsParameterProperty::from_node_id_unchecked(NodeId::new(ast_new_ts_parameter_property(
-                self.handle,
-                encode_span(span),
-            )))
+            TsParameterProperty::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_parameter_property(self.handle, encode_span(span)),
+            ))
         };
         node.set_decorators(self, decorators);
         node.set_parameter(self, parameter);
@@ -2695,10 +2607,9 @@ impl<B> Ast<'_, B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) -> TsThisParameter<B> {
         let node = unsafe {
-            TsThisParameter::from_node_id_unchecked(NodeId::new(ast_new_ts_this_parameter(
-                self.handle,
-                encode_span(span),
-            )))
+            TsThisParameter::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_this_parameter(self.handle, encode_span(span)),
+            ))
         };
         node.set_type_annotation(self, type_annotation);
         node
@@ -2711,10 +2622,9 @@ impl<B> Ast<'_, B> {
         type_annotation: TsType<B>,
     ) -> TsAsExpression<B> {
         let node = unsafe {
-            TsAsExpression::from_node_id_unchecked(NodeId::new(ast_new_ts_as_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            TsAsExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_as_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_expression(self, expression);
         node.set_type_annotation(self, type_annotation);
@@ -2729,7 +2639,7 @@ impl<B> Ast<'_, B> {
     ) -> TsSatisfiesExpression<B> {
         let node = unsafe {
             TsSatisfiesExpression::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_satisfies_expression(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_satisfies_expression(self.handle, encode_span(span)),
             ))
         };
         node.set_expression(self, expression);
@@ -2744,10 +2654,9 @@ impl<B> Ast<'_, B> {
         expression: Expr<B>,
     ) -> TsTypeAssertion<B> {
         let node = unsafe {
-            TsTypeAssertion::from_node_id_unchecked(NodeId::new(ast_new_ts_type_assertion(
-                self.handle,
-                encode_span(span),
-            )))
+            TsTypeAssertion::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_type_assertion(self.handle, encode_span(span)),
+            ))
         };
         node.set_type_annotation(self, type_annotation);
         node.set_expression(self, expression);
@@ -2761,7 +2670,7 @@ impl<B> Ast<'_, B> {
     ) -> TsNonNullExpression<B> {
         let node = unsafe {
             TsNonNullExpression::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_non_null_expression(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_non_null_expression(self.handle, encode_span(span)),
             ))
         };
         node.set_expression(self, expression);
@@ -2776,7 +2685,7 @@ impl<B> Ast<'_, B> {
     ) -> TsInstantiationExpression<B> {
         let node = unsafe {
             TsInstantiationExpression::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_instantiation_expression(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_instantiation_expression(self.handle, encode_span(span)),
             ))
         };
         node.set_expression(self, expression);
@@ -2790,10 +2699,9 @@ impl<B> Ast<'_, B> {
         expression: Expr<B>,
     ) -> TsExportAssignment<B> {
         let node = unsafe {
-            TsExportAssignment::from_node_id_unchecked(NodeId::new(ast_new_ts_export_assignment(
-                self.handle,
-                encode_span(span),
-            )))
+            TsExportAssignment::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_ts_export_assignment(self.handle, encode_span(span)),
+            ))
         };
         node.set_expression(self, expression);
         node
@@ -2806,7 +2714,10 @@ impl<B> Ast<'_, B> {
     ) -> TsNamespaceExportDeclaration<B> {
         let node = unsafe {
             TsNamespaceExportDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_namespace_export_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_namespace_export_declaration(
+                    self.handle,
+                    encode_span(span),
+                ),
             ))
         };
         node.set_id(self, id);
@@ -2822,7 +2733,7 @@ impl<B> Ast<'_, B> {
     ) -> TsImportEqualsDeclaration<B> {
         let node = unsafe {
             TsImportEqualsDeclaration::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_import_equals_declaration(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_import_equals_declaration(self.handle, encode_span(span)),
             ))
         };
         node.set_id(self, id);
@@ -2838,7 +2749,7 @@ impl<B> Ast<'_, B> {
     ) -> TsExternalModuleReference<B> {
         let node = unsafe {
             TsExternalModuleReference::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_external_module_reference(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_external_module_reference(self.handle, encode_span(span)),
             ))
         };
         node.set_expression(self, expression);
@@ -2853,7 +2764,7 @@ impl<B> Ast<'_, B> {
     ) -> TsIndexSignatureParameter<B> {
         let node = unsafe {
             TsIndexSignatureParameter::from_node_id_unchecked(NodeId::new(
-                ast_new_ts_index_signature_parameter(self.handle, encode_span(span)),
+                swc_provider_ast_new_ts_index_signature_parameter(self.handle, encode_span(span)),
             ))
         };
         node.set_name(self, name);
@@ -2869,7 +2780,7 @@ impl<B> Ast<'_, B> {
         closing_element: Option<JsxClosingElement<B>>,
     ) -> JsxElement<B> {
         let node = unsafe {
-            JsxElement::from_node_id_unchecked(NodeId::new(ast_new_jsx_element(
+            JsxElement::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_jsx_element(
                 self.handle,
                 encode_span(span),
             )))
@@ -2889,10 +2800,9 @@ impl<B> Ast<'_, B> {
         self_closing: bool,
     ) -> JsxOpeningElement<B> {
         let node = unsafe {
-            JsxOpeningElement::from_node_id_unchecked(NodeId::new(ast_new_jsx_opening_element(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxOpeningElement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_opening_element(self.handle, encode_span(span)),
+            ))
         };
         node.set_name(self, name);
         node.set_type_arguments(self, type_arguments);
@@ -2907,10 +2817,9 @@ impl<B> Ast<'_, B> {
         name: JsxElementName<B>,
     ) -> JsxClosingElement<B> {
         let node = unsafe {
-            JsxClosingElement::from_node_id_unchecked(NodeId::new(ast_new_jsx_closing_element(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxClosingElement::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_closing_element(self.handle, encode_span(span)),
+            ))
         };
         node.set_name(self, name);
         node
@@ -2924,7 +2833,7 @@ impl<B> Ast<'_, B> {
         closing_fragment: JsxClosingFragment<B>,
     ) -> JsxFragment<B> {
         let node = unsafe {
-            JsxFragment::from_node_id_unchecked(NodeId::new(ast_new_jsx_fragment(
+            JsxFragment::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_jsx_fragment(
                 self.handle,
                 encode_span(span),
             )))
@@ -2937,25 +2846,23 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn jsx_opening_fragment(&mut self, span: Span) -> JsxOpeningFragment<B> {
         unsafe {
-            JsxOpeningFragment::from_node_id_unchecked(NodeId::new(ast_new_jsx_opening_fragment(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxOpeningFragment::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_opening_fragment(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn jsx_closing_fragment(&mut self, span: Span) -> JsxClosingFragment<B> {
         unsafe {
-            JsxClosingFragment::from_node_id_unchecked(NodeId::new(ast_new_jsx_closing_fragment(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxClosingFragment::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_closing_fragment(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn jsx_identifier(&mut self, span: Span, name: AstUtf8<B>) -> JsxIdentifier<B> {
         let node = unsafe {
-            JsxIdentifier::from_node_id_unchecked(NodeId::new(ast_new_jsx_identifier(
+            JsxIdentifier::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_jsx_identifier(
                 self.handle,
                 encode_span(span),
             )))
@@ -2971,10 +2878,9 @@ impl<B> Ast<'_, B> {
         name: JsxIdentifier<B>,
     ) -> JsxNamespacedName<B> {
         let node = unsafe {
-            JsxNamespacedName::from_node_id_unchecked(NodeId::new(ast_new_jsx_namespaced_name(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxNamespacedName::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_namespaced_name(self.handle, encode_span(span)),
+            ))
         };
         node.set_namespace(self, namespace);
         node.set_name(self, name);
@@ -2988,10 +2894,9 @@ impl<B> Ast<'_, B> {
         property: JsxIdentifier<B>,
     ) -> JsxMemberExpression<B> {
         let node = unsafe {
-            JsxMemberExpression::from_node_id_unchecked(NodeId::new(ast_new_jsx_member_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxMemberExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_member_expression(self.handle, encode_span(span)),
+            ))
         };
         node.set_object(self, object);
         node.set_property(self, property);
@@ -3005,7 +2910,7 @@ impl<B> Ast<'_, B> {
         value: Option<JsxAttributeValue<B>>,
     ) -> JsxAttribute<B> {
         let node = unsafe {
-            JsxAttribute::from_node_id_unchecked(NodeId::new(ast_new_jsx_attribute(
+            JsxAttribute::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_jsx_attribute(
                 self.handle,
                 encode_span(span),
             )))
@@ -3017,10 +2922,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn jsx_spread_attribute(&mut self, span: Span, argument: Expr<B>) -> JsxSpreadAttribute<B> {
         let node = unsafe {
-            JsxSpreadAttribute::from_node_id_unchecked(NodeId::new(ast_new_jsx_spread_attribute(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxSpreadAttribute::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_spread_attribute(self.handle, encode_span(span)),
+            ))
         };
         node.set_argument(self, argument);
         node
@@ -3033,7 +2937,7 @@ impl<B> Ast<'_, B> {
     ) -> JsxExpressionContainer<B> {
         let node = unsafe {
             JsxExpressionContainer::from_node_id_unchecked(NodeId::new(
-                ast_new_jsx_expression_container(self.handle, encode_span(span)),
+                swc_provider_ast_new_jsx_expression_container(self.handle, encode_span(span)),
             ))
         };
         node.set_expression(self, expression);
@@ -3042,16 +2946,15 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn jsx_empty_expression(&mut self, span: Span) -> JsxEmptyExpression<B> {
         unsafe {
-            JsxEmptyExpression::from_node_id_unchecked(NodeId::new(ast_new_jsx_empty_expression(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxEmptyExpression::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_empty_expression(self.handle, encode_span(span)),
+            ))
         }
     }
     #[inline]
     pub fn jsx_text(&mut self, span: Span, value: AstUtf8<B>) -> JsxText<B> {
         let node = unsafe {
-            JsxText::from_node_id_unchecked(NodeId::new(ast_new_jsx_text(
+            JsxText::from_node_id_unchecked(NodeId::new(swc_provider_ast_new_jsx_text(
                 self.handle,
                 encode_span(span),
             )))
@@ -3062,10 +2965,9 @@ impl<B> Ast<'_, B> {
     #[inline]
     pub fn jsx_spread_child(&mut self, span: Span, expression: Expr<B>) -> JsxSpreadChild<B> {
         let node = unsafe {
-            JsxSpreadChild::from_node_id_unchecked(NodeId::new(ast_new_jsx_spread_child(
-                self.handle,
-                encode_span(span),
-            )))
+            JsxSpreadChild::from_node_id_unchecked(NodeId::new(
+                swc_provider_ast_new_jsx_spread_child(self.handle, encode_span(span)),
+            ))
         };
         node.set_expression(self, expression);
         node

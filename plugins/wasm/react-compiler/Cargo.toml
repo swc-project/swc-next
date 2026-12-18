@@ -1,0 +1,37 @@
+[package]
+description          = "React Compiler transform and Wasm plugin for the SWC Next AST"
+edition              = "2024"
+homepage.workspace   = true
+include              = ["/src/**", "/examples/**", "/Cargo.toml", "/README.md"]
+keywords.workspace   = true
+license.workspace    = true
+name                 = "swc_next_ecma_react_compiler"
+repository.workspace = true
+version              = "0.11.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+react_compiler                   = { package = "swc_fork_react_compiler", version = "=0.1.0" }
+react_compiler_ast               = { package = "swc_fork_react_compiler_ast", version = "=0.1.0" }
+react_compiler_diagnostics       = { package = "swc_fork_react_compiler_diagnostics", version = "=0.1.0" }
+react_compiler_hir               = { package = "swc_fork_react_compiler_hir", version = "=0.1.0" }
+rustc-hash.workspace             = true
+serde                            = { workspace = true, features = ["derive"] }
+serde_json.workspace             = true
+swc_next_allocator.workspace     = true
+swc_next_ecma_ast.workspace      = true
+swc_next_ecma_semantic.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+swc_next_ecma_ast = { workspace = true, features = ["wasm_plugin"] }
+
+[dev-dependencies]
+swc_next_ecma_codegen.workspace = true
+swc_next_ecma_parser.workspace  = true
+
+[target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dev-dependencies]
+insta              = { workspace = true, features = ["glob"] }
+swc_next           = { workspace = true, features = ["wasm_plugin"] }
+tempfile.workspace = true

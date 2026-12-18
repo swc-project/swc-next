@@ -10,827 +10,1015 @@ use super::super::{pack, unpack};
 use crate::*;
 #[link(wasm_import_module = "swc_ast")]
 unsafe extern "C" {
-    fn ast_program_get_directives(ctx: u32, node: u32) -> u64;
-    fn ast_program_set_directives(ctx: u32, node: u32, value: u64);
-    fn ast_program_get_body(ctx: u32, node: u32) -> u64;
-    fn ast_program_set_body(ctx: u32, node: u32, value: u64);
-    fn ast_program_get_hashbang(ctx: u32, node: u32) -> u32;
-    fn ast_program_set_hashbang(ctx: u32, node: u32, value: u32);
-    fn ast_string_literal_get_value(ctx: u32, node: u32) -> u64;
-    fn ast_string_literal_set_value(ctx: u32, node: u32, value: u64);
-    fn ast_string_literal_get_raw(ctx: u32, node: u32) -> u64;
-    fn ast_string_literal_set_raw(ctx: u32, node: u32, value: u64);
-    fn ast_numeric_literal_get_value(ctx: u32, node: u32) -> u64;
-    fn ast_numeric_literal_set_value(ctx: u32, node: u32, value: u64);
-    fn ast_numeric_literal_get_raw(ctx: u32, node: u32) -> u64;
-    fn ast_numeric_literal_set_raw(ctx: u32, node: u32, value: u64);
-    fn ast_big_int_literal_get_raw(ctx: u32, node: u32) -> u64;
-    fn ast_big_int_literal_set_raw(ctx: u32, node: u32, value: u64);
-    fn ast_boolean_literal_get_value(ctx: u32, node: u32) -> u32;
-    fn ast_boolean_literal_set_value(ctx: u32, node: u32, value: u32);
-    fn ast_reg_exp_literal_get_pattern(ctx: u32, node: u32) -> u64;
-    fn ast_reg_exp_literal_set_pattern(ctx: u32, node: u32, value: u64);
-    fn ast_reg_exp_literal_get_flags(ctx: u32, node: u32) -> u64;
-    fn ast_reg_exp_literal_set_flags(ctx: u32, node: u32, value: u64);
-    fn ast_template_literal_get_quasis(ctx: u32, node: u32) -> u64;
-    fn ast_template_literal_set_quasis(ctx: u32, node: u32, value: u64);
-    fn ast_template_literal_get_expressions(ctx: u32, node: u32) -> u64;
-    fn ast_template_literal_set_expressions(ctx: u32, node: u32, value: u64);
-    fn ast_template_element_get_cooked(ctx: u32, node: u32) -> u64;
-    fn ast_template_element_set_cooked(ctx: u32, node: u32, value: u64);
-    fn ast_template_element_get_raw(ctx: u32, node: u32) -> u64;
-    fn ast_template_element_set_raw(ctx: u32, node: u32, value: u64);
-    fn ast_template_element_get_tail(ctx: u32, node: u32) -> u32;
-    fn ast_template_element_set_tail(ctx: u32, node: u32, value: u32);
-    fn ast_template_element_get_is_cooked_undefined(ctx: u32, node: u32) -> u32;
-    fn ast_template_element_set_is_cooked_undefined(ctx: u32, node: u32, value: u32);
-    fn ast_identifier_reference_get_name(ctx: u32, node: u32) -> u64;
-    fn ast_identifier_reference_set_name(ctx: u32, node: u32, value: u64);
-    fn ast_private_identifier_get_name(ctx: u32, node: u32) -> u64;
-    fn ast_private_identifier_set_name(ctx: u32, node: u32, value: u64);
-    fn ast_binding_identifier_get_name(ctx: u32, node: u32) -> u64;
-    fn ast_binding_identifier_set_name(ctx: u32, node: u32, value: u64);
-    fn ast_identifier_name_get_name(ctx: u32, node: u32) -> u64;
-    fn ast_identifier_name_set_name(ctx: u32, node: u32, value: u64);
-    fn ast_label_identifier_get_name(ctx: u32, node: u32) -> u64;
-    fn ast_label_identifier_set_name(ctx: u32, node: u32, value: u64);
-    fn ast_assignment_pattern_get_left(ctx: u32, node: u32) -> u32;
-    fn ast_assignment_pattern_set_left(ctx: u32, node: u32, value: u32);
-    fn ast_assignment_pattern_get_right(ctx: u32, node: u32) -> u32;
-    fn ast_assignment_pattern_set_right(ctx: u32, node: u32, value: u32);
-    fn ast_binding_rest_element_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_binding_rest_element_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_array_pattern_get_elements(ctx: u32, node: u32) -> u64;
-    fn ast_array_pattern_set_elements(ctx: u32, node: u32, value: u64);
-    fn ast_array_pattern_get_rest(ctx: u32, node: u32) -> u32;
-    fn ast_array_pattern_set_rest(ctx: u32, node: u32, value: u32);
-    fn ast_object_pattern_get_properties(ctx: u32, node: u32) -> u64;
-    fn ast_object_pattern_set_properties(ctx: u32, node: u32, value: u64);
-    fn ast_object_pattern_get_rest(ctx: u32, node: u32) -> u32;
-    fn ast_object_pattern_set_rest(ctx: u32, node: u32, value: u32);
-    fn ast_binding_property_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_binding_property_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_binding_property_get_value(ctx: u32, node: u32) -> u32;
-    fn ast_binding_property_set_value(ctx: u32, node: u32, value: u32);
-    fn ast_binding_property_get_shorthand(ctx: u32, node: u32) -> u32;
-    fn ast_binding_property_set_shorthand(ctx: u32, node: u32, value: u32);
-    fn ast_binding_property_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_binding_property_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_binary_expression_get_left(ctx: u32, node: u32) -> u32;
-    fn ast_binary_expression_set_left(ctx: u32, node: u32, value: u32);
-    fn ast_binary_expression_get_right(ctx: u32, node: u32) -> u32;
-    fn ast_binary_expression_set_right(ctx: u32, node: u32, value: u32);
-    fn ast_binary_expression_get_operator(ctx: u32, node: u32) -> BinaryOperator;
-    fn ast_binary_expression_set_operator(ctx: u32, node: u32, value: BinaryOperator);
-    fn ast_logical_expression_get_left(ctx: u32, node: u32) -> u32;
-    fn ast_logical_expression_set_left(ctx: u32, node: u32, value: u32);
-    fn ast_logical_expression_get_right(ctx: u32, node: u32) -> u32;
-    fn ast_logical_expression_set_right(ctx: u32, node: u32, value: u32);
-    fn ast_logical_expression_get_operator(ctx: u32, node: u32) -> LogicalOperator;
-    fn ast_logical_expression_set_operator(ctx: u32, node: u32, value: LogicalOperator);
-    fn ast_conditional_expression_get_test(ctx: u32, node: u32) -> u32;
-    fn ast_conditional_expression_set_test(ctx: u32, node: u32, value: u32);
-    fn ast_conditional_expression_get_consequent(ctx: u32, node: u32) -> u32;
-    fn ast_conditional_expression_set_consequent(ctx: u32, node: u32, value: u32);
-    fn ast_conditional_expression_get_alternate(ctx: u32, node: u32) -> u32;
-    fn ast_conditional_expression_set_alternate(ctx: u32, node: u32, value: u32);
-    fn ast_unary_expression_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_unary_expression_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_unary_expression_get_operator(ctx: u32, node: u32) -> UnaryOperator;
-    fn ast_unary_expression_set_operator(ctx: u32, node: u32, value: UnaryOperator);
-    fn ast_update_expression_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_update_expression_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_update_expression_get_operator(ctx: u32, node: u32) -> UpdateOperator;
-    fn ast_update_expression_set_operator(ctx: u32, node: u32, value: UpdateOperator);
-    fn ast_update_expression_get_prefix(ctx: u32, node: u32) -> u32;
-    fn ast_update_expression_set_prefix(ctx: u32, node: u32, value: u32);
-    fn ast_assignment_expression_get_left(ctx: u32, node: u32) -> u32;
-    fn ast_assignment_expression_set_left(ctx: u32, node: u32, value: u32);
-    fn ast_assignment_expression_get_right(ctx: u32, node: u32) -> u32;
-    fn ast_assignment_expression_set_right(ctx: u32, node: u32, value: u32);
-    fn ast_assignment_expression_get_operator(ctx: u32, node: u32) -> AssignmentOperator;
-    fn ast_assignment_expression_set_operator(ctx: u32, node: u32, value: AssignmentOperator);
-    fn ast_variable_declaration_get_kind(ctx: u32, node: u32) -> VariableKind;
-    fn ast_variable_declaration_set_kind(ctx: u32, node: u32, value: VariableKind);
-    fn ast_variable_declaration_get_declarators(ctx: u32, node: u32) -> u64;
-    fn ast_variable_declaration_set_declarators(ctx: u32, node: u32, value: u64);
-    fn ast_variable_declaration_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_variable_declaration_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_variable_declarator_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_variable_declarator_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_variable_declarator_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_variable_declarator_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_variable_declarator_get_init(ctx: u32, node: u32) -> u32;
-    fn ast_variable_declarator_set_init(ctx: u32, node: u32, value: u32);
-    fn ast_variable_declarator_get_definite(ctx: u32, node: u32) -> u32;
-    fn ast_variable_declarator_set_definite(ctx: u32, node: u32, value: u32);
-    fn ast_if_statement_get_test(ctx: u32, node: u32) -> u32;
-    fn ast_if_statement_set_test(ctx: u32, node: u32, value: u32);
-    fn ast_if_statement_get_consequent(ctx: u32, node: u32) -> u32;
-    fn ast_if_statement_set_consequent(ctx: u32, node: u32, value: u32);
-    fn ast_if_statement_get_alternate(ctx: u32, node: u32) -> u32;
-    fn ast_if_statement_set_alternate(ctx: u32, node: u32, value: u32);
-    fn ast_switch_statement_get_discriminant(ctx: u32, node: u32) -> u32;
-    fn ast_switch_statement_set_discriminant(ctx: u32, node: u32, value: u32);
-    fn ast_switch_statement_get_cases(ctx: u32, node: u32) -> u64;
-    fn ast_switch_statement_set_cases(ctx: u32, node: u32, value: u64);
-    fn ast_switch_case_get_test(ctx: u32, node: u32) -> u32;
-    fn ast_switch_case_set_test(ctx: u32, node: u32, value: u32);
-    fn ast_switch_case_get_consequent(ctx: u32, node: u32) -> u64;
-    fn ast_switch_case_set_consequent(ctx: u32, node: u32, value: u64);
-    fn ast_for_statement_get_init(ctx: u32, node: u32) -> u32;
-    fn ast_for_statement_set_init(ctx: u32, node: u32, value: u32);
-    fn ast_for_statement_get_test(ctx: u32, node: u32) -> u32;
-    fn ast_for_statement_set_test(ctx: u32, node: u32, value: u32);
-    fn ast_for_statement_get_update(ctx: u32, node: u32) -> u32;
-    fn ast_for_statement_set_update(ctx: u32, node: u32, value: u32);
-    fn ast_for_statement_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_for_statement_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_for_in_statement_get_left(ctx: u32, node: u32) -> u32;
-    fn ast_for_in_statement_set_left(ctx: u32, node: u32, value: u32);
-    fn ast_for_in_statement_get_right(ctx: u32, node: u32) -> u32;
-    fn ast_for_in_statement_set_right(ctx: u32, node: u32, value: u32);
-    fn ast_for_in_statement_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_for_in_statement_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_for_of_statement_get_left(ctx: u32, node: u32) -> u32;
-    fn ast_for_of_statement_set_left(ctx: u32, node: u32, value: u32);
-    fn ast_for_of_statement_get_right(ctx: u32, node: u32) -> u32;
-    fn ast_for_of_statement_set_right(ctx: u32, node: u32, value: u32);
-    fn ast_for_of_statement_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_for_of_statement_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_for_of_statement_get_await(ctx: u32, node: u32) -> u32;
-    fn ast_for_of_statement_set_await(ctx: u32, node: u32, value: u32);
-    fn ast_try_statement_get_block(ctx: u32, node: u32) -> u32;
-    fn ast_try_statement_set_block(ctx: u32, node: u32, value: u32);
-    fn ast_try_statement_get_handler(ctx: u32, node: u32) -> u32;
-    fn ast_try_statement_set_handler(ctx: u32, node: u32, value: u32);
-    fn ast_try_statement_get_finalizer(ctx: u32, node: u32) -> u32;
-    fn ast_try_statement_set_finalizer(ctx: u32, node: u32, value: u32);
-    fn ast_catch_clause_get_param(ctx: u32, node: u32) -> u32;
-    fn ast_catch_clause_set_param(ctx: u32, node: u32, value: u32);
-    fn ast_catch_clause_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_catch_clause_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_catch_clause_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_catch_clause_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_break_statement_get_label(ctx: u32, node: u32) -> u32;
-    fn ast_break_statement_set_label(ctx: u32, node: u32, value: u32);
-    fn ast_continue_statement_get_label(ctx: u32, node: u32) -> u32;
-    fn ast_continue_statement_set_label(ctx: u32, node: u32, value: u32);
-    fn ast_labeled_statement_get_label(ctx: u32, node: u32) -> u32;
-    fn ast_labeled_statement_set_label(ctx: u32, node: u32, value: u32);
-    fn ast_labeled_statement_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_labeled_statement_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_expression_statement_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_expression_statement_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_return_statement_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_return_statement_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_throw_statement_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_throw_statement_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_directive_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_directive_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_directive_get_value(ctx: u32, node: u32) -> u64;
-    fn ast_directive_set_value(ctx: u32, node: u32, value: u64);
-    fn ast_decorator_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_decorator_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_class_get_class_type(ctx: u32, node: u32) -> ClassType;
-    fn ast_class_set_class_type(ctx: u32, node: u32, value: ClassType);
-    fn ast_class_get_decorators(ctx: u32, node: u32) -> u64;
-    fn ast_class_set_decorators(ctx: u32, node: u32, value: u64);
-    fn ast_class_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_class_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_class_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_class_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_class_get_super_class(ctx: u32, node: u32) -> u32;
-    fn ast_class_set_super_class(ctx: u32, node: u32, value: u32);
-    fn ast_class_get_super_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_class_set_super_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_class_get_implements(ctx: u32, node: u32) -> u64;
-    fn ast_class_set_implements(ctx: u32, node: u32, value: u64);
-    fn ast_class_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_class_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_class_get_abstract(ctx: u32, node: u32) -> u32;
-    fn ast_class_set_abstract(ctx: u32, node: u32, value: u32);
-    fn ast_class_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_class_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_class_body_get_body(ctx: u32, node: u32) -> u64;
-    fn ast_class_body_set_body(ctx: u32, node: u32, value: u64);
-    fn ast_method_definition_get_decorators(ctx: u32, node: u32) -> u64;
-    fn ast_method_definition_set_decorators(ctx: u32, node: u32, value: u64);
-    fn ast_method_definition_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_method_definition_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_method_definition_get_value(ctx: u32, node: u32) -> u32;
-    fn ast_method_definition_set_value(ctx: u32, node: u32, value: u32);
-    fn ast_method_definition_get_kind(ctx: u32, node: u32) -> MethodDefinitionKind;
-    fn ast_method_definition_set_kind(ctx: u32, node: u32, value: MethodDefinitionKind);
-    fn ast_method_definition_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_method_definition_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_method_definition_get_static(ctx: u32, node: u32) -> u32;
-    fn ast_method_definition_set_static(ctx: u32, node: u32, value: u32);
-    fn ast_method_definition_get_override(ctx: u32, node: u32) -> u32;
-    fn ast_method_definition_set_override(ctx: u32, node: u32, value: u32);
-    fn ast_method_definition_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_method_definition_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_method_definition_get_abstract(ctx: u32, node: u32) -> u32;
-    fn ast_method_definition_set_abstract(ctx: u32, node: u32, value: u32);
-    fn ast_method_definition_get_accessibility(ctx: u32, node: u32) -> Accessibility;
-    fn ast_method_definition_set_accessibility(ctx: u32, node: u32, value: Accessibility);
-    fn ast_property_definition_get_decorators(ctx: u32, node: u32) -> u64;
-    fn ast_property_definition_set_decorators(ctx: u32, node: u32, value: u64);
-    fn ast_property_definition_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_value(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_value(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_static(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_static(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_accessor(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_accessor(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_override(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_override(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_definite(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_definite(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_readonly(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_readonly(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_abstract(ctx: u32, node: u32) -> u32;
-    fn ast_property_definition_set_abstract(ctx: u32, node: u32, value: u32);
-    fn ast_property_definition_get_accessibility(ctx: u32, node: u32) -> Accessibility;
-    fn ast_property_definition_set_accessibility(ctx: u32, node: u32, value: Accessibility);
-    fn ast_static_block_get_body(ctx: u32, node: u32) -> u64;
-    fn ast_static_block_set_body(ctx: u32, node: u32, value: u64);
-    fn ast_function_get_function_type(ctx: u32, node: u32) -> FunctionType;
-    fn ast_function_set_function_type(ctx: u32, node: u32, value: FunctionType);
-    fn ast_function_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_function_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_function_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_function_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_function_get_this_param(ctx: u32, node: u32) -> u32;
-    fn ast_function_set_this_param(ctx: u32, node: u32, value: u32);
-    fn ast_function_get_params(ctx: u32, node: u32) -> u32;
-    fn ast_function_set_params(ctx: u32, node: u32, value: u32);
-    fn ast_function_get_return_type(ctx: u32, node: u32) -> u32;
-    fn ast_function_set_return_type(ctx: u32, node: u32, value: u32);
-    fn ast_function_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_function_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_function_get_generator(ctx: u32, node: u32) -> u32;
-    fn ast_function_set_generator(ctx: u32, node: u32, value: u32);
-    fn ast_function_get_async(ctx: u32, node: u32) -> u32;
-    fn ast_function_set_async(ctx: u32, node: u32, value: u32);
-    fn ast_function_body_get_directives(ctx: u32, node: u32) -> u64;
-    fn ast_function_body_set_directives(ctx: u32, node: u32, value: u64);
-    fn ast_function_body_get_body(ctx: u32, node: u32) -> u64;
-    fn ast_function_body_set_body(ctx: u32, node: u32, value: u64);
-    fn ast_block_statement_get_body(ctx: u32, node: u32) -> u64;
-    fn ast_block_statement_set_body(ctx: u32, node: u32, value: u64);
-    fn ast_while_statement_get_test(ctx: u32, node: u32) -> u32;
-    fn ast_while_statement_set_test(ctx: u32, node: u32, value: u32);
-    fn ast_while_statement_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_while_statement_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_do_while_statement_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_do_while_statement_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_do_while_statement_get_test(ctx: u32, node: u32) -> u32;
-    fn ast_do_while_statement_set_test(ctx: u32, node: u32, value: u32);
-    fn ast_with_statement_get_object(ctx: u32, node: u32) -> u32;
-    fn ast_with_statement_set_object(ctx: u32, node: u32, value: u32);
-    fn ast_with_statement_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_with_statement_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_formal_parameters_get_items(ctx: u32, node: u32) -> u64;
-    fn ast_formal_parameters_set_items(ctx: u32, node: u32, value: u64);
-    fn ast_formal_parameters_get_rest(ctx: u32, node: u32) -> u32;
-    fn ast_formal_parameters_set_rest(ctx: u32, node: u32, value: u32);
-    fn ast_formal_parameters_get_kind(ctx: u32, node: u32) -> FormalParameterKind;
-    fn ast_formal_parameters_set_kind(ctx: u32, node: u32, value: FormalParameterKind);
-    fn ast_formal_parameter_get_decorators(ctx: u32, node: u32) -> u64;
-    fn ast_formal_parameter_set_decorators(ctx: u32, node: u32, value: u64);
-    fn ast_formal_parameter_get_pattern(ctx: u32, node: u32) -> u32;
-    fn ast_formal_parameter_set_pattern(ctx: u32, node: u32, value: u32);
-    fn ast_formal_parameter_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_formal_parameter_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_formal_parameter_get_initializer(ctx: u32, node: u32) -> u32;
-    fn ast_formal_parameter_set_initializer(ctx: u32, node: u32, value: u32);
-    fn ast_formal_parameter_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_formal_parameter_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_formal_parameter_rest_get_decorators(ctx: u32, node: u32) -> u64;
-    fn ast_formal_parameter_rest_set_decorators(ctx: u32, node: u32, value: u64);
-    fn ast_formal_parameter_rest_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_formal_parameter_rest_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_formal_parameter_rest_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_formal_parameter_rest_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_array_expression_get_elements(ctx: u32, node: u32) -> u64;
-    fn ast_array_expression_set_elements(ctx: u32, node: u32, value: u64);
-    fn ast_object_expression_get_properties(ctx: u32, node: u32) -> u64;
-    fn ast_object_expression_set_properties(ctx: u32, node: u32, value: u64);
-    fn ast_spread_element_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_spread_element_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_object_property_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_object_property_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_object_property_get_value(ctx: u32, node: u32) -> u32;
-    fn ast_object_property_set_value(ctx: u32, node: u32, value: u32);
-    fn ast_object_property_get_kind(ctx: u32, node: u32) -> PropertyKind;
-    fn ast_object_property_set_kind(ctx: u32, node: u32, value: PropertyKind);
-    fn ast_object_property_get_method(ctx: u32, node: u32) -> u32;
-    fn ast_object_property_set_method(ctx: u32, node: u32, value: u32);
-    fn ast_object_property_get_shorthand(ctx: u32, node: u32) -> u32;
-    fn ast_object_property_set_shorthand(ctx: u32, node: u32, value: u32);
-    fn ast_object_property_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_object_property_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_parenthesized_expression_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_parenthesized_expression_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_arrow_function_expression_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_arrow_function_expression_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_arrow_function_expression_get_async(ctx: u32, node: u32) -> u32;
-    fn ast_arrow_function_expression_set_async(ctx: u32, node: u32, value: u32);
-    fn ast_arrow_function_expression_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_arrow_function_expression_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_arrow_function_expression_get_params(ctx: u32, node: u32) -> u32;
-    fn ast_arrow_function_expression_set_params(ctx: u32, node: u32, value: u32);
-    fn ast_arrow_function_expression_get_return_type(ctx: u32, node: u32) -> u32;
-    fn ast_arrow_function_expression_set_return_type(ctx: u32, node: u32, value: u32);
-    fn ast_arrow_function_expression_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_arrow_function_expression_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_sequence_expression_get_expressions(ctx: u32, node: u32) -> u64;
-    fn ast_sequence_expression_set_expressions(ctx: u32, node: u32, value: u64);
-    fn ast_member_expression_get_object(ctx: u32, node: u32) -> u32;
-    fn ast_member_expression_set_object(ctx: u32, node: u32, value: u32);
-    fn ast_member_expression_get_property(ctx: u32, node: u32) -> u32;
-    fn ast_member_expression_set_property(ctx: u32, node: u32, value: u32);
-    fn ast_member_expression_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_member_expression_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_member_expression_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_member_expression_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_call_expression_get_callee(ctx: u32, node: u32) -> u32;
-    fn ast_call_expression_set_callee(ctx: u32, node: u32, value: u32);
-    fn ast_call_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_call_expression_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_call_expression_get_arguments(ctx: u32, node: u32) -> u64;
-    fn ast_call_expression_set_arguments(ctx: u32, node: u32, value: u64);
-    fn ast_call_expression_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_call_expression_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_call_expression_get_pure(ctx: u32, node: u32) -> u32;
-    fn ast_call_expression_set_pure(ctx: u32, node: u32, value: u32);
-    fn ast_chain_expression_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_chain_expression_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_tagged_template_expression_get_tag(ctx: u32, node: u32) -> u32;
-    fn ast_tagged_template_expression_set_tag(ctx: u32, node: u32, value: u32);
-    fn ast_tagged_template_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_tagged_template_expression_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_tagged_template_expression_get_quasi(ctx: u32, node: u32) -> u32;
-    fn ast_tagged_template_expression_set_quasi(ctx: u32, node: u32, value: u32);
-    fn ast_new_expression_get_callee(ctx: u32, node: u32) -> u32;
-    fn ast_new_expression_set_callee(ctx: u32, node: u32, value: u32);
-    fn ast_new_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_new_expression_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_new_expression_get_arguments(ctx: u32, node: u32) -> u64;
-    fn ast_new_expression_set_arguments(ctx: u32, node: u32, value: u64);
-    fn ast_await_expression_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_await_expression_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_yield_expression_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_yield_expression_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_yield_expression_get_delegate(ctx: u32, node: u32) -> u32;
-    fn ast_yield_expression_set_delegate(ctx: u32, node: u32, value: u32);
-    fn ast_meta_property_get_meta(ctx: u32, node: u32) -> u32;
-    fn ast_meta_property_set_meta(ctx: u32, node: u32, value: u32);
-    fn ast_meta_property_get_property(ctx: u32, node: u32) -> u32;
-    fn ast_meta_property_set_property(ctx: u32, node: u32, value: u32);
-    fn ast_import_expression_get_source(ctx: u32, node: u32) -> u32;
-    fn ast_import_expression_set_source(ctx: u32, node: u32, value: u32);
-    fn ast_import_expression_get_options(ctx: u32, node: u32) -> u32;
-    fn ast_import_expression_set_options(ctx: u32, node: u32, value: u32);
-    fn ast_import_expression_get_phase(ctx: u32, node: u32) -> u32;
-    fn ast_import_expression_set_phase(ctx: u32, node: u32, value: u32);
-    fn ast_import_expression_get_sync(ctx: u32, node: u32) -> u32;
-    fn ast_import_expression_set_sync(ctx: u32, node: u32, value: u32);
-    fn ast_import_declaration_get_specifiers(ctx: u32, node: u32) -> u64;
-    fn ast_import_declaration_set_specifiers(ctx: u32, node: u32, value: u64);
-    fn ast_import_declaration_get_source(ctx: u32, node: u32) -> u32;
-    fn ast_import_declaration_set_source(ctx: u32, node: u32, value: u32);
-    fn ast_import_declaration_get_attributes(ctx: u32, node: u32) -> u64;
-    fn ast_import_declaration_set_attributes(ctx: u32, node: u32, value: u64);
-    fn ast_import_declaration_get_phase(ctx: u32, node: u32) -> u32;
-    fn ast_import_declaration_set_phase(ctx: u32, node: u32, value: u32);
-    fn ast_import_declaration_get_import_kind(ctx: u32, node: u32) -> ImportOrExportKind;
-    fn ast_import_declaration_set_import_kind(ctx: u32, node: u32, value: ImportOrExportKind);
-    fn ast_import_specifier_get_imported(ctx: u32, node: u32) -> u32;
-    fn ast_import_specifier_set_imported(ctx: u32, node: u32, value: u32);
-    fn ast_import_specifier_get_local(ctx: u32, node: u32) -> u32;
-    fn ast_import_specifier_set_local(ctx: u32, node: u32, value: u32);
-    fn ast_import_specifier_get_import_kind(ctx: u32, node: u32) -> ImportOrExportKind;
-    fn ast_import_specifier_set_import_kind(ctx: u32, node: u32, value: ImportOrExportKind);
-    fn ast_import_default_specifier_get_local(ctx: u32, node: u32) -> u32;
-    fn ast_import_default_specifier_set_local(ctx: u32, node: u32, value: u32);
-    fn ast_import_namespace_specifier_get_local(ctx: u32, node: u32) -> u32;
-    fn ast_import_namespace_specifier_set_local(ctx: u32, node: u32, value: u32);
-    fn ast_import_attribute_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_import_attribute_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_import_attribute_get_value(ctx: u32, node: u32) -> u32;
-    fn ast_import_attribute_set_value(ctx: u32, node: u32, value: u32);
-    fn ast_export_named_declaration_get_declaration(ctx: u32, node: u32) -> u32;
-    fn ast_export_named_declaration_set_declaration(ctx: u32, node: u32, value: u32);
-    fn ast_export_named_declaration_get_specifiers(ctx: u32, node: u32) -> u64;
-    fn ast_export_named_declaration_set_specifiers(ctx: u32, node: u32, value: u64);
-    fn ast_export_named_declaration_get_source(ctx: u32, node: u32) -> u32;
-    fn ast_export_named_declaration_set_source(ctx: u32, node: u32, value: u32);
-    fn ast_export_named_declaration_get_attributes(ctx: u32, node: u32) -> u64;
-    fn ast_export_named_declaration_set_attributes(ctx: u32, node: u32, value: u64);
-    fn ast_export_named_declaration_get_export_kind(ctx: u32, node: u32) -> ImportOrExportKind;
-    fn ast_export_named_declaration_set_export_kind(ctx: u32, node: u32, value: ImportOrExportKind);
-    fn ast_export_default_declaration_get_declaration(ctx: u32, node: u32) -> u32;
-    fn ast_export_default_declaration_set_declaration(ctx: u32, node: u32, value: u32);
-    fn ast_export_all_declaration_get_exported(ctx: u32, node: u32) -> u32;
-    fn ast_export_all_declaration_set_exported(ctx: u32, node: u32, value: u32);
-    fn ast_export_all_declaration_get_source(ctx: u32, node: u32) -> u32;
-    fn ast_export_all_declaration_set_source(ctx: u32, node: u32, value: u32);
-    fn ast_export_all_declaration_get_attributes(ctx: u32, node: u32) -> u64;
-    fn ast_export_all_declaration_set_attributes(ctx: u32, node: u32, value: u64);
-    fn ast_export_all_declaration_get_export_kind(ctx: u32, node: u32) -> ImportOrExportKind;
-    fn ast_export_all_declaration_set_export_kind(ctx: u32, node: u32, value: ImportOrExportKind);
-    fn ast_export_specifier_get_local(ctx: u32, node: u32) -> u32;
-    fn ast_export_specifier_set_local(ctx: u32, node: u32, value: u32);
-    fn ast_export_specifier_get_exported(ctx: u32, node: u32) -> u32;
-    fn ast_export_specifier_set_exported(ctx: u32, node: u32, value: u32);
-    fn ast_export_specifier_get_export_kind(ctx: u32, node: u32) -> ImportOrExportKind;
-    fn ast_export_specifier_set_export_kind(ctx: u32, node: u32, value: ImportOrExportKind);
-    fn ast_hashbang_get_value(ctx: u32, node: u32) -> u64;
-    fn ast_hashbang_set_value(ctx: u32, node: u32, value: u64);
-    fn ast_ts_function_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_get_this_param(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_set_this_param(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_get_params(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_set_params(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_get_return_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_set_return_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_get_generator(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_set_generator(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_get_async(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_set_async(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_definition_get_decorators(ctx: u32, node: u32) -> u64;
-    fn ast_ts_method_definition_set_decorators(ctx: u32, node: u32, value: u64);
-    fn ast_ts_method_definition_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_definition_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_definition_get_value(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_definition_set_value(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_definition_get_kind(ctx: u32, node: u32) -> MethodDefinitionKind;
-    fn ast_ts_method_definition_set_kind(ctx: u32, node: u32, value: MethodDefinitionKind);
-    fn ast_ts_method_definition_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_definition_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_definition_get_static(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_definition_set_static(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_definition_get_override(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_definition_set_override(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_definition_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_definition_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_definition_get_abstract(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_definition_set_abstract(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_definition_get_accessibility(ctx: u32, node: u32) -> Accessibility;
-    fn ast_ts_method_definition_set_accessibility(ctx: u32, node: u32, value: Accessibility);
-    fn ast_ts_type_annotation_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_annotation_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_reference_get_type_name(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_reference_set_type_name(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_reference_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_reference_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_ts_qualified_name_get_left(ctx: u32, node: u32) -> u32;
-    fn ast_ts_qualified_name_set_left(ctx: u32, node: u32, value: u32);
-    fn ast_ts_qualified_name_get_right(ctx: u32, node: u32) -> u32;
-    fn ast_ts_qualified_name_set_right(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_query_get_expr_name(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_query_set_expr_name(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_query_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_query_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_ts_import_type_get_source(ctx: u32, node: u32) -> u32;
-    fn ast_ts_import_type_set_source(ctx: u32, node: u32, value: u32);
-    fn ast_ts_import_type_get_options(ctx: u32, node: u32) -> u32;
-    fn ast_ts_import_type_set_options(ctx: u32, node: u32, value: u32);
-    fn ast_ts_import_type_get_qualifier(ctx: u32, node: u32) -> u32;
-    fn ast_ts_import_type_set_qualifier(ctx: u32, node: u32, value: u32);
-    fn ast_ts_import_type_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_ts_import_type_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_parameter_get_name(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_parameter_set_name(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_parameter_get_constraint(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_parameter_set_constraint(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_parameter_get_default(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_parameter_set_default(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_parameter_get_in(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_parameter_set_in(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_parameter_get_out(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_parameter_set_out(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_parameter_get_const(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_parameter_set_const(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_parameter_declaration_get_params(ctx: u32, node: u32) -> u64;
-    fn ast_ts_type_parameter_declaration_set_params(ctx: u32, node: u32, value: u64);
-    fn ast_ts_type_parameter_instantiation_get_params(ctx: u32, node: u32) -> u64;
-    fn ast_ts_type_parameter_instantiation_set_params(ctx: u32, node: u32, value: u64);
-    fn ast_ts_literal_type_get_literal(ctx: u32, node: u32) -> u32;
-    fn ast_ts_literal_type_set_literal(ctx: u32, node: u32, value: u32);
-    fn ast_ts_template_literal_type_get_quasis(ctx: u32, node: u32) -> u64;
-    fn ast_ts_template_literal_type_set_quasis(ctx: u32, node: u32, value: u64);
-    fn ast_ts_template_literal_type_get_types(ctx: u32, node: u32) -> u64;
-    fn ast_ts_template_literal_type_set_types(ctx: u32, node: u32, value: u64);
-    fn ast_ts_array_type_get_element_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_array_type_set_element_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_indexed_access_type_get_object_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_indexed_access_type_set_object_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_indexed_access_type_get_index_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_indexed_access_type_set_index_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_tuple_type_get_element_types(ctx: u32, node: u32) -> u64;
-    fn ast_ts_tuple_type_set_element_types(ctx: u32, node: u32, value: u64);
-    fn ast_ts_named_tuple_member_get_label(ctx: u32, node: u32) -> u32;
-    fn ast_ts_named_tuple_member_set_label(ctx: u32, node: u32, value: u32);
-    fn ast_ts_named_tuple_member_get_element_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_named_tuple_member_set_element_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_named_tuple_member_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_ts_named_tuple_member_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_ts_optional_type_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_optional_type_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_rest_type_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_rest_type_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_js_doc_nullable_type_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_js_doc_nullable_type_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_js_doc_nullable_type_get_postfix(ctx: u32, node: u32) -> u32;
-    fn ast_ts_js_doc_nullable_type_set_postfix(ctx: u32, node: u32, value: u32);
-    fn ast_ts_js_doc_non_nullable_type_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_js_doc_non_nullable_type_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_js_doc_non_nullable_type_get_postfix(ctx: u32, node: u32) -> u32;
-    fn ast_ts_js_doc_non_nullable_type_set_postfix(ctx: u32, node: u32, value: u32);
-    fn ast_ts_union_type_get_types(ctx: u32, node: u32) -> u64;
-    fn ast_ts_union_type_set_types(ctx: u32, node: u32, value: u64);
-    fn ast_ts_intersection_type_get_types(ctx: u32, node: u32) -> u64;
-    fn ast_ts_intersection_type_set_types(ctx: u32, node: u32, value: u64);
-    fn ast_ts_conditional_type_get_check_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_conditional_type_set_check_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_conditional_type_get_extends_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_conditional_type_set_extends_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_conditional_type_get_true_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_conditional_type_set_true_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_conditional_type_get_false_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_conditional_type_set_false_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_infer_type_get_type_parameter(ctx: u32, node: u32) -> u32;
-    fn ast_ts_infer_type_set_type_parameter(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_operator_get_operator(ctx: u32, node: u32) -> TsTypeOperatorKind;
-    fn ast_ts_type_operator_set_operator(ctx: u32, node: u32, value: TsTypeOperatorKind);
-    fn ast_ts_type_operator_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_operator_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_parenthesized_type_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_parenthesized_type_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_type_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_type_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_type_get_this_param(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_type_set_this_param(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_type_get_params(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_type_set_params(ctx: u32, node: u32, value: u32);
-    fn ast_ts_function_type_get_return_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_function_type_set_return_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_constructor_type_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_ts_constructor_type_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_ts_constructor_type_get_params(ctx: u32, node: u32) -> u32;
-    fn ast_ts_constructor_type_set_params(ctx: u32, node: u32, value: u32);
-    fn ast_ts_constructor_type_get_return_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_constructor_type_set_return_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_constructor_type_get_abstract(ctx: u32, node: u32) -> u32;
-    fn ast_ts_constructor_type_set_abstract(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_predicate_get_parameter_name(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_predicate_set_parameter_name(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_predicate_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_predicate_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_predicate_get_asserts(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_predicate_set_asserts(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_literal_get_members(ctx: u32, node: u32) -> u64;
-    fn ast_ts_type_literal_set_members(ctx: u32, node: u32, value: u64);
-    fn ast_ts_mapped_type_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_ts_mapped_type_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_ts_mapped_type_get_constraint(ctx: u32, node: u32) -> u32;
-    fn ast_ts_mapped_type_set_constraint(ctx: u32, node: u32, value: u32);
-    fn ast_ts_mapped_type_get_name_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_mapped_type_set_name_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_mapped_type_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_mapped_type_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_mapped_type_get_optional(ctx: u32, node: u32) -> TsMappedTypeModifier;
-    fn ast_ts_mapped_type_set_optional(ctx: u32, node: u32, value: TsMappedTypeModifier);
-    fn ast_ts_mapped_type_get_readonly(ctx: u32, node: u32) -> TsMappedTypeModifier;
-    fn ast_ts_mapped_type_set_readonly(ctx: u32, node: u32, value: TsMappedTypeModifier);
-    fn ast_ts_property_signature_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_ts_property_signature_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_ts_property_signature_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_property_signature_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_property_signature_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_ts_property_signature_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_ts_property_signature_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_ts_property_signature_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_ts_property_signature_get_readonly(ctx: u32, node: u32) -> u32;
-    fn ast_ts_property_signature_set_readonly(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_signature_get_key(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_signature_set_key(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_signature_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_signature_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_signature_get_this_param(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_signature_set_this_param(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_signature_get_params(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_signature_set_params(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_signature_get_return_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_signature_set_return_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_signature_get_kind(ctx: u32, node: u32) -> TsMethodSignatureKind;
-    fn ast_ts_method_signature_set_kind(ctx: u32, node: u32, value: TsMethodSignatureKind);
-    fn ast_ts_method_signature_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_signature_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_ts_method_signature_get_optional(ctx: u32, node: u32) -> u32;
-    fn ast_ts_method_signature_set_optional(ctx: u32, node: u32, value: u32);
-    fn ast_ts_call_signature_declaration_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_ts_call_signature_declaration_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_ts_call_signature_declaration_get_this_param(ctx: u32, node: u32) -> u32;
-    fn ast_ts_call_signature_declaration_set_this_param(ctx: u32, node: u32, value: u32);
-    fn ast_ts_call_signature_declaration_get_params(ctx: u32, node: u32) -> u32;
-    fn ast_ts_call_signature_declaration_set_params(ctx: u32, node: u32, value: u32);
-    fn ast_ts_call_signature_declaration_get_return_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_call_signature_declaration_set_return_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_construct_signature_declaration_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_ts_construct_signature_declaration_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_ts_construct_signature_declaration_get_params(ctx: u32, node: u32) -> u32;
-    fn ast_ts_construct_signature_declaration_set_params(ctx: u32, node: u32, value: u32);
-    fn ast_ts_construct_signature_declaration_get_return_type(ctx: u32, node: u32) -> u32;
-    fn ast_ts_construct_signature_declaration_set_return_type(ctx: u32, node: u32, value: u32);
-    fn ast_ts_index_signature_get_parameters(ctx: u32, node: u32) -> u64;
-    fn ast_ts_index_signature_set_parameters(ctx: u32, node: u32, value: u64);
-    fn ast_ts_index_signature_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_index_signature_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_index_signature_get_readonly(ctx: u32, node: u32) -> u32;
-    fn ast_ts_index_signature_set_readonly(ctx: u32, node: u32, value: u32);
-    fn ast_ts_index_signature_get_static(ctx: u32, node: u32) -> u32;
-    fn ast_ts_index_signature_set_static(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_alias_declaration_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_alias_declaration_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_alias_declaration_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_alias_declaration_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_alias_declaration_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_alias_declaration_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_alias_declaration_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_alias_declaration_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_ts_interface_declaration_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_interface_declaration_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_interface_declaration_get_type_parameters(ctx: u32, node: u32) -> u32;
-    fn ast_ts_interface_declaration_set_type_parameters(ctx: u32, node: u32, value: u32);
-    fn ast_ts_interface_declaration_get_extends(ctx: u32, node: u32) -> u64;
-    fn ast_ts_interface_declaration_set_extends(ctx: u32, node: u32, value: u64);
-    fn ast_ts_interface_declaration_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_ts_interface_declaration_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_ts_interface_declaration_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_ts_interface_declaration_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_ts_interface_body_get_body(ctx: u32, node: u32) -> u64;
-    fn ast_ts_interface_body_set_body(ctx: u32, node: u32, value: u64);
-    fn ast_ts_interface_heritage_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_interface_heritage_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_interface_heritage_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_ts_interface_heritage_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_ts_class_implements_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_class_implements_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_class_implements_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_ts_class_implements_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_ts_enum_declaration_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_enum_declaration_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_enum_declaration_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_ts_enum_declaration_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_ts_enum_declaration_get_is_const(ctx: u32, node: u32) -> u32;
-    fn ast_ts_enum_declaration_set_is_const(ctx: u32, node: u32, value: u32);
-    fn ast_ts_enum_declaration_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_ts_enum_declaration_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_ts_enum_body_get_members(ctx: u32, node: u32) -> u64;
-    fn ast_ts_enum_body_set_members(ctx: u32, node: u32, value: u64);
-    fn ast_ts_enum_member_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_enum_member_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_enum_member_get_initializer(ctx: u32, node: u32) -> u32;
-    fn ast_ts_enum_member_set_initializer(ctx: u32, node: u32, value: u32);
-    fn ast_ts_enum_member_get_computed(ctx: u32, node: u32) -> u32;
-    fn ast_ts_enum_member_set_computed(ctx: u32, node: u32, value: u32);
-    fn ast_ts_module_declaration_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_module_declaration_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_module_declaration_get_attributes(ctx: u32, node: u32) -> u32;
-    fn ast_ts_module_declaration_set_attributes(ctx: u32, node: u32, value: u32);
-    fn ast_ts_module_declaration_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_ts_module_declaration_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_ts_module_declaration_get_kind(ctx: u32, node: u32) -> TsModuleDeclarationKind;
-    fn ast_ts_module_declaration_set_kind(ctx: u32, node: u32, value: TsModuleDeclarationKind);
-    fn ast_ts_module_declaration_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_ts_module_declaration_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_ts_module_block_get_directives(ctx: u32, node: u32) -> u64;
-    fn ast_ts_module_block_set_directives(ctx: u32, node: u32, value: u64);
-    fn ast_ts_module_block_get_body(ctx: u32, node: u32) -> u64;
-    fn ast_ts_module_block_set_body(ctx: u32, node: u32, value: u64);
-    fn ast_ts_global_declaration_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_global_declaration_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_global_declaration_get_body(ctx: u32, node: u32) -> u32;
-    fn ast_ts_global_declaration_set_body(ctx: u32, node: u32, value: u32);
-    fn ast_ts_global_declaration_get_declare(ctx: u32, node: u32) -> u32;
-    fn ast_ts_global_declaration_set_declare(ctx: u32, node: u32, value: u32);
-    fn ast_ts_parameter_property_get_decorators(ctx: u32, node: u32) -> u64;
-    fn ast_ts_parameter_property_set_decorators(ctx: u32, node: u32, value: u64);
-    fn ast_ts_parameter_property_get_parameter(ctx: u32, node: u32) -> u32;
-    fn ast_ts_parameter_property_set_parameter(ctx: u32, node: u32, value: u32);
-    fn ast_ts_parameter_property_get_override(ctx: u32, node: u32) -> u32;
-    fn ast_ts_parameter_property_set_override(ctx: u32, node: u32, value: u32);
-    fn ast_ts_parameter_property_get_readonly(ctx: u32, node: u32) -> u32;
-    fn ast_ts_parameter_property_set_readonly(ctx: u32, node: u32, value: u32);
-    fn ast_ts_parameter_property_get_accessibility(ctx: u32, node: u32) -> Accessibility;
-    fn ast_ts_parameter_property_set_accessibility(ctx: u32, node: u32, value: Accessibility);
-    fn ast_ts_this_parameter_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_this_parameter_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_as_expression_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_as_expression_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_as_expression_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_as_expression_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_satisfies_expression_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_satisfies_expression_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_satisfies_expression_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_satisfies_expression_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_assertion_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_assertion_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_ts_type_assertion_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_type_assertion_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_non_null_expression_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_non_null_expression_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_instantiation_expression_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_instantiation_expression_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_instantiation_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_ts_instantiation_expression_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_ts_export_assignment_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_export_assignment_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_namespace_export_declaration_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_namespace_export_declaration_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_import_equals_declaration_get_id(ctx: u32, node: u32) -> u32;
-    fn ast_ts_import_equals_declaration_set_id(ctx: u32, node: u32, value: u32);
-    fn ast_ts_import_equals_declaration_get_module_reference(ctx: u32, node: u32) -> u32;
-    fn ast_ts_import_equals_declaration_set_module_reference(ctx: u32, node: u32, value: u32);
-    fn ast_ts_import_equals_declaration_get_import_kind(ctx: u32, node: u32) -> ImportOrExportKind;
-    fn ast_ts_import_equals_declaration_set_import_kind(
+    fn swc_provider_ast_program_get_directives(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_program_set_directives(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_program_get_body(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_program_set_body(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_program_get_hashbang(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_program_set_hashbang(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_string_literal_get_value(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_string_literal_set_value(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_string_literal_get_raw(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_string_literal_set_raw(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_numeric_literal_get_value(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_numeric_literal_set_value(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_numeric_literal_get_raw(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_numeric_literal_set_raw(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_big_int_literal_get_raw(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_big_int_literal_set_raw(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_boolean_literal_get_value(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_boolean_literal_set_value(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_reg_exp_literal_get_pattern(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_reg_exp_literal_set_pattern(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_reg_exp_literal_get_flags(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_reg_exp_literal_set_flags(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_template_literal_get_quasis(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_template_literal_set_quasis(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_template_literal_get_expressions(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_template_literal_set_expressions(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_template_element_get_cooked(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_template_element_set_cooked(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_template_element_get_raw(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_template_element_set_raw(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_template_element_get_tail(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_template_element_set_tail(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_template_element_get_is_cooked_undefined(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_template_element_set_is_cooked_undefined(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_identifier_reference_get_name(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_identifier_reference_set_name(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_private_identifier_get_name(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_private_identifier_set_name(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_binding_identifier_get_name(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_binding_identifier_set_name(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_identifier_name_get_name(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_identifier_name_set_name(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_label_identifier_get_name(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_label_identifier_set_name(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_assignment_pattern_get_left(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_assignment_pattern_set_left(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_assignment_pattern_get_right(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_assignment_pattern_set_right(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_binding_rest_element_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_binding_rest_element_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_array_pattern_get_elements(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_array_pattern_set_elements(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_array_pattern_get_rest(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_array_pattern_set_rest(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_object_pattern_get_properties(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_object_pattern_set_properties(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_object_pattern_get_rest(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_object_pattern_set_rest(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_binding_property_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_binding_property_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_binding_property_get_value(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_binding_property_set_value(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_binding_property_get_shorthand(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_binding_property_set_shorthand(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_binding_property_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_binding_property_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_binary_expression_get_left(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_binary_expression_set_left(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_binary_expression_get_right(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_binary_expression_set_right(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_binary_expression_get_operator(ctx: u32, node: u32) -> BinaryOperator;
+    fn swc_provider_ast_binary_expression_set_operator(ctx: u32, node: u32, value: BinaryOperator);
+    fn swc_provider_ast_logical_expression_get_left(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_logical_expression_set_left(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_logical_expression_get_right(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_logical_expression_set_right(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_logical_expression_get_operator(ctx: u32, node: u32) -> LogicalOperator;
+    fn swc_provider_ast_logical_expression_set_operator(
+        ctx: u32,
+        node: u32,
+        value: LogicalOperator,
+    );
+    fn swc_provider_ast_conditional_expression_get_test(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_conditional_expression_set_test(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_conditional_expression_get_consequent(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_conditional_expression_set_consequent(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_conditional_expression_get_alternate(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_conditional_expression_set_alternate(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_unary_expression_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_unary_expression_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_unary_expression_get_operator(ctx: u32, node: u32) -> UnaryOperator;
+    fn swc_provider_ast_unary_expression_set_operator(ctx: u32, node: u32, value: UnaryOperator);
+    fn swc_provider_ast_update_expression_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_update_expression_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_update_expression_get_operator(ctx: u32, node: u32) -> UpdateOperator;
+    fn swc_provider_ast_update_expression_set_operator(ctx: u32, node: u32, value: UpdateOperator);
+    fn swc_provider_ast_update_expression_get_prefix(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_update_expression_set_prefix(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_assignment_expression_get_left(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_assignment_expression_set_left(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_assignment_expression_get_right(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_assignment_expression_set_right(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_assignment_expression_get_operator(
+        ctx: u32,
+        node: u32,
+    ) -> AssignmentOperator;
+    fn swc_provider_ast_assignment_expression_set_operator(
+        ctx: u32,
+        node: u32,
+        value: AssignmentOperator,
+    );
+    fn swc_provider_ast_variable_declaration_get_kind(ctx: u32, node: u32) -> VariableKind;
+    fn swc_provider_ast_variable_declaration_set_kind(ctx: u32, node: u32, value: VariableKind);
+    fn swc_provider_ast_variable_declaration_get_declarators(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_variable_declaration_set_declarators(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_variable_declaration_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_variable_declaration_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_variable_declarator_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_variable_declarator_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_variable_declarator_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_variable_declarator_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_variable_declarator_get_init(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_variable_declarator_set_init(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_variable_declarator_get_definite(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_variable_declarator_set_definite(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_if_statement_get_test(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_if_statement_set_test(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_if_statement_get_consequent(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_if_statement_set_consequent(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_if_statement_get_alternate(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_if_statement_set_alternate(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_switch_statement_get_discriminant(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_switch_statement_set_discriminant(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_switch_statement_get_cases(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_switch_statement_set_cases(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_switch_case_get_test(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_switch_case_set_test(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_switch_case_get_consequent(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_switch_case_set_consequent(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_for_statement_get_init(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_statement_set_init(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_statement_get_test(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_statement_set_test(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_statement_get_update(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_statement_set_update(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_statement_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_statement_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_in_statement_get_left(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_in_statement_set_left(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_in_statement_get_right(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_in_statement_set_right(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_in_statement_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_in_statement_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_of_statement_get_left(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_of_statement_set_left(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_of_statement_get_right(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_of_statement_set_right(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_of_statement_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_of_statement_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_for_of_statement_get_await(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_for_of_statement_set_await(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_try_statement_get_block(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_try_statement_set_block(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_try_statement_get_handler(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_try_statement_set_handler(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_try_statement_get_finalizer(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_try_statement_set_finalizer(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_catch_clause_get_param(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_catch_clause_set_param(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_catch_clause_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_catch_clause_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_catch_clause_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_catch_clause_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_break_statement_get_label(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_break_statement_set_label(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_continue_statement_get_label(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_continue_statement_set_label(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_labeled_statement_get_label(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_labeled_statement_set_label(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_labeled_statement_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_labeled_statement_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_expression_statement_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_expression_statement_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_return_statement_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_return_statement_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_throw_statement_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_throw_statement_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_directive_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_directive_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_directive_get_value(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_directive_set_value(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_decorator_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_decorator_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_class_get_class_type(ctx: u32, node: u32) -> ClassType;
+    fn swc_provider_ast_class_set_class_type(ctx: u32, node: u32, value: ClassType);
+    fn swc_provider_ast_class_get_decorators(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_class_set_decorators(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_class_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_class_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_class_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_class_set_type_parameters(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_class_get_super_class(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_class_set_super_class(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_class_get_super_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_class_set_super_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_class_get_implements(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_class_set_implements(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_class_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_class_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_class_get_abstract(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_class_set_abstract(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_class_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_class_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_class_body_get_body(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_class_body_set_body(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_method_definition_get_decorators(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_method_definition_set_decorators(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_method_definition_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_method_definition_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_method_definition_get_value(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_method_definition_set_value(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_method_definition_get_kind(ctx: u32, node: u32) -> MethodDefinitionKind;
+    fn swc_provider_ast_method_definition_set_kind(
+        ctx: u32,
+        node: u32,
+        value: MethodDefinitionKind,
+    );
+    fn swc_provider_ast_method_definition_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_method_definition_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_method_definition_get_static(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_method_definition_set_static(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_method_definition_get_override(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_method_definition_set_override(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_method_definition_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_method_definition_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_method_definition_get_abstract(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_method_definition_set_abstract(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_method_definition_get_accessibility(ctx: u32, node: u32) -> Accessibility;
+    fn swc_provider_ast_method_definition_set_accessibility(
+        ctx: u32,
+        node: u32,
+        value: Accessibility,
+    );
+    fn swc_provider_ast_property_definition_get_decorators(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_property_definition_set_decorators(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_property_definition_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_value(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_value(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_static(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_static(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_accessor(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_accessor(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_override(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_override(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_definite(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_definite(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_readonly(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_readonly(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_abstract(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_property_definition_set_abstract(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_property_definition_get_accessibility(ctx: u32, node: u32)
+    -> Accessibility;
+    fn swc_provider_ast_property_definition_set_accessibility(
+        ctx: u32,
+        node: u32,
+        value: Accessibility,
+    );
+    fn swc_provider_ast_static_block_get_body(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_static_block_set_body(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_function_get_function_type(ctx: u32, node: u32) -> FunctionType;
+    fn swc_provider_ast_function_set_function_type(ctx: u32, node: u32, value: FunctionType);
+    fn swc_provider_ast_function_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_type_parameters(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_get_this_param(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_this_param(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_get_params(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_params(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_get_return_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_return_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_get_generator(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_generator(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_get_async(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_function_set_async(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_function_body_get_directives(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_function_body_set_directives(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_function_body_get_body(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_function_body_set_body(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_block_statement_get_body(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_block_statement_set_body(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_while_statement_get_test(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_while_statement_set_test(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_while_statement_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_while_statement_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_do_while_statement_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_do_while_statement_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_do_while_statement_get_test(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_do_while_statement_set_test(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_with_statement_get_object(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_with_statement_set_object(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_with_statement_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_with_statement_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_formal_parameters_get_items(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_formal_parameters_set_items(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_formal_parameters_get_rest(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_formal_parameters_set_rest(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_formal_parameters_get_kind(ctx: u32, node: u32) -> FormalParameterKind;
+    fn swc_provider_ast_formal_parameters_set_kind(ctx: u32, node: u32, value: FormalParameterKind);
+    fn swc_provider_ast_formal_parameter_get_decorators(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_formal_parameter_set_decorators(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_formal_parameter_get_pattern(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_formal_parameter_set_pattern(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_formal_parameter_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_formal_parameter_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_formal_parameter_get_initializer(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_formal_parameter_set_initializer(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_formal_parameter_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_formal_parameter_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_formal_parameter_rest_get_decorators(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_formal_parameter_rest_set_decorators(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_formal_parameter_rest_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_formal_parameter_rest_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_formal_parameter_rest_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_formal_parameter_rest_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_array_expression_get_elements(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_array_expression_set_elements(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_object_expression_get_properties(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_object_expression_set_properties(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_spread_element_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_spread_element_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_object_property_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_object_property_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_object_property_get_value(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_object_property_set_value(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_object_property_get_kind(ctx: u32, node: u32) -> PropertyKind;
+    fn swc_provider_ast_object_property_set_kind(ctx: u32, node: u32, value: PropertyKind);
+    fn swc_provider_ast_object_property_get_method(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_object_property_set_method(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_object_property_get_shorthand(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_object_property_set_shorthand(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_object_property_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_object_property_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_parenthesized_expression_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_parenthesized_expression_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_arrow_function_expression_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_arrow_function_expression_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_arrow_function_expression_get_async(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_arrow_function_expression_set_async(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_arrow_function_expression_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_arrow_function_expression_set_type_parameters(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_arrow_function_expression_get_params(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_arrow_function_expression_set_params(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_arrow_function_expression_get_return_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_arrow_function_expression_set_return_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_arrow_function_expression_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_arrow_function_expression_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_sequence_expression_get_expressions(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_sequence_expression_set_expressions(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_member_expression_get_object(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_member_expression_set_object(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_member_expression_get_property(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_member_expression_set_property(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_member_expression_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_member_expression_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_member_expression_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_member_expression_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_call_expression_get_callee(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_call_expression_set_callee(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_call_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_call_expression_set_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_call_expression_get_arguments(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_call_expression_set_arguments(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_call_expression_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_call_expression_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_call_expression_get_pure(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_call_expression_set_pure(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_chain_expression_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_chain_expression_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_tagged_template_expression_get_tag(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_tagged_template_expression_set_tag(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_tagged_template_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_tagged_template_expression_set_type_arguments(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_tagged_template_expression_get_quasi(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_tagged_template_expression_set_quasi(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_new_expression_get_callee(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_new_expression_set_callee(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_new_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_new_expression_set_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_new_expression_get_arguments(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_new_expression_set_arguments(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_await_expression_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_await_expression_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_yield_expression_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_yield_expression_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_yield_expression_get_delegate(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_yield_expression_set_delegate(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_meta_property_get_meta(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_meta_property_set_meta(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_meta_property_get_property(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_meta_property_set_property(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_expression_get_source(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_expression_set_source(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_expression_get_options(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_expression_set_options(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_expression_get_phase(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_expression_set_phase(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_expression_get_sync(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_expression_set_sync(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_declaration_get_specifiers(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_import_declaration_set_specifiers(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_import_declaration_get_source(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_declaration_set_source(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_declaration_get_attributes(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_import_declaration_set_attributes(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_import_declaration_get_phase(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_declaration_set_phase(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_declaration_get_import_kind(
+        ctx: u32,
+        node: u32,
+    ) -> ImportOrExportKind;
+    fn swc_provider_ast_import_declaration_set_import_kind(
         ctx: u32,
         node: u32,
         value: ImportOrExportKind,
     );
-    fn ast_ts_external_module_reference_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_ts_external_module_reference_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_ts_index_signature_parameter_get_name(ctx: u32, node: u32) -> u32;
-    fn ast_ts_index_signature_parameter_set_name(ctx: u32, node: u32, value: u32);
-    fn ast_ts_index_signature_parameter_get_type_annotation(ctx: u32, node: u32) -> u32;
-    fn ast_ts_index_signature_parameter_set_type_annotation(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_element_get_opening_element(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_element_set_opening_element(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_element_get_children(ctx: u32, node: u32) -> u64;
-    fn ast_jsx_element_set_children(ctx: u32, node: u32, value: u64);
-    fn ast_jsx_element_get_closing_element(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_element_set_closing_element(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_opening_element_get_name(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_opening_element_set_name(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_opening_element_get_type_arguments(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_opening_element_set_type_arguments(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_opening_element_get_attributes(ctx: u32, node: u32) -> u64;
-    fn ast_jsx_opening_element_set_attributes(ctx: u32, node: u32, value: u64);
-    fn ast_jsx_opening_element_get_self_closing(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_opening_element_set_self_closing(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_closing_element_get_name(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_closing_element_set_name(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_fragment_get_opening_fragment(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_fragment_set_opening_fragment(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_fragment_get_children(ctx: u32, node: u32) -> u64;
-    fn ast_jsx_fragment_set_children(ctx: u32, node: u32, value: u64);
-    fn ast_jsx_fragment_get_closing_fragment(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_fragment_set_closing_fragment(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_identifier_get_name(ctx: u32, node: u32) -> u64;
-    fn ast_jsx_identifier_set_name(ctx: u32, node: u32, value: u64);
-    fn ast_jsx_namespaced_name_get_namespace(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_namespaced_name_set_namespace(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_namespaced_name_get_name(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_namespaced_name_set_name(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_member_expression_get_object(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_member_expression_set_object(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_member_expression_get_property(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_member_expression_set_property(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_attribute_get_name(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_attribute_set_name(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_attribute_get_value(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_attribute_set_value(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_spread_attribute_get_argument(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_spread_attribute_set_argument(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_expression_container_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_expression_container_set_expression(ctx: u32, node: u32, value: u32);
-    fn ast_jsx_text_get_value(ctx: u32, node: u32) -> u64;
-    fn ast_jsx_text_set_value(ctx: u32, node: u32, value: u64);
-    fn ast_jsx_spread_child_get_expression(ctx: u32, node: u32) -> u32;
-    fn ast_jsx_spread_child_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_specifier_get_imported(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_specifier_set_imported(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_specifier_get_local(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_specifier_set_local(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_specifier_get_import_kind(ctx: u32, node: u32)
+    -> ImportOrExportKind;
+    fn swc_provider_ast_import_specifier_set_import_kind(
+        ctx: u32,
+        node: u32,
+        value: ImportOrExportKind,
+    );
+    fn swc_provider_ast_import_default_specifier_get_local(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_default_specifier_set_local(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_namespace_specifier_get_local(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_namespace_specifier_set_local(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_attribute_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_attribute_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_import_attribute_get_value(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_import_attribute_set_value(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_export_named_declaration_get_declaration(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_export_named_declaration_set_declaration(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_export_named_declaration_get_specifiers(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_export_named_declaration_set_specifiers(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_export_named_declaration_get_source(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_export_named_declaration_set_source(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_export_named_declaration_get_attributes(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_export_named_declaration_set_attributes(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_export_named_declaration_get_export_kind(
+        ctx: u32,
+        node: u32,
+    ) -> ImportOrExportKind;
+    fn swc_provider_ast_export_named_declaration_set_export_kind(
+        ctx: u32,
+        node: u32,
+        value: ImportOrExportKind,
+    );
+    fn swc_provider_ast_export_default_declaration_get_declaration(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_export_default_declaration_set_declaration(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_export_all_declaration_get_exported(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_export_all_declaration_set_exported(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_export_all_declaration_get_source(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_export_all_declaration_set_source(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_export_all_declaration_get_attributes(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_export_all_declaration_set_attributes(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_export_all_declaration_get_export_kind(
+        ctx: u32,
+        node: u32,
+    ) -> ImportOrExportKind;
+    fn swc_provider_ast_export_all_declaration_set_export_kind(
+        ctx: u32,
+        node: u32,
+        value: ImportOrExportKind,
+    );
+    fn swc_provider_ast_export_specifier_get_local(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_export_specifier_set_local(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_export_specifier_get_exported(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_export_specifier_set_exported(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_export_specifier_get_export_kind(ctx: u32, node: u32)
+    -> ImportOrExportKind;
+    fn swc_provider_ast_export_specifier_set_export_kind(
+        ctx: u32,
+        node: u32,
+        value: ImportOrExportKind,
+    );
+    fn swc_provider_ast_hashbang_get_value(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_hashbang_set_value(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_function_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_set_type_parameters(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_get_this_param(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_set_this_param(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_get_params(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_set_params(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_get_return_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_set_return_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_get_generator(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_set_generator(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_get_async(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_set_async(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_definition_get_decorators(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_method_definition_set_decorators(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_method_definition_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_definition_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_definition_get_value(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_definition_set_value(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_definition_get_kind(ctx: u32, node: u32) -> MethodDefinitionKind;
+    fn swc_provider_ast_ts_method_definition_set_kind(
+        ctx: u32,
+        node: u32,
+        value: MethodDefinitionKind,
+    );
+    fn swc_provider_ast_ts_method_definition_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_definition_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_definition_get_static(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_definition_set_static(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_definition_get_override(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_definition_set_override(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_definition_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_definition_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_definition_get_abstract(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_definition_set_abstract(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_definition_get_accessibility(
+        ctx: u32,
+        node: u32,
+    ) -> Accessibility;
+    fn swc_provider_ast_ts_method_definition_set_accessibility(
+        ctx: u32,
+        node: u32,
+        value: Accessibility,
+    );
+    fn swc_provider_ast_ts_type_annotation_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_annotation_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_reference_get_type_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_reference_set_type_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_reference_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_reference_set_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_qualified_name_get_left(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_qualified_name_set_left(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_qualified_name_get_right(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_qualified_name_set_right(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_query_get_expr_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_query_set_expr_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_query_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_query_set_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_import_type_get_source(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_import_type_set_source(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_import_type_get_options(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_import_type_set_options(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_import_type_get_qualifier(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_import_type_set_qualifier(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_import_type_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_import_type_set_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_parameter_get_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_parameter_set_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_parameter_get_constraint(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_parameter_set_constraint(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_parameter_get_default(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_parameter_set_default(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_parameter_get_in(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_parameter_set_in(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_parameter_get_out(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_parameter_set_out(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_parameter_get_const(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_parameter_set_const(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_parameter_declaration_get_params(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_type_parameter_declaration_set_params(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_type_parameter_instantiation_get_params(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_type_parameter_instantiation_set_params(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_literal_type_get_literal(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_literal_type_set_literal(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_template_literal_type_get_quasis(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_template_literal_type_set_quasis(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_template_literal_type_get_types(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_template_literal_type_set_types(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_array_type_get_element_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_array_type_set_element_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_indexed_access_type_get_object_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_indexed_access_type_set_object_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_indexed_access_type_get_index_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_indexed_access_type_set_index_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_tuple_type_get_element_types(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_tuple_type_set_element_types(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_named_tuple_member_get_label(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_named_tuple_member_set_label(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_named_tuple_member_get_element_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_named_tuple_member_set_element_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_named_tuple_member_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_named_tuple_member_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_optional_type_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_optional_type_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_rest_type_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_rest_type_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_js_doc_nullable_type_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_js_doc_nullable_type_set_type_annotation(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_js_doc_nullable_type_get_postfix(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_js_doc_nullable_type_set_postfix(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_js_doc_non_nullable_type_get_type_annotation(ctx: u32, node: u32)
+    -> u32;
+    fn swc_provider_ast_ts_js_doc_non_nullable_type_set_type_annotation(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_js_doc_non_nullable_type_get_postfix(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_js_doc_non_nullable_type_set_postfix(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_union_type_get_types(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_union_type_set_types(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_intersection_type_get_types(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_intersection_type_set_types(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_conditional_type_get_check_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_conditional_type_set_check_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_conditional_type_get_extends_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_conditional_type_set_extends_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_conditional_type_get_true_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_conditional_type_set_true_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_conditional_type_get_false_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_conditional_type_set_false_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_infer_type_get_type_parameter(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_infer_type_set_type_parameter(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_operator_get_operator(ctx: u32, node: u32) -> TsTypeOperatorKind;
+    fn swc_provider_ast_ts_type_operator_set_operator(
+        ctx: u32,
+        node: u32,
+        value: TsTypeOperatorKind,
+    );
+    fn swc_provider_ast_ts_type_operator_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_operator_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_parenthesized_type_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_parenthesized_type_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_type_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_type_set_type_parameters(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_type_get_this_param(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_type_set_this_param(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_type_get_params(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_type_set_params(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_function_type_get_return_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_function_type_set_return_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_constructor_type_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_constructor_type_set_type_parameters(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_constructor_type_get_params(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_constructor_type_set_params(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_constructor_type_get_return_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_constructor_type_set_return_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_constructor_type_get_abstract(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_constructor_type_set_abstract(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_predicate_get_parameter_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_predicate_set_parameter_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_predicate_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_predicate_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_predicate_get_asserts(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_predicate_set_asserts(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_literal_get_members(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_type_literal_set_members(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_mapped_type_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_mapped_type_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_mapped_type_get_constraint(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_mapped_type_set_constraint(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_mapped_type_get_name_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_mapped_type_set_name_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_mapped_type_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_mapped_type_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_mapped_type_get_optional(ctx: u32, node: u32) -> TsMappedTypeModifier;
+    fn swc_provider_ast_ts_mapped_type_set_optional(
+        ctx: u32,
+        node: u32,
+        value: TsMappedTypeModifier,
+    );
+    fn swc_provider_ast_ts_mapped_type_get_readonly(ctx: u32, node: u32) -> TsMappedTypeModifier;
+    fn swc_provider_ast_ts_mapped_type_set_readonly(
+        ctx: u32,
+        node: u32,
+        value: TsMappedTypeModifier,
+    );
+    fn swc_provider_ast_ts_property_signature_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_property_signature_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_property_signature_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_property_signature_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_property_signature_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_property_signature_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_property_signature_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_property_signature_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_property_signature_get_readonly(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_property_signature_set_readonly(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_signature_get_key(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_signature_set_key(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_signature_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_signature_set_type_parameters(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_signature_get_this_param(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_signature_set_this_param(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_signature_get_params(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_signature_set_params(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_signature_get_return_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_signature_set_return_type(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_signature_get_kind(ctx: u32, node: u32) -> TsMethodSignatureKind;
+    fn swc_provider_ast_ts_method_signature_set_kind(
+        ctx: u32,
+        node: u32,
+        value: TsMethodSignatureKind,
+    );
+    fn swc_provider_ast_ts_method_signature_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_signature_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_method_signature_get_optional(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_method_signature_set_optional(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_call_signature_declaration_get_type_parameters(
+        ctx: u32,
+        node: u32,
+    ) -> u32;
+    fn swc_provider_ast_ts_call_signature_declaration_set_type_parameters(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_call_signature_declaration_get_this_param(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_call_signature_declaration_set_this_param(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_call_signature_declaration_get_params(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_call_signature_declaration_set_params(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_call_signature_declaration_get_return_type(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_call_signature_declaration_set_return_type(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_construct_signature_declaration_get_type_parameters(
+        ctx: u32,
+        node: u32,
+    ) -> u32;
+    fn swc_provider_ast_ts_construct_signature_declaration_set_type_parameters(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_construct_signature_declaration_get_params(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_construct_signature_declaration_set_params(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_construct_signature_declaration_get_return_type(
+        ctx: u32,
+        node: u32,
+    ) -> u32;
+    fn swc_provider_ast_ts_construct_signature_declaration_set_return_type(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_index_signature_get_parameters(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_index_signature_set_parameters(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_index_signature_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_index_signature_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_index_signature_get_readonly(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_index_signature_set_readonly(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_index_signature_get_static(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_index_signature_set_static(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_alias_declaration_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_alias_declaration_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_alias_declaration_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_alias_declaration_set_type_parameters(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_type_alias_declaration_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_alias_declaration_set_type_annotation(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_type_alias_declaration_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_alias_declaration_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_interface_declaration_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_interface_declaration_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_interface_declaration_get_type_parameters(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_interface_declaration_set_type_parameters(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_interface_declaration_get_extends(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_interface_declaration_set_extends(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_interface_declaration_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_interface_declaration_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_interface_declaration_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_interface_declaration_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_interface_body_get_body(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_interface_body_set_body(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_interface_heritage_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_interface_heritage_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_interface_heritage_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_interface_heritage_set_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_class_implements_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_class_implements_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_class_implements_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_class_implements_set_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_enum_declaration_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_enum_declaration_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_enum_declaration_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_enum_declaration_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_enum_declaration_get_is_const(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_enum_declaration_set_is_const(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_enum_declaration_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_enum_declaration_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_enum_body_get_members(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_enum_body_set_members(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_enum_member_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_enum_member_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_enum_member_get_initializer(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_enum_member_set_initializer(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_enum_member_get_computed(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_enum_member_set_computed(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_module_declaration_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_module_declaration_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_module_declaration_get_attributes(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_module_declaration_set_attributes(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_module_declaration_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_module_declaration_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_module_declaration_get_kind(
+        ctx: u32,
+        node: u32,
+    ) -> TsModuleDeclarationKind;
+    fn swc_provider_ast_ts_module_declaration_set_kind(
+        ctx: u32,
+        node: u32,
+        value: TsModuleDeclarationKind,
+    );
+    fn swc_provider_ast_ts_module_declaration_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_module_declaration_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_module_block_get_directives(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_module_block_set_directives(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_module_block_get_body(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_module_block_set_body(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_global_declaration_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_global_declaration_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_global_declaration_get_body(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_global_declaration_set_body(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_global_declaration_get_declare(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_global_declaration_set_declare(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_parameter_property_get_decorators(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_ts_parameter_property_set_decorators(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_ts_parameter_property_get_parameter(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_parameter_property_set_parameter(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_parameter_property_get_override(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_parameter_property_set_override(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_parameter_property_get_readonly(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_parameter_property_set_readonly(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_parameter_property_get_accessibility(
+        ctx: u32,
+        node: u32,
+    ) -> Accessibility;
+    fn swc_provider_ast_ts_parameter_property_set_accessibility(
+        ctx: u32,
+        node: u32,
+        value: Accessibility,
+    );
+    fn swc_provider_ast_ts_this_parameter_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_this_parameter_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_as_expression_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_as_expression_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_as_expression_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_as_expression_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_satisfies_expression_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_satisfies_expression_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_satisfies_expression_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_satisfies_expression_set_type_annotation(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_type_assertion_get_type_annotation(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_assertion_set_type_annotation(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_type_assertion_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_type_assertion_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_non_null_expression_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_non_null_expression_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_instantiation_expression_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_instantiation_expression_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_instantiation_expression_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_instantiation_expression_set_type_arguments(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_export_assignment_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_export_assignment_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_namespace_export_declaration_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_namespace_export_declaration_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_import_equals_declaration_get_id(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_import_equals_declaration_set_id(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_import_equals_declaration_get_module_reference(
+        ctx: u32,
+        node: u32,
+    ) -> u32;
+    fn swc_provider_ast_ts_import_equals_declaration_set_module_reference(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_import_equals_declaration_get_import_kind(
+        ctx: u32,
+        node: u32,
+    ) -> ImportOrExportKind;
+    fn swc_provider_ast_ts_import_equals_declaration_set_import_kind(
+        ctx: u32,
+        node: u32,
+        value: ImportOrExportKind,
+    );
+    fn swc_provider_ast_ts_external_module_reference_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_external_module_reference_set_expression(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_ts_index_signature_parameter_get_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_ts_index_signature_parameter_set_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_ts_index_signature_parameter_get_type_annotation(
+        ctx: u32,
+        node: u32,
+    ) -> u32;
+    fn swc_provider_ast_ts_index_signature_parameter_set_type_annotation(
+        ctx: u32,
+        node: u32,
+        value: u32,
+    );
+    fn swc_provider_ast_jsx_element_get_opening_element(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_element_set_opening_element(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_element_get_children(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_jsx_element_set_children(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_jsx_element_get_closing_element(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_element_set_closing_element(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_opening_element_get_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_opening_element_set_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_opening_element_get_type_arguments(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_opening_element_set_type_arguments(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_opening_element_get_attributes(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_jsx_opening_element_set_attributes(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_jsx_opening_element_get_self_closing(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_opening_element_set_self_closing(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_closing_element_get_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_closing_element_set_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_fragment_get_opening_fragment(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_fragment_set_opening_fragment(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_fragment_get_children(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_jsx_fragment_set_children(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_jsx_fragment_get_closing_fragment(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_fragment_set_closing_fragment(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_identifier_get_name(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_jsx_identifier_set_name(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_jsx_namespaced_name_get_namespace(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_namespaced_name_set_namespace(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_namespaced_name_get_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_namespaced_name_set_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_member_expression_get_object(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_member_expression_set_object(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_member_expression_get_property(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_member_expression_set_property(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_attribute_get_name(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_attribute_set_name(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_attribute_get_value(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_attribute_set_value(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_spread_attribute_get_argument(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_spread_attribute_set_argument(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_expression_container_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_expression_container_set_expression(ctx: u32, node: u32, value: u32);
+    fn swc_provider_ast_jsx_text_get_value(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_jsx_text_set_value(ctx: u32, node: u32, value: u64);
+    fn swc_provider_ast_jsx_spread_child_get_expression(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_jsx_spread_child_set_expression(ctx: u32, node: u32, value: u32);
 }
 impl<B> Program<B> {
     #[inline]
     pub fn directives(self, ast: &Ast<'_, B>) -> SubRange<Directive<B>> {
-        let raw = unsafe { ast_program_get_directives(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_program_get_directives(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -839,7 +1027,7 @@ impl<B> Program<B> {
     #[inline]
     pub fn set_directives(self, ast: &mut Ast<'_, B>, directives: SubRange<Directive<B>>) {
         unsafe {
-            ast_program_set_directives(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_program_set_directives(ast.handle, self.node_id().raw(), {
                 let range = directives;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -847,7 +1035,7 @@ impl<B> Program<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> SubRange<Stmt<B>> {
-        let raw = unsafe { ast_program_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_program_get_body(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -856,7 +1044,7 @@ impl<B> Program<B> {
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: SubRange<Stmt<B>>) {
         unsafe {
-            ast_program_set_body(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_program_set_body(ast.handle, self.node_id().raw(), {
                 let range = body;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -864,13 +1052,14 @@ impl<B> Program<B> {
     }
     #[inline]
     pub fn hashbang(self, ast: &Ast<'_, B>) -> Option<Hashbang<B>> {
-        let raw = unsafe { ast_program_get_hashbang(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_program_get_hashbang(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX).then(|| unsafe { Hashbang::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_hashbang(self, ast: &mut Ast<'_, B>, hashbang: Option<Hashbang<B>>) {
         unsafe {
-            ast_program_set_hashbang(
+            swc_provider_ast_program_set_hashbang(
                 ast.handle,
                 self.node_id().raw(),
                 (hashbang).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -881,7 +1070,8 @@ impl<B> Program<B> {
 impl<B> StringLiteral<B> {
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> AstWtf8<B> {
-        let raw = unsafe { ast_string_literal_get_value(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_string_literal_get_value(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstWtf8::new(start, end)
@@ -889,11 +1079,18 @@ impl<B> StringLiteral<B> {
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: AstWtf8<B>) {
-        unsafe { ast_string_literal_set_value(ast.handle, self.node_id().raw(), (value).raw()) };
+        unsafe {
+            swc_provider_ast_string_literal_set_value(
+                ast.handle,
+                self.node_id().raw(),
+                (value).raw(),
+            )
+        };
     }
     #[inline]
     pub fn raw(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_string_literal_get_raw(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_string_literal_get_raw(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -901,24 +1098,32 @@ impl<B> StringLiteral<B> {
     }
     #[inline]
     pub fn set_raw(self, ast: &mut Ast<'_, B>, raw: AstUtf8<B>) {
-        unsafe { ast_string_literal_set_raw(ast.handle, self.node_id().raw(), (raw).raw()) };
+        unsafe {
+            swc_provider_ast_string_literal_set_raw(ast.handle, self.node_id().raw(), (raw).raw())
+        };
     }
 }
 impl<B> NumericLiteral<B> {
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> f64 {
-        let raw = unsafe { ast_numeric_literal_get_value(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_numeric_literal_get_value(ast.handle, self.node_id().raw()) };
         f64::from_bits(raw)
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: f64) {
         unsafe {
-            ast_numeric_literal_set_value(ast.handle, self.node_id().raw(), (value).to_bits())
+            swc_provider_ast_numeric_literal_set_value(
+                ast.handle,
+                self.node_id().raw(),
+                (value).to_bits(),
+            )
         };
     }
     #[inline]
     pub fn raw(self, ast: &Ast<'_, B>) -> Option<AstUtf8<B>> {
-        let raw = unsafe { ast_numeric_literal_get_raw(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_numeric_literal_get_raw(ast.handle, self.node_id().raw()) };
         (raw != u64::MAX).then(|| {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -927,7 +1132,7 @@ impl<B> NumericLiteral<B> {
     #[inline]
     pub fn set_raw(self, ast: &mut Ast<'_, B>, raw: Option<AstUtf8<B>>) {
         unsafe {
-            ast_numeric_literal_set_raw(
+            swc_provider_ast_numeric_literal_set_raw(
                 ast.handle,
                 self.node_id().raw(),
                 (raw).map_or(u64::MAX, |v| v.raw()),
@@ -938,7 +1143,8 @@ impl<B> NumericLiteral<B> {
 impl<B> BigIntLiteral<B> {
     #[inline]
     pub fn raw(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_big_int_literal_get_raw(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_big_int_literal_get_raw(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -946,26 +1152,35 @@ impl<B> BigIntLiteral<B> {
     }
     #[inline]
     pub fn set_raw(self, ast: &mut Ast<'_, B>, raw: AstUtf8<B>) {
-        unsafe { ast_big_int_literal_set_raw(ast.handle, self.node_id().raw(), (raw).raw()) };
+        unsafe {
+            swc_provider_ast_big_int_literal_set_raw(ast.handle, self.node_id().raw(), (raw).raw())
+        };
     }
 }
 impl<B> BooleanLiteral<B> {
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_boolean_literal_get_value(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_boolean_literal_get_value(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: bool) {
         unsafe {
-            ast_boolean_literal_set_value(ast.handle, self.node_id().raw(), u32::from(value))
+            swc_provider_ast_boolean_literal_set_value(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(value),
+            )
         };
     }
 }
 impl<B> RegExpLiteral<B> {
     #[inline]
     pub fn pattern(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_reg_exp_literal_get_pattern(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_reg_exp_literal_get_pattern(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -974,12 +1189,17 @@ impl<B> RegExpLiteral<B> {
     #[inline]
     pub fn set_pattern(self, ast: &mut Ast<'_, B>, pattern: AstUtf8<B>) {
         unsafe {
-            ast_reg_exp_literal_set_pattern(ast.handle, self.node_id().raw(), (pattern).raw())
+            swc_provider_ast_reg_exp_literal_set_pattern(
+                ast.handle,
+                self.node_id().raw(),
+                (pattern).raw(),
+            )
         };
     }
     #[inline]
     pub fn flags(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_reg_exp_literal_get_flags(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_reg_exp_literal_get_flags(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -987,13 +1207,21 @@ impl<B> RegExpLiteral<B> {
     }
     #[inline]
     pub fn set_flags(self, ast: &mut Ast<'_, B>, flags: AstUtf8<B>) {
-        unsafe { ast_reg_exp_literal_set_flags(ast.handle, self.node_id().raw(), (flags).raw()) };
+        unsafe {
+            swc_provider_ast_reg_exp_literal_set_flags(
+                ast.handle,
+                self.node_id().raw(),
+                (flags).raw(),
+            )
+        };
     }
 }
 impl<B> TemplateLiteral<B> {
     #[inline]
     pub fn quasis(self, ast: &Ast<'_, B>) -> SubRange<TemplateElement<B>> {
-        let raw = unsafe { ast_template_literal_get_quasis(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_template_literal_get_quasis(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -1002,7 +1230,7 @@ impl<B> TemplateLiteral<B> {
     #[inline]
     pub fn set_quasis(self, ast: &mut Ast<'_, B>, quasis: SubRange<TemplateElement<B>>) {
         unsafe {
-            ast_template_literal_set_quasis(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_template_literal_set_quasis(ast.handle, self.node_id().raw(), {
                 let range = quasis;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -1010,7 +1238,9 @@ impl<B> TemplateLiteral<B> {
     }
     #[inline]
     pub fn expressions(self, ast: &Ast<'_, B>) -> SubRange<Expr<B>> {
-        let raw = unsafe { ast_template_literal_get_expressions(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_template_literal_get_expressions(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -1019,7 +1249,7 @@ impl<B> TemplateLiteral<B> {
     #[inline]
     pub fn set_expressions(self, ast: &mut Ast<'_, B>, expressions: SubRange<Expr<B>>) {
         unsafe {
-            ast_template_literal_set_expressions(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_template_literal_set_expressions(ast.handle, self.node_id().raw(), {
                 let range = expressions;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -1029,7 +1259,9 @@ impl<B> TemplateLiteral<B> {
 impl<B> TemplateElement<B> {
     #[inline]
     pub fn cooked(self, ast: &Ast<'_, B>) -> AstWtf8<B> {
-        let raw = unsafe { ast_template_element_get_cooked(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_template_element_get_cooked(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             AstWtf8::new(start, end)
@@ -1038,12 +1270,17 @@ impl<B> TemplateElement<B> {
     #[inline]
     pub fn set_cooked(self, ast: &mut Ast<'_, B>, cooked: AstWtf8<B>) {
         unsafe {
-            ast_template_element_set_cooked(ast.handle, self.node_id().raw(), (cooked).raw())
+            swc_provider_ast_template_element_set_cooked(
+                ast.handle,
+                self.node_id().raw(),
+                (cooked).raw(),
+            )
         };
     }
     #[inline]
     pub fn raw(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_template_element_get_raw(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_template_element_get_raw(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -1051,28 +1288,40 @@ impl<B> TemplateElement<B> {
     }
     #[inline]
     pub fn set_raw(self, ast: &mut Ast<'_, B>, raw: AstUtf8<B>) {
-        unsafe { ast_template_element_set_raw(ast.handle, self.node_id().raw(), (raw).raw()) };
+        unsafe {
+            swc_provider_ast_template_element_set_raw(ast.handle, self.node_id().raw(), (raw).raw())
+        };
     }
     #[inline]
     pub fn tail(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_template_element_get_tail(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_template_element_get_tail(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_tail(self, ast: &mut Ast<'_, B>, tail: bool) {
-        unsafe { ast_template_element_set_tail(ast.handle, self.node_id().raw(), u32::from(tail)) };
+        unsafe {
+            swc_provider_ast_template_element_set_tail(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(tail),
+            )
+        };
     }
     #[inline]
     pub fn is_cooked_undefined(self, ast: &Ast<'_, B>) -> bool {
         let raw = unsafe {
-            ast_template_element_get_is_cooked_undefined(ast.handle, self.node_id().raw())
+            swc_provider_ast_template_element_get_is_cooked_undefined(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw) != 0
     }
     #[inline]
     pub fn set_is_cooked_undefined(self, ast: &mut Ast<'_, B>, is_cooked_undefined: bool) {
         unsafe {
-            ast_template_element_set_is_cooked_undefined(
+            swc_provider_ast_template_element_set_is_cooked_undefined(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(is_cooked_undefined),
@@ -1083,7 +1332,9 @@ impl<B> TemplateElement<B> {
 impl<B> IdentifierReference<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_identifier_reference_get_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_identifier_reference_get_name(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -1092,14 +1343,20 @@ impl<B> IdentifierReference<B> {
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: AstUtf8<B>) {
         unsafe {
-            ast_identifier_reference_set_name(ast.handle, self.node_id().raw(), (name).raw())
+            swc_provider_ast_identifier_reference_set_name(
+                ast.handle,
+                self.node_id().raw(),
+                (name).raw(),
+            )
         };
     }
 }
 impl<B> PrivateIdentifier<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_private_identifier_get_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_private_identifier_get_name(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -1107,13 +1364,21 @@ impl<B> PrivateIdentifier<B> {
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: AstUtf8<B>) {
-        unsafe { ast_private_identifier_set_name(ast.handle, self.node_id().raw(), (name).raw()) };
+        unsafe {
+            swc_provider_ast_private_identifier_set_name(
+                ast.handle,
+                self.node_id().raw(),
+                (name).raw(),
+            )
+        };
     }
 }
 impl<B> BindingIdentifier<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_binding_identifier_get_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_binding_identifier_get_name(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -1121,13 +1386,20 @@ impl<B> BindingIdentifier<B> {
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: AstUtf8<B>) {
-        unsafe { ast_binding_identifier_set_name(ast.handle, self.node_id().raw(), (name).raw()) };
+        unsafe {
+            swc_provider_ast_binding_identifier_set_name(
+                ast.handle,
+                self.node_id().raw(),
+                (name).raw(),
+            )
+        };
     }
 }
 impl<B> IdentifierName<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_identifier_name_get_name(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_identifier_name_get_name(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -1135,13 +1407,20 @@ impl<B> IdentifierName<B> {
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: AstUtf8<B>) {
-        unsafe { ast_identifier_name_set_name(ast.handle, self.node_id().raw(), (name).raw()) };
+        unsafe {
+            swc_provider_ast_identifier_name_set_name(
+                ast.handle,
+                self.node_id().raw(),
+                (name).raw(),
+            )
+        };
     }
 }
 impl<B> LabelIdentifier<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_label_identifier_get_name(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_label_identifier_get_name(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -1149,19 +1428,27 @@ impl<B> LabelIdentifier<B> {
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: AstUtf8<B>) {
-        unsafe { ast_label_identifier_set_name(ast.handle, self.node_id().raw(), (name).raw()) };
+        unsafe {
+            swc_provider_ast_label_identifier_set_name(
+                ast.handle,
+                self.node_id().raw(),
+                (name).raw(),
+            )
+        };
     }
 }
 impl<B> AssignmentPattern<B> {
     #[inline]
     pub fn left(self, ast: &Ast<'_, B>) -> BindingPattern<B> {
-        let raw = unsafe { ast_assignment_pattern_get_left(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_assignment_pattern_get_left(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingPattern::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_left(self, ast: &mut Ast<'_, B>, left: BindingPattern<B>) {
         unsafe {
-            ast_assignment_pattern_set_left(
+            swc_provider_ast_assignment_pattern_set_left(
                 ast.handle,
                 self.node_id().raw(),
                 (left).node_id().raw(),
@@ -1170,13 +1457,15 @@ impl<B> AssignmentPattern<B> {
     }
     #[inline]
     pub fn right(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_assignment_pattern_get_right(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_assignment_pattern_get_right(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_right(self, ast: &mut Ast<'_, B>, right: Expr<B>) {
         unsafe {
-            ast_assignment_pattern_set_right(
+            swc_provider_ast_assignment_pattern_set_right(
                 ast.handle,
                 self.node_id().raw(),
                 (right).node_id().raw(),
@@ -1187,14 +1476,15 @@ impl<B> AssignmentPattern<B> {
 impl<B> BindingRestElement<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> BindingPattern<B> {
-        let raw =
-            unsafe { ast_binding_rest_element_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_binding_rest_element_get_argument(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingPattern::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: BindingPattern<B>) {
         unsafe {
-            ast_binding_rest_element_set_argument(
+            swc_provider_ast_binding_rest_element_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).node_id().raw(),
@@ -1205,7 +1495,9 @@ impl<B> BindingRestElement<B> {
 impl<B> ArrayPattern<B> {
     #[inline]
     pub fn elements(self, ast: &Ast<'_, B>) -> SubRange<Option<BindingPattern<B>>> {
-        let raw = unsafe { ast_array_pattern_get_elements(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_array_pattern_get_elements(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -1214,7 +1506,7 @@ impl<B> ArrayPattern<B> {
     #[inline]
     pub fn set_elements(self, ast: &mut Ast<'_, B>, elements: SubRange<Option<BindingPattern<B>>>) {
         unsafe {
-            ast_array_pattern_set_elements(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_array_pattern_set_elements(ast.handle, self.node_id().raw(), {
                 let range = elements;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -1222,14 +1514,15 @@ impl<B> ArrayPattern<B> {
     }
     #[inline]
     pub fn rest(self, ast: &Ast<'_, B>) -> Option<BindingRestElement<B>> {
-        let raw = unsafe { ast_array_pattern_get_rest(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_array_pattern_get_rest(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { BindingRestElement::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_rest(self, ast: &mut Ast<'_, B>, rest: Option<BindingRestElement<B>>) {
         unsafe {
-            ast_array_pattern_set_rest(
+            swc_provider_ast_array_pattern_set_rest(
                 ast.handle,
                 self.node_id().raw(),
                 (rest).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1240,7 +1533,9 @@ impl<B> ArrayPattern<B> {
 impl<B> ObjectPattern<B> {
     #[inline]
     pub fn properties(self, ast: &Ast<'_, B>) -> SubRange<BindingProperty<B>> {
-        let raw = unsafe { ast_object_pattern_get_properties(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_object_pattern_get_properties(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -1249,7 +1544,7 @@ impl<B> ObjectPattern<B> {
     #[inline]
     pub fn set_properties(self, ast: &mut Ast<'_, B>, properties: SubRange<BindingProperty<B>>) {
         unsafe {
-            ast_object_pattern_set_properties(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_object_pattern_set_properties(ast.handle, self.node_id().raw(), {
                 let range = properties;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -1257,14 +1552,15 @@ impl<B> ObjectPattern<B> {
     }
     #[inline]
     pub fn rest(self, ast: &Ast<'_, B>) -> Option<BindingRestElement<B>> {
-        let raw = unsafe { ast_object_pattern_get_rest(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_object_pattern_get_rest(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { BindingRestElement::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_rest(self, ast: &mut Ast<'_, B>, rest: Option<BindingRestElement<B>>) {
         unsafe {
-            ast_object_pattern_set_rest(
+            swc_provider_ast_object_pattern_set_rest(
                 ast.handle,
                 self.node_id().raw(),
                 (rest).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1275,24 +1571,31 @@ impl<B> ObjectPattern<B> {
 impl<B> BindingProperty<B> {
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> PropertyKey<B> {
-        let raw = unsafe { ast_binding_property_get_key(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_binding_property_get_key(ast.handle, self.node_id().raw()) };
         unsafe { PropertyKey::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: PropertyKey<B>) {
         unsafe {
-            ast_binding_property_set_key(ast.handle, self.node_id().raw(), (key).node_id().raw())
+            swc_provider_ast_binding_property_set_key(
+                ast.handle,
+                self.node_id().raw(),
+                (key).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> BindingPattern<B> {
-        let raw = unsafe { ast_binding_property_get_value(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_binding_property_get_value(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingPattern::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: BindingPattern<B>) {
         unsafe {
-            ast_binding_property_set_value(
+            swc_provider_ast_binding_property_set_value(
                 ast.handle,
                 self.node_id().raw(),
                 (value).node_id().raw(),
@@ -1301,13 +1604,15 @@ impl<B> BindingProperty<B> {
     }
     #[inline]
     pub fn shorthand(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_binding_property_get_shorthand(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_binding_property_get_shorthand(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_shorthand(self, ast: &mut Ast<'_, B>, shorthand: bool) {
         unsafe {
-            ast_binding_property_set_shorthand(
+            swc_provider_ast_binding_property_set_shorthand(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(shorthand),
@@ -1316,62 +1621,34 @@ impl<B> BindingProperty<B> {
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_binding_property_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_binding_property_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_binding_property_set_computed(ast.handle, self.node_id().raw(), u32::from(computed))
+            swc_provider_ast_binding_property_set_computed(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(computed),
+            )
         };
     }
 }
 impl<B> BinaryExpression<B> {
     #[inline]
     pub fn left(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_binary_expression_get_left(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_binary_expression_get_left(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_left(self, ast: &mut Ast<'_, B>, left: Expr<B>) {
         unsafe {
-            ast_binary_expression_set_left(ast.handle, self.node_id().raw(), (left).node_id().raw())
-        };
-    }
-    #[inline]
-    pub fn right(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_binary_expression_get_right(ast.handle, self.node_id().raw()) };
-        unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
-    }
-    #[inline]
-    pub fn set_right(self, ast: &mut Ast<'_, B>, right: Expr<B>) {
-        unsafe {
-            ast_binary_expression_set_right(
-                ast.handle,
-                self.node_id().raw(),
-                (right).node_id().raw(),
-            )
-        };
-    }
-    #[inline]
-    pub fn operator(self, ast: &Ast<'_, B>) -> BinaryOperator {
-        unsafe { ast_binary_expression_get_operator(ast.handle, self.node_id().raw()) }
-    }
-    #[inline]
-    pub fn set_operator(self, ast: &mut Ast<'_, B>, operator: BinaryOperator) {
-        unsafe { ast_binary_expression_set_operator(ast.handle, self.node_id().raw(), operator) };
-    }
-}
-impl<B> LogicalExpression<B> {
-    #[inline]
-    pub fn left(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_logical_expression_get_left(ast.handle, self.node_id().raw()) };
-        unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
-    }
-    #[inline]
-    pub fn set_left(self, ast: &mut Ast<'_, B>, left: Expr<B>) {
-        unsafe {
-            ast_logical_expression_set_left(
+            swc_provider_ast_binary_expression_set_left(
                 ast.handle,
                 self.node_id().raw(),
                 (left).node_id().raw(),
@@ -1380,13 +1657,65 @@ impl<B> LogicalExpression<B> {
     }
     #[inline]
     pub fn right(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_logical_expression_get_right(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_binary_expression_get_right(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_right(self, ast: &mut Ast<'_, B>, right: Expr<B>) {
         unsafe {
-            ast_logical_expression_set_right(
+            swc_provider_ast_binary_expression_set_right(
+                ast.handle,
+                self.node_id().raw(),
+                (right).node_id().raw(),
+            )
+        };
+    }
+    #[inline]
+    pub fn operator(self, ast: &Ast<'_, B>) -> BinaryOperator {
+        unsafe { swc_provider_ast_binary_expression_get_operator(ast.handle, self.node_id().raw()) }
+    }
+    #[inline]
+    pub fn set_operator(self, ast: &mut Ast<'_, B>, operator: BinaryOperator) {
+        unsafe {
+            swc_provider_ast_binary_expression_set_operator(
+                ast.handle,
+                self.node_id().raw(),
+                operator,
+            )
+        };
+    }
+}
+impl<B> LogicalExpression<B> {
+    #[inline]
+    pub fn left(self, ast: &Ast<'_, B>) -> Expr<B> {
+        let raw = unsafe {
+            swc_provider_ast_logical_expression_get_left(ast.handle, self.node_id().raw())
+        };
+        unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
+    }
+    #[inline]
+    pub fn set_left(self, ast: &mut Ast<'_, B>, left: Expr<B>) {
+        unsafe {
+            swc_provider_ast_logical_expression_set_left(
+                ast.handle,
+                self.node_id().raw(),
+                (left).node_id().raw(),
+            )
+        };
+    }
+    #[inline]
+    pub fn right(self, ast: &Ast<'_, B>) -> Expr<B> {
+        let raw = unsafe {
+            swc_provider_ast_logical_expression_get_right(ast.handle, self.node_id().raw())
+        };
+        unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
+    }
+    #[inline]
+    pub fn set_right(self, ast: &mut Ast<'_, B>, right: Expr<B>) {
+        unsafe {
+            swc_provider_ast_logical_expression_set_right(
                 ast.handle,
                 self.node_id().raw(),
                 (right).node_id().raw(),
@@ -1395,23 +1724,33 @@ impl<B> LogicalExpression<B> {
     }
     #[inline]
     pub fn operator(self, ast: &Ast<'_, B>) -> LogicalOperator {
-        unsafe { ast_logical_expression_get_operator(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_logical_expression_get_operator(ast.handle, self.node_id().raw())
+        }
     }
     #[inline]
     pub fn set_operator(self, ast: &mut Ast<'_, B>, operator: LogicalOperator) {
-        unsafe { ast_logical_expression_set_operator(ast.handle, self.node_id().raw(), operator) };
+        unsafe {
+            swc_provider_ast_logical_expression_set_operator(
+                ast.handle,
+                self.node_id().raw(),
+                operator,
+            )
+        };
     }
 }
 impl<B> ConditionalExpression<B> {
     #[inline]
     pub fn test(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_conditional_expression_get_test(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_conditional_expression_get_test(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_test(self, ast: &mut Ast<'_, B>, test: Expr<B>) {
         unsafe {
-            ast_conditional_expression_set_test(
+            swc_provider_ast_conditional_expression_set_test(
                 ast.handle,
                 self.node_id().raw(),
                 (test).node_id().raw(),
@@ -1420,14 +1759,15 @@ impl<B> ConditionalExpression<B> {
     }
     #[inline]
     pub fn consequent(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_conditional_expression_get_consequent(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_conditional_expression_get_consequent(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_consequent(self, ast: &mut Ast<'_, B>, consequent: Expr<B>) {
         unsafe {
-            ast_conditional_expression_set_consequent(
+            swc_provider_ast_conditional_expression_set_consequent(
                 ast.handle,
                 self.node_id().raw(),
                 (consequent).node_id().raw(),
@@ -1436,14 +1776,15 @@ impl<B> ConditionalExpression<B> {
     }
     #[inline]
     pub fn alternate(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_conditional_expression_get_alternate(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_conditional_expression_get_alternate(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_alternate(self, ast: &mut Ast<'_, B>, alternate: Expr<B>) {
         unsafe {
-            ast_conditional_expression_set_alternate(
+            swc_provider_ast_conditional_expression_set_alternate(
                 ast.handle,
                 self.node_id().raw(),
                 (alternate).node_id().raw(),
@@ -1454,13 +1795,15 @@ impl<B> ConditionalExpression<B> {
 impl<B> UnaryExpression<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_unary_expression_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_unary_expression_get_argument(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: Expr<B>) {
         unsafe {
-            ast_unary_expression_set_argument(
+            swc_provider_ast_unary_expression_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).node_id().raw(),
@@ -1469,23 +1812,31 @@ impl<B> UnaryExpression<B> {
     }
     #[inline]
     pub fn operator(self, ast: &Ast<'_, B>) -> UnaryOperator {
-        unsafe { ast_unary_expression_get_operator(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_unary_expression_get_operator(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_operator(self, ast: &mut Ast<'_, B>, operator: UnaryOperator) {
-        unsafe { ast_unary_expression_set_operator(ast.handle, self.node_id().raw(), operator) };
+        unsafe {
+            swc_provider_ast_unary_expression_set_operator(
+                ast.handle,
+                self.node_id().raw(),
+                operator,
+            )
+        };
     }
 }
 impl<B> UpdateExpression<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> SimpleAssignmentTarget<B> {
-        let raw = unsafe { ast_update_expression_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_update_expression_get_argument(ast.handle, self.node_id().raw())
+        };
         unsafe { SimpleAssignmentTarget::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: SimpleAssignmentTarget<B>) {
         unsafe {
-            ast_update_expression_set_argument(
+            swc_provider_ast_update_expression_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).node_id().raw(),
@@ -1494,34 +1845,48 @@ impl<B> UpdateExpression<B> {
     }
     #[inline]
     pub fn operator(self, ast: &Ast<'_, B>) -> UpdateOperator {
-        unsafe { ast_update_expression_get_operator(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_update_expression_get_operator(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_operator(self, ast: &mut Ast<'_, B>, operator: UpdateOperator) {
-        unsafe { ast_update_expression_set_operator(ast.handle, self.node_id().raw(), operator) };
+        unsafe {
+            swc_provider_ast_update_expression_set_operator(
+                ast.handle,
+                self.node_id().raw(),
+                operator,
+            )
+        };
     }
     #[inline]
     pub fn prefix(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_update_expression_get_prefix(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_update_expression_get_prefix(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_prefix(self, ast: &mut Ast<'_, B>, prefix: bool) {
         unsafe {
-            ast_update_expression_set_prefix(ast.handle, self.node_id().raw(), u32::from(prefix))
+            swc_provider_ast_update_expression_set_prefix(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(prefix),
+            )
         };
     }
 }
 impl<B> AssignmentExpression<B> {
     #[inline]
     pub fn left(self, ast: &Ast<'_, B>) -> AssignmentTarget<B> {
-        let raw = unsafe { ast_assignment_expression_get_left(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_assignment_expression_get_left(ast.handle, self.node_id().raw())
+        };
         unsafe { AssignmentTarget::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_left(self, ast: &mut Ast<'_, B>, left: AssignmentTarget<B>) {
         unsafe {
-            ast_assignment_expression_set_left(
+            swc_provider_ast_assignment_expression_set_left(
                 ast.handle,
                 self.node_id().raw(),
                 (left).node_id().raw(),
@@ -1530,13 +1895,15 @@ impl<B> AssignmentExpression<B> {
     }
     #[inline]
     pub fn right(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_assignment_expression_get_right(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_assignment_expression_get_right(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_right(self, ast: &mut Ast<'_, B>, right: Expr<B>) {
         unsafe {
-            ast_assignment_expression_set_right(
+            swc_provider_ast_assignment_expression_set_right(
                 ast.handle,
                 self.node_id().raw(),
                 (right).node_id().raw(),
@@ -1545,28 +1912,37 @@ impl<B> AssignmentExpression<B> {
     }
     #[inline]
     pub fn operator(self, ast: &Ast<'_, B>) -> AssignmentOperator {
-        unsafe { ast_assignment_expression_get_operator(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_assignment_expression_get_operator(ast.handle, self.node_id().raw())
+        }
     }
     #[inline]
     pub fn set_operator(self, ast: &mut Ast<'_, B>, operator: AssignmentOperator) {
         unsafe {
-            ast_assignment_expression_set_operator(ast.handle, self.node_id().raw(), operator)
+            swc_provider_ast_assignment_expression_set_operator(
+                ast.handle,
+                self.node_id().raw(),
+                operator,
+            )
         };
     }
 }
 impl<B> VariableDeclaration<B> {
     #[inline]
     pub fn kind(self, ast: &Ast<'_, B>) -> VariableKind {
-        unsafe { ast_variable_declaration_get_kind(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_variable_declaration_get_kind(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_kind(self, ast: &mut Ast<'_, B>, kind: VariableKind) {
-        unsafe { ast_variable_declaration_set_kind(ast.handle, self.node_id().raw(), kind) };
+        unsafe {
+            swc_provider_ast_variable_declaration_set_kind(ast.handle, self.node_id().raw(), kind)
+        };
     }
     #[inline]
     pub fn declarators(self, ast: &Ast<'_, B>) -> SubRange<VariableDeclarator<B>> {
-        let raw =
-            unsafe { ast_variable_declaration_get_declarators(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_variable_declaration_get_declarators(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -1579,21 +1955,27 @@ impl<B> VariableDeclaration<B> {
         declarators: SubRange<VariableDeclarator<B>>,
     ) {
         unsafe {
-            ast_variable_declaration_set_declarators(ast.handle, self.node_id().raw(), {
-                let range = declarators;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_variable_declaration_set_declarators(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = declarators;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_variable_declaration_get_declare(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_variable_declaration_get_declare(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
         unsafe {
-            ast_variable_declaration_set_declare(
+            swc_provider_ast_variable_declaration_set_declare(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(declare),
@@ -1604,19 +1986,28 @@ impl<B> VariableDeclaration<B> {
 impl<B> VariableDeclarator<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> BindingPattern<B> {
-        let raw = unsafe { ast_variable_declarator_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_variable_declarator_get_id(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingPattern::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: BindingPattern<B>) {
         unsafe {
-            ast_variable_declarator_set_id(ast.handle, self.node_id().raw(), (id).node_id().raw())
+            swc_provider_ast_variable_declarator_set_id(
+                ast.handle,
+                self.node_id().raw(),
+                (id).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
         let raw = unsafe {
-            ast_variable_declarator_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_variable_declarator_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
@@ -1628,7 +2019,7 @@ impl<B> VariableDeclarator<B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) {
         unsafe {
-            ast_variable_declarator_set_type_annotation(
+            swc_provider_ast_variable_declarator_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1637,13 +2028,15 @@ impl<B> VariableDeclarator<B> {
     }
     #[inline]
     pub fn init(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_variable_declarator_get_init(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_variable_declarator_get_init(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_init(self, ast: &mut Ast<'_, B>, init: Option<Expr<B>>) {
         unsafe {
-            ast_variable_declarator_set_init(
+            swc_provider_ast_variable_declarator_set_init(
                 ast.handle,
                 self.node_id().raw(),
                 (init).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1652,13 +2045,15 @@ impl<B> VariableDeclarator<B> {
     }
     #[inline]
     pub fn definite(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_variable_declarator_get_definite(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_variable_declarator_get_definite(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_definite(self, ast: &mut Ast<'_, B>, definite: bool) {
         unsafe {
-            ast_variable_declarator_set_definite(
+            swc_provider_ast_variable_declarator_set_definite(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(definite),
@@ -1669,24 +2064,31 @@ impl<B> VariableDeclarator<B> {
 impl<B> IfStatement<B> {
     #[inline]
     pub fn test(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_if_statement_get_test(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_if_statement_get_test(ast.handle, self.node_id().raw()) };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_test(self, ast: &mut Ast<'_, B>, test: Expr<B>) {
         unsafe {
-            ast_if_statement_set_test(ast.handle, self.node_id().raw(), (test).node_id().raw())
+            swc_provider_ast_if_statement_set_test(
+                ast.handle,
+                self.node_id().raw(),
+                (test).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn consequent(self, ast: &Ast<'_, B>) -> Stmt<B> {
-        let raw = unsafe { ast_if_statement_get_consequent(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_if_statement_get_consequent(ast.handle, self.node_id().raw())
+        };
         unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_consequent(self, ast: &mut Ast<'_, B>, consequent: Stmt<B>) {
         unsafe {
-            ast_if_statement_set_consequent(
+            swc_provider_ast_if_statement_set_consequent(
                 ast.handle,
                 self.node_id().raw(),
                 (consequent).node_id().raw(),
@@ -1695,13 +2097,15 @@ impl<B> IfStatement<B> {
     }
     #[inline]
     pub fn alternate(self, ast: &Ast<'_, B>) -> Option<Stmt<B>> {
-        let raw = unsafe { ast_if_statement_get_alternate(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_if_statement_get_alternate(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_alternate(self, ast: &mut Ast<'_, B>, alternate: Option<Stmt<B>>) {
         unsafe {
-            ast_if_statement_set_alternate(
+            swc_provider_ast_if_statement_set_alternate(
                 ast.handle,
                 self.node_id().raw(),
                 (alternate).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1712,14 +2116,15 @@ impl<B> IfStatement<B> {
 impl<B> SwitchStatement<B> {
     #[inline]
     pub fn discriminant(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_switch_statement_get_discriminant(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_switch_statement_get_discriminant(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_discriminant(self, ast: &mut Ast<'_, B>, discriminant: Expr<B>) {
         unsafe {
-            ast_switch_statement_set_discriminant(
+            swc_provider_ast_switch_statement_set_discriminant(
                 ast.handle,
                 self.node_id().raw(),
                 (discriminant).node_id().raw(),
@@ -1728,7 +2133,9 @@ impl<B> SwitchStatement<B> {
     }
     #[inline]
     pub fn cases(self, ast: &Ast<'_, B>) -> SubRange<SwitchCase<B>> {
-        let raw = unsafe { ast_switch_statement_get_cases(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_switch_statement_get_cases(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -1737,7 +2144,7 @@ impl<B> SwitchStatement<B> {
     #[inline]
     pub fn set_cases(self, ast: &mut Ast<'_, B>, cases: SubRange<SwitchCase<B>>) {
         unsafe {
-            ast_switch_statement_set_cases(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_switch_statement_set_cases(ast.handle, self.node_id().raw(), {
                 let range = cases;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -1747,13 +2154,14 @@ impl<B> SwitchStatement<B> {
 impl<B> SwitchCase<B> {
     #[inline]
     pub fn test(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_switch_case_get_test(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_switch_case_get_test(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_test(self, ast: &mut Ast<'_, B>, test: Option<Expr<B>>) {
         unsafe {
-            ast_switch_case_set_test(
+            swc_provider_ast_switch_case_set_test(
                 ast.handle,
                 self.node_id().raw(),
                 (test).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1762,7 +2170,9 @@ impl<B> SwitchCase<B> {
     }
     #[inline]
     pub fn consequent(self, ast: &Ast<'_, B>) -> SubRange<Stmt<B>> {
-        let raw = unsafe { ast_switch_case_get_consequent(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_switch_case_get_consequent(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -1771,7 +2181,7 @@ impl<B> SwitchCase<B> {
     #[inline]
     pub fn set_consequent(self, ast: &mut Ast<'_, B>, consequent: SubRange<Stmt<B>>) {
         unsafe {
-            ast_switch_case_set_consequent(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_switch_case_set_consequent(ast.handle, self.node_id().raw(), {
                 let range = consequent;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -1781,14 +2191,15 @@ impl<B> SwitchCase<B> {
 impl<B> ForStatement<B> {
     #[inline]
     pub fn init(self, ast: &Ast<'_, B>) -> Option<ForStatementInit<B>> {
-        let raw = unsafe { ast_for_statement_get_init(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_for_statement_get_init(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { ForStatementInit::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_init(self, ast: &mut Ast<'_, B>, init: Option<ForStatementInit<B>>) {
         unsafe {
-            ast_for_statement_set_init(
+            swc_provider_ast_for_statement_set_init(
                 ast.handle,
                 self.node_id().raw(),
                 (init).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1797,13 +2208,14 @@ impl<B> ForStatement<B> {
     }
     #[inline]
     pub fn test(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_for_statement_get_test(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_for_statement_get_test(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_test(self, ast: &mut Ast<'_, B>, test: Option<Expr<B>>) {
         unsafe {
-            ast_for_statement_set_test(
+            swc_provider_ast_for_statement_set_test(
                 ast.handle,
                 self.node_id().raw(),
                 (test).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1812,13 +2224,14 @@ impl<B> ForStatement<B> {
     }
     #[inline]
     pub fn update(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_for_statement_get_update(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_for_statement_get_update(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_update(self, ast: &mut Ast<'_, B>, update: Option<Expr<B>>) {
         unsafe {
-            ast_for_statement_set_update(
+            swc_provider_ast_for_statement_set_update(
                 ast.handle,
                 self.node_id().raw(),
                 (update).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1827,37 +2240,49 @@ impl<B> ForStatement<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> Stmt<B> {
-        let raw = unsafe { ast_for_statement_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_for_statement_get_body(ast.handle, self.node_id().raw()) };
         unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: Stmt<B>) {
         unsafe {
-            ast_for_statement_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw())
+            swc_provider_ast_for_statement_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
         };
     }
 }
 impl<B> ForInStatement<B> {
     #[inline]
     pub fn left(self, ast: &Ast<'_, B>) -> ForStatementLeft<B> {
-        let raw = unsafe { ast_for_in_statement_get_left(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_for_in_statement_get_left(ast.handle, self.node_id().raw()) };
         unsafe { ForStatementLeft::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_left(self, ast: &mut Ast<'_, B>, left: ForStatementLeft<B>) {
         unsafe {
-            ast_for_in_statement_set_left(ast.handle, self.node_id().raw(), (left).node_id().raw())
+            swc_provider_ast_for_in_statement_set_left(
+                ast.handle,
+                self.node_id().raw(),
+                (left).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn right(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_for_in_statement_get_right(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_for_in_statement_get_right(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_right(self, ast: &mut Ast<'_, B>, right: Expr<B>) {
         unsafe {
-            ast_for_in_statement_set_right(
+            swc_provider_ast_for_in_statement_set_right(
                 ast.handle,
                 self.node_id().raw(),
                 (right).node_id().raw(),
@@ -1866,37 +2291,49 @@ impl<B> ForInStatement<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> Stmt<B> {
-        let raw = unsafe { ast_for_in_statement_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_for_in_statement_get_body(ast.handle, self.node_id().raw()) };
         unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: Stmt<B>) {
         unsafe {
-            ast_for_in_statement_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw())
+            swc_provider_ast_for_in_statement_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
         };
     }
 }
 impl<B> ForOfStatement<B> {
     #[inline]
     pub fn left(self, ast: &Ast<'_, B>) -> ForStatementLeft<B> {
-        let raw = unsafe { ast_for_of_statement_get_left(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_for_of_statement_get_left(ast.handle, self.node_id().raw()) };
         unsafe { ForStatementLeft::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_left(self, ast: &mut Ast<'_, B>, left: ForStatementLeft<B>) {
         unsafe {
-            ast_for_of_statement_set_left(ast.handle, self.node_id().raw(), (left).node_id().raw())
+            swc_provider_ast_for_of_statement_set_left(
+                ast.handle,
+                self.node_id().raw(),
+                (left).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn right(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_for_of_statement_get_right(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_for_of_statement_get_right(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_right(self, ast: &mut Ast<'_, B>, right: Expr<B>) {
         unsafe {
-            ast_for_of_statement_set_right(
+            swc_provider_ast_for_of_statement_set_right(
                 ast.handle,
                 self.node_id().raw(),
                 (right).node_id().raw(),
@@ -1905,48 +2342,65 @@ impl<B> ForOfStatement<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> Stmt<B> {
-        let raw = unsafe { ast_for_of_statement_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_for_of_statement_get_body(ast.handle, self.node_id().raw()) };
         unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: Stmt<B>) {
         unsafe {
-            ast_for_of_statement_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw())
+            swc_provider_ast_for_of_statement_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn r#await(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_for_of_statement_get_await(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_for_of_statement_get_await(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_await(self, ast: &mut Ast<'_, B>, r#await: bool) {
         unsafe {
-            ast_for_of_statement_set_await(ast.handle, self.node_id().raw(), u32::from(r#await))
+            swc_provider_ast_for_of_statement_set_await(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(r#await),
+            )
         };
     }
 }
 impl<B> TryStatement<B> {
     #[inline]
     pub fn block(self, ast: &Ast<'_, B>) -> BlockStatement<B> {
-        let raw = unsafe { ast_try_statement_get_block(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_try_statement_get_block(ast.handle, self.node_id().raw()) };
         unsafe { BlockStatement::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_block(self, ast: &mut Ast<'_, B>, block: BlockStatement<B>) {
         unsafe {
-            ast_try_statement_set_block(ast.handle, self.node_id().raw(), (block).node_id().raw())
+            swc_provider_ast_try_statement_set_block(
+                ast.handle,
+                self.node_id().raw(),
+                (block).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn handler(self, ast: &Ast<'_, B>) -> Option<CatchClause<B>> {
-        let raw = unsafe { ast_try_statement_get_handler(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_try_statement_get_handler(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX).then(|| unsafe { CatchClause::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_handler(self, ast: &mut Ast<'_, B>, handler: Option<CatchClause<B>>) {
         unsafe {
-            ast_try_statement_set_handler(
+            swc_provider_ast_try_statement_set_handler(
                 ast.handle,
                 self.node_id().raw(),
                 (handler).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1955,14 +2409,16 @@ impl<B> TryStatement<B> {
     }
     #[inline]
     pub fn finalizer(self, ast: &Ast<'_, B>) -> Option<BlockStatement<B>> {
-        let raw = unsafe { ast_try_statement_get_finalizer(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_try_statement_get_finalizer(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { BlockStatement::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_finalizer(self, ast: &mut Ast<'_, B>, finalizer: Option<BlockStatement<B>>) {
         unsafe {
-            ast_try_statement_set_finalizer(
+            swc_provider_ast_try_statement_set_finalizer(
                 ast.handle,
                 self.node_id().raw(),
                 (finalizer).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1973,14 +2429,15 @@ impl<B> TryStatement<B> {
 impl<B> CatchClause<B> {
     #[inline]
     pub fn param(self, ast: &Ast<'_, B>) -> Option<BindingPattern<B>> {
-        let raw = unsafe { ast_catch_clause_get_param(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_catch_clause_get_param(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { BindingPattern::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_param(self, ast: &mut Ast<'_, B>, param: Option<BindingPattern<B>>) {
         unsafe {
-            ast_catch_clause_set_param(
+            swc_provider_ast_catch_clause_set_param(
                 ast.handle,
                 self.node_id().raw(),
                 (param).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -1989,7 +2446,9 @@ impl<B> CatchClause<B> {
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
-        let raw = unsafe { ast_catch_clause_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_catch_clause_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
     }
@@ -2000,7 +2459,7 @@ impl<B> CatchClause<B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) {
         unsafe {
-            ast_catch_clause_set_type_annotation(
+            swc_provider_ast_catch_clause_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2009,27 +2468,33 @@ impl<B> CatchClause<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> BlockStatement<B> {
-        let raw = unsafe { ast_catch_clause_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_catch_clause_get_body(ast.handle, self.node_id().raw()) };
         unsafe { BlockStatement::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: BlockStatement<B>) {
         unsafe {
-            ast_catch_clause_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw())
+            swc_provider_ast_catch_clause_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
         };
     }
 }
 impl<B> BreakStatement<B> {
     #[inline]
     pub fn label(self, ast: &Ast<'_, B>) -> Option<LabelIdentifier<B>> {
-        let raw = unsafe { ast_break_statement_get_label(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_break_statement_get_label(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { LabelIdentifier::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_label(self, ast: &mut Ast<'_, B>, label: Option<LabelIdentifier<B>>) {
         unsafe {
-            ast_break_statement_set_label(
+            swc_provider_ast_break_statement_set_label(
                 ast.handle,
                 self.node_id().raw(),
                 (label).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2040,14 +2505,16 @@ impl<B> BreakStatement<B> {
 impl<B> ContinueStatement<B> {
     #[inline]
     pub fn label(self, ast: &Ast<'_, B>) -> Option<LabelIdentifier<B>> {
-        let raw = unsafe { ast_continue_statement_get_label(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_continue_statement_get_label(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { LabelIdentifier::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_label(self, ast: &mut Ast<'_, B>, label: Option<LabelIdentifier<B>>) {
         unsafe {
-            ast_continue_statement_set_label(
+            swc_provider_ast_continue_statement_set_label(
                 ast.handle,
                 self.node_id().raw(),
                 (label).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2058,13 +2525,15 @@ impl<B> ContinueStatement<B> {
 impl<B> LabeledStatement<B> {
     #[inline]
     pub fn label(self, ast: &Ast<'_, B>) -> LabelIdentifier<B> {
-        let raw = unsafe { ast_labeled_statement_get_label(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_labeled_statement_get_label(ast.handle, self.node_id().raw())
+        };
         unsafe { LabelIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_label(self, ast: &mut Ast<'_, B>, label: LabelIdentifier<B>) {
         unsafe {
-            ast_labeled_statement_set_label(
+            swc_provider_ast_labeled_statement_set_label(
                 ast.handle,
                 self.node_id().raw(),
                 (label).node_id().raw(),
@@ -2073,27 +2542,34 @@ impl<B> LabeledStatement<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> Stmt<B> {
-        let raw = unsafe { ast_labeled_statement_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_labeled_statement_get_body(ast.handle, self.node_id().raw())
+        };
         unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: Stmt<B>) {
         unsafe {
-            ast_labeled_statement_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw())
+            swc_provider_ast_labeled_statement_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
         };
     }
 }
 impl<B> ExpressionStatement<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_expression_statement_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_expression_statement_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_expression_statement_set_expression(
+            swc_provider_ast_expression_statement_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -2104,13 +2580,15 @@ impl<B> ExpressionStatement<B> {
 impl<B> ReturnStatement<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_return_statement_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_return_statement_get_argument(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: Option<Expr<B>>) {
         unsafe {
-            ast_return_statement_set_argument(
+            swc_provider_ast_return_statement_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2121,13 +2599,15 @@ impl<B> ReturnStatement<B> {
 impl<B> ThrowStatement<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_throw_statement_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_throw_statement_get_argument(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: Expr<B>) {
         unsafe {
-            ast_throw_statement_set_argument(
+            swc_provider_ast_throw_statement_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).node_id().raw(),
@@ -2138,13 +2618,14 @@ impl<B> ThrowStatement<B> {
 impl<B> Directive<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> StringLiteral<B> {
-        let raw = unsafe { ast_directive_get_expression(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_directive_get_expression(ast.handle, self.node_id().raw()) };
         unsafe { StringLiteral::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: StringLiteral<B>) {
         unsafe {
-            ast_directive_set_expression(
+            swc_provider_ast_directive_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -2153,7 +2634,7 @@ impl<B> Directive<B> {
     }
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_directive_get_value(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_directive_get_value(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -2161,19 +2642,22 @@ impl<B> Directive<B> {
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: AstUtf8<B>) {
-        unsafe { ast_directive_set_value(ast.handle, self.node_id().raw(), (value).raw()) };
+        unsafe {
+            swc_provider_ast_directive_set_value(ast.handle, self.node_id().raw(), (value).raw())
+        };
     }
 }
 impl<B> Decorator<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_decorator_get_expression(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_decorator_get_expression(ast.handle, self.node_id().raw()) };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_decorator_set_expression(
+            swc_provider_ast_decorator_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -2184,15 +2668,18 @@ impl<B> Decorator<B> {
 impl<B> Class<B> {
     #[inline]
     pub fn class_type(self, ast: &Ast<'_, B>) -> ClassType {
-        unsafe { ast_class_get_class_type(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_class_get_class_type(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_class_type(self, ast: &mut Ast<'_, B>, class_type: ClassType) {
-        unsafe { ast_class_set_class_type(ast.handle, self.node_id().raw(), class_type) };
+        unsafe {
+            swc_provider_ast_class_set_class_type(ast.handle, self.node_id().raw(), class_type)
+        };
     }
     #[inline]
     pub fn decorators(self, ast: &Ast<'_, B>) -> SubRange<Decorator<B>> {
-        let raw = unsafe { ast_class_get_decorators(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_class_get_decorators(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2201,7 +2688,7 @@ impl<B> Class<B> {
     #[inline]
     pub fn set_decorators(self, ast: &mut Ast<'_, B>, decorators: SubRange<Decorator<B>>) {
         unsafe {
-            ast_class_set_decorators(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_class_set_decorators(ast.handle, self.node_id().raw(), {
                 let range = decorators;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2209,14 +2696,14 @@ impl<B> Class<B> {
     }
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> Option<BindingIdentifier<B>> {
-        let raw = unsafe { ast_class_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_class_get_id(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: Option<BindingIdentifier<B>>) {
         unsafe {
-            ast_class_set_id(
+            swc_provider_ast_class_set_id(
                 ast.handle,
                 self.node_id().raw(),
                 (id).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2225,7 +2712,8 @@ impl<B> Class<B> {
     }
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
-        let raw = unsafe { ast_class_get_type_parameters(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_class_get_type_parameters(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -2237,7 +2725,7 @@ impl<B> Class<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_class_set_type_parameters(
+            swc_provider_ast_class_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2246,13 +2734,14 @@ impl<B> Class<B> {
     }
     #[inline]
     pub fn super_class(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_class_get_super_class(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_class_get_super_class(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_super_class(self, ast: &mut Ast<'_, B>, super_class: Option<Expr<B>>) {
         unsafe {
-            ast_class_set_super_class(
+            swc_provider_ast_class_set_super_class(
                 ast.handle,
                 self.node_id().raw(),
                 (super_class).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2261,7 +2750,9 @@ impl<B> Class<B> {
     }
     #[inline]
     pub fn super_type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
-        let raw = unsafe { ast_class_get_super_type_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_class_get_super_type_arguments(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -2273,7 +2764,7 @@ impl<B> Class<B> {
         super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_class_set_super_type_arguments(
+            swc_provider_ast_class_set_super_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (super_type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2282,7 +2773,8 @@ impl<B> Class<B> {
     }
     #[inline]
     pub fn implements(self, ast: &Ast<'_, B>) -> SubRange<TsClassImplements<B>> {
-        let raw = unsafe { ast_class_get_implements(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_class_get_implements(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2291,7 +2783,7 @@ impl<B> Class<B> {
     #[inline]
     pub fn set_implements(self, ast: &mut Ast<'_, B>, implements: SubRange<TsClassImplements<B>>) {
         unsafe {
-            ast_class_set_implements(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_class_set_implements(ast.handle, self.node_id().raw(), {
                 let range = implements;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2299,36 +2791,50 @@ impl<B> Class<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> ClassBody<B> {
-        let raw = unsafe { ast_class_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_class_get_body(ast.handle, self.node_id().raw()) };
         unsafe { ClassBody::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: ClassBody<B>) {
-        unsafe { ast_class_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw()) };
+        unsafe {
+            swc_provider_ast_class_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
+        };
     }
     #[inline]
     pub fn r#abstract(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_class_get_abstract(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_class_get_abstract(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_abstract(self, ast: &mut Ast<'_, B>, r#abstract: bool) {
-        unsafe { ast_class_set_abstract(ast.handle, self.node_id().raw(), u32::from(r#abstract)) };
+        unsafe {
+            swc_provider_ast_class_set_abstract(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(r#abstract),
+            )
+        };
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_class_get_declare(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_class_get_declare(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
-        unsafe { ast_class_set_declare(ast.handle, self.node_id().raw(), u32::from(declare)) };
+        unsafe {
+            swc_provider_ast_class_set_declare(ast.handle, self.node_id().raw(), u32::from(declare))
+        };
     }
 }
 impl<B> ClassBody<B> {
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> SubRange<ClassElement<B>> {
-        let raw = unsafe { ast_class_body_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_class_body_get_body(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2337,7 +2843,7 @@ impl<B> ClassBody<B> {
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: SubRange<ClassElement<B>>) {
         unsafe {
-            ast_class_body_set_body(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_class_body_set_body(ast.handle, self.node_id().raw(), {
                 let range = body;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2347,7 +2853,9 @@ impl<B> ClassBody<B> {
 impl<B> MethodDefinition<B> {
     #[inline]
     pub fn decorators(self, ast: &Ast<'_, B>) -> SubRange<Decorator<B>> {
-        let raw = unsafe { ast_method_definition_get_decorators(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_method_definition_get_decorators(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2356,7 +2864,7 @@ impl<B> MethodDefinition<B> {
     #[inline]
     pub fn set_decorators(self, ast: &mut Ast<'_, B>, decorators: SubRange<Decorator<B>>) {
         unsafe {
-            ast_method_definition_set_decorators(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_method_definition_set_decorators(ast.handle, self.node_id().raw(), {
                 let range = decorators;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2364,24 +2872,31 @@ impl<B> MethodDefinition<B> {
     }
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> PropertyKey<B> {
-        let raw = unsafe { ast_method_definition_get_key(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_method_definition_get_key(ast.handle, self.node_id().raw()) };
         unsafe { PropertyKey::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: PropertyKey<B>) {
         unsafe {
-            ast_method_definition_set_key(ast.handle, self.node_id().raw(), (key).node_id().raw())
+            swc_provider_ast_method_definition_set_key(
+                ast.handle,
+                self.node_id().raw(),
+                (key).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> Function<B> {
-        let raw = unsafe { ast_method_definition_get_value(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_method_definition_get_value(ast.handle, self.node_id().raw())
+        };
         unsafe { Function::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: Function<B>) {
         unsafe {
-            ast_method_definition_set_value(
+            swc_provider_ast_method_definition_set_value(
                 ast.handle,
                 self.node_id().raw(),
                 (value).node_id().raw(),
@@ -2390,21 +2905,25 @@ impl<B> MethodDefinition<B> {
     }
     #[inline]
     pub fn kind(self, ast: &Ast<'_, B>) -> MethodDefinitionKind {
-        unsafe { ast_method_definition_get_kind(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_method_definition_get_kind(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_kind(self, ast: &mut Ast<'_, B>, kind: MethodDefinitionKind) {
-        unsafe { ast_method_definition_set_kind(ast.handle, self.node_id().raw(), kind) };
+        unsafe {
+            swc_provider_ast_method_definition_set_kind(ast.handle, self.node_id().raw(), kind)
+        };
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_method_definition_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_method_definition_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_method_definition_set_computed(
+            swc_provider_ast_method_definition_set_computed(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(computed),
@@ -2413,24 +2932,32 @@ impl<B> MethodDefinition<B> {
     }
     #[inline]
     pub fn r#static(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_method_definition_get_static(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_method_definition_get_static(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_static(self, ast: &mut Ast<'_, B>, r#static: bool) {
         unsafe {
-            ast_method_definition_set_static(ast.handle, self.node_id().raw(), u32::from(r#static))
+            swc_provider_ast_method_definition_set_static(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(r#static),
+            )
         };
     }
     #[inline]
     pub fn r#override(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_method_definition_get_override(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_method_definition_get_override(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_override(self, ast: &mut Ast<'_, B>, r#override: bool) {
         unsafe {
-            ast_method_definition_set_override(
+            swc_provider_ast_method_definition_set_override(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#override),
@@ -2439,13 +2966,15 @@ impl<B> MethodDefinition<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_method_definition_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_method_definition_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_method_definition_set_optional(
+            swc_provider_ast_method_definition_set_optional(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(optional),
@@ -2454,13 +2983,15 @@ impl<B> MethodDefinition<B> {
     }
     #[inline]
     pub fn r#abstract(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_method_definition_get_abstract(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_method_definition_get_abstract(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_abstract(self, ast: &mut Ast<'_, B>, r#abstract: bool) {
         unsafe {
-            ast_method_definition_set_abstract(
+            swc_provider_ast_method_definition_set_abstract(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#abstract),
@@ -2469,20 +3000,27 @@ impl<B> MethodDefinition<B> {
     }
     #[inline]
     pub fn accessibility(self, ast: &Ast<'_, B>) -> Accessibility {
-        unsafe { ast_method_definition_get_accessibility(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_method_definition_get_accessibility(ast.handle, self.node_id().raw())
+        }
     }
     #[inline]
     pub fn set_accessibility(self, ast: &mut Ast<'_, B>, accessibility: Accessibility) {
         unsafe {
-            ast_method_definition_set_accessibility(ast.handle, self.node_id().raw(), accessibility)
+            swc_provider_ast_method_definition_set_accessibility(
+                ast.handle,
+                self.node_id().raw(),
+                accessibility,
+            )
         };
     }
 }
 impl<B> PropertyDefinition<B> {
     #[inline]
     pub fn decorators(self, ast: &Ast<'_, B>) -> SubRange<Decorator<B>> {
-        let raw =
-            unsafe { ast_property_definition_get_decorators(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_decorators(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2491,7 +3029,7 @@ impl<B> PropertyDefinition<B> {
     #[inline]
     pub fn set_decorators(self, ast: &mut Ast<'_, B>, decorators: SubRange<Decorator<B>>) {
         unsafe {
-            ast_property_definition_set_decorators(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_property_definition_set_decorators(ast.handle, self.node_id().raw(), {
                 let range = decorators;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2499,19 +3037,28 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> PropertyKey<B> {
-        let raw = unsafe { ast_property_definition_get_key(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_key(ast.handle, self.node_id().raw())
+        };
         unsafe { PropertyKey::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: PropertyKey<B>) {
         unsafe {
-            ast_property_definition_set_key(ast.handle, self.node_id().raw(), (key).node_id().raw())
+            swc_provider_ast_property_definition_set_key(
+                ast.handle,
+                self.node_id().raw(),
+                (key).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
         let raw = unsafe {
-            ast_property_definition_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_property_definition_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
@@ -2523,7 +3070,7 @@ impl<B> PropertyDefinition<B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) {
         unsafe {
-            ast_property_definition_set_type_annotation(
+            swc_provider_ast_property_definition_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2532,13 +3079,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_property_definition_get_value(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_value(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: Option<Expr<B>>) {
         unsafe {
-            ast_property_definition_set_value(
+            swc_provider_ast_property_definition_set_value(
                 ast.handle,
                 self.node_id().raw(),
                 (value).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2547,13 +3096,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_property_definition_set_computed(
+            swc_provider_ast_property_definition_set_computed(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(computed),
@@ -2562,13 +3113,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn r#static(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_static(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_static(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_static(self, ast: &mut Ast<'_, B>, r#static: bool) {
         unsafe {
-            ast_property_definition_set_static(
+            swc_provider_ast_property_definition_set_static(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#static),
@@ -2577,13 +3130,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn accessor(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_accessor(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_accessor(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_accessor(self, ast: &mut Ast<'_, B>, accessor: bool) {
         unsafe {
-            ast_property_definition_set_accessor(
+            swc_provider_ast_property_definition_set_accessor(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(accessor),
@@ -2592,13 +3147,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_declare(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_declare(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
         unsafe {
-            ast_property_definition_set_declare(
+            swc_provider_ast_property_definition_set_declare(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(declare),
@@ -2607,13 +3164,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn r#override(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_override(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_override(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_override(self, ast: &mut Ast<'_, B>, r#override: bool) {
         unsafe {
-            ast_property_definition_set_override(
+            swc_provider_ast_property_definition_set_override(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#override),
@@ -2622,13 +3181,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_property_definition_set_optional(
+            swc_provider_ast_property_definition_set_optional(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(optional),
@@ -2637,13 +3198,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn definite(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_definite(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_definite(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_definite(self, ast: &mut Ast<'_, B>, definite: bool) {
         unsafe {
-            ast_property_definition_set_definite(
+            swc_provider_ast_property_definition_set_definite(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(definite),
@@ -2652,13 +3215,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn readonly(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_readonly(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_readonly(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_readonly(self, ast: &mut Ast<'_, B>, readonly: bool) {
         unsafe {
-            ast_property_definition_set_readonly(
+            swc_provider_ast_property_definition_set_readonly(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(readonly),
@@ -2667,13 +3232,15 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn r#abstract(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_property_definition_get_abstract(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_property_definition_get_abstract(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_abstract(self, ast: &mut Ast<'_, B>, r#abstract: bool) {
         unsafe {
-            ast_property_definition_set_abstract(
+            swc_provider_ast_property_definition_set_abstract(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#abstract),
@@ -2682,12 +3249,14 @@ impl<B> PropertyDefinition<B> {
     }
     #[inline]
     pub fn accessibility(self, ast: &Ast<'_, B>) -> Accessibility {
-        unsafe { ast_property_definition_get_accessibility(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_property_definition_get_accessibility(ast.handle, self.node_id().raw())
+        }
     }
     #[inline]
     pub fn set_accessibility(self, ast: &mut Ast<'_, B>, accessibility: Accessibility) {
         unsafe {
-            ast_property_definition_set_accessibility(
+            swc_provider_ast_property_definition_set_accessibility(
                 ast.handle,
                 self.node_id().raw(),
                 accessibility,
@@ -2698,7 +3267,8 @@ impl<B> PropertyDefinition<B> {
 impl<B> StaticBlock<B> {
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> SubRange<Stmt<B>> {
-        let raw = unsafe { ast_static_block_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_static_block_get_body(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2707,7 +3277,7 @@ impl<B> StaticBlock<B> {
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: SubRange<Stmt<B>>) {
         unsafe {
-            ast_static_block_set_body(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_static_block_set_body(ast.handle, self.node_id().raw(), {
                 let range = body;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2717,22 +3287,28 @@ impl<B> StaticBlock<B> {
 impl<B> Function<B> {
     #[inline]
     pub fn function_type(self, ast: &Ast<'_, B>) -> FunctionType {
-        unsafe { ast_function_get_function_type(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_function_get_function_type(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_function_type(self, ast: &mut Ast<'_, B>, function_type: FunctionType) {
-        unsafe { ast_function_set_function_type(ast.handle, self.node_id().raw(), function_type) };
+        unsafe {
+            swc_provider_ast_function_set_function_type(
+                ast.handle,
+                self.node_id().raw(),
+                function_type,
+            )
+        };
     }
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> Option<BindingIdentifier<B>> {
-        let raw = unsafe { ast_function_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_function_get_id(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: Option<BindingIdentifier<B>>) {
         unsafe {
-            ast_function_set_id(
+            swc_provider_ast_function_set_id(
                 ast.handle,
                 self.node_id().raw(),
                 (id).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2741,7 +3317,9 @@ impl<B> Function<B> {
     }
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
-        let raw = unsafe { ast_function_get_type_parameters(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_function_get_type_parameters(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -2753,7 +3331,7 @@ impl<B> Function<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_function_set_type_parameters(
+            swc_provider_ast_function_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2762,14 +3340,15 @@ impl<B> Function<B> {
     }
     #[inline]
     pub fn this_param(self, ast: &Ast<'_, B>) -> Option<TsThisParameter<B>> {
-        let raw = unsafe { ast_function_get_this_param(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_function_get_this_param(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { TsThisParameter::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_this_param(self, ast: &mut Ast<'_, B>, this_param: Option<TsThisParameter<B>>) {
         unsafe {
-            ast_function_set_this_param(
+            swc_provider_ast_function_set_this_param(
                 ast.handle,
                 self.node_id().raw(),
                 (this_param).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2778,25 +3357,30 @@ impl<B> Function<B> {
     }
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> FormalParameters<B> {
-        let raw = unsafe { ast_function_get_params(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_function_get_params(ast.handle, self.node_id().raw()) };
         unsafe { FormalParameters::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: FormalParameters<B>) {
         unsafe {
-            ast_function_set_params(ast.handle, self.node_id().raw(), (params).node_id().raw())
+            swc_provider_ast_function_set_params(
+                ast.handle,
+                self.node_id().raw(),
+                (params).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn return_type(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
-        let raw = unsafe { ast_function_get_return_type(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_function_get_return_type(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_return_type(self, ast: &mut Ast<'_, B>, return_type: Option<TsTypeAnnotation<B>>) {
         unsafe {
-            ast_function_set_return_type(
+            swc_provider_ast_function_set_return_type(
                 ast.handle,
                 self.node_id().raw(),
                 (return_type).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -2805,38 +3389,57 @@ impl<B> Function<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> FunctionBody<B> {
-        let raw = unsafe { ast_function_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_function_get_body(ast.handle, self.node_id().raw()) };
         unsafe { FunctionBody::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: FunctionBody<B>) {
-        unsafe { ast_function_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw()) };
+        unsafe {
+            swc_provider_ast_function_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
+        };
     }
     #[inline]
     pub fn generator(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_function_get_generator(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_function_get_generator(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_generator(self, ast: &mut Ast<'_, B>, generator: bool) {
         unsafe {
-            ast_function_set_generator(ast.handle, self.node_id().raw(), u32::from(generator))
+            swc_provider_ast_function_set_generator(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(generator),
+            )
         };
     }
     #[inline]
     pub fn r#async(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_function_get_async(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_function_get_async(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_async(self, ast: &mut Ast<'_, B>, r#async: bool) {
-        unsafe { ast_function_set_async(ast.handle, self.node_id().raw(), u32::from(r#async)) };
+        unsafe {
+            swc_provider_ast_function_set_async(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(r#async),
+            )
+        };
     }
 }
 impl<B> FunctionBody<B> {
     #[inline]
     pub fn directives(self, ast: &Ast<'_, B>) -> SubRange<Directive<B>> {
-        let raw = unsafe { ast_function_body_get_directives(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_function_body_get_directives(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2845,7 +3448,7 @@ impl<B> FunctionBody<B> {
     #[inline]
     pub fn set_directives(self, ast: &mut Ast<'_, B>, directives: SubRange<Directive<B>>) {
         unsafe {
-            ast_function_body_set_directives(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_function_body_set_directives(ast.handle, self.node_id().raw(), {
                 let range = directives;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2853,7 +3456,8 @@ impl<B> FunctionBody<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> SubRange<Stmt<B>> {
-        let raw = unsafe { ast_function_body_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_function_body_get_body(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2862,7 +3466,7 @@ impl<B> FunctionBody<B> {
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: SubRange<Stmt<B>>) {
         unsafe {
-            ast_function_body_set_body(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_function_body_set_body(ast.handle, self.node_id().raw(), {
                 let range = body;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2872,7 +3476,8 @@ impl<B> FunctionBody<B> {
 impl<B> BlockStatement<B> {
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> SubRange<Stmt<B>> {
-        let raw = unsafe { ast_block_statement_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_block_statement_get_body(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2881,7 +3486,7 @@ impl<B> BlockStatement<B> {
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: SubRange<Stmt<B>>) {
         unsafe {
-            ast_block_statement_set_body(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_block_statement_set_body(ast.handle, self.node_id().raw(), {
                 let range = body;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2891,37 +3496,49 @@ impl<B> BlockStatement<B> {
 impl<B> WhileStatement<B> {
     #[inline]
     pub fn test(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_while_statement_get_test(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_while_statement_get_test(ast.handle, self.node_id().raw()) };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_test(self, ast: &mut Ast<'_, B>, test: Expr<B>) {
         unsafe {
-            ast_while_statement_set_test(ast.handle, self.node_id().raw(), (test).node_id().raw())
+            swc_provider_ast_while_statement_set_test(
+                ast.handle,
+                self.node_id().raw(),
+                (test).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> Stmt<B> {
-        let raw = unsafe { ast_while_statement_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_while_statement_get_body(ast.handle, self.node_id().raw()) };
         unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: Stmt<B>) {
         unsafe {
-            ast_while_statement_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw())
+            swc_provider_ast_while_statement_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
         };
     }
 }
 impl<B> DoWhileStatement<B> {
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> Stmt<B> {
-        let raw = unsafe { ast_do_while_statement_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_do_while_statement_get_body(ast.handle, self.node_id().raw())
+        };
         unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: Stmt<B>) {
         unsafe {
-            ast_do_while_statement_set_body(
+            swc_provider_ast_do_while_statement_set_body(
                 ast.handle,
                 self.node_id().raw(),
                 (body).node_id().raw(),
@@ -2930,13 +3547,15 @@ impl<B> DoWhileStatement<B> {
     }
     #[inline]
     pub fn test(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_do_while_statement_get_test(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_do_while_statement_get_test(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_test(self, ast: &mut Ast<'_, B>, test: Expr<B>) {
         unsafe {
-            ast_do_while_statement_set_test(
+            swc_provider_ast_do_while_statement_set_test(
                 ast.handle,
                 self.node_id().raw(),
                 (test).node_id().raw(),
@@ -2947,13 +3566,14 @@ impl<B> DoWhileStatement<B> {
 impl<B> WithStatement<B> {
     #[inline]
     pub fn object(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_with_statement_get_object(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_with_statement_get_object(ast.handle, self.node_id().raw()) };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_object(self, ast: &mut Ast<'_, B>, object: Expr<B>) {
         unsafe {
-            ast_with_statement_set_object(
+            swc_provider_ast_with_statement_set_object(
                 ast.handle,
                 self.node_id().raw(),
                 (object).node_id().raw(),
@@ -2962,20 +3582,27 @@ impl<B> WithStatement<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> Stmt<B> {
-        let raw = unsafe { ast_with_statement_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_with_statement_get_body(ast.handle, self.node_id().raw()) };
         unsafe { Stmt::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: Stmt<B>) {
         unsafe {
-            ast_with_statement_set_body(ast.handle, self.node_id().raw(), (body).node_id().raw())
+            swc_provider_ast_with_statement_set_body(
+                ast.handle,
+                self.node_id().raw(),
+                (body).node_id().raw(),
+            )
         };
     }
 }
 impl<B> FormalParameters<B> {
     #[inline]
     pub fn items(self, ast: &Ast<'_, B>) -> SubRange<FormalParameterItem<B>> {
-        let raw = unsafe { ast_formal_parameters_get_items(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameters_get_items(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -2984,7 +3611,7 @@ impl<B> FormalParameters<B> {
     #[inline]
     pub fn set_items(self, ast: &mut Ast<'_, B>, items: SubRange<FormalParameterItem<B>>) {
         unsafe {
-            ast_formal_parameters_set_items(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_formal_parameters_set_items(ast.handle, self.node_id().raw(), {
                 let range = items;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -2992,14 +3619,16 @@ impl<B> FormalParameters<B> {
     }
     #[inline]
     pub fn rest(self, ast: &Ast<'_, B>) -> Option<FormalParameterRest<B>> {
-        let raw = unsafe { ast_formal_parameters_get_rest(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameters_get_rest(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { FormalParameterRest::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_rest(self, ast: &mut Ast<'_, B>, rest: Option<FormalParameterRest<B>>) {
         unsafe {
-            ast_formal_parameters_set_rest(
+            swc_provider_ast_formal_parameters_set_rest(
                 ast.handle,
                 self.node_id().raw(),
                 (rest).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3008,17 +3637,21 @@ impl<B> FormalParameters<B> {
     }
     #[inline]
     pub fn kind(self, ast: &Ast<'_, B>) -> FormalParameterKind {
-        unsafe { ast_formal_parameters_get_kind(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_formal_parameters_get_kind(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_kind(self, ast: &mut Ast<'_, B>, kind: FormalParameterKind) {
-        unsafe { ast_formal_parameters_set_kind(ast.handle, self.node_id().raw(), kind) };
+        unsafe {
+            swc_provider_ast_formal_parameters_set_kind(ast.handle, self.node_id().raw(), kind)
+        };
     }
 }
 impl<B> FormalParameter<B> {
     #[inline]
     pub fn decorators(self, ast: &Ast<'_, B>) -> SubRange<Decorator<B>> {
-        let raw = unsafe { ast_formal_parameter_get_decorators(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameter_get_decorators(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3027,7 +3660,7 @@ impl<B> FormalParameter<B> {
     #[inline]
     pub fn set_decorators(self, ast: &mut Ast<'_, B>, decorators: SubRange<Decorator<B>>) {
         unsafe {
-            ast_formal_parameter_set_decorators(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_formal_parameter_set_decorators(ast.handle, self.node_id().raw(), {
                 let range = decorators;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -3035,13 +3668,15 @@ impl<B> FormalParameter<B> {
     }
     #[inline]
     pub fn pattern(self, ast: &Ast<'_, B>) -> FormalParameterPattern<B> {
-        let raw = unsafe { ast_formal_parameter_get_pattern(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameter_get_pattern(ast.handle, self.node_id().raw())
+        };
         unsafe { FormalParameterPattern::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_pattern(self, ast: &mut Ast<'_, B>, pattern: FormalParameterPattern<B>) {
         unsafe {
-            ast_formal_parameter_set_pattern(
+            swc_provider_ast_formal_parameter_set_pattern(
                 ast.handle,
                 self.node_id().raw(),
                 (pattern).node_id().raw(),
@@ -3050,8 +3685,9 @@ impl<B> FormalParameter<B> {
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
-        let raw =
-            unsafe { ast_formal_parameter_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameter_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
     }
@@ -3062,7 +3698,7 @@ impl<B> FormalParameter<B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) {
         unsafe {
-            ast_formal_parameter_set_type_annotation(
+            swc_provider_ast_formal_parameter_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3071,13 +3707,15 @@ impl<B> FormalParameter<B> {
     }
     #[inline]
     pub fn initializer(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_formal_parameter_get_initializer(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameter_get_initializer(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_initializer(self, ast: &mut Ast<'_, B>, initializer: Option<Expr<B>>) {
         unsafe {
-            ast_formal_parameter_set_initializer(
+            swc_provider_ast_formal_parameter_set_initializer(
                 ast.handle,
                 self.node_id().raw(),
                 (initializer).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3086,21 +3724,28 @@ impl<B> FormalParameter<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_formal_parameter_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameter_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_formal_parameter_set_optional(ast.handle, self.node_id().raw(), u32::from(optional))
+            swc_provider_ast_formal_parameter_set_optional(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(optional),
+            )
         };
     }
 }
 impl<B> FormalParameterRest<B> {
     #[inline]
     pub fn decorators(self, ast: &Ast<'_, B>) -> SubRange<Decorator<B>> {
-        let raw =
-            unsafe { ast_formal_parameter_rest_get_decorators(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameter_rest_get_decorators(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3109,22 +3754,27 @@ impl<B> FormalParameterRest<B> {
     #[inline]
     pub fn set_decorators(self, ast: &mut Ast<'_, B>, decorators: SubRange<Decorator<B>>) {
         unsafe {
-            ast_formal_parameter_rest_set_decorators(ast.handle, self.node_id().raw(), {
-                let range = decorators;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_formal_parameter_rest_set_decorators(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = decorators;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> FormalParameterPattern<B> {
-        let raw =
-            unsafe { ast_formal_parameter_rest_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_formal_parameter_rest_get_argument(ast.handle, self.node_id().raw())
+        };
         unsafe { FormalParameterPattern::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: FormalParameterPattern<B>) {
         unsafe {
-            ast_formal_parameter_rest_set_argument(
+            swc_provider_ast_formal_parameter_rest_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).node_id().raw(),
@@ -3134,7 +3784,10 @@ impl<B> FormalParameterRest<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
         let raw = unsafe {
-            ast_formal_parameter_rest_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_formal_parameter_rest_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
@@ -3146,7 +3799,7 @@ impl<B> FormalParameterRest<B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) {
         unsafe {
-            ast_formal_parameter_rest_set_type_annotation(
+            swc_provider_ast_formal_parameter_rest_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3157,7 +3810,9 @@ impl<B> FormalParameterRest<B> {
 impl<B> ArrayExpression<B> {
     #[inline]
     pub fn elements(self, ast: &Ast<'_, B>) -> SubRange<Option<Argument<B>>> {
-        let raw = unsafe { ast_array_expression_get_elements(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_array_expression_get_elements(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3166,7 +3821,7 @@ impl<B> ArrayExpression<B> {
     #[inline]
     pub fn set_elements(self, ast: &mut Ast<'_, B>, elements: SubRange<Option<Argument<B>>>) {
         unsafe {
-            ast_array_expression_set_elements(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_array_expression_set_elements(ast.handle, self.node_id().raw(), {
                 let range = elements;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -3176,7 +3831,9 @@ impl<B> ArrayExpression<B> {
 impl<B> ObjectExpression<B> {
     #[inline]
     pub fn properties(self, ast: &Ast<'_, B>) -> SubRange<ObjectPropertyKind<B>> {
-        let raw = unsafe { ast_object_expression_get_properties(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_object_expression_get_properties(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3185,7 +3842,7 @@ impl<B> ObjectExpression<B> {
     #[inline]
     pub fn set_properties(self, ast: &mut Ast<'_, B>, properties: SubRange<ObjectPropertyKind<B>>) {
         unsafe {
-            ast_object_expression_set_properties(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_object_expression_set_properties(ast.handle, self.node_id().raw(), {
                 let range = properties;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -3195,13 +3852,15 @@ impl<B> ObjectExpression<B> {
 impl<B> SpreadElement<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_spread_element_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_spread_element_get_argument(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: Expr<B>) {
         unsafe {
-            ast_spread_element_set_argument(
+            swc_provider_ast_spread_element_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).node_id().raw(),
@@ -3212,54 +3871,74 @@ impl<B> SpreadElement<B> {
 impl<B> ObjectProperty<B> {
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> PropertyKey<B> {
-        let raw = unsafe { ast_object_property_get_key(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_object_property_get_key(ast.handle, self.node_id().raw()) };
         unsafe { PropertyKey::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: PropertyKey<B>) {
         unsafe {
-            ast_object_property_set_key(ast.handle, self.node_id().raw(), (key).node_id().raw())
+            swc_provider_ast_object_property_set_key(
+                ast.handle,
+                self.node_id().raw(),
+                (key).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_object_property_get_value(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_object_property_get_value(ast.handle, self.node_id().raw()) };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: Expr<B>) {
         unsafe {
-            ast_object_property_set_value(ast.handle, self.node_id().raw(), (value).node_id().raw())
+            swc_provider_ast_object_property_set_value(
+                ast.handle,
+                self.node_id().raw(),
+                (value).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn kind(self, ast: &Ast<'_, B>) -> PropertyKind {
-        unsafe { ast_object_property_get_kind(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_object_property_get_kind(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_kind(self, ast: &mut Ast<'_, B>, kind: PropertyKind) {
-        unsafe { ast_object_property_set_kind(ast.handle, self.node_id().raw(), kind) };
+        unsafe {
+            swc_provider_ast_object_property_set_kind(ast.handle, self.node_id().raw(), kind)
+        };
     }
     #[inline]
     pub fn method(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_object_property_get_method(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_object_property_get_method(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_method(self, ast: &mut Ast<'_, B>, method: bool) {
         unsafe {
-            ast_object_property_set_method(ast.handle, self.node_id().raw(), u32::from(method))
+            swc_provider_ast_object_property_set_method(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(method),
+            )
         };
     }
     #[inline]
     pub fn shorthand(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_object_property_get_shorthand(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_object_property_get_shorthand(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_shorthand(self, ast: &mut Ast<'_, B>, shorthand: bool) {
         unsafe {
-            ast_object_property_set_shorthand(
+            swc_provider_ast_object_property_set_shorthand(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(shorthand),
@@ -3268,13 +3947,19 @@ impl<B> ObjectProperty<B> {
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_object_property_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_object_property_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_object_property_set_computed(ast.handle, self.node_id().raw(), u32::from(computed))
+            swc_provider_ast_object_property_set_computed(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(computed),
+            )
         };
     }
 }
@@ -3282,14 +3967,17 @@ impl<B> ParenthesizedExpression<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
         let raw = unsafe {
-            ast_parenthesized_expression_get_expression(ast.handle, self.node_id().raw())
+            swc_provider_ast_parenthesized_expression_get_expression(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_parenthesized_expression_set_expression(
+            swc_provider_ast_parenthesized_expression_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -3301,14 +3989,17 @@ impl<B> ArrowFunctionExpression<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> bool {
         let raw = unsafe {
-            ast_arrow_function_expression_get_expression(ast.handle, self.node_id().raw())
+            swc_provider_ast_arrow_function_expression_get_expression(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw) != 0
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: bool) {
         unsafe {
-            ast_arrow_function_expression_set_expression(
+            swc_provider_ast_arrow_function_expression_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(expression),
@@ -3317,14 +4008,15 @@ impl<B> ArrowFunctionExpression<B> {
     }
     #[inline]
     pub fn r#async(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_arrow_function_expression_get_async(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_arrow_function_expression_get_async(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_async(self, ast: &mut Ast<'_, B>, r#async: bool) {
         unsafe {
-            ast_arrow_function_expression_set_async(
+            swc_provider_ast_arrow_function_expression_set_async(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#async),
@@ -3334,7 +4026,10 @@ impl<B> ArrowFunctionExpression<B> {
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
         let raw = unsafe {
-            ast_arrow_function_expression_get_type_parameters(ast.handle, self.node_id().raw())
+            swc_provider_ast_arrow_function_expression_get_type_parameters(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
@@ -3347,7 +4042,7 @@ impl<B> ArrowFunctionExpression<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_arrow_function_expression_set_type_parameters(
+            swc_provider_ast_arrow_function_expression_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3356,14 +4051,15 @@ impl<B> ArrowFunctionExpression<B> {
     }
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> FormalParameters<B> {
-        let raw =
-            unsafe { ast_arrow_function_expression_get_params(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_arrow_function_expression_get_params(ast.handle, self.node_id().raw())
+        };
         unsafe { FormalParameters::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: FormalParameters<B>) {
         unsafe {
-            ast_arrow_function_expression_set_params(
+            swc_provider_ast_arrow_function_expression_set_params(
                 ast.handle,
                 self.node_id().raw(),
                 (params).node_id().raw(),
@@ -3373,7 +4069,10 @@ impl<B> ArrowFunctionExpression<B> {
     #[inline]
     pub fn return_type(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
         let raw = unsafe {
-            ast_arrow_function_expression_get_return_type(ast.handle, self.node_id().raw())
+            swc_provider_ast_arrow_function_expression_get_return_type(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
@@ -3381,7 +4080,7 @@ impl<B> ArrowFunctionExpression<B> {
     #[inline]
     pub fn set_return_type(self, ast: &mut Ast<'_, B>, return_type: Option<TsTypeAnnotation<B>>) {
         unsafe {
-            ast_arrow_function_expression_set_return_type(
+            swc_provider_ast_arrow_function_expression_set_return_type(
                 ast.handle,
                 self.node_id().raw(),
                 (return_type).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3390,14 +4089,15 @@ impl<B> ArrowFunctionExpression<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> ArrowFunctionBody<B> {
-        let raw =
-            unsafe { ast_arrow_function_expression_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_arrow_function_expression_get_body(ast.handle, self.node_id().raw())
+        };
         unsafe { ArrowFunctionBody::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: ArrowFunctionBody<B>) {
         unsafe {
-            ast_arrow_function_expression_set_body(
+            swc_provider_ast_arrow_function_expression_set_body(
                 ast.handle,
                 self.node_id().raw(),
                 (body).node_id().raw(),
@@ -3408,8 +4108,9 @@ impl<B> ArrowFunctionExpression<B> {
 impl<B> SequenceExpression<B> {
     #[inline]
     pub fn expressions(self, ast: &Ast<'_, B>) -> SubRange<Expr<B>> {
-        let raw =
-            unsafe { ast_sequence_expression_get_expressions(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_sequence_expression_get_expressions(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3418,23 +4119,29 @@ impl<B> SequenceExpression<B> {
     #[inline]
     pub fn set_expressions(self, ast: &mut Ast<'_, B>, expressions: SubRange<Expr<B>>) {
         unsafe {
-            ast_sequence_expression_set_expressions(ast.handle, self.node_id().raw(), {
-                let range = expressions;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_sequence_expression_set_expressions(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = expressions;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
 }
 impl<B> MemberExpression<B> {
     #[inline]
     pub fn object(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_member_expression_get_object(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_member_expression_get_object(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_object(self, ast: &mut Ast<'_, B>, object: Expr<B>) {
         unsafe {
-            ast_member_expression_set_object(
+            swc_provider_ast_member_expression_set_object(
                 ast.handle,
                 self.node_id().raw(),
                 (object).node_id().raw(),
@@ -3443,13 +4150,15 @@ impl<B> MemberExpression<B> {
     }
     #[inline]
     pub fn property(self, ast: &Ast<'_, B>) -> PropertyKey<B> {
-        let raw = unsafe { ast_member_expression_get_property(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_member_expression_get_property(ast.handle, self.node_id().raw())
+        };
         unsafe { PropertyKey::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_property(self, ast: &mut Ast<'_, B>, property: PropertyKey<B>) {
         unsafe {
-            ast_member_expression_set_property(
+            swc_provider_ast_member_expression_set_property(
                 ast.handle,
                 self.node_id().raw(),
                 (property).node_id().raw(),
@@ -3458,13 +4167,15 @@ impl<B> MemberExpression<B> {
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_member_expression_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_member_expression_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_member_expression_set_computed(
+            swc_provider_ast_member_expression_set_computed(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(computed),
@@ -3473,13 +4184,15 @@ impl<B> MemberExpression<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_member_expression_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_member_expression_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_member_expression_set_optional(
+            swc_provider_ast_member_expression_set_optional(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(optional),
@@ -3490,13 +4203,15 @@ impl<B> MemberExpression<B> {
 impl<B> CallExpression<B> {
     #[inline]
     pub fn callee(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_call_expression_get_callee(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_call_expression_get_callee(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_callee(self, ast: &mut Ast<'_, B>, callee: Expr<B>) {
         unsafe {
-            ast_call_expression_set_callee(
+            swc_provider_ast_call_expression_set_callee(
                 ast.handle,
                 self.node_id().raw(),
                 (callee).node_id().raw(),
@@ -3505,8 +4220,9 @@ impl<B> CallExpression<B> {
     }
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
-        let raw =
-            unsafe { ast_call_expression_get_type_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_call_expression_get_type_arguments(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -3518,7 +4234,7 @@ impl<B> CallExpression<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_call_expression_set_type_arguments(
+            swc_provider_ast_call_expression_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3527,7 +4243,9 @@ impl<B> CallExpression<B> {
     }
     #[inline]
     pub fn arguments(self, ast: &Ast<'_, B>) -> SubRange<Argument<B>> {
-        let raw = unsafe { ast_call_expression_get_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_call_expression_get_arguments(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3536,7 +4254,7 @@ impl<B> CallExpression<B> {
     #[inline]
     pub fn set_arguments(self, ast: &mut Ast<'_, B>, arguments: SubRange<Argument<B>>) {
         unsafe {
-            ast_call_expression_set_arguments(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_call_expression_set_arguments(ast.handle, self.node_id().raw(), {
                 let range = arguments;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -3544,35 +4262,50 @@ impl<B> CallExpression<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_call_expression_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_call_expression_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_call_expression_set_optional(ast.handle, self.node_id().raw(), u32::from(optional))
+            swc_provider_ast_call_expression_set_optional(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(optional),
+            )
         };
     }
     #[inline]
     pub fn pure(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_call_expression_get_pure(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_call_expression_get_pure(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_pure(self, ast: &mut Ast<'_, B>, pure: bool) {
-        unsafe { ast_call_expression_set_pure(ast.handle, self.node_id().raw(), u32::from(pure)) };
+        unsafe {
+            swc_provider_ast_call_expression_set_pure(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(pure),
+            )
+        };
     }
 }
 impl<B> ChainExpression<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_chain_expression_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_chain_expression_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_chain_expression_set_expression(
+            swc_provider_ast_chain_expression_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -3583,14 +4316,15 @@ impl<B> ChainExpression<B> {
 impl<B> TaggedTemplateExpression<B> {
     #[inline]
     pub fn tag(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_tagged_template_expression_get_tag(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_tagged_template_expression_get_tag(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_tag(self, ast: &mut Ast<'_, B>, tag: Expr<B>) {
         unsafe {
-            ast_tagged_template_expression_set_tag(
+            swc_provider_ast_tagged_template_expression_set_tag(
                 ast.handle,
                 self.node_id().raw(),
                 (tag).node_id().raw(),
@@ -3600,7 +4334,10 @@ impl<B> TaggedTemplateExpression<B> {
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
         let raw = unsafe {
-            ast_tagged_template_expression_get_type_arguments(ast.handle, self.node_id().raw())
+            swc_provider_ast_tagged_template_expression_get_type_arguments(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
@@ -3613,7 +4350,7 @@ impl<B> TaggedTemplateExpression<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_tagged_template_expression_set_type_arguments(
+            swc_provider_ast_tagged_template_expression_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3622,14 +4359,15 @@ impl<B> TaggedTemplateExpression<B> {
     }
     #[inline]
     pub fn quasi(self, ast: &Ast<'_, B>) -> TemplateLiteral<B> {
-        let raw =
-            unsafe { ast_tagged_template_expression_get_quasi(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_tagged_template_expression_get_quasi(ast.handle, self.node_id().raw())
+        };
         unsafe { TemplateLiteral::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_quasi(self, ast: &mut Ast<'_, B>, quasi: TemplateLiteral<B>) {
         unsafe {
-            ast_tagged_template_expression_set_quasi(
+            swc_provider_ast_tagged_template_expression_set_quasi(
                 ast.handle,
                 self.node_id().raw(),
                 (quasi).node_id().raw(),
@@ -3640,13 +4378,14 @@ impl<B> TaggedTemplateExpression<B> {
 impl<B> NewExpression<B> {
     #[inline]
     pub fn callee(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_new_expression_get_callee(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_new_expression_get_callee(ast.handle, self.node_id().raw()) };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_callee(self, ast: &mut Ast<'_, B>, callee: Expr<B>) {
         unsafe {
-            ast_new_expression_set_callee(
+            swc_provider_ast_new_expression_set_callee(
                 ast.handle,
                 self.node_id().raw(),
                 (callee).node_id().raw(),
@@ -3655,8 +4394,9 @@ impl<B> NewExpression<B> {
     }
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
-        let raw =
-            unsafe { ast_new_expression_get_type_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_new_expression_get_type_arguments(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -3668,7 +4408,7 @@ impl<B> NewExpression<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_new_expression_set_type_arguments(
+            swc_provider_ast_new_expression_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3677,7 +4417,9 @@ impl<B> NewExpression<B> {
     }
     #[inline]
     pub fn arguments(self, ast: &Ast<'_, B>) -> SubRange<Argument<B>> {
-        let raw = unsafe { ast_new_expression_get_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_new_expression_get_arguments(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3686,7 +4428,7 @@ impl<B> NewExpression<B> {
     #[inline]
     pub fn set_arguments(self, ast: &mut Ast<'_, B>, arguments: SubRange<Argument<B>>) {
         unsafe {
-            ast_new_expression_set_arguments(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_new_expression_set_arguments(ast.handle, self.node_id().raw(), {
                 let range = arguments;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -3696,13 +4438,15 @@ impl<B> NewExpression<B> {
 impl<B> AwaitExpression<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_await_expression_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_await_expression_get_argument(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: Expr<B>) {
         unsafe {
-            ast_await_expression_set_argument(
+            swc_provider_ast_await_expression_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).node_id().raw(),
@@ -3713,13 +4457,15 @@ impl<B> AwaitExpression<B> {
 impl<B> YieldExpression<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_yield_expression_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_yield_expression_get_argument(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: Option<Expr<B>>) {
         unsafe {
-            ast_yield_expression_set_argument(
+            swc_provider_ast_yield_expression_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3728,37 +4474,50 @@ impl<B> YieldExpression<B> {
     }
     #[inline]
     pub fn delegate(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_yield_expression_get_delegate(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_yield_expression_get_delegate(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_delegate(self, ast: &mut Ast<'_, B>, delegate: bool) {
         unsafe {
-            ast_yield_expression_set_delegate(ast.handle, self.node_id().raw(), u32::from(delegate))
+            swc_provider_ast_yield_expression_set_delegate(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(delegate),
+            )
         };
     }
 }
 impl<B> MetaProperty<B> {
     #[inline]
     pub fn meta(self, ast: &Ast<'_, B>) -> IdentifierName<B> {
-        let raw = unsafe { ast_meta_property_get_meta(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_meta_property_get_meta(ast.handle, self.node_id().raw()) };
         unsafe { IdentifierName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_meta(self, ast: &mut Ast<'_, B>, meta: IdentifierName<B>) {
         unsafe {
-            ast_meta_property_set_meta(ast.handle, self.node_id().raw(), (meta).node_id().raw())
+            swc_provider_ast_meta_property_set_meta(
+                ast.handle,
+                self.node_id().raw(),
+                (meta).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn property(self, ast: &Ast<'_, B>) -> IdentifierName<B> {
-        let raw = unsafe { ast_meta_property_get_property(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_meta_property_get_property(ast.handle, self.node_id().raw())
+        };
         unsafe { IdentifierName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_property(self, ast: &mut Ast<'_, B>, property: IdentifierName<B>) {
         unsafe {
-            ast_meta_property_set_property(
+            swc_provider_ast_meta_property_set_property(
                 ast.handle,
                 self.node_id().raw(),
                 (property).node_id().raw(),
@@ -3769,13 +4528,15 @@ impl<B> MetaProperty<B> {
 impl<B> ImportExpression<B> {
     #[inline]
     pub fn source(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_import_expression_get_source(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_expression_get_source(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_source(self, ast: &mut Ast<'_, B>, source: Expr<B>) {
         unsafe {
-            ast_import_expression_set_source(
+            swc_provider_ast_import_expression_set_source(
                 ast.handle,
                 self.node_id().raw(),
                 (source).node_id().raw(),
@@ -3784,13 +4545,15 @@ impl<B> ImportExpression<B> {
     }
     #[inline]
     pub fn options(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_import_expression_get_options(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_expression_get_options(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_options(self, ast: &mut Ast<'_, B>, options: Option<Expr<B>>) {
         unsafe {
-            ast_import_expression_set_options(
+            swc_provider_ast_import_expression_set_options(
                 ast.handle,
                 self.node_id().raw(),
                 (options).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -3799,7 +4562,9 @@ impl<B> ImportExpression<B> {
     }
     #[inline]
     pub fn phase(self, ast: &Ast<'_, B>) -> Option<ImportPhase> {
-        let raw = unsafe { ast_import_expression_get_phase(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_expression_get_phase(ast.handle, self.node_id().raw())
+        };
         match raw {
             raw if raw == ImportPhase::Source as u32 => Some(ImportPhase::Source),
             raw if raw == ImportPhase::Defer as u32 => Some(ImportPhase::Defer),
@@ -3809,7 +4574,7 @@ impl<B> ImportExpression<B> {
     #[inline]
     pub fn set_phase(self, ast: &mut Ast<'_, B>, phase: Option<ImportPhase>) {
         unsafe {
-            ast_import_expression_set_phase(
+            swc_provider_ast_import_expression_set_phase(
                 ast.handle,
                 self.node_id().raw(),
                 (phase).map_or(u32::MAX, |v| v as u32),
@@ -3818,21 +4583,28 @@ impl<B> ImportExpression<B> {
     }
     #[inline]
     pub fn sync(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_import_expression_get_sync(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_expression_get_sync(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_sync(self, ast: &mut Ast<'_, B>, sync: bool) {
         unsafe {
-            ast_import_expression_set_sync(ast.handle, self.node_id().raw(), u32::from(sync))
+            swc_provider_ast_import_expression_set_sync(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(sync),
+            )
         };
     }
 }
 impl<B> ImportDeclaration<B> {
     #[inline]
     pub fn specifiers(self, ast: &Ast<'_, B>) -> SubRange<ImportDeclarationSpecifier<B>> {
-        let raw =
-            unsafe { ast_import_declaration_get_specifiers(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_declaration_get_specifiers(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3845,7 +4617,7 @@ impl<B> ImportDeclaration<B> {
         specifiers: SubRange<ImportDeclarationSpecifier<B>>,
     ) {
         unsafe {
-            ast_import_declaration_set_specifiers(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_import_declaration_set_specifiers(ast.handle, self.node_id().raw(), {
                 let range = specifiers;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -3853,13 +4625,15 @@ impl<B> ImportDeclaration<B> {
     }
     #[inline]
     pub fn source(self, ast: &Ast<'_, B>) -> StringLiteral<B> {
-        let raw = unsafe { ast_import_declaration_get_source(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_declaration_get_source(ast.handle, self.node_id().raw())
+        };
         unsafe { StringLiteral::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_source(self, ast: &mut Ast<'_, B>, source: StringLiteral<B>) {
         unsafe {
-            ast_import_declaration_set_source(
+            swc_provider_ast_import_declaration_set_source(
                 ast.handle,
                 self.node_id().raw(),
                 (source).node_id().raw(),
@@ -3868,8 +4642,9 @@ impl<B> ImportDeclaration<B> {
     }
     #[inline]
     pub fn attributes(self, ast: &Ast<'_, B>) -> SubRange<ImportAttribute<B>> {
-        let raw =
-            unsafe { ast_import_declaration_get_attributes(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_declaration_get_attributes(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -3878,7 +4653,7 @@ impl<B> ImportDeclaration<B> {
     #[inline]
     pub fn set_attributes(self, ast: &mut Ast<'_, B>, attributes: SubRange<ImportAttribute<B>>) {
         unsafe {
-            ast_import_declaration_set_attributes(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_import_declaration_set_attributes(ast.handle, self.node_id().raw(), {
                 let range = attributes;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -3886,7 +4661,9 @@ impl<B> ImportDeclaration<B> {
     }
     #[inline]
     pub fn phase(self, ast: &Ast<'_, B>) -> Option<ImportPhase> {
-        let raw = unsafe { ast_import_declaration_get_phase(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_declaration_get_phase(ast.handle, self.node_id().raw())
+        };
         match raw {
             raw if raw == ImportPhase::Source as u32 => Some(ImportPhase::Source),
             raw if raw == ImportPhase::Defer as u32 => Some(ImportPhase::Defer),
@@ -3896,7 +4673,7 @@ impl<B> ImportDeclaration<B> {
     #[inline]
     pub fn set_phase(self, ast: &mut Ast<'_, B>, phase: Option<ImportPhase>) {
         unsafe {
-            ast_import_declaration_set_phase(
+            swc_provider_ast_import_declaration_set_phase(
                 ast.handle,
                 self.node_id().raw(),
                 (phase).map_or(u32::MAX, |v| v as u32),
@@ -3905,25 +4682,33 @@ impl<B> ImportDeclaration<B> {
     }
     #[inline]
     pub fn import_kind(self, ast: &Ast<'_, B>) -> ImportOrExportKind {
-        unsafe { ast_import_declaration_get_import_kind(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_import_declaration_get_import_kind(ast.handle, self.node_id().raw())
+        }
     }
     #[inline]
     pub fn set_import_kind(self, ast: &mut Ast<'_, B>, import_kind: ImportOrExportKind) {
         unsafe {
-            ast_import_declaration_set_import_kind(ast.handle, self.node_id().raw(), import_kind)
+            swc_provider_ast_import_declaration_set_import_kind(
+                ast.handle,
+                self.node_id().raw(),
+                import_kind,
+            )
         };
     }
 }
 impl<B> ImportSpecifier<B> {
     #[inline]
     pub fn imported(self, ast: &Ast<'_, B>) -> ModuleExportName<B> {
-        let raw = unsafe { ast_import_specifier_get_imported(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_specifier_get_imported(ast.handle, self.node_id().raw())
+        };
         unsafe { ModuleExportName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_imported(self, ast: &mut Ast<'_, B>, imported: ModuleExportName<B>) {
         unsafe {
-            ast_import_specifier_set_imported(
+            swc_provider_ast_import_specifier_set_imported(
                 ast.handle,
                 self.node_id().raw(),
                 (imported).node_id().raw(),
@@ -3932,13 +4717,15 @@ impl<B> ImportSpecifier<B> {
     }
     #[inline]
     pub fn local(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw = unsafe { ast_import_specifier_get_local(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_specifier_get_local(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_local(self, ast: &mut Ast<'_, B>, local: BindingIdentifier<B>) {
         unsafe {
-            ast_import_specifier_set_local(
+            swc_provider_ast_import_specifier_set_local(
                 ast.handle,
                 self.node_id().raw(),
                 (local).node_id().raw(),
@@ -3947,26 +4734,33 @@ impl<B> ImportSpecifier<B> {
     }
     #[inline]
     pub fn import_kind(self, ast: &Ast<'_, B>) -> ImportOrExportKind {
-        unsafe { ast_import_specifier_get_import_kind(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_import_specifier_get_import_kind(ast.handle, self.node_id().raw())
+        }
     }
     #[inline]
     pub fn set_import_kind(self, ast: &mut Ast<'_, B>, import_kind: ImportOrExportKind) {
         unsafe {
-            ast_import_specifier_set_import_kind(ast.handle, self.node_id().raw(), import_kind)
+            swc_provider_ast_import_specifier_set_import_kind(
+                ast.handle,
+                self.node_id().raw(),
+                import_kind,
+            )
         };
     }
 }
 impl<B> ImportDefaultSpecifier<B> {
     #[inline]
     pub fn local(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw =
-            unsafe { ast_import_default_specifier_get_local(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_default_specifier_get_local(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_local(self, ast: &mut Ast<'_, B>, local: BindingIdentifier<B>) {
         unsafe {
-            ast_import_default_specifier_set_local(
+            swc_provider_ast_import_default_specifier_set_local(
                 ast.handle,
                 self.node_id().raw(),
                 (local).node_id().raw(),
@@ -3977,14 +4771,15 @@ impl<B> ImportDefaultSpecifier<B> {
 impl<B> ImportNamespaceSpecifier<B> {
     #[inline]
     pub fn local(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw =
-            unsafe { ast_import_namespace_specifier_get_local(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_namespace_specifier_get_local(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_local(self, ast: &mut Ast<'_, B>, local: BindingIdentifier<B>) {
         unsafe {
-            ast_import_namespace_specifier_set_local(
+            swc_provider_ast_import_namespace_specifier_set_local(
                 ast.handle,
                 self.node_id().raw(),
                 (local).node_id().raw(),
@@ -3995,24 +4790,31 @@ impl<B> ImportNamespaceSpecifier<B> {
 impl<B> ImportAttribute<B> {
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> ModuleExportName<B> {
-        let raw = unsafe { ast_import_attribute_get_key(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_import_attribute_get_key(ast.handle, self.node_id().raw()) };
         unsafe { ModuleExportName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: ModuleExportName<B>) {
         unsafe {
-            ast_import_attribute_set_key(ast.handle, self.node_id().raw(), (key).node_id().raw())
+            swc_provider_ast_import_attribute_set_key(
+                ast.handle,
+                self.node_id().raw(),
+                (key).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> StringLiteral<B> {
-        let raw = unsafe { ast_import_attribute_get_value(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_import_attribute_get_value(ast.handle, self.node_id().raw())
+        };
         unsafe { StringLiteral::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: StringLiteral<B>) {
         unsafe {
-            ast_import_attribute_set_value(
+            swc_provider_ast_import_attribute_set_value(
                 ast.handle,
                 self.node_id().raw(),
                 (value).node_id().raw(),
@@ -4024,14 +4826,17 @@ impl<B> ExportNamedDeclaration<B> {
     #[inline]
     pub fn declaration(self, ast: &Ast<'_, B>) -> Option<Decl<B>> {
         let raw = unsafe {
-            ast_export_named_declaration_get_declaration(ast.handle, self.node_id().raw())
+            swc_provider_ast_export_named_declaration_get_declaration(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe { Decl::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_declaration(self, ast: &mut Ast<'_, B>, declaration: Option<Decl<B>>) {
         unsafe {
-            ast_export_named_declaration_set_declaration(
+            swc_provider_ast_export_named_declaration_set_declaration(
                 ast.handle,
                 self.node_id().raw(),
                 (declaration).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4041,7 +4846,10 @@ impl<B> ExportNamedDeclaration<B> {
     #[inline]
     pub fn specifiers(self, ast: &Ast<'_, B>) -> SubRange<ExportSpecifier<B>> {
         let raw = unsafe {
-            ast_export_named_declaration_get_specifiers(ast.handle, self.node_id().raw())
+            swc_provider_ast_export_named_declaration_get_specifiers(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         {
             let (start, end) = unpack(raw);
@@ -4051,23 +4859,28 @@ impl<B> ExportNamedDeclaration<B> {
     #[inline]
     pub fn set_specifiers(self, ast: &mut Ast<'_, B>, specifiers: SubRange<ExportSpecifier<B>>) {
         unsafe {
-            ast_export_named_declaration_set_specifiers(ast.handle, self.node_id().raw(), {
-                let range = specifiers;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_export_named_declaration_set_specifiers(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = specifiers;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn source(self, ast: &Ast<'_, B>) -> Option<StringLiteral<B>> {
-        let raw =
-            unsafe { ast_export_named_declaration_get_source(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_export_named_declaration_get_source(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { StringLiteral::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_source(self, ast: &mut Ast<'_, B>, source: Option<StringLiteral<B>>) {
         unsafe {
-            ast_export_named_declaration_set_source(
+            swc_provider_ast_export_named_declaration_set_source(
                 ast.handle,
                 self.node_id().raw(),
                 (source).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4077,7 +4890,10 @@ impl<B> ExportNamedDeclaration<B> {
     #[inline]
     pub fn attributes(self, ast: &Ast<'_, B>) -> SubRange<ImportAttribute<B>> {
         let raw = unsafe {
-            ast_export_named_declaration_get_attributes(ast.handle, self.node_id().raw())
+            swc_provider_ast_export_named_declaration_get_attributes(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         {
             let (start, end) = unpack(raw);
@@ -4087,20 +4903,29 @@ impl<B> ExportNamedDeclaration<B> {
     #[inline]
     pub fn set_attributes(self, ast: &mut Ast<'_, B>, attributes: SubRange<ImportAttribute<B>>) {
         unsafe {
-            ast_export_named_declaration_set_attributes(ast.handle, self.node_id().raw(), {
-                let range = attributes;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_export_named_declaration_set_attributes(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = attributes;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn export_kind(self, ast: &Ast<'_, B>) -> ImportOrExportKind {
-        unsafe { ast_export_named_declaration_get_export_kind(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_export_named_declaration_get_export_kind(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        }
     }
     #[inline]
     pub fn set_export_kind(self, ast: &mut Ast<'_, B>, export_kind: ImportOrExportKind) {
         unsafe {
-            ast_export_named_declaration_set_export_kind(
+            swc_provider_ast_export_named_declaration_set_export_kind(
                 ast.handle,
                 self.node_id().raw(),
                 export_kind,
@@ -4112,7 +4937,10 @@ impl<B> ExportDefaultDeclaration<B> {
     #[inline]
     pub fn declaration(self, ast: &Ast<'_, B>) -> ExportDefaultDeclarationKind<B> {
         let raw = unsafe {
-            ast_export_default_declaration_get_declaration(ast.handle, self.node_id().raw())
+            swc_provider_ast_export_default_declaration_get_declaration(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { ExportDefaultDeclarationKind::from_node_id_unchecked(NodeId::new(raw)) }
     }
@@ -4123,7 +4951,7 @@ impl<B> ExportDefaultDeclaration<B> {
         declaration: ExportDefaultDeclarationKind<B>,
     ) {
         unsafe {
-            ast_export_default_declaration_set_declaration(
+            swc_provider_ast_export_default_declaration_set_declaration(
                 ast.handle,
                 self.node_id().raw(),
                 (declaration).node_id().raw(),
@@ -4134,15 +4962,16 @@ impl<B> ExportDefaultDeclaration<B> {
 impl<B> ExportAllDeclaration<B> {
     #[inline]
     pub fn exported(self, ast: &Ast<'_, B>) -> Option<ModuleExportName<B>> {
-        let raw =
-            unsafe { ast_export_all_declaration_get_exported(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_export_all_declaration_get_exported(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { ModuleExportName::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_exported(self, ast: &mut Ast<'_, B>, exported: Option<ModuleExportName<B>>) {
         unsafe {
-            ast_export_all_declaration_set_exported(
+            swc_provider_ast_export_all_declaration_set_exported(
                 ast.handle,
                 self.node_id().raw(),
                 (exported).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4151,14 +4980,15 @@ impl<B> ExportAllDeclaration<B> {
     }
     #[inline]
     pub fn source(self, ast: &Ast<'_, B>) -> StringLiteral<B> {
-        let raw =
-            unsafe { ast_export_all_declaration_get_source(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_export_all_declaration_get_source(ast.handle, self.node_id().raw())
+        };
         unsafe { StringLiteral::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_source(self, ast: &mut Ast<'_, B>, source: StringLiteral<B>) {
         unsafe {
-            ast_export_all_declaration_set_source(
+            swc_provider_ast_export_all_declaration_set_source(
                 ast.handle,
                 self.node_id().raw(),
                 (source).node_id().raw(),
@@ -4167,8 +4997,9 @@ impl<B> ExportAllDeclaration<B> {
     }
     #[inline]
     pub fn attributes(self, ast: &Ast<'_, B>) -> SubRange<ImportAttribute<B>> {
-        let raw =
-            unsafe { ast_export_all_declaration_get_attributes(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_export_all_declaration_get_attributes(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -4177,20 +5008,29 @@ impl<B> ExportAllDeclaration<B> {
     #[inline]
     pub fn set_attributes(self, ast: &mut Ast<'_, B>, attributes: SubRange<ImportAttribute<B>>) {
         unsafe {
-            ast_export_all_declaration_set_attributes(ast.handle, self.node_id().raw(), {
-                let range = attributes;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_export_all_declaration_set_attributes(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = attributes;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn export_kind(self, ast: &Ast<'_, B>) -> ImportOrExportKind {
-        unsafe { ast_export_all_declaration_get_export_kind(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_export_all_declaration_get_export_kind(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        }
     }
     #[inline]
     pub fn set_export_kind(self, ast: &mut Ast<'_, B>, export_kind: ImportOrExportKind) {
         unsafe {
-            ast_export_all_declaration_set_export_kind(
+            swc_provider_ast_export_all_declaration_set_export_kind(
                 ast.handle,
                 self.node_id().raw(),
                 export_kind,
@@ -4201,13 +5041,15 @@ impl<B> ExportAllDeclaration<B> {
 impl<B> ExportSpecifier<B> {
     #[inline]
     pub fn local(self, ast: &Ast<'_, B>) -> ModuleExportName<B> {
-        let raw = unsafe { ast_export_specifier_get_local(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_export_specifier_get_local(ast.handle, self.node_id().raw())
+        };
         unsafe { ModuleExportName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_local(self, ast: &mut Ast<'_, B>, local: ModuleExportName<B>) {
         unsafe {
-            ast_export_specifier_set_local(
+            swc_provider_ast_export_specifier_set_local(
                 ast.handle,
                 self.node_id().raw(),
                 (local).node_id().raw(),
@@ -4216,13 +5058,15 @@ impl<B> ExportSpecifier<B> {
     }
     #[inline]
     pub fn exported(self, ast: &Ast<'_, B>) -> ModuleExportName<B> {
-        let raw = unsafe { ast_export_specifier_get_exported(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_export_specifier_get_exported(ast.handle, self.node_id().raw())
+        };
         unsafe { ModuleExportName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_exported(self, ast: &mut Ast<'_, B>, exported: ModuleExportName<B>) {
         unsafe {
-            ast_export_specifier_set_exported(
+            swc_provider_ast_export_specifier_set_exported(
                 ast.handle,
                 self.node_id().raw(),
                 (exported).node_id().raw(),
@@ -4231,19 +5075,25 @@ impl<B> ExportSpecifier<B> {
     }
     #[inline]
     pub fn export_kind(self, ast: &Ast<'_, B>) -> ImportOrExportKind {
-        unsafe { ast_export_specifier_get_export_kind(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_export_specifier_get_export_kind(ast.handle, self.node_id().raw())
+        }
     }
     #[inline]
     pub fn set_export_kind(self, ast: &mut Ast<'_, B>, export_kind: ImportOrExportKind) {
         unsafe {
-            ast_export_specifier_set_export_kind(ast.handle, self.node_id().raw(), export_kind)
+            swc_provider_ast_export_specifier_set_export_kind(
+                ast.handle,
+                self.node_id().raw(),
+                export_kind,
+            )
         };
     }
 }
 impl<B> Hashbang<B> {
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_hashbang_get_value(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_hashbang_get_value(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -4251,20 +5101,22 @@ impl<B> Hashbang<B> {
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: AstUtf8<B>) {
-        unsafe { ast_hashbang_set_value(ast.handle, self.node_id().raw(), (value).raw()) };
+        unsafe {
+            swc_provider_ast_hashbang_set_value(ast.handle, self.node_id().raw(), (value).raw())
+        };
     }
 }
 impl<B> TsFunction<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> Option<BindingIdentifier<B>> {
-        let raw = unsafe { ast_ts_function_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_ts_function_get_id(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: Option<BindingIdentifier<B>>) {
         unsafe {
-            ast_ts_function_set_id(
+            swc_provider_ast_ts_function_set_id(
                 ast.handle,
                 self.node_id().raw(),
                 (id).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4273,7 +5125,9 @@ impl<B> TsFunction<B> {
     }
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
-        let raw = unsafe { ast_ts_function_get_type_parameters(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_function_get_type_parameters(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -4285,7 +5139,7 @@ impl<B> TsFunction<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_ts_function_set_type_parameters(
+            swc_provider_ast_ts_function_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4294,14 +5148,16 @@ impl<B> TsFunction<B> {
     }
     #[inline]
     pub fn this_param(self, ast: &Ast<'_, B>) -> Option<TsThisParameter<B>> {
-        let raw = unsafe { ast_ts_function_get_this_param(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_function_get_this_param(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsThisParameter::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_this_param(self, ast: &mut Ast<'_, B>, this_param: Option<TsThisParameter<B>>) {
         unsafe {
-            ast_ts_function_set_this_param(
+            swc_provider_ast_ts_function_set_this_param(
                 ast.handle,
                 self.node_id().raw(),
                 (this_param).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4310,25 +5166,32 @@ impl<B> TsFunction<B> {
     }
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> FormalParameters<B> {
-        let raw = unsafe { ast_ts_function_get_params(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_function_get_params(ast.handle, self.node_id().raw()) };
         unsafe { FormalParameters::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: FormalParameters<B>) {
         unsafe {
-            ast_ts_function_set_params(ast.handle, self.node_id().raw(), (params).node_id().raw())
+            swc_provider_ast_ts_function_set_params(
+                ast.handle,
+                self.node_id().raw(),
+                (params).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn return_type(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
-        let raw = unsafe { ast_ts_function_get_return_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_function_get_return_type(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_return_type(self, ast: &mut Ast<'_, B>, return_type: Option<TsTypeAnnotation<B>>) {
         unsafe {
-            ast_ts_function_set_return_type(
+            swc_provider_ast_ts_function_set_return_type(
                 ast.handle,
                 self.node_id().raw(),
                 (return_type).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4337,41 +5200,59 @@ impl<B> TsFunction<B> {
     }
     #[inline]
     pub fn generator(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_function_get_generator(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_function_get_generator(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_generator(self, ast: &mut Ast<'_, B>, generator: bool) {
         unsafe {
-            ast_ts_function_set_generator(ast.handle, self.node_id().raw(), u32::from(generator))
+            swc_provider_ast_ts_function_set_generator(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(generator),
+            )
         };
     }
     #[inline]
     pub fn r#async(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_function_get_async(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_function_get_async(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_async(self, ast: &mut Ast<'_, B>, r#async: bool) {
-        unsafe { ast_ts_function_set_async(ast.handle, self.node_id().raw(), u32::from(r#async)) };
+        unsafe {
+            swc_provider_ast_ts_function_set_async(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(r#async),
+            )
+        };
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_function_get_declare(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_function_get_declare(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
         unsafe {
-            ast_ts_function_set_declare(ast.handle, self.node_id().raw(), u32::from(declare))
+            swc_provider_ast_ts_function_set_declare(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(declare),
+            )
         };
     }
 }
 impl<B> TsMethodDefinition<B> {
     #[inline]
     pub fn decorators(self, ast: &Ast<'_, B>) -> SubRange<Decorator<B>> {
-        let raw =
-            unsafe { ast_ts_method_definition_get_decorators(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_definition_get_decorators(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -4380,21 +5261,27 @@ impl<B> TsMethodDefinition<B> {
     #[inline]
     pub fn set_decorators(self, ast: &mut Ast<'_, B>, decorators: SubRange<Decorator<B>>) {
         unsafe {
-            ast_ts_method_definition_set_decorators(ast.handle, self.node_id().raw(), {
-                let range = decorators;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_ts_method_definition_set_decorators(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = decorators;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> PropertyKey<B> {
-        let raw = unsafe { ast_ts_method_definition_get_key(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_definition_get_key(ast.handle, self.node_id().raw())
+        };
         unsafe { PropertyKey::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: PropertyKey<B>) {
         unsafe {
-            ast_ts_method_definition_set_key(
+            swc_provider_ast_ts_method_definition_set_key(
                 ast.handle,
                 self.node_id().raw(),
                 (key).node_id().raw(),
@@ -4403,13 +5290,15 @@ impl<B> TsMethodDefinition<B> {
     }
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> TsFunction<B> {
-        let raw = unsafe { ast_ts_method_definition_get_value(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_definition_get_value(ast.handle, self.node_id().raw())
+        };
         unsafe { TsFunction::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: TsFunction<B>) {
         unsafe {
-            ast_ts_method_definition_set_value(
+            swc_provider_ast_ts_method_definition_set_value(
                 ast.handle,
                 self.node_id().raw(),
                 (value).node_id().raw(),
@@ -4418,22 +5307,25 @@ impl<B> TsMethodDefinition<B> {
     }
     #[inline]
     pub fn kind(self, ast: &Ast<'_, B>) -> MethodDefinitionKind {
-        unsafe { ast_ts_method_definition_get_kind(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_ts_method_definition_get_kind(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_kind(self, ast: &mut Ast<'_, B>, kind: MethodDefinitionKind) {
-        unsafe { ast_ts_method_definition_set_kind(ast.handle, self.node_id().raw(), kind) };
+        unsafe {
+            swc_provider_ast_ts_method_definition_set_kind(ast.handle, self.node_id().raw(), kind)
+        };
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_method_definition_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_definition_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_ts_method_definition_set_computed(
+            swc_provider_ast_ts_method_definition_set_computed(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(computed),
@@ -4442,13 +5334,15 @@ impl<B> TsMethodDefinition<B> {
     }
     #[inline]
     pub fn r#static(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_method_definition_get_static(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_definition_get_static(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_static(self, ast: &mut Ast<'_, B>, r#static: bool) {
         unsafe {
-            ast_ts_method_definition_set_static(
+            swc_provider_ast_ts_method_definition_set_static(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#static),
@@ -4457,14 +5351,15 @@ impl<B> TsMethodDefinition<B> {
     }
     #[inline]
     pub fn r#override(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_method_definition_get_override(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_definition_get_override(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_override(self, ast: &mut Ast<'_, B>, r#override: bool) {
         unsafe {
-            ast_ts_method_definition_set_override(
+            swc_provider_ast_ts_method_definition_set_override(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#override),
@@ -4473,14 +5368,15 @@ impl<B> TsMethodDefinition<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_method_definition_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_definition_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_ts_method_definition_set_optional(
+            swc_provider_ast_ts_method_definition_set_optional(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(optional),
@@ -4489,14 +5385,15 @@ impl<B> TsMethodDefinition<B> {
     }
     #[inline]
     pub fn r#abstract(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_method_definition_get_abstract(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_definition_get_abstract(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_abstract(self, ast: &mut Ast<'_, B>, r#abstract: bool) {
         unsafe {
-            ast_ts_method_definition_set_abstract(
+            swc_provider_ast_ts_method_definition_set_abstract(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#abstract),
@@ -4505,12 +5402,17 @@ impl<B> TsMethodDefinition<B> {
     }
     #[inline]
     pub fn accessibility(self, ast: &Ast<'_, B>) -> Accessibility {
-        unsafe { ast_ts_method_definition_get_accessibility(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_ts_method_definition_get_accessibility(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        }
     }
     #[inline]
     pub fn set_accessibility(self, ast: &mut Ast<'_, B>, accessibility: Accessibility) {
         unsafe {
-            ast_ts_method_definition_set_accessibility(
+            swc_provider_ast_ts_method_definition_set_accessibility(
                 ast.handle,
                 self.node_id().raw(),
                 accessibility,
@@ -4521,14 +5423,18 @@ impl<B> TsMethodDefinition<B> {
 impl<B> TsTypeAnnotation<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_type_annotation_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_annotation_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_type_annotation_set_type_annotation(
+            swc_provider_ast_ts_type_annotation_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -4539,13 +5445,15 @@ impl<B> TsTypeAnnotation<B> {
 impl<B> TsTypeReference<B> {
     #[inline]
     pub fn type_name(self, ast: &Ast<'_, B>) -> TsTypeName<B> {
-        let raw = unsafe { ast_ts_type_reference_get_type_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_reference_get_type_name(ast.handle, self.node_id().raw())
+        };
         unsafe { TsTypeName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_name(self, ast: &mut Ast<'_, B>, type_name: TsTypeName<B>) {
         unsafe {
-            ast_ts_type_reference_set_type_name(
+            swc_provider_ast_ts_type_reference_set_type_name(
                 ast.handle,
                 self.node_id().raw(),
                 (type_name).node_id().raw(),
@@ -4554,8 +5462,9 @@ impl<B> TsTypeReference<B> {
     }
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
-        let raw =
-            unsafe { ast_ts_type_reference_get_type_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_reference_get_type_arguments(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -4567,7 +5476,7 @@ impl<B> TsTypeReference<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_ts_type_reference_set_type_arguments(
+            swc_provider_ast_ts_type_reference_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4578,24 +5487,32 @@ impl<B> TsTypeReference<B> {
 impl<B> TsQualifiedName<B> {
     #[inline]
     pub fn left(self, ast: &Ast<'_, B>) -> TsQualifiedNameLeft<B> {
-        let raw = unsafe { ast_ts_qualified_name_get_left(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_qualified_name_get_left(ast.handle, self.node_id().raw())
+        };
         unsafe { TsQualifiedNameLeft::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_left(self, ast: &mut Ast<'_, B>, left: TsQualifiedNameLeft<B>) {
         unsafe {
-            ast_ts_qualified_name_set_left(ast.handle, self.node_id().raw(), (left).node_id().raw())
+            swc_provider_ast_ts_qualified_name_set_left(
+                ast.handle,
+                self.node_id().raw(),
+                (left).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn right(self, ast: &Ast<'_, B>) -> IdentifierName<B> {
-        let raw = unsafe { ast_ts_qualified_name_get_right(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_qualified_name_get_right(ast.handle, self.node_id().raw())
+        };
         unsafe { IdentifierName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_right(self, ast: &mut Ast<'_, B>, right: IdentifierName<B>) {
         unsafe {
-            ast_ts_qualified_name_set_right(
+            swc_provider_ast_ts_qualified_name_set_right(
                 ast.handle,
                 self.node_id().raw(),
                 (right).node_id().raw(),
@@ -4606,13 +5523,15 @@ impl<B> TsQualifiedName<B> {
 impl<B> TsTypeQuery<B> {
     #[inline]
     pub fn expr_name(self, ast: &Ast<'_, B>) -> TsTypeQueryExprName<B> {
-        let raw = unsafe { ast_ts_type_query_get_expr_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_query_get_expr_name(ast.handle, self.node_id().raw())
+        };
         unsafe { TsTypeQueryExprName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expr_name(self, ast: &mut Ast<'_, B>, expr_name: TsTypeQueryExprName<B>) {
         unsafe {
-            ast_ts_type_query_set_expr_name(
+            swc_provider_ast_ts_type_query_set_expr_name(
                 ast.handle,
                 self.node_id().raw(),
                 (expr_name).node_id().raw(),
@@ -4621,7 +5540,9 @@ impl<B> TsTypeQuery<B> {
     }
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
-        let raw = unsafe { ast_ts_type_query_get_type_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_query_get_type_arguments(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -4633,7 +5554,7 @@ impl<B> TsTypeQuery<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_ts_type_query_set_type_arguments(
+            swc_provider_ast_ts_type_query_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4644,13 +5565,14 @@ impl<B> TsTypeQuery<B> {
 impl<B> TsImportType<B> {
     #[inline]
     pub fn source(self, ast: &Ast<'_, B>) -> StringLiteral<B> {
-        let raw = unsafe { ast_ts_import_type_get_source(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_import_type_get_source(ast.handle, self.node_id().raw()) };
         unsafe { StringLiteral::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_source(self, ast: &mut Ast<'_, B>, source: StringLiteral<B>) {
         unsafe {
-            ast_ts_import_type_set_source(
+            swc_provider_ast_ts_import_type_set_source(
                 ast.handle,
                 self.node_id().raw(),
                 (source).node_id().raw(),
@@ -4659,13 +5581,15 @@ impl<B> TsImportType<B> {
     }
     #[inline]
     pub fn options(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_ts_import_type_get_options(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_import_type_get_options(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_options(self, ast: &mut Ast<'_, B>, options: Option<Expr<B>>) {
         unsafe {
-            ast_ts_import_type_set_options(
+            swc_provider_ast_ts_import_type_set_options(
                 ast.handle,
                 self.node_id().raw(),
                 (options).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4674,14 +5598,16 @@ impl<B> TsImportType<B> {
     }
     #[inline]
     pub fn qualifier(self, ast: &Ast<'_, B>) -> Option<TsImportTypeQualifier<B>> {
-        let raw = unsafe { ast_ts_import_type_get_qualifier(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_import_type_get_qualifier(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsImportTypeQualifier::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_qualifier(self, ast: &mut Ast<'_, B>, qualifier: Option<TsImportTypeQualifier<B>>) {
         unsafe {
-            ast_ts_import_type_set_qualifier(
+            swc_provider_ast_ts_import_type_set_qualifier(
                 ast.handle,
                 self.node_id().raw(),
                 (qualifier).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4690,8 +5616,9 @@ impl<B> TsImportType<B> {
     }
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
-        let raw =
-            unsafe { ast_ts_import_type_get_type_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_import_type_get_type_arguments(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -4703,7 +5630,7 @@ impl<B> TsImportType<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_ts_import_type_set_type_arguments(
+            swc_provider_ast_ts_import_type_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4714,24 +5641,32 @@ impl<B> TsImportType<B> {
 impl<B> TsTypeParameter<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw = unsafe { ast_ts_type_parameter_get_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_parameter_get_name(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: BindingIdentifier<B>) {
         unsafe {
-            ast_ts_type_parameter_set_name(ast.handle, self.node_id().raw(), (name).node_id().raw())
+            swc_provider_ast_ts_type_parameter_set_name(
+                ast.handle,
+                self.node_id().raw(),
+                (name).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn constraint(self, ast: &Ast<'_, B>) -> Option<TsType<B>> {
-        let raw = unsafe { ast_ts_type_parameter_get_constraint(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_parameter_get_constraint(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_constraint(self, ast: &mut Ast<'_, B>, constraint: Option<TsType<B>>) {
         unsafe {
-            ast_ts_type_parameter_set_constraint(
+            swc_provider_ast_ts_type_parameter_set_constraint(
                 ast.handle,
                 self.node_id().raw(),
                 (constraint).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4740,13 +5675,15 @@ impl<B> TsTypeParameter<B> {
     }
     #[inline]
     pub fn default(self, ast: &Ast<'_, B>) -> Option<TsType<B>> {
-        let raw = unsafe { ast_ts_type_parameter_get_default(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_parameter_get_default(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_default(self, ast: &mut Ast<'_, B>, default: Option<TsType<B>>) {
         unsafe {
-            ast_ts_type_parameter_set_default(
+            swc_provider_ast_ts_type_parameter_set_default(
                 ast.handle,
                 self.node_id().raw(),
                 (default).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -4755,31 +5692,51 @@ impl<B> TsTypeParameter<B> {
     }
     #[inline]
     pub fn r#in(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_type_parameter_get_in(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_type_parameter_get_in(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_in(self, ast: &mut Ast<'_, B>, r#in: bool) {
-        unsafe { ast_ts_type_parameter_set_in(ast.handle, self.node_id().raw(), u32::from(r#in)) };
+        unsafe {
+            swc_provider_ast_ts_type_parameter_set_in(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(r#in),
+            )
+        };
     }
     #[inline]
     pub fn out(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_type_parameter_get_out(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_type_parameter_get_out(ast.handle, self.node_id().raw()) };
         (raw) != 0
     }
     #[inline]
     pub fn set_out(self, ast: &mut Ast<'_, B>, out: bool) {
-        unsafe { ast_ts_type_parameter_set_out(ast.handle, self.node_id().raw(), u32::from(out)) };
+        unsafe {
+            swc_provider_ast_ts_type_parameter_set_out(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(out),
+            )
+        };
     }
     #[inline]
     pub fn r#const(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_type_parameter_get_const(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_parameter_get_const(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_const(self, ast: &mut Ast<'_, B>, r#const: bool) {
         unsafe {
-            ast_ts_type_parameter_set_const(ast.handle, self.node_id().raw(), u32::from(r#const))
+            swc_provider_ast_ts_type_parameter_set_const(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(r#const),
+            )
         };
     }
 }
@@ -4787,7 +5744,10 @@ impl<B> TsTypeParameterDeclaration<B> {
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> SubRange<TsTypeParameter<B>> {
         let raw = unsafe {
-            ast_ts_type_parameter_declaration_get_params(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_type_parameter_declaration_get_params(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         {
             let (start, end) = unpack(raw);
@@ -4797,10 +5757,14 @@ impl<B> TsTypeParameterDeclaration<B> {
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: SubRange<TsTypeParameter<B>>) {
         unsafe {
-            ast_ts_type_parameter_declaration_set_params(ast.handle, self.node_id().raw(), {
-                let range = params;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_ts_type_parameter_declaration_set_params(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = params;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
 }
@@ -4808,7 +5772,10 @@ impl<B> TsTypeParameterInstantiation<B> {
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> SubRange<TsType<B>> {
         let raw = unsafe {
-            ast_ts_type_parameter_instantiation_get_params(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_type_parameter_instantiation_get_params(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         {
             let (start, end) = unpack(raw);
@@ -4818,23 +5785,29 @@ impl<B> TsTypeParameterInstantiation<B> {
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: SubRange<TsType<B>>) {
         unsafe {
-            ast_ts_type_parameter_instantiation_set_params(ast.handle, self.node_id().raw(), {
-                let range = params;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_ts_type_parameter_instantiation_set_params(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = params;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
 }
 impl<B> TsLiteralType<B> {
     #[inline]
     pub fn literal(self, ast: &Ast<'_, B>) -> TsLiteral<B> {
-        let raw = unsafe { ast_ts_literal_type_get_literal(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_literal_type_get_literal(ast.handle, self.node_id().raw())
+        };
         unsafe { TsLiteral::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_literal(self, ast: &mut Ast<'_, B>, literal: TsLiteral<B>) {
         unsafe {
-            ast_ts_literal_type_set_literal(
+            swc_provider_ast_ts_literal_type_set_literal(
                 ast.handle,
                 self.node_id().raw(),
                 (literal).node_id().raw(),
@@ -4845,8 +5818,9 @@ impl<B> TsLiteralType<B> {
 impl<B> TsTemplateLiteralType<B> {
     #[inline]
     pub fn quasis(self, ast: &Ast<'_, B>) -> SubRange<TemplateElement<B>> {
-        let raw =
-            unsafe { ast_ts_template_literal_type_get_quasis(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_template_literal_type_get_quasis(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -4855,16 +5829,21 @@ impl<B> TsTemplateLiteralType<B> {
     #[inline]
     pub fn set_quasis(self, ast: &mut Ast<'_, B>, quasis: SubRange<TemplateElement<B>>) {
         unsafe {
-            ast_ts_template_literal_type_set_quasis(ast.handle, self.node_id().raw(), {
-                let range = quasis;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_ts_template_literal_type_set_quasis(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = quasis;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn types(self, ast: &Ast<'_, B>) -> SubRange<TsType<B>> {
-        let raw =
-            unsafe { ast_ts_template_literal_type_get_types(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_template_literal_type_get_types(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -4873,7 +5852,7 @@ impl<B> TsTemplateLiteralType<B> {
     #[inline]
     pub fn set_types(self, ast: &mut Ast<'_, B>, types: SubRange<TsType<B>>) {
         unsafe {
-            ast_ts_template_literal_type_set_types(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_template_literal_type_set_types(ast.handle, self.node_id().raw(), {
                 let range = types;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -4883,13 +5862,15 @@ impl<B> TsTemplateLiteralType<B> {
 impl<B> TsArrayType<B> {
     #[inline]
     pub fn element_type(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw = unsafe { ast_ts_array_type_get_element_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_array_type_get_element_type(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_element_type(self, ast: &mut Ast<'_, B>, element_type: TsType<B>) {
         unsafe {
-            ast_ts_array_type_set_element_type(
+            swc_provider_ast_ts_array_type_set_element_type(
                 ast.handle,
                 self.node_id().raw(),
                 (element_type).node_id().raw(),
@@ -4900,14 +5881,18 @@ impl<B> TsArrayType<B> {
 impl<B> TsIndexedAccessType<B> {
     #[inline]
     pub fn object_type(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_indexed_access_type_get_object_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_indexed_access_type_get_object_type(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_object_type(self, ast: &mut Ast<'_, B>, object_type: TsType<B>) {
         unsafe {
-            ast_ts_indexed_access_type_set_object_type(
+            swc_provider_ast_ts_indexed_access_type_set_object_type(
                 ast.handle,
                 self.node_id().raw(),
                 (object_type).node_id().raw(),
@@ -4916,14 +5901,15 @@ impl<B> TsIndexedAccessType<B> {
     }
     #[inline]
     pub fn index_type(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_indexed_access_type_get_index_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_indexed_access_type_get_index_type(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_index_type(self, ast: &mut Ast<'_, B>, index_type: TsType<B>) {
         unsafe {
-            ast_ts_indexed_access_type_set_index_type(
+            swc_provider_ast_ts_indexed_access_type_set_index_type(
                 ast.handle,
                 self.node_id().raw(),
                 (index_type).node_id().raw(),
@@ -4934,7 +5920,9 @@ impl<B> TsIndexedAccessType<B> {
 impl<B> TsTupleType<B> {
     #[inline]
     pub fn element_types(self, ast: &Ast<'_, B>) -> SubRange<TsTupleElement<B>> {
-        let raw = unsafe { ast_ts_tuple_type_get_element_types(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_tuple_type_get_element_types(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -4947,7 +5935,7 @@ impl<B> TsTupleType<B> {
         element_types: SubRange<TsTupleElement<B>>,
     ) {
         unsafe {
-            ast_ts_tuple_type_set_element_types(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_tuple_type_set_element_types(ast.handle, self.node_id().raw(), {
                 let range = element_types;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -4957,13 +5945,15 @@ impl<B> TsTupleType<B> {
 impl<B> TsNamedTupleMember<B> {
     #[inline]
     pub fn label(self, ast: &Ast<'_, B>) -> IdentifierName<B> {
-        let raw = unsafe { ast_ts_named_tuple_member_get_label(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_named_tuple_member_get_label(ast.handle, self.node_id().raw())
+        };
         unsafe { IdentifierName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_label(self, ast: &mut Ast<'_, B>, label: IdentifierName<B>) {
         unsafe {
-            ast_ts_named_tuple_member_set_label(
+            swc_provider_ast_ts_named_tuple_member_set_label(
                 ast.handle,
                 self.node_id().raw(),
                 (label).node_id().raw(),
@@ -4972,14 +5962,18 @@ impl<B> TsNamedTupleMember<B> {
     }
     #[inline]
     pub fn element_type(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_named_tuple_member_get_element_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_named_tuple_member_get_element_type(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_element_type(self, ast: &mut Ast<'_, B>, element_type: TsType<B>) {
         unsafe {
-            ast_ts_named_tuple_member_set_element_type(
+            swc_provider_ast_ts_named_tuple_member_set_element_type(
                 ast.handle,
                 self.node_id().raw(),
                 (element_type).node_id().raw(),
@@ -4988,14 +5982,15 @@ impl<B> TsNamedTupleMember<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_named_tuple_member_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_named_tuple_member_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_ts_named_tuple_member_set_optional(
+            swc_provider_ast_ts_named_tuple_member_set_optional(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(optional),
@@ -5006,14 +6001,15 @@ impl<B> TsNamedTupleMember<B> {
 impl<B> TsOptionalType<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_optional_type_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_optional_type_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_optional_type_set_type_annotation(
+            swc_provider_ast_ts_optional_type_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -5024,13 +6020,15 @@ impl<B> TsOptionalType<B> {
 impl<B> TsRestType<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsTupleElement<B> {
-        let raw = unsafe { ast_ts_rest_type_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_rest_type_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         unsafe { TsTupleElement::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsTupleElement<B>) {
         unsafe {
-            ast_ts_rest_type_set_type_annotation(
+            swc_provider_ast_ts_rest_type_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -5042,14 +6040,17 @@ impl<B> TsJsDocNullableType<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
         let raw = unsafe {
-            ast_ts_js_doc_nullable_type_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_js_doc_nullable_type_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_js_doc_nullable_type_set_type_annotation(
+            swc_provider_ast_ts_js_doc_nullable_type_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -5058,14 +6059,15 @@ impl<B> TsJsDocNullableType<B> {
     }
     #[inline]
     pub fn postfix(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_js_doc_nullable_type_get_postfix(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_js_doc_nullable_type_get_postfix(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_postfix(self, ast: &mut Ast<'_, B>, postfix: bool) {
         unsafe {
-            ast_ts_js_doc_nullable_type_set_postfix(
+            swc_provider_ast_ts_js_doc_nullable_type_set_postfix(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(postfix),
@@ -5077,14 +6079,17 @@ impl<B> TsJsDocNonNullableType<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
         let raw = unsafe {
-            ast_ts_js_doc_non_nullable_type_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_js_doc_non_nullable_type_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_js_doc_non_nullable_type_set_type_annotation(
+            swc_provider_ast_ts_js_doc_non_nullable_type_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -5094,14 +6099,17 @@ impl<B> TsJsDocNonNullableType<B> {
     #[inline]
     pub fn postfix(self, ast: &Ast<'_, B>) -> bool {
         let raw = unsafe {
-            ast_ts_js_doc_non_nullable_type_get_postfix(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_js_doc_non_nullable_type_get_postfix(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw) != 0
     }
     #[inline]
     pub fn set_postfix(self, ast: &mut Ast<'_, B>, postfix: bool) {
         unsafe {
-            ast_ts_js_doc_non_nullable_type_set_postfix(
+            swc_provider_ast_ts_js_doc_non_nullable_type_set_postfix(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(postfix),
@@ -5112,7 +6120,8 @@ impl<B> TsJsDocNonNullableType<B> {
 impl<B> TsUnionType<B> {
     #[inline]
     pub fn types(self, ast: &Ast<'_, B>) -> SubRange<TsType<B>> {
-        let raw = unsafe { ast_ts_union_type_get_types(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_union_type_get_types(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -5121,7 +6130,7 @@ impl<B> TsUnionType<B> {
     #[inline]
     pub fn set_types(self, ast: &mut Ast<'_, B>, types: SubRange<TsType<B>>) {
         unsafe {
-            ast_ts_union_type_set_types(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_union_type_set_types(ast.handle, self.node_id().raw(), {
                 let range = types;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -5131,7 +6140,9 @@ impl<B> TsUnionType<B> {
 impl<B> TsIntersectionType<B> {
     #[inline]
     pub fn types(self, ast: &Ast<'_, B>) -> SubRange<TsType<B>> {
-        let raw = unsafe { ast_ts_intersection_type_get_types(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_intersection_type_get_types(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -5140,7 +6151,7 @@ impl<B> TsIntersectionType<B> {
     #[inline]
     pub fn set_types(self, ast: &mut Ast<'_, B>, types: SubRange<TsType<B>>) {
         unsafe {
-            ast_ts_intersection_type_set_types(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_intersection_type_set_types(ast.handle, self.node_id().raw(), {
                 let range = types;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -5150,14 +6161,15 @@ impl<B> TsIntersectionType<B> {
 impl<B> TsConditionalType<B> {
     #[inline]
     pub fn check_type(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_conditional_type_get_check_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_conditional_type_get_check_type(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_check_type(self, ast: &mut Ast<'_, B>, check_type: TsType<B>) {
         unsafe {
-            ast_ts_conditional_type_set_check_type(
+            swc_provider_ast_ts_conditional_type_set_check_type(
                 ast.handle,
                 self.node_id().raw(),
                 (check_type).node_id().raw(),
@@ -5166,14 +6178,15 @@ impl<B> TsConditionalType<B> {
     }
     #[inline]
     pub fn extends_type(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_conditional_type_get_extends_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_conditional_type_get_extends_type(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_extends_type(self, ast: &mut Ast<'_, B>, extends_type: TsType<B>) {
         unsafe {
-            ast_ts_conditional_type_set_extends_type(
+            swc_provider_ast_ts_conditional_type_set_extends_type(
                 ast.handle,
                 self.node_id().raw(),
                 (extends_type).node_id().raw(),
@@ -5182,14 +6195,15 @@ impl<B> TsConditionalType<B> {
     }
     #[inline]
     pub fn true_type(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_conditional_type_get_true_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_conditional_type_get_true_type(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_true_type(self, ast: &mut Ast<'_, B>, true_type: TsType<B>) {
         unsafe {
-            ast_ts_conditional_type_set_true_type(
+            swc_provider_ast_ts_conditional_type_set_true_type(
                 ast.handle,
                 self.node_id().raw(),
                 (true_type).node_id().raw(),
@@ -5198,14 +6212,15 @@ impl<B> TsConditionalType<B> {
     }
     #[inline]
     pub fn false_type(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_conditional_type_get_false_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_conditional_type_get_false_type(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_false_type(self, ast: &mut Ast<'_, B>, false_type: TsType<B>) {
         unsafe {
-            ast_ts_conditional_type_set_false_type(
+            swc_provider_ast_ts_conditional_type_set_false_type(
                 ast.handle,
                 self.node_id().raw(),
                 (false_type).node_id().raw(),
@@ -5216,13 +6231,15 @@ impl<B> TsConditionalType<B> {
 impl<B> TsInferType<B> {
     #[inline]
     pub fn type_parameter(self, ast: &Ast<'_, B>) -> TsTypeParameter<B> {
-        let raw = unsafe { ast_ts_infer_type_get_type_parameter(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_infer_type_get_type_parameter(ast.handle, self.node_id().raw())
+        };
         unsafe { TsTypeParameter::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_parameter(self, ast: &mut Ast<'_, B>, type_parameter: TsTypeParameter<B>) {
         unsafe {
-            ast_ts_infer_type_set_type_parameter(
+            swc_provider_ast_ts_infer_type_set_type_parameter(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameter).node_id().raw(),
@@ -5233,22 +6250,29 @@ impl<B> TsInferType<B> {
 impl<B> TsTypeOperator<B> {
     #[inline]
     pub fn operator(self, ast: &Ast<'_, B>) -> TsTypeOperatorKind {
-        unsafe { ast_ts_type_operator_get_operator(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_ts_type_operator_get_operator(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_operator(self, ast: &mut Ast<'_, B>, operator: TsTypeOperatorKind) {
-        unsafe { ast_ts_type_operator_set_operator(ast.handle, self.node_id().raw(), operator) };
+        unsafe {
+            swc_provider_ast_ts_type_operator_set_operator(
+                ast.handle,
+                self.node_id().raw(),
+                operator,
+            )
+        };
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_type_operator_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_operator_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_type_operator_set_type_annotation(
+            swc_provider_ast_ts_type_operator_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -5260,14 +6284,17 @@ impl<B> TsParenthesizedType<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
         let raw = unsafe {
-            ast_ts_parenthesized_type_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_parenthesized_type_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_parenthesized_type_set_type_annotation(
+            swc_provider_ast_ts_parenthesized_type_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -5278,8 +6305,9 @@ impl<B> TsParenthesizedType<B> {
 impl<B> TsFunctionType<B> {
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
-        let raw =
-            unsafe { ast_ts_function_type_get_type_parameters(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_function_type_get_type_parameters(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -5291,7 +6319,7 @@ impl<B> TsFunctionType<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_ts_function_type_set_type_parameters(
+            swc_provider_ast_ts_function_type_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5300,14 +6328,16 @@ impl<B> TsFunctionType<B> {
     }
     #[inline]
     pub fn this_param(self, ast: &Ast<'_, B>) -> Option<TsThisParameter<B>> {
-        let raw = unsafe { ast_ts_function_type_get_this_param(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_function_type_get_this_param(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsThisParameter::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_this_param(self, ast: &mut Ast<'_, B>, this_param: Option<TsThisParameter<B>>) {
         unsafe {
-            ast_ts_function_type_set_this_param(
+            swc_provider_ast_ts_function_type_set_this_param(
                 ast.handle,
                 self.node_id().raw(),
                 (this_param).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5316,13 +6346,15 @@ impl<B> TsFunctionType<B> {
     }
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> FormalParameters<B> {
-        let raw = unsafe { ast_ts_function_type_get_params(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_function_type_get_params(ast.handle, self.node_id().raw())
+        };
         unsafe { FormalParameters::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: FormalParameters<B>) {
         unsafe {
-            ast_ts_function_type_set_params(
+            swc_provider_ast_ts_function_type_set_params(
                 ast.handle,
                 self.node_id().raw(),
                 (params).node_id().raw(),
@@ -5331,13 +6363,15 @@ impl<B> TsFunctionType<B> {
     }
     #[inline]
     pub fn return_type(self, ast: &Ast<'_, B>) -> TsTypeAnnotation<B> {
-        let raw = unsafe { ast_ts_function_type_get_return_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_function_type_get_return_type(ast.handle, self.node_id().raw())
+        };
         unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_return_type(self, ast: &mut Ast<'_, B>, return_type: TsTypeAnnotation<B>) {
         unsafe {
-            ast_ts_function_type_set_return_type(
+            swc_provider_ast_ts_function_type_set_return_type(
                 ast.handle,
                 self.node_id().raw(),
                 (return_type).node_id().raw(),
@@ -5349,7 +6383,10 @@ impl<B> TsConstructorType<B> {
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
         let raw = unsafe {
-            ast_ts_constructor_type_get_type_parameters(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_constructor_type_get_type_parameters(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
@@ -5362,7 +6399,7 @@ impl<B> TsConstructorType<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_ts_constructor_type_set_type_parameters(
+            swc_provider_ast_ts_constructor_type_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5371,13 +6408,15 @@ impl<B> TsConstructorType<B> {
     }
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> FormalParameters<B> {
-        let raw = unsafe { ast_ts_constructor_type_get_params(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_constructor_type_get_params(ast.handle, self.node_id().raw())
+        };
         unsafe { FormalParameters::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: FormalParameters<B>) {
         unsafe {
-            ast_ts_constructor_type_set_params(
+            swc_provider_ast_ts_constructor_type_set_params(
                 ast.handle,
                 self.node_id().raw(),
                 (params).node_id().raw(),
@@ -5386,14 +6425,15 @@ impl<B> TsConstructorType<B> {
     }
     #[inline]
     pub fn return_type(self, ast: &Ast<'_, B>) -> TsTypeAnnotation<B> {
-        let raw =
-            unsafe { ast_ts_constructor_type_get_return_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_constructor_type_get_return_type(ast.handle, self.node_id().raw())
+        };
         unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_return_type(self, ast: &mut Ast<'_, B>, return_type: TsTypeAnnotation<B>) {
         unsafe {
-            ast_ts_constructor_type_set_return_type(
+            swc_provider_ast_ts_constructor_type_set_return_type(
                 ast.handle,
                 self.node_id().raw(),
                 (return_type).node_id().raw(),
@@ -5402,13 +6442,15 @@ impl<B> TsConstructorType<B> {
     }
     #[inline]
     pub fn r#abstract(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_constructor_type_get_abstract(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_constructor_type_get_abstract(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_abstract(self, ast: &mut Ast<'_, B>, r#abstract: bool) {
         unsafe {
-            ast_ts_constructor_type_set_abstract(
+            swc_provider_ast_ts_constructor_type_set_abstract(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#abstract),
@@ -5419,14 +6461,15 @@ impl<B> TsConstructorType<B> {
 impl<B> TsTypePredicate<B> {
     #[inline]
     pub fn parameter_name(self, ast: &Ast<'_, B>) -> TsTypePredicateName<B> {
-        let raw =
-            unsafe { ast_ts_type_predicate_get_parameter_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_predicate_get_parameter_name(ast.handle, self.node_id().raw())
+        };
         unsafe { TsTypePredicateName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_parameter_name(self, ast: &mut Ast<'_, B>, parameter_name: TsTypePredicateName<B>) {
         unsafe {
-            ast_ts_type_predicate_set_parameter_name(
+            swc_provider_ast_ts_type_predicate_set_parameter_name(
                 ast.handle,
                 self.node_id().raw(),
                 (parameter_name).node_id().raw(),
@@ -5435,8 +6478,9 @@ impl<B> TsTypePredicate<B> {
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
-        let raw =
-            unsafe { ast_ts_type_predicate_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_predicate_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
     }
@@ -5447,7 +6491,7 @@ impl<B> TsTypePredicate<B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) {
         unsafe {
-            ast_ts_type_predicate_set_type_annotation(
+            swc_provider_ast_ts_type_predicate_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5456,20 +6500,28 @@ impl<B> TsTypePredicate<B> {
     }
     #[inline]
     pub fn asserts(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_type_predicate_get_asserts(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_predicate_get_asserts(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_asserts(self, ast: &mut Ast<'_, B>, asserts: bool) {
         unsafe {
-            ast_ts_type_predicate_set_asserts(ast.handle, self.node_id().raw(), u32::from(asserts))
+            swc_provider_ast_ts_type_predicate_set_asserts(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(asserts),
+            )
         };
     }
 }
 impl<B> TsTypeLiteral<B> {
     #[inline]
     pub fn members(self, ast: &Ast<'_, B>) -> SubRange<TsTypeElement<B>> {
-        let raw = unsafe { ast_ts_type_literal_get_members(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_literal_get_members(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -5478,7 +6530,7 @@ impl<B> TsTypeLiteral<B> {
     #[inline]
     pub fn set_members(self, ast: &mut Ast<'_, B>, members: SubRange<TsTypeElement<B>>) {
         unsafe {
-            ast_ts_type_literal_set_members(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_type_literal_set_members(ast.handle, self.node_id().raw(), {
                 let range = members;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -5488,24 +6540,31 @@ impl<B> TsTypeLiteral<B> {
 impl<B> TsMappedType<B> {
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw = unsafe { ast_ts_mapped_type_get_key(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_mapped_type_get_key(ast.handle, self.node_id().raw()) };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: BindingIdentifier<B>) {
         unsafe {
-            ast_ts_mapped_type_set_key(ast.handle, self.node_id().raw(), (key).node_id().raw())
+            swc_provider_ast_ts_mapped_type_set_key(
+                ast.handle,
+                self.node_id().raw(),
+                (key).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn constraint(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw = unsafe { ast_ts_mapped_type_get_constraint(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_mapped_type_get_constraint(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_constraint(self, ast: &mut Ast<'_, B>, constraint: TsType<B>) {
         unsafe {
-            ast_ts_mapped_type_set_constraint(
+            swc_provider_ast_ts_mapped_type_set_constraint(
                 ast.handle,
                 self.node_id().raw(),
                 (constraint).node_id().raw(),
@@ -5514,13 +6573,15 @@ impl<B> TsMappedType<B> {
     }
     #[inline]
     pub fn name_type(self, ast: &Ast<'_, B>) -> Option<TsType<B>> {
-        let raw = unsafe { ast_ts_mapped_type_get_name_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_mapped_type_get_name_type(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_name_type(self, ast: &mut Ast<'_, B>, name_type: Option<TsType<B>>) {
         unsafe {
-            ast_ts_mapped_type_set_name_type(
+            swc_provider_ast_ts_mapped_type_set_name_type(
                 ast.handle,
                 self.node_id().raw(),
                 (name_type).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5529,14 +6590,15 @@ impl<B> TsMappedType<B> {
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsType<B>> {
-        let raw =
-            unsafe { ast_ts_mapped_type_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_mapped_type_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: Option<TsType<B>>) {
         unsafe {
-            ast_ts_mapped_type_set_type_annotation(
+            swc_provider_ast_ts_mapped_type_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5545,31 +6607,37 @@ impl<B> TsMappedType<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> TsMappedTypeModifier {
-        unsafe { ast_ts_mapped_type_get_optional(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_ts_mapped_type_get_optional(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: TsMappedTypeModifier) {
-        unsafe { ast_ts_mapped_type_set_optional(ast.handle, self.node_id().raw(), optional) };
+        unsafe {
+            swc_provider_ast_ts_mapped_type_set_optional(ast.handle, self.node_id().raw(), optional)
+        };
     }
     #[inline]
     pub fn readonly(self, ast: &Ast<'_, B>) -> TsMappedTypeModifier {
-        unsafe { ast_ts_mapped_type_get_readonly(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_ts_mapped_type_get_readonly(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_readonly(self, ast: &mut Ast<'_, B>, readonly: TsMappedTypeModifier) {
-        unsafe { ast_ts_mapped_type_set_readonly(ast.handle, self.node_id().raw(), readonly) };
+        unsafe {
+            swc_provider_ast_ts_mapped_type_set_readonly(ast.handle, self.node_id().raw(), readonly)
+        };
     }
 }
 impl<B> TsPropertySignature<B> {
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> PropertyKey<B> {
-        let raw = unsafe { ast_ts_property_signature_get_key(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_property_signature_get_key(ast.handle, self.node_id().raw())
+        };
         unsafe { PropertyKey::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: PropertyKey<B>) {
         unsafe {
-            ast_ts_property_signature_set_key(
+            swc_provider_ast_ts_property_signature_set_key(
                 ast.handle,
                 self.node_id().raw(),
                 (key).node_id().raw(),
@@ -5579,7 +6647,10 @@ impl<B> TsPropertySignature<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
         let raw = unsafe {
-            ast_ts_property_signature_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_property_signature_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
@@ -5591,7 +6662,7 @@ impl<B> TsPropertySignature<B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) {
         unsafe {
-            ast_ts_property_signature_set_type_annotation(
+            swc_provider_ast_ts_property_signature_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5600,14 +6671,15 @@ impl<B> TsPropertySignature<B> {
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_property_signature_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_property_signature_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_ts_property_signature_set_computed(
+            swc_provider_ast_ts_property_signature_set_computed(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(computed),
@@ -5616,14 +6688,15 @@ impl<B> TsPropertySignature<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_property_signature_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_property_signature_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_ts_property_signature_set_optional(
+            swc_provider_ast_ts_property_signature_set_optional(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(optional),
@@ -5632,14 +6705,15 @@ impl<B> TsPropertySignature<B> {
     }
     #[inline]
     pub fn readonly(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_property_signature_get_readonly(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_property_signature_get_readonly(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_readonly(self, ast: &mut Ast<'_, B>, readonly: bool) {
         unsafe {
-            ast_ts_property_signature_set_readonly(
+            swc_provider_ast_ts_property_signature_set_readonly(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(readonly),
@@ -5650,19 +6724,28 @@ impl<B> TsPropertySignature<B> {
 impl<B> TsMethodSignature<B> {
     #[inline]
     pub fn key(self, ast: &Ast<'_, B>) -> PropertyKey<B> {
-        let raw = unsafe { ast_ts_method_signature_get_key(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_signature_get_key(ast.handle, self.node_id().raw())
+        };
         unsafe { PropertyKey::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_key(self, ast: &mut Ast<'_, B>, key: PropertyKey<B>) {
         unsafe {
-            ast_ts_method_signature_set_key(ast.handle, self.node_id().raw(), (key).node_id().raw())
+            swc_provider_ast_ts_method_signature_set_key(
+                ast.handle,
+                self.node_id().raw(),
+                (key).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
         let raw = unsafe {
-            ast_ts_method_signature_get_type_parameters(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_method_signature_get_type_parameters(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
@@ -5675,7 +6758,7 @@ impl<B> TsMethodSignature<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_ts_method_signature_set_type_parameters(
+            swc_provider_ast_ts_method_signature_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5684,15 +6767,16 @@ impl<B> TsMethodSignature<B> {
     }
     #[inline]
     pub fn this_param(self, ast: &Ast<'_, B>) -> Option<TsThisParameter<B>> {
-        let raw =
-            unsafe { ast_ts_method_signature_get_this_param(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_signature_get_this_param(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsThisParameter::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_this_param(self, ast: &mut Ast<'_, B>, this_param: Option<TsThisParameter<B>>) {
         unsafe {
-            ast_ts_method_signature_set_this_param(
+            swc_provider_ast_ts_method_signature_set_this_param(
                 ast.handle,
                 self.node_id().raw(),
                 (this_param).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5701,13 +6785,15 @@ impl<B> TsMethodSignature<B> {
     }
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> FormalParameters<B> {
-        let raw = unsafe { ast_ts_method_signature_get_params(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_signature_get_params(ast.handle, self.node_id().raw())
+        };
         unsafe { FormalParameters::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: FormalParameters<B>) {
         unsafe {
-            ast_ts_method_signature_set_params(
+            swc_provider_ast_ts_method_signature_set_params(
                 ast.handle,
                 self.node_id().raw(),
                 (params).node_id().raw(),
@@ -5716,15 +6802,16 @@ impl<B> TsMethodSignature<B> {
     }
     #[inline]
     pub fn return_type(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
-        let raw =
-            unsafe { ast_ts_method_signature_get_return_type(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_signature_get_return_type(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_return_type(self, ast: &mut Ast<'_, B>, return_type: Option<TsTypeAnnotation<B>>) {
         unsafe {
-            ast_ts_method_signature_set_return_type(
+            swc_provider_ast_ts_method_signature_set_return_type(
                 ast.handle,
                 self.node_id().raw(),
                 (return_type).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5733,21 +6820,25 @@ impl<B> TsMethodSignature<B> {
     }
     #[inline]
     pub fn kind(self, ast: &Ast<'_, B>) -> TsMethodSignatureKind {
-        unsafe { ast_ts_method_signature_get_kind(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_ts_method_signature_get_kind(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_kind(self, ast: &mut Ast<'_, B>, kind: TsMethodSignatureKind) {
-        unsafe { ast_ts_method_signature_set_kind(ast.handle, self.node_id().raw(), kind) };
+        unsafe {
+            swc_provider_ast_ts_method_signature_set_kind(ast.handle, self.node_id().raw(), kind)
+        };
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_method_signature_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_signature_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_ts_method_signature_set_computed(
+            swc_provider_ast_ts_method_signature_set_computed(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(computed),
@@ -5756,13 +6847,15 @@ impl<B> TsMethodSignature<B> {
     }
     #[inline]
     pub fn optional(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_method_signature_get_optional(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_method_signature_get_optional(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_optional(self, ast: &mut Ast<'_, B>, optional: bool) {
         unsafe {
-            ast_ts_method_signature_set_optional(
+            swc_provider_ast_ts_method_signature_set_optional(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(optional),
@@ -5774,7 +6867,10 @@ impl<B> TsCallSignatureDeclaration<B> {
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
         let raw = unsafe {
-            ast_ts_call_signature_declaration_get_type_parameters(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_call_signature_declaration_get_type_parameters(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
@@ -5787,7 +6883,7 @@ impl<B> TsCallSignatureDeclaration<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_ts_call_signature_declaration_set_type_parameters(
+            swc_provider_ast_ts_call_signature_declaration_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5797,7 +6893,10 @@ impl<B> TsCallSignatureDeclaration<B> {
     #[inline]
     pub fn this_param(self, ast: &Ast<'_, B>) -> Option<TsThisParameter<B>> {
         let raw = unsafe {
-            ast_ts_call_signature_declaration_get_this_param(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_call_signature_declaration_get_this_param(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX)
             .then(|| unsafe { TsThisParameter::from_node_id_unchecked(NodeId::new(raw)) })
@@ -5805,7 +6904,7 @@ impl<B> TsCallSignatureDeclaration<B> {
     #[inline]
     pub fn set_this_param(self, ast: &mut Ast<'_, B>, this_param: Option<TsThisParameter<B>>) {
         unsafe {
-            ast_ts_call_signature_declaration_set_this_param(
+            swc_provider_ast_ts_call_signature_declaration_set_this_param(
                 ast.handle,
                 self.node_id().raw(),
                 (this_param).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5815,14 +6914,17 @@ impl<B> TsCallSignatureDeclaration<B> {
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> FormalParameters<B> {
         let raw = unsafe {
-            ast_ts_call_signature_declaration_get_params(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_call_signature_declaration_get_params(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { FormalParameters::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: FormalParameters<B>) {
         unsafe {
-            ast_ts_call_signature_declaration_set_params(
+            swc_provider_ast_ts_call_signature_declaration_set_params(
                 ast.handle,
                 self.node_id().raw(),
                 (params).node_id().raw(),
@@ -5832,7 +6934,10 @@ impl<B> TsCallSignatureDeclaration<B> {
     #[inline]
     pub fn return_type(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
         let raw = unsafe {
-            ast_ts_call_signature_declaration_get_return_type(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_call_signature_declaration_get_return_type(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
@@ -5840,7 +6945,7 @@ impl<B> TsCallSignatureDeclaration<B> {
     #[inline]
     pub fn set_return_type(self, ast: &mut Ast<'_, B>, return_type: Option<TsTypeAnnotation<B>>) {
         unsafe {
-            ast_ts_call_signature_declaration_set_return_type(
+            swc_provider_ast_ts_call_signature_declaration_set_return_type(
                 ast.handle,
                 self.node_id().raw(),
                 (return_type).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5852,7 +6957,7 @@ impl<B> TsConstructSignatureDeclaration<B> {
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
         let raw = unsafe {
-            ast_ts_construct_signature_declaration_get_type_parameters(
+            swc_provider_ast_ts_construct_signature_declaration_get_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
             )
@@ -5868,7 +6973,7 @@ impl<B> TsConstructSignatureDeclaration<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_ts_construct_signature_declaration_set_type_parameters(
+            swc_provider_ast_ts_construct_signature_declaration_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5878,14 +6983,17 @@ impl<B> TsConstructSignatureDeclaration<B> {
     #[inline]
     pub fn params(self, ast: &Ast<'_, B>) -> FormalParameters<B> {
         let raw = unsafe {
-            ast_ts_construct_signature_declaration_get_params(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_construct_signature_declaration_get_params(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { FormalParameters::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_params(self, ast: &mut Ast<'_, B>, params: FormalParameters<B>) {
         unsafe {
-            ast_ts_construct_signature_declaration_set_params(
+            swc_provider_ast_ts_construct_signature_declaration_set_params(
                 ast.handle,
                 self.node_id().raw(),
                 (params).node_id().raw(),
@@ -5895,7 +7003,10 @@ impl<B> TsConstructSignatureDeclaration<B> {
     #[inline]
     pub fn return_type(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
         let raw = unsafe {
-            ast_ts_construct_signature_declaration_get_return_type(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_construct_signature_declaration_get_return_type(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
@@ -5903,7 +7014,7 @@ impl<B> TsConstructSignatureDeclaration<B> {
     #[inline]
     pub fn set_return_type(self, ast: &mut Ast<'_, B>, return_type: Option<TsTypeAnnotation<B>>) {
         unsafe {
-            ast_ts_construct_signature_declaration_set_return_type(
+            swc_provider_ast_ts_construct_signature_declaration_set_return_type(
                 ast.handle,
                 self.node_id().raw(),
                 (return_type).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -5914,8 +7025,9 @@ impl<B> TsConstructSignatureDeclaration<B> {
 impl<B> TsIndexSignature<B> {
     #[inline]
     pub fn parameters(self, ast: &Ast<'_, B>) -> SubRange<TsIndexSignatureParameter<B>> {
-        let raw =
-            unsafe { ast_ts_index_signature_get_parameters(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_index_signature_get_parameters(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -5928,7 +7040,7 @@ impl<B> TsIndexSignature<B> {
         parameters: SubRange<TsIndexSignatureParameter<B>>,
     ) {
         unsafe {
-            ast_ts_index_signature_set_parameters(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_index_signature_set_parameters(ast.handle, self.node_id().raw(), {
                 let range = parameters;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -5936,14 +7048,18 @@ impl<B> TsIndexSignature<B> {
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsTypeAnnotation<B> {
-        let raw =
-            unsafe { ast_ts_index_signature_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_index_signature_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
         unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsTypeAnnotation<B>) {
         unsafe {
-            ast_ts_index_signature_set_type_annotation(
+            swc_provider_ast_ts_index_signature_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -5952,13 +7068,15 @@ impl<B> TsIndexSignature<B> {
     }
     #[inline]
     pub fn readonly(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_index_signature_get_readonly(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_index_signature_get_readonly(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_readonly(self, ast: &mut Ast<'_, B>, readonly: bool) {
         unsafe {
-            ast_ts_index_signature_set_readonly(
+            swc_provider_ast_ts_index_signature_set_readonly(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(readonly),
@@ -5967,26 +7085,34 @@ impl<B> TsIndexSignature<B> {
     }
     #[inline]
     pub fn r#static(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_index_signature_get_static(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_index_signature_get_static(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_static(self, ast: &mut Ast<'_, B>, r#static: bool) {
         unsafe {
-            ast_ts_index_signature_set_static(ast.handle, self.node_id().raw(), u32::from(r#static))
+            swc_provider_ast_ts_index_signature_set_static(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(r#static),
+            )
         };
     }
 }
 impl<B> TsTypeAliasDeclaration<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw = unsafe { ast_ts_type_alias_declaration_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_alias_declaration_get_id(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: BindingIdentifier<B>) {
         unsafe {
-            ast_ts_type_alias_declaration_set_id(
+            swc_provider_ast_ts_type_alias_declaration_set_id(
                 ast.handle,
                 self.node_id().raw(),
                 (id).node_id().raw(),
@@ -5996,7 +7122,10 @@ impl<B> TsTypeAliasDeclaration<B> {
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
         let raw = unsafe {
-            ast_ts_type_alias_declaration_get_type_parameters(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_type_alias_declaration_get_type_parameters(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
@@ -6009,7 +7138,7 @@ impl<B> TsTypeAliasDeclaration<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_ts_type_alias_declaration_set_type_parameters(
+            swc_provider_ast_ts_type_alias_declaration_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6019,14 +7148,17 @@ impl<B> TsTypeAliasDeclaration<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
         let raw = unsafe {
-            ast_ts_type_alias_declaration_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_type_alias_declaration_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_type_alias_declaration_set_type_annotation(
+            swc_provider_ast_ts_type_alias_declaration_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -6035,14 +7167,15 @@ impl<B> TsTypeAliasDeclaration<B> {
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_type_alias_declaration_get_declare(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_alias_declaration_get_declare(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
         unsafe {
-            ast_ts_type_alias_declaration_set_declare(
+            swc_provider_ast_ts_type_alias_declaration_set_declare(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(declare),
@@ -6053,13 +7186,15 @@ impl<B> TsTypeAliasDeclaration<B> {
 impl<B> TsInterfaceDeclaration<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw = unsafe { ast_ts_interface_declaration_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_interface_declaration_get_id(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: BindingIdentifier<B>) {
         unsafe {
-            ast_ts_interface_declaration_set_id(
+            swc_provider_ast_ts_interface_declaration_set_id(
                 ast.handle,
                 self.node_id().raw(),
                 (id).node_id().raw(),
@@ -6069,7 +7204,10 @@ impl<B> TsInterfaceDeclaration<B> {
     #[inline]
     pub fn type_parameters(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterDeclaration<B>> {
         let raw = unsafe {
-            ast_ts_interface_declaration_get_type_parameters(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_interface_declaration_get_type_parameters(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterDeclaration::from_node_id_unchecked(NodeId::new(raw))
@@ -6082,7 +7220,7 @@ impl<B> TsInterfaceDeclaration<B> {
         type_parameters: Option<TsTypeParameterDeclaration<B>>,
     ) {
         unsafe {
-            ast_ts_interface_declaration_set_type_parameters(
+            swc_provider_ast_ts_interface_declaration_set_type_parameters(
                 ast.handle,
                 self.node_id().raw(),
                 (type_parameters).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6091,8 +7229,9 @@ impl<B> TsInterfaceDeclaration<B> {
     }
     #[inline]
     pub fn extends(self, ast: &Ast<'_, B>) -> SubRange<TsInterfaceHeritage<B>> {
-        let raw =
-            unsafe { ast_ts_interface_declaration_get_extends(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_interface_declaration_get_extends(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -6101,22 +7240,27 @@ impl<B> TsInterfaceDeclaration<B> {
     #[inline]
     pub fn set_extends(self, ast: &mut Ast<'_, B>, extends: SubRange<TsInterfaceHeritage<B>>) {
         unsafe {
-            ast_ts_interface_declaration_set_extends(ast.handle, self.node_id().raw(), {
-                let range = extends;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_ts_interface_declaration_set_extends(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = extends;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> TsInterfaceBody<B> {
-        let raw =
-            unsafe { ast_ts_interface_declaration_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_interface_declaration_get_body(ast.handle, self.node_id().raw())
+        };
         unsafe { TsInterfaceBody::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: TsInterfaceBody<B>) {
         unsafe {
-            ast_ts_interface_declaration_set_body(
+            swc_provider_ast_ts_interface_declaration_set_body(
                 ast.handle,
                 self.node_id().raw(),
                 (body).node_id().raw(),
@@ -6125,14 +7269,15 @@ impl<B> TsInterfaceDeclaration<B> {
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_interface_declaration_get_declare(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_interface_declaration_get_declare(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
         unsafe {
-            ast_ts_interface_declaration_set_declare(
+            swc_provider_ast_ts_interface_declaration_set_declare(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(declare),
@@ -6143,7 +7288,9 @@ impl<B> TsInterfaceDeclaration<B> {
 impl<B> TsInterfaceBody<B> {
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> SubRange<TsTypeElement<B>> {
-        let raw = unsafe { ast_ts_interface_body_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_interface_body_get_body(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -6152,7 +7299,7 @@ impl<B> TsInterfaceBody<B> {
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: SubRange<TsTypeElement<B>>) {
         unsafe {
-            ast_ts_interface_body_set_body(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_interface_body_set_body(ast.handle, self.node_id().raw(), {
                 let range = body;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -6162,14 +7309,15 @@ impl<B> TsInterfaceBody<B> {
 impl<B> TsInterfaceHeritage<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_ts_interface_heritage_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_interface_heritage_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_ts_interface_heritage_set_expression(
+            swc_provider_ast_ts_interface_heritage_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6179,7 +7327,10 @@ impl<B> TsInterfaceHeritage<B> {
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
         let raw = unsafe {
-            ast_ts_interface_heritage_get_type_arguments(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_interface_heritage_get_type_arguments(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
@@ -6192,7 +7343,7 @@ impl<B> TsInterfaceHeritage<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_ts_interface_heritage_set_type_arguments(
+            swc_provider_ast_ts_interface_heritage_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6203,14 +7354,15 @@ impl<B> TsInterfaceHeritage<B> {
 impl<B> TsClassImplements<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_ts_class_implements_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_class_implements_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_ts_class_implements_set_expression(
+            swc_provider_ast_ts_class_implements_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6219,8 +7371,12 @@ impl<B> TsClassImplements<B> {
     }
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
-        let raw =
-            unsafe { ast_ts_class_implements_get_type_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_class_implements_get_type_arguments(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -6232,7 +7388,7 @@ impl<B> TsClassImplements<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_ts_class_implements_set_type_arguments(
+            swc_provider_ast_ts_class_implements_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6243,24 +7399,32 @@ impl<B> TsClassImplements<B> {
 impl<B> TsEnumDeclaration<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw = unsafe { ast_ts_enum_declaration_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_enum_declaration_get_id(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: BindingIdentifier<B>) {
         unsafe {
-            ast_ts_enum_declaration_set_id(ast.handle, self.node_id().raw(), (id).node_id().raw())
+            swc_provider_ast_ts_enum_declaration_set_id(
+                ast.handle,
+                self.node_id().raw(),
+                (id).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> TsEnumBody<B> {
-        let raw = unsafe { ast_ts_enum_declaration_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_enum_declaration_get_body(ast.handle, self.node_id().raw())
+        };
         unsafe { TsEnumBody::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: TsEnumBody<B>) {
         unsafe {
-            ast_ts_enum_declaration_set_body(
+            swc_provider_ast_ts_enum_declaration_set_body(
                 ast.handle,
                 self.node_id().raw(),
                 (body).node_id().raw(),
@@ -6269,13 +7433,15 @@ impl<B> TsEnumDeclaration<B> {
     }
     #[inline]
     pub fn is_const(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_enum_declaration_get_is_const(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_enum_declaration_get_is_const(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_is_const(self, ast: &mut Ast<'_, B>, is_const: bool) {
         unsafe {
-            ast_ts_enum_declaration_set_is_const(
+            swc_provider_ast_ts_enum_declaration_set_is_const(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(is_const),
@@ -6284,13 +7450,15 @@ impl<B> TsEnumDeclaration<B> {
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_enum_declaration_get_declare(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_enum_declaration_get_declare(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
         unsafe {
-            ast_ts_enum_declaration_set_declare(
+            swc_provider_ast_ts_enum_declaration_set_declare(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(declare),
@@ -6301,7 +7469,8 @@ impl<B> TsEnumDeclaration<B> {
 impl<B> TsEnumBody<B> {
     #[inline]
     pub fn members(self, ast: &Ast<'_, B>) -> SubRange<TsEnumMember<B>> {
-        let raw = unsafe { ast_ts_enum_body_get_members(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_enum_body_get_members(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -6310,7 +7479,7 @@ impl<B> TsEnumBody<B> {
     #[inline]
     pub fn set_members(self, ast: &mut Ast<'_, B>, members: SubRange<TsEnumMember<B>>) {
         unsafe {
-            ast_ts_enum_body_set_members(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_enum_body_set_members(ast.handle, self.node_id().raw(), {
                 let range = members;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -6320,24 +7489,31 @@ impl<B> TsEnumBody<B> {
 impl<B> TsEnumMember<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> TsEnumMemberName<B> {
-        let raw = unsafe { ast_ts_enum_member_get_id(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_enum_member_get_id(ast.handle, self.node_id().raw()) };
         unsafe { TsEnumMemberName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: TsEnumMemberName<B>) {
         unsafe {
-            ast_ts_enum_member_set_id(ast.handle, self.node_id().raw(), (id).node_id().raw())
+            swc_provider_ast_ts_enum_member_set_id(
+                ast.handle,
+                self.node_id().raw(),
+                (id).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn initializer(self, ast: &Ast<'_, B>) -> Option<Expr<B>> {
-        let raw = unsafe { ast_ts_enum_member_get_initializer(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_enum_member_get_initializer(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_initializer(self, ast: &mut Ast<'_, B>, initializer: Option<Expr<B>>) {
         unsafe {
-            ast_ts_enum_member_set_initializer(
+            swc_provider_ast_ts_enum_member_set_initializer(
                 ast.handle,
                 self.node_id().raw(),
                 (initializer).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6346,39 +7522,52 @@ impl<B> TsEnumMember<B> {
     }
     #[inline]
     pub fn computed(self, ast: &Ast<'_, B>) -> bool {
-        let raw = unsafe { ast_ts_enum_member_get_computed(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_enum_member_get_computed(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_computed(self, ast: &mut Ast<'_, B>, computed: bool) {
         unsafe {
-            ast_ts_enum_member_set_computed(ast.handle, self.node_id().raw(), u32::from(computed))
+            swc_provider_ast_ts_enum_member_set_computed(
+                ast.handle,
+                self.node_id().raw(),
+                u32::from(computed),
+            )
         };
     }
 }
 impl<B> TsModuleDeclaration<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> TsModuleName<B> {
-        let raw = unsafe { ast_ts_module_declaration_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_module_declaration_get_id(ast.handle, self.node_id().raw())
+        };
         unsafe { TsModuleName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: TsModuleName<B>) {
         unsafe {
-            ast_ts_module_declaration_set_id(ast.handle, self.node_id().raw(), (id).node_id().raw())
+            swc_provider_ast_ts_module_declaration_set_id(
+                ast.handle,
+                self.node_id().raw(),
+                (id).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn attributes(self, ast: &Ast<'_, B>) -> Option<TsTypeLiteral<B>> {
-        let raw =
-            unsafe { ast_ts_module_declaration_get_attributes(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_module_declaration_get_attributes(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeLiteral::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_attributes(self, ast: &mut Ast<'_, B>, attributes: Option<TsTypeLiteral<B>>) {
         unsafe {
-            ast_ts_module_declaration_set_attributes(
+            swc_provider_ast_ts_module_declaration_set_attributes(
                 ast.handle,
                 self.node_id().raw(),
                 (attributes).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6387,13 +7576,15 @@ impl<B> TsModuleDeclaration<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> Option<TsModuleBody<B>> {
-        let raw = unsafe { ast_ts_module_declaration_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_module_declaration_get_body(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX).then(|| unsafe { TsModuleBody::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: Option<TsModuleBody<B>>) {
         unsafe {
-            ast_ts_module_declaration_set_body(
+            swc_provider_ast_ts_module_declaration_set_body(
                 ast.handle,
                 self.node_id().raw(),
                 (body).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6402,22 +7593,25 @@ impl<B> TsModuleDeclaration<B> {
     }
     #[inline]
     pub fn kind(self, ast: &Ast<'_, B>) -> TsModuleDeclarationKind {
-        unsafe { ast_ts_module_declaration_get_kind(ast.handle, self.node_id().raw()) }
+        unsafe { swc_provider_ast_ts_module_declaration_get_kind(ast.handle, self.node_id().raw()) }
     }
     #[inline]
     pub fn set_kind(self, ast: &mut Ast<'_, B>, kind: TsModuleDeclarationKind) {
-        unsafe { ast_ts_module_declaration_set_kind(ast.handle, self.node_id().raw(), kind) };
+        unsafe {
+            swc_provider_ast_ts_module_declaration_set_kind(ast.handle, self.node_id().raw(), kind)
+        };
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_module_declaration_get_declare(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_module_declaration_get_declare(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
         unsafe {
-            ast_ts_module_declaration_set_declare(
+            swc_provider_ast_ts_module_declaration_set_declare(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(declare),
@@ -6428,7 +7622,9 @@ impl<B> TsModuleDeclaration<B> {
 impl<B> TsModuleBlock<B> {
     #[inline]
     pub fn directives(self, ast: &Ast<'_, B>) -> SubRange<Directive<B>> {
-        let raw = unsafe { ast_ts_module_block_get_directives(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_module_block_get_directives(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -6437,7 +7633,7 @@ impl<B> TsModuleBlock<B> {
     #[inline]
     pub fn set_directives(self, ast: &mut Ast<'_, B>, directives: SubRange<Directive<B>>) {
         unsafe {
-            ast_ts_module_block_set_directives(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_module_block_set_directives(ast.handle, self.node_id().raw(), {
                 let range = directives;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -6445,7 +7641,8 @@ impl<B> TsModuleBlock<B> {
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> SubRange<Stmt<B>> {
-        let raw = unsafe { ast_ts_module_block_get_body(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_ts_module_block_get_body(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -6454,7 +7651,7 @@ impl<B> TsModuleBlock<B> {
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: SubRange<Stmt<B>>) {
         unsafe {
-            ast_ts_module_block_set_body(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_ts_module_block_set_body(ast.handle, self.node_id().raw(), {
                 let range = body;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -6464,24 +7661,32 @@ impl<B> TsModuleBlock<B> {
 impl<B> TsGlobalDeclaration<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> IdentifierName<B> {
-        let raw = unsafe { ast_ts_global_declaration_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_global_declaration_get_id(ast.handle, self.node_id().raw())
+        };
         unsafe { IdentifierName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: IdentifierName<B>) {
         unsafe {
-            ast_ts_global_declaration_set_id(ast.handle, self.node_id().raw(), (id).node_id().raw())
+            swc_provider_ast_ts_global_declaration_set_id(
+                ast.handle,
+                self.node_id().raw(),
+                (id).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn body(self, ast: &Ast<'_, B>) -> TsModuleBlock<B> {
-        let raw = unsafe { ast_ts_global_declaration_get_body(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_global_declaration_get_body(ast.handle, self.node_id().raw())
+        };
         unsafe { TsModuleBlock::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_body(self, ast: &mut Ast<'_, B>, body: TsModuleBlock<B>) {
         unsafe {
-            ast_ts_global_declaration_set_body(
+            swc_provider_ast_ts_global_declaration_set_body(
                 ast.handle,
                 self.node_id().raw(),
                 (body).node_id().raw(),
@@ -6490,14 +7695,15 @@ impl<B> TsGlobalDeclaration<B> {
     }
     #[inline]
     pub fn declare(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_global_declaration_get_declare(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_global_declaration_get_declare(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_declare(self, ast: &mut Ast<'_, B>, declare: bool) {
         unsafe {
-            ast_ts_global_declaration_set_declare(
+            swc_provider_ast_ts_global_declaration_set_declare(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(declare),
@@ -6508,8 +7714,9 @@ impl<B> TsGlobalDeclaration<B> {
 impl<B> TsParameterProperty<B> {
     #[inline]
     pub fn decorators(self, ast: &Ast<'_, B>) -> SubRange<Decorator<B>> {
-        let raw =
-            unsafe { ast_ts_parameter_property_get_decorators(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_parameter_property_get_decorators(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -6518,22 +7725,27 @@ impl<B> TsParameterProperty<B> {
     #[inline]
     pub fn set_decorators(self, ast: &mut Ast<'_, B>, decorators: SubRange<Decorator<B>>) {
         unsafe {
-            ast_ts_parameter_property_set_decorators(ast.handle, self.node_id().raw(), {
-                let range = decorators;
-                pack(range.start.raw(), range.end.raw())
-            })
+            swc_provider_ast_ts_parameter_property_set_decorators(
+                ast.handle,
+                self.node_id().raw(),
+                {
+                    let range = decorators;
+                    pack(range.start.raw(), range.end.raw())
+                },
+            )
         };
     }
     #[inline]
     pub fn parameter(self, ast: &Ast<'_, B>) -> FormalParameter<B> {
-        let raw =
-            unsafe { ast_ts_parameter_property_get_parameter(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_parameter_property_get_parameter(ast.handle, self.node_id().raw())
+        };
         unsafe { FormalParameter::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_parameter(self, ast: &mut Ast<'_, B>, parameter: FormalParameter<B>) {
         unsafe {
-            ast_ts_parameter_property_set_parameter(
+            swc_provider_ast_ts_parameter_property_set_parameter(
                 ast.handle,
                 self.node_id().raw(),
                 (parameter).node_id().raw(),
@@ -6542,14 +7754,15 @@ impl<B> TsParameterProperty<B> {
     }
     #[inline]
     pub fn r#override(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_parameter_property_get_override(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_parameter_property_get_override(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_override(self, ast: &mut Ast<'_, B>, r#override: bool) {
         unsafe {
-            ast_ts_parameter_property_set_override(
+            swc_provider_ast_ts_parameter_property_set_override(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(r#override),
@@ -6558,14 +7771,15 @@ impl<B> TsParameterProperty<B> {
     }
     #[inline]
     pub fn readonly(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_ts_parameter_property_get_readonly(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_parameter_property_get_readonly(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_readonly(self, ast: &mut Ast<'_, B>, readonly: bool) {
         unsafe {
-            ast_ts_parameter_property_set_readonly(
+            swc_provider_ast_ts_parameter_property_set_readonly(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(readonly),
@@ -6574,12 +7788,17 @@ impl<B> TsParameterProperty<B> {
     }
     #[inline]
     pub fn accessibility(self, ast: &Ast<'_, B>) -> Accessibility {
-        unsafe { ast_ts_parameter_property_get_accessibility(ast.handle, self.node_id().raw()) }
+        unsafe {
+            swc_provider_ast_ts_parameter_property_get_accessibility(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        }
     }
     #[inline]
     pub fn set_accessibility(self, ast: &mut Ast<'_, B>, accessibility: Accessibility) {
         unsafe {
-            ast_ts_parameter_property_set_accessibility(
+            swc_provider_ast_ts_parameter_property_set_accessibility(
                 ast.handle,
                 self.node_id().raw(),
                 accessibility,
@@ -6590,8 +7809,9 @@ impl<B> TsParameterProperty<B> {
 impl<B> TsThisParameter<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> Option<TsTypeAnnotation<B>> {
-        let raw =
-            unsafe { ast_ts_this_parameter_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_this_parameter_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) })
     }
@@ -6602,7 +7822,7 @@ impl<B> TsThisParameter<B> {
         type_annotation: Option<TsTypeAnnotation<B>>,
     ) {
         unsafe {
-            ast_ts_this_parameter_set_type_annotation(
+            swc_provider_ast_ts_this_parameter_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6613,13 +7833,15 @@ impl<B> TsThisParameter<B> {
 impl<B> TsAsExpression<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_ts_as_expression_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_as_expression_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_ts_as_expression_set_expression(
+            swc_provider_ast_ts_as_expression_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6628,14 +7850,15 @@ impl<B> TsAsExpression<B> {
     }
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_as_expression_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_as_expression_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_as_expression_set_type_annotation(
+            swc_provider_ast_ts_as_expression_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -6646,14 +7869,18 @@ impl<B> TsAsExpression<B> {
 impl<B> TsSatisfiesExpression<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_ts_satisfies_expression_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_satisfies_expression_get_expression(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_ts_satisfies_expression_set_expression(
+            swc_provider_ast_ts_satisfies_expression_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6663,14 +7890,17 @@ impl<B> TsSatisfiesExpression<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
         let raw = unsafe {
-            ast_ts_satisfies_expression_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_satisfies_expression_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_satisfies_expression_set_type_annotation(
+            swc_provider_ast_ts_satisfies_expression_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -6681,14 +7911,15 @@ impl<B> TsSatisfiesExpression<B> {
 impl<B> TsTypeAssertion<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsType<B> {
-        let raw =
-            unsafe { ast_ts_type_assertion_get_type_annotation(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_assertion_get_type_annotation(ast.handle, self.node_id().raw())
+        };
         unsafe { TsType::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsType<B>) {
         unsafe {
-            ast_ts_type_assertion_set_type_annotation(
+            swc_provider_ast_ts_type_assertion_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -6697,13 +7928,15 @@ impl<B> TsTypeAssertion<B> {
     }
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_ts_type_assertion_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_type_assertion_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_ts_type_assertion_set_expression(
+            swc_provider_ast_ts_type_assertion_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6714,14 +7947,15 @@ impl<B> TsTypeAssertion<B> {
 impl<B> TsNonNullExpression<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_ts_non_null_expression_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_non_null_expression_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_ts_non_null_expression_set_expression(
+            swc_provider_ast_ts_non_null_expression_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6733,14 +7967,17 @@ impl<B> TsInstantiationExpression<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
         let raw = unsafe {
-            ast_ts_instantiation_expression_get_expression(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_instantiation_expression_get_expression(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_ts_instantiation_expression_set_expression(
+            swc_provider_ast_ts_instantiation_expression_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6750,7 +7987,10 @@ impl<B> TsInstantiationExpression<B> {
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> TsTypeParameterInstantiation<B> {
         let raw = unsafe {
-            ast_ts_instantiation_expression_get_type_arguments(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_instantiation_expression_get_type_arguments(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw)) }
     }
@@ -6761,7 +8001,7 @@ impl<B> TsInstantiationExpression<B> {
         type_arguments: TsTypeParameterInstantiation<B>,
     ) {
         unsafe {
-            ast_ts_instantiation_expression_set_type_arguments(
+            swc_provider_ast_ts_instantiation_expression_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).node_id().raw(),
@@ -6772,14 +8012,15 @@ impl<B> TsInstantiationExpression<B> {
 impl<B> TsExportAssignment<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_ts_export_assignment_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_export_assignment_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_ts_export_assignment_set_expression(
+            swc_provider_ast_ts_export_assignment_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6790,14 +8031,18 @@ impl<B> TsExportAssignment<B> {
 impl<B> TsNamespaceExportDeclaration<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> IdentifierName<B> {
-        let raw =
-            unsafe { ast_ts_namespace_export_declaration_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_namespace_export_declaration_get_id(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
         unsafe { IdentifierName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: IdentifierName<B>) {
         unsafe {
-            ast_ts_namespace_export_declaration_set_id(
+            swc_provider_ast_ts_namespace_export_declaration_set_id(
                 ast.handle,
                 self.node_id().raw(),
                 (id).node_id().raw(),
@@ -6808,14 +8053,15 @@ impl<B> TsNamespaceExportDeclaration<B> {
 impl<B> TsImportEqualsDeclaration<B> {
     #[inline]
     pub fn id(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw =
-            unsafe { ast_ts_import_equals_declaration_get_id(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_import_equals_declaration_get_id(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_id(self, ast: &mut Ast<'_, B>, id: BindingIdentifier<B>) {
         unsafe {
-            ast_ts_import_equals_declaration_set_id(
+            swc_provider_ast_ts_import_equals_declaration_set_id(
                 ast.handle,
                 self.node_id().raw(),
                 (id).node_id().raw(),
@@ -6825,7 +8071,10 @@ impl<B> TsImportEqualsDeclaration<B> {
     #[inline]
     pub fn module_reference(self, ast: &Ast<'_, B>) -> TsModuleReference<B> {
         let raw = unsafe {
-            ast_ts_import_equals_declaration_get_module_reference(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_import_equals_declaration_get_module_reference(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { TsModuleReference::from_node_id_unchecked(NodeId::new(raw)) }
     }
@@ -6836,7 +8085,7 @@ impl<B> TsImportEqualsDeclaration<B> {
         module_reference: TsModuleReference<B>,
     ) {
         unsafe {
-            ast_ts_import_equals_declaration_set_module_reference(
+            swc_provider_ast_ts_import_equals_declaration_set_module_reference(
                 ast.handle,
                 self.node_id().raw(),
                 (module_reference).node_id().raw(),
@@ -6846,13 +8095,16 @@ impl<B> TsImportEqualsDeclaration<B> {
     #[inline]
     pub fn import_kind(self, ast: &Ast<'_, B>) -> ImportOrExportKind {
         unsafe {
-            ast_ts_import_equals_declaration_get_import_kind(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_import_equals_declaration_get_import_kind(
+                ast.handle,
+                self.node_id().raw(),
+            )
         }
     }
     #[inline]
     pub fn set_import_kind(self, ast: &mut Ast<'_, B>, import_kind: ImportOrExportKind) {
         unsafe {
-            ast_ts_import_equals_declaration_set_import_kind(
+            swc_provider_ast_ts_import_equals_declaration_set_import_kind(
                 ast.handle,
                 self.node_id().raw(),
                 import_kind,
@@ -6864,14 +8116,17 @@ impl<B> TsExternalModuleReference<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> StringLiteral<B> {
         let raw = unsafe {
-            ast_ts_external_module_reference_get_expression(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_external_module_reference_get_expression(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { StringLiteral::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: StringLiteral<B>) {
         unsafe {
-            ast_ts_external_module_reference_set_expression(
+            swc_provider_ast_ts_external_module_reference_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -6882,14 +8137,15 @@ impl<B> TsExternalModuleReference<B> {
 impl<B> TsIndexSignatureParameter<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> BindingIdentifier<B> {
-        let raw =
-            unsafe { ast_ts_index_signature_parameter_get_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_ts_index_signature_parameter_get_name(ast.handle, self.node_id().raw())
+        };
         unsafe { BindingIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: BindingIdentifier<B>) {
         unsafe {
-            ast_ts_index_signature_parameter_set_name(
+            swc_provider_ast_ts_index_signature_parameter_set_name(
                 ast.handle,
                 self.node_id().raw(),
                 (name).node_id().raw(),
@@ -6899,14 +8155,17 @@ impl<B> TsIndexSignatureParameter<B> {
     #[inline]
     pub fn type_annotation(self, ast: &Ast<'_, B>) -> TsTypeAnnotation<B> {
         let raw = unsafe {
-            ast_ts_index_signature_parameter_get_type_annotation(ast.handle, self.node_id().raw())
+            swc_provider_ast_ts_index_signature_parameter_get_type_annotation(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { TsTypeAnnotation::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_type_annotation(self, ast: &mut Ast<'_, B>, type_annotation: TsTypeAnnotation<B>) {
         unsafe {
-            ast_ts_index_signature_parameter_set_type_annotation(
+            swc_provider_ast_ts_index_signature_parameter_set_type_annotation(
                 ast.handle,
                 self.node_id().raw(),
                 (type_annotation).node_id().raw(),
@@ -6917,13 +8176,15 @@ impl<B> TsIndexSignatureParameter<B> {
 impl<B> JsxElement<B> {
     #[inline]
     pub fn opening_element(self, ast: &Ast<'_, B>) -> JsxOpeningElement<B> {
-        let raw = unsafe { ast_jsx_element_get_opening_element(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_element_get_opening_element(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxOpeningElement::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_opening_element(self, ast: &mut Ast<'_, B>, opening_element: JsxOpeningElement<B>) {
         unsafe {
-            ast_jsx_element_set_opening_element(
+            swc_provider_ast_jsx_element_set_opening_element(
                 ast.handle,
                 self.node_id().raw(),
                 (opening_element).node_id().raw(),
@@ -6932,7 +8193,8 @@ impl<B> JsxElement<B> {
     }
     #[inline]
     pub fn children(self, ast: &Ast<'_, B>) -> SubRange<JsxChild<B>> {
-        let raw = unsafe { ast_jsx_element_get_children(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_jsx_element_get_children(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -6941,7 +8203,7 @@ impl<B> JsxElement<B> {
     #[inline]
     pub fn set_children(self, ast: &mut Ast<'_, B>, children: SubRange<JsxChild<B>>) {
         unsafe {
-            ast_jsx_element_set_children(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_jsx_element_set_children(ast.handle, self.node_id().raw(), {
                 let range = children;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -6949,7 +8211,9 @@ impl<B> JsxElement<B> {
     }
     #[inline]
     pub fn closing_element(self, ast: &Ast<'_, B>) -> Option<JsxClosingElement<B>> {
-        let raw = unsafe { ast_jsx_element_get_closing_element(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_element_get_closing_element(ast.handle, self.node_id().raw())
+        };
         (raw != u32::MAX)
             .then(|| unsafe { JsxClosingElement::from_node_id_unchecked(NodeId::new(raw)) })
     }
@@ -6960,7 +8224,7 @@ impl<B> JsxElement<B> {
         closing_element: Option<JsxClosingElement<B>>,
     ) {
         unsafe {
-            ast_jsx_element_set_closing_element(
+            swc_provider_ast_jsx_element_set_closing_element(
                 ast.handle,
                 self.node_id().raw(),
                 (closing_element).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -6971,13 +8235,15 @@ impl<B> JsxElement<B> {
 impl<B> JsxOpeningElement<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> JsxElementName<B> {
-        let raw = unsafe { ast_jsx_opening_element_get_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_opening_element_get_name(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxElementName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: JsxElementName<B>) {
         unsafe {
-            ast_jsx_opening_element_set_name(
+            swc_provider_ast_jsx_opening_element_set_name(
                 ast.handle,
                 self.node_id().raw(),
                 (name).node_id().raw(),
@@ -6986,8 +8252,12 @@ impl<B> JsxOpeningElement<B> {
     }
     #[inline]
     pub fn type_arguments(self, ast: &Ast<'_, B>) -> Option<TsTypeParameterInstantiation<B>> {
-        let raw =
-            unsafe { ast_jsx_opening_element_get_type_arguments(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_opening_element_get_type_arguments(
+                ast.handle,
+                self.node_id().raw(),
+            )
+        };
         (raw != u32::MAX).then(|| unsafe {
             TsTypeParameterInstantiation::from_node_id_unchecked(NodeId::new(raw))
         })
@@ -6999,7 +8269,7 @@ impl<B> JsxOpeningElement<B> {
         type_arguments: Option<TsTypeParameterInstantiation<B>>,
     ) {
         unsafe {
-            ast_jsx_opening_element_set_type_arguments(
+            swc_provider_ast_jsx_opening_element_set_type_arguments(
                 ast.handle,
                 self.node_id().raw(),
                 (type_arguments).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -7008,8 +8278,9 @@ impl<B> JsxOpeningElement<B> {
     }
     #[inline]
     pub fn attributes(self, ast: &Ast<'_, B>) -> SubRange<JsxAttributeItem<B>> {
-        let raw =
-            unsafe { ast_jsx_opening_element_get_attributes(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_opening_element_get_attributes(ast.handle, self.node_id().raw())
+        };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -7018,7 +8289,7 @@ impl<B> JsxOpeningElement<B> {
     #[inline]
     pub fn set_attributes(self, ast: &mut Ast<'_, B>, attributes: SubRange<JsxAttributeItem<B>>) {
         unsafe {
-            ast_jsx_opening_element_set_attributes(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_jsx_opening_element_set_attributes(ast.handle, self.node_id().raw(), {
                 let range = attributes;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -7026,14 +8297,15 @@ impl<B> JsxOpeningElement<B> {
     }
     #[inline]
     pub fn self_closing(self, ast: &Ast<'_, B>) -> bool {
-        let raw =
-            unsafe { ast_jsx_opening_element_get_self_closing(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_opening_element_get_self_closing(ast.handle, self.node_id().raw())
+        };
         (raw) != 0
     }
     #[inline]
     pub fn set_self_closing(self, ast: &mut Ast<'_, B>, self_closing: bool) {
         unsafe {
-            ast_jsx_opening_element_set_self_closing(
+            swc_provider_ast_jsx_opening_element_set_self_closing(
                 ast.handle,
                 self.node_id().raw(),
                 u32::from(self_closing),
@@ -7044,13 +8316,15 @@ impl<B> JsxOpeningElement<B> {
 impl<B> JsxClosingElement<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> JsxElementName<B> {
-        let raw = unsafe { ast_jsx_closing_element_get_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_closing_element_get_name(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxElementName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: JsxElementName<B>) {
         unsafe {
-            ast_jsx_closing_element_set_name(
+            swc_provider_ast_jsx_closing_element_set_name(
                 ast.handle,
                 self.node_id().raw(),
                 (name).node_id().raw(),
@@ -7061,8 +8335,9 @@ impl<B> JsxClosingElement<B> {
 impl<B> JsxFragment<B> {
     #[inline]
     pub fn opening_fragment(self, ast: &Ast<'_, B>) -> JsxOpeningFragment<B> {
-        let raw =
-            unsafe { ast_jsx_fragment_get_opening_fragment(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_fragment_get_opening_fragment(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxOpeningFragment::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
@@ -7072,7 +8347,7 @@ impl<B> JsxFragment<B> {
         opening_fragment: JsxOpeningFragment<B>,
     ) {
         unsafe {
-            ast_jsx_fragment_set_opening_fragment(
+            swc_provider_ast_jsx_fragment_set_opening_fragment(
                 ast.handle,
                 self.node_id().raw(),
                 (opening_fragment).node_id().raw(),
@@ -7081,7 +8356,8 @@ impl<B> JsxFragment<B> {
     }
     #[inline]
     pub fn children(self, ast: &Ast<'_, B>) -> SubRange<JsxChild<B>> {
-        let raw = unsafe { ast_jsx_fragment_get_children(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_jsx_fragment_get_children(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
@@ -7090,7 +8366,7 @@ impl<B> JsxFragment<B> {
     #[inline]
     pub fn set_children(self, ast: &mut Ast<'_, B>, children: SubRange<JsxChild<B>>) {
         unsafe {
-            ast_jsx_fragment_set_children(ast.handle, self.node_id().raw(), {
+            swc_provider_ast_jsx_fragment_set_children(ast.handle, self.node_id().raw(), {
                 let range = children;
                 pack(range.start.raw(), range.end.raw())
             })
@@ -7098,8 +8374,9 @@ impl<B> JsxFragment<B> {
     }
     #[inline]
     pub fn closing_fragment(self, ast: &Ast<'_, B>) -> JsxClosingFragment<B> {
-        let raw =
-            unsafe { ast_jsx_fragment_get_closing_fragment(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_fragment_get_closing_fragment(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxClosingFragment::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
@@ -7109,7 +8386,7 @@ impl<B> JsxFragment<B> {
         closing_fragment: JsxClosingFragment<B>,
     ) {
         unsafe {
-            ast_jsx_fragment_set_closing_fragment(
+            swc_provider_ast_jsx_fragment_set_closing_fragment(
                 ast.handle,
                 self.node_id().raw(),
                 (closing_fragment).node_id().raw(),
@@ -7120,7 +8397,8 @@ impl<B> JsxFragment<B> {
 impl<B> JsxIdentifier<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_jsx_identifier_get_name(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_jsx_identifier_get_name(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -7128,20 +8406,23 @@ impl<B> JsxIdentifier<B> {
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: AstUtf8<B>) {
-        unsafe { ast_jsx_identifier_set_name(ast.handle, self.node_id().raw(), (name).raw()) };
+        unsafe {
+            swc_provider_ast_jsx_identifier_set_name(ast.handle, self.node_id().raw(), (name).raw())
+        };
     }
 }
 impl<B> JsxNamespacedName<B> {
     #[inline]
     pub fn namespace(self, ast: &Ast<'_, B>) -> JsxIdentifier<B> {
-        let raw =
-            unsafe { ast_jsx_namespaced_name_get_namespace(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_namespaced_name_get_namespace(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_namespace(self, ast: &mut Ast<'_, B>, namespace: JsxIdentifier<B>) {
         unsafe {
-            ast_jsx_namespaced_name_set_namespace(
+            swc_provider_ast_jsx_namespaced_name_set_namespace(
                 ast.handle,
                 self.node_id().raw(),
                 (namespace).node_id().raw(),
@@ -7150,13 +8431,15 @@ impl<B> JsxNamespacedName<B> {
     }
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> JsxIdentifier<B> {
-        let raw = unsafe { ast_jsx_namespaced_name_get_name(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_namespaced_name_get_name(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: JsxIdentifier<B>) {
         unsafe {
-            ast_jsx_namespaced_name_set_name(
+            swc_provider_ast_jsx_namespaced_name_set_name(
                 ast.handle,
                 self.node_id().raw(),
                 (name).node_id().raw(),
@@ -7167,13 +8450,15 @@ impl<B> JsxNamespacedName<B> {
 impl<B> JsxMemberExpression<B> {
     #[inline]
     pub fn object(self, ast: &Ast<'_, B>) -> JsxMemberExpressionObject<B> {
-        let raw = unsafe { ast_jsx_member_expression_get_object(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_member_expression_get_object(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxMemberExpressionObject::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_object(self, ast: &mut Ast<'_, B>, object: JsxMemberExpressionObject<B>) {
         unsafe {
-            ast_jsx_member_expression_set_object(
+            swc_provider_ast_jsx_member_expression_set_object(
                 ast.handle,
                 self.node_id().raw(),
                 (object).node_id().raw(),
@@ -7182,14 +8467,15 @@ impl<B> JsxMemberExpression<B> {
     }
     #[inline]
     pub fn property(self, ast: &Ast<'_, B>) -> JsxIdentifier<B> {
-        let raw =
-            unsafe { ast_jsx_member_expression_get_property(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_member_expression_get_property(ast.handle, self.node_id().raw())
+        };
         unsafe { JsxIdentifier::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_property(self, ast: &mut Ast<'_, B>, property: JsxIdentifier<B>) {
         unsafe {
-            ast_jsx_member_expression_set_property(
+            swc_provider_ast_jsx_member_expression_set_property(
                 ast.handle,
                 self.node_id().raw(),
                 (property).node_id().raw(),
@@ -7200,25 +8486,31 @@ impl<B> JsxMemberExpression<B> {
 impl<B> JsxAttribute<B> {
     #[inline]
     pub fn name(self, ast: &Ast<'_, B>) -> JsxAttributeName<B> {
-        let raw = unsafe { ast_jsx_attribute_get_name(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_jsx_attribute_get_name(ast.handle, self.node_id().raw()) };
         unsafe { JsxAttributeName::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_name(self, ast: &mut Ast<'_, B>, name: JsxAttributeName<B>) {
         unsafe {
-            ast_jsx_attribute_set_name(ast.handle, self.node_id().raw(), (name).node_id().raw())
+            swc_provider_ast_jsx_attribute_set_name(
+                ast.handle,
+                self.node_id().raw(),
+                (name).node_id().raw(),
+            )
         };
     }
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> Option<JsxAttributeValue<B>> {
-        let raw = unsafe { ast_jsx_attribute_get_value(ast.handle, self.node_id().raw()) };
+        let raw =
+            unsafe { swc_provider_ast_jsx_attribute_get_value(ast.handle, self.node_id().raw()) };
         (raw != u32::MAX)
             .then(|| unsafe { JsxAttributeValue::from_node_id_unchecked(NodeId::new(raw)) })
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: Option<JsxAttributeValue<B>>) {
         unsafe {
-            ast_jsx_attribute_set_value(
+            swc_provider_ast_jsx_attribute_set_value(
                 ast.handle,
                 self.node_id().raw(),
                 (value).map_or(u32::MAX, |v| v.node_id().raw()),
@@ -7229,14 +8521,15 @@ impl<B> JsxAttribute<B> {
 impl<B> JsxSpreadAttribute<B> {
     #[inline]
     pub fn argument(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw =
-            unsafe { ast_jsx_spread_attribute_get_argument(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_spread_attribute_get_argument(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_argument(self, ast: &mut Ast<'_, B>, argument: Expr<B>) {
         unsafe {
-            ast_jsx_spread_attribute_set_argument(
+            swc_provider_ast_jsx_spread_attribute_set_argument(
                 ast.handle,
                 self.node_id().raw(),
                 (argument).node_id().raw(),
@@ -7248,14 +8541,17 @@ impl<B> JsxExpressionContainer<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> JsxExpression<B> {
         let raw = unsafe {
-            ast_jsx_expression_container_get_expression(ast.handle, self.node_id().raw())
+            swc_provider_ast_jsx_expression_container_get_expression(
+                ast.handle,
+                self.node_id().raw(),
+            )
         };
         unsafe { JsxExpression::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: JsxExpression<B>) {
         unsafe {
-            ast_jsx_expression_container_set_expression(
+            swc_provider_ast_jsx_expression_container_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),
@@ -7266,7 +8562,7 @@ impl<B> JsxExpressionContainer<B> {
 impl<B> JsxText<B> {
     #[inline]
     pub fn value(self, ast: &Ast<'_, B>) -> AstUtf8<B> {
-        let raw = unsafe { ast_jsx_text_get_value(ast.handle, self.node_id().raw()) };
+        let raw = unsafe { swc_provider_ast_jsx_text_get_value(ast.handle, self.node_id().raw()) };
         {
             let (start, end) = unpack(raw);
             AstUtf8::new(start, end)
@@ -7274,19 +8570,23 @@ impl<B> JsxText<B> {
     }
     #[inline]
     pub fn set_value(self, ast: &mut Ast<'_, B>, value: AstUtf8<B>) {
-        unsafe { ast_jsx_text_set_value(ast.handle, self.node_id().raw(), (value).raw()) };
+        unsafe {
+            swc_provider_ast_jsx_text_set_value(ast.handle, self.node_id().raw(), (value).raw())
+        };
     }
 }
 impl<B> JsxSpreadChild<B> {
     #[inline]
     pub fn expression(self, ast: &Ast<'_, B>) -> Expr<B> {
-        let raw = unsafe { ast_jsx_spread_child_get_expression(ast.handle, self.node_id().raw()) };
+        let raw = unsafe {
+            swc_provider_ast_jsx_spread_child_get_expression(ast.handle, self.node_id().raw())
+        };
         unsafe { Expr::from_node_id_unchecked(NodeId::new(raw)) }
     }
     #[inline]
     pub fn set_expression(self, ast: &mut Ast<'_, B>, expression: Expr<B>) {
         unsafe {
-            ast_jsx_spread_child_set_expression(
+            swc_provider_ast_jsx_spread_child_set_expression(
                 ast.handle,
                 self.node_id().raw(),
                 (expression).node_id().raw(),

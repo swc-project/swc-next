@@ -30,7 +30,6 @@ pub struct WasmPluginRuntime {
     small: CachedEngine,
     large: CachedEngine,
     provider: compose::Prepared,
-    host_stack: HostStack,
 }
 
 struct CachedEngine {
@@ -88,28 +87,15 @@ impl WasmPluginRuntime {
     /// Writes compiled modules directly to `cache_dir`. With `None`, uses
     /// the `wasm-plugins` subdirectory of the platform's SWC Next cache directory.
     pub fn new(cache_dir: Option<&Path>) -> anyhow::Result<Self> {
-        Self::with_stack(cache_dir, None)
-    }
-
-    /// Prepare a runtime for recursive plugins with a larger Wasmtime call stack
-    /// (in bytes). Reserve enough native stack around every guest entry; raising
-    /// the VM limit alone can exhaust the caller's thread stack. This is separate
-    /// from Rust guest frames stored in Wasm linear memory.
-    pub fn with_stack_size(cache_dir: Option<&Path>, bytes: usize) -> anyhow::Result<Self> {
-        Self::with_stack(cache_dir, Some(bytes))
-    }
-
-    fn with_stack(cache_dir: Option<&Path>, bytes: Option<usize>) -> anyhow::Result<Self> {
         let provider =
             compose::prepare(provider::get()).context("preparing the bundled AST provider")?;
-        Self::build(provider, provider::HASH, cache_dir, bytes)
+        Self::build(provider, provider::HASH, cache_dir)
     }
 
     fn build(
         provider: compose::Prepared,
         provider_hash: [u8; 32],
         cache_dir: Option<&Path>,
-        bytes: Option<usize>,
     ) -> anyhow::Result<Self> {
         let directory = match cache_dir {
             Some(dir) => dir.to_path_buf(),
@@ -119,15 +105,6 @@ impl WasmPluginRuntime {
                 .join("wasm-plugins"),
         };
         let mut config = Config::new();
-        let host_stack = if let Some(bytes) = bytes {
-            let reserve = bytes
-                .checked_add(1 << 20)
-                .context("plugin stack size overflow")?;
-            config.max_wasm_stack(bytes).async_stack_size(reserve);
-            HostStack(Some(reserve))
-        } else {
-            HostStack(None)
-        };
         let mut engine = |inlining| -> anyhow::Result<CachedEngine> {
             let engine = Engine::new(config.compiler_inlining(inlining))?;
             // The cache key includes this engine's inlining policy.
@@ -138,7 +115,6 @@ impl WasmPluginRuntime {
             small: engine(Inlining::Yes)?,
             large: engine(Inlining::Intrinsics)?,
             provider,
-            host_stack,
         })
     }
 
@@ -202,7 +178,6 @@ impl WasmPluginRuntime {
         }
         Ok(WasmPluginModule {
             modules: modules.into(),
-            host_stack: self.host_stack,
         })
     }
 
@@ -229,19 +204,6 @@ impl WasmPluginRuntime {
 #[derive(Clone)]
 pub struct WasmPluginModule {
     modules: Arc<[(Module, compose::Allocation)]>,
-    host_stack: HostStack,
-}
-
-#[derive(Clone, Copy)]
-struct HostStack(Option<usize>);
-
-impl HostStack {
-    fn run<R>(self, f: impl FnOnce() -> R) -> R {
-        match self.0 {
-            Some(bytes) => stacker::maybe_grow(bytes, bytes, f),
-            None => f(),
-        }
-    }
 }
 
 impl WasmPluginModule {
@@ -249,7 +211,7 @@ impl WasmPluginModule {
     pub fn instantiate(&self) -> anyhow::Result<WasmPlugin> {
         Ok(WasmPlugin {
             module: self.clone(),
-            instance: Some(self.host_stack.run(|| PluginInstance::new(self))?),
+            instance: Some(PluginInstance::new(self)?),
         })
     }
 }
@@ -267,10 +229,6 @@ impl WasmPlugin {
     /// On guest traps or invalid descriptors, the original AST is preserved.
     /// The next invocation starts with a fresh Wasmtime store after a failure.
     pub fn transform(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
-        self.module.host_stack.run(|| self.transform_on_stack(ast))
-    }
-
-    fn transform_on_stack(&mut self, ast: &mut AstCtx<'_>) -> anyhow::Result<()> {
         let instance = match &mut self.instance {
             Some(instance) => instance,
             None => self.instance.insert(PluginInstance::new(&self.module)?),
@@ -303,26 +261,28 @@ impl PluginInstance {
         let mut store = Store::new(main.engine(), ());
         let mut linker = Linker::new(main.engine());
         let instance = linker.instantiate(&mut store, main)?;
-        let abi = instance.get_typed_func::<(), u64>(&mut store, "swc_ast_abi")?;
+        let abi =
+            instance.get_typed_func::<(), u64>(&mut store, "swc_provider_host_abi_version")?;
         let abi_version = abi.call(&mut store, ())?;
         ensure!(
             abi_version == ABI_VERSION,
             "incompatible SWC Wasm plugin ABI version {abi_version}, expected {ABI_VERSION}"
         );
         let allocate_descriptor =
-            instance.get_typed_func::<(), u32>(&mut store, "swc_ast_allocate_descriptor")?;
+            instance.get_typed_func::<(), u32>(&mut store, "swc_provider_host_alloc_descriptor")?;
         let descriptor = allocate_descriptor.call(&mut store, ())?;
         let memory = instance
             .get_memory(&mut store, "memory")
             .context("missing main plugin memory")?;
         let mut transforms = Vec::with_capacity(chain.modules.len());
-        transforms.push(instance.get_typed_func(&mut store, "swc_ast_transform_ctx")?);
+        transforms.push(instance.get_typed_func(&mut store, "swc_guest_transform")?);
         if !rest.is_empty() {
             linker.instance(&mut store, compose::PRIMARY, instance)?;
             // Only the two immutable layout bases are rebound per side module.
             // Already-instantiated guests retain their original global instances.
             linker.allow_shadowing(true);
-            let alloc = instance.get_typed_func::<(u32, u32), u32>(&mut store, "swc_ast_alloc")?;
+            let alloc = instance
+                .get_typed_func::<(u32, u32), u32>(&mut store, "swc_provider_heap_alloc")?;
             let table = instance
                 .get_table(&mut store, "__indirect_function_table")
                 .context("missing main plugin table")?;
@@ -340,15 +300,15 @@ impl PluginInstance {
                 let guest = linker
                     .instantiate(&mut store, module)
                     .with_context(|| format!("instantiating relinked plugin {}", i + 1))?;
-                transforms.push(guest.get_typed_func(&mut store, "swc_ast_transform_ctx")?);
+                transforms.push(guest.get_typed_func(&mut store, "swc_guest_transform")?);
             }
         }
         Ok(Self {
             descriptor,
             previous_ast: None,
-            reserve: instance.get_typed_func(&mut store, "swc_ast_reserve")?,
-            init: instance.get_typed_func(&mut store, "swc_ast_init_from_input_tables")?,
-            describe: instance.get_typed_func(&mut store, "swc_ast_write_result_descriptor")?,
+            reserve: instance.get_typed_func(&mut store, "swc_provider_host_prepare_input")?,
+            init: instance.get_typed_func(&mut store, "swc_provider_host_commit_input")?,
+            describe: instance.get_typed_func(&mut store, "swc_provider_host_describe_output")?,
             transforms,
             memory,
             store,

@@ -62,24 +62,24 @@ fn provider_bytes() -> Vec<u8> {
         (global $heap (mut i32) (i32.const 256))
         (data (i32.const 64) "\2a")
         (table 2 2 funcref) (func $top (result i32) global.get $sp) (elem (i32.const 1) $top)
-        (func (export "swc_ast_abi") (result i64) i64.const 1)
-        (func (export "swc_ast_allocate_descriptor") (result i32) i32.const 48)
-        (func (export "swc_ast_reserve") (param i32 i32 i32 i32 i32 i32 i32) (result i32) i32.const 64)
-        (func (export "swc_ast_init_from_input_tables") (param i32 i32 i32) (result i64)
+        (func (export "swc_provider_host_abi_version") (result i64) i64.const 1)
+        (func (export "swc_provider_host_alloc_descriptor") (result i32) i32.const 48)
+        (func (export "swc_provider_host_prepare_input") (param i32 i32 i32 i32 i32 i32 i32) (result i32) i32.const 64)
+        (func (export "swc_provider_host_commit_input") (param i32 i32 i32) (result i64)
             i64.const 12 i64.const 32 i64.shl local.get 0 i64.extend_i32_u i64.or)
-        (func (export "swc_ast_write_result_descriptor") (param i32 i32) local.get 1 local.get 0 i32.store)
+        (func (export "swc_provider_host_describe_output") (param i32 i32) local.get 1 local.get 0 i32.store)
         (func (export "ast_get") (param i32) (result i32) local.get 0 i32.load)
         (global $counter (mut i32) (i32.const 0))
         (func $tick (result i32) global.get $counter i32.const 1 i32.add global.set $counter global.get $counter)
         (func $twice (param i32) (result i32) local.get 0 i32.const 2 i32.mul)
         (func (export "ast_step") (param i32) (result i32) local.get 0 call $twice call $tick i32.add)
-        (func $alloc (export "swc_ast_alloc") (param $size i32) (param $align i32) (result i32) (local $p i32)
+        (func $alloc (export "swc_provider_heap_alloc") (param $size i32) (param $align i32) (result i32) (local $p i32)
             global.get $heap local.get $align i32.const 1 i32.sub i32.add i32.const 0 local.get $align i32.sub i32.and local.tee $p
             local.get $size i32.add global.set $heap
             local.get $p i32.const 255 local.get $size memory.fill local.get $p)
-        (func (export "swc_ast_dealloc") (param i32 i32 i32)
+        (func (export "swc_provider_heap_dealloc") (param i32 i32 i32)
             local.get 0 i32.const 0 local.get 1 memory.fill)
-        (func (export "swc_ast_realloc") (param i32 i32 i32 i32) (result i32) (local $p i32)
+        (func (export "swc_provider_heap_realloc") (param i32 i32 i32 i32) (result i32) (local $p i32)
             local.get 3 local.get 2 call $alloc local.tee $p local.get 0 local.get 1 memory.copy local.get $p))"#).unwrap()
 }
 
@@ -92,7 +92,6 @@ fn runtime(provider: &[u8], cache_dir: &Path) -> WasmPluginRuntime {
         prepared(provider),
         Sha256::digest(provider).into(),
         Some(cache_dir),
-        None,
     )
     .unwrap()
 }
@@ -104,7 +103,7 @@ fn guest() -> Vec<u8> {
         &format!(
             r#"
         (import "swc_ast" "ast_get" (func $get (param i32) (result i32)))
-        (func (export "swc_ast_transform_ctx") (param i32 i32) (result i32)
+        (func (export "swc_guest_transform") (param i32 i32) (result i32)
             {gets} local.get 0 call $get local.get 1 i32.add)"#
         ),
         (0, 0),
@@ -128,7 +127,7 @@ fn entry_calls(bytes: &[u8]) -> Vec<u32> {
                 entry = s
                     .into_iter()
                     .map(|i| i.unwrap())
-                    .find(|e| e.name == "swc_ast_transform_ctx")
+                    .find(|e| e.name == "swc_guest_transform")
                     .map(|e| e.index)
             }
             Payload::CodeSectionEntry(body) => {
@@ -201,7 +200,7 @@ fn linking() {
 fn provider_callees() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = runtime(&provider_bytes(), dir.path());
-    let step_wat = "(import \"swc_ast\" \"ast_step\" (func $step (param i32) (result i32)))\n(func (export \"swc_ast_transform_ctx\") (param i32 i32) (result i32) local.get 0 call $step)";
+    let step_wat = "(import \"swc_ast\" \"ast_step\" (func $step (param i32) (result i32)))\n(func (export \"swc_guest_transform\") (param i32 i32) (result i32) local.get 0 call $step)";
     let step = pic(step_wat, (0, 0), (0, 0));
     let artifacts = runtime.relink_plugins(&[&step, &step]).unwrap();
     let secondary = Module::from_binary(&Engine::default(), &artifacts[1]).unwrap();
@@ -237,7 +236,6 @@ fn provider_compatibility() {
     let layout = allocation(&guest).unwrap();
     let mixed = WasmPluginModule {
         modules: vec![(module(&a[0]), layout), (module(&b[1]), layout)].into(),
-        host_stack: original.host_stack,
     };
     assert!(mixed.instantiate().is_err());
 }
@@ -246,9 +244,9 @@ fn provider_compatibility() {
 fn shared_allocator() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = runtime(&provider_bytes(), dir.path());
-    let first_wat = "(import \"swc_ast\" \"swc_ast_alloc\" (func $alloc (param i32 i32) (result i32)))\n(func (export \"swc_ast_transform_ctx\") (param i32 i32) (result i32) (local $p i32) i32.const 4 i32.const 4 call $alloc local.tee $p local.get 0 i32.store local.get $p)";
+    let first_wat = "(import \"swc_ast\" \"swc_provider_heap_alloc\" (func $alloc (param i32 i32) (result i32)))\n(func (export \"swc_guest_transform\") (param i32 i32) (result i32) (local $p i32) i32.const 4 i32.const 4 call $alloc local.tee $p local.get 0 i32.store local.get $p)";
     let first = pic(first_wat, (0, 0), (0, 0));
-    let later_wat = "(import \"swc_ast\" \"swc_ast_alloc\" (func $alloc (param i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_ast_realloc\" (func $realloc (param i32 i32 i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_ast_dealloc\" (func $free (param i32 i32 i32)))\n(func (export \"swc_ast_transform_ctx\") (param i32 i32) (result i32) (local $p i32) i32.const 8 i32.const 4 call $alloc i32.const 8 i32.const 4 call $free local.get 0 i32.const 4 i32.const 4 i32.const 8 call $realloc local.tee $p i32.load local.get $p i32.const 8 i32.const 4 call $free)";
+    let later_wat = "(import \"swc_ast\" \"swc_provider_heap_alloc\" (func $alloc (param i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_provider_heap_realloc\" (func $realloc (param i32 i32 i32 i32) (result i32)))\n(import \"swc_ast\" \"swc_provider_heap_dealloc\" (func $free (param i32 i32 i32)))\n(func (export \"swc_guest_transform\") (param i32 i32) (result i32) (local $p i32) i32.const 8 i32.const 4 call $alloc i32.const 8 i32.const 4 call $free local.get 0 i32.const 4 i32.const 4 i32.const 8 call $realloc local.tee $p i32.load local.get $p i32.const 8 i32.const 4 call $free)";
     let later = pic(later_wat, (0, 0), (0, 0));
     let artifacts = runtime.relink_plugins(&[&first, &later]).unwrap();
     assert_eq!(entry_calls(&artifacts[0]), [runtime.provider.heap.alloc]);
@@ -262,9 +260,9 @@ fn shared_allocator() {
     assert_eq!(
         heap,
         [
-            (PRIMARY, "swc_ast_alloc"),
-            (PRIMARY, "swc_ast_dealloc"),
-            (PRIMARY, "swc_ast_realloc")
+            (PRIMARY, "swc_provider_heap_alloc"),
+            (PRIMARY, "swc_provider_heap_dealloc"),
+            (PRIMARY, "swc_provider_heap_realloc")
         ]
     );
     assert_eq!(entry_calls(&artifacts[1]), [0, 1, 2, 1]);
@@ -277,7 +275,7 @@ fn shared_allocator() {
 fn grows_shared_memory() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = runtime(&provider_bytes(), dir.path());
-    let wat = "(func (export \"swc_ast_transform_ctx\") (param i32 i32) (result i32) local.get 0)";
+    let wat = "(func (export \"swc_guest_transform\") (param i32 i32) (result i32) local.get 0)";
     let large = pic_pages(wat, 32, (0, 0), (0, 0));
     // The main artifact raises the provider memory's initial pages.
     // SAFETY: The fixture and temporary cache are trusted.
@@ -303,7 +301,7 @@ fn digit(value: u8) -> Vec<u8> {
         (func (export "__wasm_apply_data_relocs") global.get $base global.get $base i32.const 8 i32.add i32.store)
         (func (export "__wasm_call_ctors") global.get $base i32.load i32.load8_u i32.const {value} i32.ne if unreachable end
             global.get $base global.get $base i32.load offset=12 i32.const 1 i32.add i32.store offset=12)
-        (func (export "swc_ast_transform_ctx") (param i32 i32) (result i32)
+        (func (export "swc_guest_transform") (param i32 i32) (result i32)
             global.get $base i32.load offset=12 i32.const 1 i32.ne if unreachable end
             local.get 1 i32.const 12 i32.ne if unreachable end
             global.get $base i32.const 63 i32.and if unreachable end
@@ -413,7 +411,7 @@ fn compiled_cache_roundtrip() {
         let key = compiler.cache.key(Role::Main, bytes);
         // SAFETY: An earlier runtime wrote this entry using Module::serialize.
         let module = unsafe { compiler.cache.load(&key, &compiler.engine) }.unwrap();
-        assert!(module.get_export("swc_ast_transform_ctx").is_some());
+        assert!(module.get_export("swc_guest_transform").is_some());
     }
 }
 
@@ -462,15 +460,15 @@ fn worker_recovery() {
         .unwrap()
     };
     let change = guest(&format!(
-        r#"(import "swc_ast" "ast_set_metadata" (func $set (param i32 i32 i32)))
-        (func (export "swc_ast_transform_ctx") (param i32 i32) (result i32)
+        r#"(import "swc_ast" "swc_provider_ast_set_metadata" (func $set (param i32 i32 i32)))
+        (func (export "swc_guest_transform") (param i32 i32) (result i32)
             local.get 0 i32.const {} i32.const {} call $set local.get 0)"#,
         SourceType::Script as u32,
         Lang::Ts as u32
     ));
     let fail_once_reused = guest(
         r#"(global $called (mut i32) (i32.const 0))
-        (func (export "swc_ast_transform_ctx") (param i32 i32) (result i32)
+        (func (export "swc_guest_transform") (param i32 i32) (result i32)
             global.get $called if unreachable end i32.const 1 global.set $called local.get 0)"#,
     );
     let dir = tempfile::tempdir().unwrap();

@@ -425,7 +425,7 @@ SOFTWARE.
 
 ## React Compiler
 
-`crates/swc_ecma_react_compiler` adapts the SWC React Compiler frontend and
+`plugins/wasm/react-compiler` adapts the SWC React Compiler frontend and
 includes its diagnostic conversion code.
 
 ```text

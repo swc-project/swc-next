@@ -466,8 +466,6 @@ importers:
         specifier: workspace:*
         version: link:../walker
 
-  packages/react-compiler: {}
-
   packages/types: {}
 
   packages/walker:
@@ -478,6 +476,8 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+
+  plugins/wasm/react-compiler: {}
 
   tasks/benchmark/js-plugin:
     dependencies:

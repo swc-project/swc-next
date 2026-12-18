@@ -120,7 +120,7 @@ fn generate_provider_node(ast: &AstStruct, schema: &Schema) -> TokenStream {
     let node = format_ident!("{}", ast.name);
     let snake = ast.name.to_case(Case::Snake);
     let builder = safe_ident(&snake);
-    let export_new = format_ident!("ast_new_{snake}");
+    let export_new = format_ident!("swc_provider_ast_new_{snake}");
 
     let init_args = ast
         .fields
@@ -132,8 +132,8 @@ fn generate_provider_node(ast: &AstStruct, schema: &Schema) -> TokenStream {
         let getter = safe_ident(&field_name.to_case(Case::Snake));
         let arg = format_ident!("{field_name}");
         let setter = format_ident!("set_{}", arg);
-        let export_getter = format_ident!("ast_{snake}_get_{}", getter);
-        let export_setter = format_ident!("ast_{snake}_{}", setter);
+        let export_getter = format_ident!("swc_provider_ast_{snake}_get_{}", getter);
+        let export_setter = format_ident!("swc_provider_ast_{snake}_{}", setter);
         let field_ty = &schema.types[field.type_id];
         let abi_ty = abi_type(field_ty, schema);
         let get_val = encode_expr(
@@ -176,7 +176,7 @@ fn generate_guest_node(
     let node = format_ident!("{}", ast.name);
     let snake = ast.name.to_case(Case::Snake);
     let builder = safe_ident(&snake);
-    let export_new = format_ident!("ast_new_{snake}");
+    let export_new = format_ident!("swc_provider_ast_new_{snake}");
 
     let mut extern_fields = Vec::new();
     let mut builder_params = Vec::new();
@@ -188,8 +188,8 @@ fn generate_guest_node(
         let getter = safe_ident(&field_name.to_case(Case::Snake));
         let arg = format_ident!("{field_name}");
         let setter = format_ident!("set_{}", arg);
-        let export_getter = format_ident!("ast_{snake}_get_{}", getter);
-        let export_setter = format_ident!("ast_{snake}_{}", setter);
+        let export_getter = format_ident!("swc_provider_ast_{snake}_get_{}", getter);
+        let export_setter = format_ident!("swc_provider_ast_{snake}_{}", setter);
         let field_ty = &schema.types[field.type_id];
         let abi_ty = abi_type(field_ty, schema);
         let rust_ty = field_ty.branded_repr_ident(schema);

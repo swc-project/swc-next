@@ -87,9 +87,9 @@ impl Library {
 
     fn shared_name(index: u32, heap: &HeapExports) -> Cow<'static, str> {
         match index {
-            i if i == heap.alloc => "swc_ast_alloc".into(),
-            i if i == heap.dealloc => "swc_ast_dealloc".into(),
-            i if i == heap.realloc => "swc_ast_realloc".into(),
+            i if i == heap.alloc => "swc_provider_heap_alloc".into(),
+            i if i == heap.dealloc => "swc_provider_heap_dealloc".into(),
+            i if i == heap.realloc => "swc_provider_heap_realloc".into(),
             _ => format!("__swc_func_{index}").into(),
         }
     }

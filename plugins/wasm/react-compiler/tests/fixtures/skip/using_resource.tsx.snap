@@ -1,0 +1,7 @@
+---
+source: plugins/wasm/react-compiler/tests/fixtures.rs
+---
+function useResource() {
+  using r = open();
+  return <div>{r.name}</div>;
+}

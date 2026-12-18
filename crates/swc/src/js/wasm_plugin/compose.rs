@@ -72,9 +72,9 @@ pub(super) fn prepare(bytes: &'static [u8]) -> Result<Prepared> {
         .stack_pointer
         .context("missing provider __stack_pointer")?;
     let heap = HeapExports {
-        alloc: info.defined_export("swc_ast_alloc")?,
-        dealloc: info.defined_export("swc_ast_dealloc")?,
-        realloc: info.defined_export("swc_ast_realloc")?,
+        alloc: info.defined_export("swc_provider_heap_alloc")?,
+        dealloc: info.defined_export("swc_provider_heap_dealloc")?,
+        realloc: info.defined_export("swc_provider_heap_realloc")?,
     };
     let library = Library::read(bytes, &heap, stack_pointer)?;
     Ok(Prepared {
@@ -92,11 +92,11 @@ pub(super) fn relink(provider: &Prepared, bytes: &[u8], role: Role) -> Result<Ve
     let mut side = SideModule::read_header(bytes).context("expected a PIC Wasm side module")?;
     let guest = ModuleInfo::read(bytes, Some(&mut side))?;
     let roots = resolve(&guest, provider)?;
-    let entry = guest.defined_export("swc_ast_transform_ctx")?;
+    let entry = guest.defined_export("swc_guest_transform")?;
     let ty = guest.function_type(entry)?;
     ensure!(
         ty.params() == [wasmparser::ValType::I32; 2] && ty.results() == [wasmparser::ValType::I32],
-        "invalid swc_ast_transform_ctx signature"
+        "invalid swc_guest_transform signature"
     );
     ensure!(
         side.table.is_some() || side.allocation().table_size == 0,
@@ -163,7 +163,7 @@ pub(super) fn relink(provider: &Prepared, bytes: &[u8], role: Role) -> Result<Ve
         function_index: external_funcs + sections.function(init, &[], &[]),
     };
     sections.exports.export(
-        "swc_ast_transform_ctx",
+        "swc_guest_transform",
         ExportKind::Func,
         map.functions + entry,
     );
@@ -389,9 +389,9 @@ fn resolve(guest: &ModuleInfo, provider: &Prepared) -> Result<Vec<u32>> {
                 import.name
             );
             let index = match import.name.as_ref() {
-                "swc_ast_alloc" => provider.heap.alloc,
-                "swc_ast_dealloc" => provider.heap.dealloc,
-                "swc_ast_realloc" => provider.heap.realloc,
+                "swc_provider_heap_alloc" => provider.heap.alloc,
+                "swc_provider_heap_dealloc" => provider.heap.dealloc,
+                "swc_provider_heap_realloc" => provider.heap.realloc,
                 name => provider.info.defined_export(name)?,
             };
             let ty = provider.info.function_type(index)?;
@@ -529,11 +529,11 @@ impl Sections {
         self.exports
             .export("__indirect_function_table", ExportKind::Table, 0);
         for name in [
-            "swc_ast_abi",
-            "swc_ast_allocate_descriptor",
-            "swc_ast_reserve",
-            "swc_ast_init_from_input_tables",
-            "swc_ast_write_result_descriptor",
+            "swc_provider_host_abi_version",
+            "swc_provider_host_alloc_descriptor",
+            "swc_provider_host_prepare_input",
+            "swc_provider_host_commit_input",
+            "swc_provider_host_describe_output",
         ] {
             self.exports
                 .export(name, ExportKind::Func, main.defined_export(name)?);

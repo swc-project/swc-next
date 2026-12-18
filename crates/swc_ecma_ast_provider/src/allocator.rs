@@ -12,34 +12,43 @@ struct ProviderHeap;
 // SAFETY: These entry points delegate to System with the original layout.
 unsafe impl GlobalAlloc for ProviderHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        unsafe { swc_ast_alloc(layout.size(), layout.align()) }
+        unsafe { swc_provider_heap_alloc(layout.size(), layout.align()) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { swc_ast_dealloc(ptr, layout.size(), layout.align()) }
+        unsafe { swc_provider_heap_dealloc(ptr, layout.size(), layout.align()) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        unsafe { swc_ast_realloc(ptr, layout.size(), layout.align(), new_size) }
+        unsafe { swc_provider_heap_realloc(ptr, layout.size(), layout.align(), new_size) }
     }
 }
 
 #[global_allocator]
 static HEAP: ProviderHeap = ProviderHeap;
 
+/// Allocates memory from the worker's shared global Rust heap (`GlobalAlloc`).
+///
+/// Unlike [`swc_provider_arena_alloc`], allocations here are long-lived and freed
+/// individually via [`swc_provider_heap_dealloc`]. Both the provider, secondary relinked
+/// guest modules, and the host (when allocating static data for secondary
+/// modules) share this heap so all modules use one allocator.
 #[inline(never)]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_ast_alloc(size: usize, align: usize) -> *mut u8 {
+unsafe extern "C" fn swc_provider_heap_alloc(size: usize, align: usize) -> *mut u8 {
     unsafe { System.alloc(Layout::from_size_align(size, align).unwrap()) }
 }
 
+/// Frees memory previously allocated with [`swc_provider_heap_alloc`] or
+/// [`swc_provider_heap_realloc`].
 #[inline(never)]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_ast_dealloc(ptr: *mut u8, size: usize, align: usize) {
+unsafe extern "C" fn swc_provider_heap_dealloc(ptr: *mut u8, size: usize, align: usize) {
     unsafe { System.dealloc(ptr, Layout::from_size_align(size, align).unwrap()) }
 }
 
+/// Reallocates memory from the worker's shared global heap ([`swc_provider_heap_alloc`]).
 #[inline(never)]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_ast_realloc(
+unsafe extern "C" fn swc_provider_heap_realloc(
     ptr: *mut u8,
     size: usize,
     align: usize,
@@ -74,9 +83,17 @@ impl Drop for AstArena {
     }
 }
 
-/// `handle` must denote a live arena and the caller must pass a valid layout.
+/// Allocates from the per-transform bump arena (`&Allocator`) passed to a guest
+/// via `swc_guest_transform`.
+///
+/// Unlike [`swc_provider_heap_alloc`], individual allocations are never freed; the entire
+/// arena is reset in bulk by the next `swc_provider_host_prepare_input` call.
+///
+/// # Safety
+///
+/// `handle` must denote a live arena and `(size, align)` must form a valid [`Layout`].
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ast_allocator_alloc(handle: u32, size: usize, align: usize) -> *mut u8 {
+unsafe extern "C" fn swc_provider_arena_alloc(handle: u32, size: usize, align: usize) -> *mut u8 {
     let allocator = unsafe { &*ptr::with_exposed_provenance::<Allocator>(handle as usize) };
     let layout = Layout::from_size_align(size, align).unwrap();
     allocator
@@ -84,8 +101,9 @@ unsafe extern "C" fn ast_allocator_alloc(handle: u32, size: usize, align: usize)
         .map_or(ptr::null_mut(), NonNull::as_ptr)
 }
 
+/// Returns the total number of bytes currently allocated in the transform arena `handle`.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ast_allocator_allocated_bytes(handle: u32) -> usize {
+unsafe extern "C" fn swc_provider_arena_allocated_bytes(handle: u32) -> usize {
     let allocator = unsafe { &*ptr::with_exposed_provenance::<Allocator>(handle as usize) };
     allocator.allocated_bytes()
 }

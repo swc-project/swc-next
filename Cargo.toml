@@ -3,7 +3,7 @@ members = [
     "crates/*",
     "npm/*",
     "packages/helpers",
-    "packages/react-compiler",
+    "plugins/wasm/*",
     "tasks/ast_tools",
     "tasks/benchmark",
     "tasks/benchmark/wasm-plugin",
@@ -50,7 +50,6 @@ sha1             = "0.11.0"
 sha2             = "0.10.9"
 smallvec         = "1.16.6"
 sourcemap        = "9.3.2"
-stacker          = "0.1.25"
 unicase          = "2.10.0"
 unicode-id-start = "1.5.0"
 unicode-properties = { version = "0.1.5", default-features = false }
@@ -100,7 +99,6 @@ swc_next_ecma_ast_provider     = { version = "0.11.0", path = "crates/swc_ecma_a
 swc_next_ecma_codegen          = { version = "0.11.0", path = "crates/swc_ecma_codegen" }
 swc_next_ecma_minifier         = { version = "0.11.0", path = "crates/swc_ecma_minifier" }
 swc_next_ecma_parser           = { version = "0.11.0", path = "crates/swc_ecma_parser" }
-swc_next_ecma_react_compiler   = { version = "0.11.0", path = "crates/swc_ecma_react_compiler" }
 swc_next_ecma_semantic         = { version = "0.11.0", path = "crates/swc_ecma_semantic" }
 swc_next_ecma_transformer      = { version = "0.11.0", path = "crates/swc_ecma_transformer" }
 swc_next_ecma_transformer_v1   = { version = "0.11.0", path = "crates/swc_ecma_transformer_v1" }
