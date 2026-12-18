@@ -5,7 +5,7 @@ import type { SemanticBuffer } from "./decode.js";
 export class SemanticView<TNode extends object = Node> implements Semantic<TNode> {
   readonly raw: SemanticBuffer;
   readonly nodesById: TNode[];
-  readonly nodeIds: WeakMap<TNode, number>;
+  readonly nodeIds: ReadonlyMap<TNode, number>;
   readonly nodeNames: string[];
   readonly rootScope: Scope<TNode>;
   readonly scopes: readonly Scope<TNode>[];
