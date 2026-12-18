@@ -19,9 +19,9 @@ pub struct LinkId(usize);
 #[derive(Debug, Clone, Copy)]
 pub struct InlineText(usize);
 
-/// Backing storage for a finalized group and its nested spans, links and text.
-/// Handles are valid in this store until the group is discarded. A [`crate::Sink`]
-/// that retains groups receives the store in [`crate::Sink::finish`].
+/// Storage for retained inline groups and their nested spans, links and text.
+/// Handles from [`crate::Sink::inlines`] resolve in the store delivered to
+/// [`crate::Sink::finish`].
 #[derive(Debug, Default)]
 pub struct InlineStore {
     nodes: Vec<Inline>,
@@ -38,7 +38,7 @@ pub(super) struct Checkpoint {
 }
 
 impl InlineStore {
-    pub fn with_capacity(capacity: usize) -> Self {
+    pub(super) fn with_capacity(capacity: usize) -> Self {
         Self {
             nodes: Vec::with_capacity(capacity),
             ..Default::default()
@@ -53,7 +53,7 @@ impl InlineStore {
     }
 
     #[inline]
-    pub fn append(&mut self, nodes: &[Inline]) -> InlineNodes {
+    pub(super) fn append(&mut self, nodes: &[Inline]) -> InlineNodes {
         let start = self.nodes.len();
         if let [node] = nodes {
             self.nodes.push(*node);
@@ -70,12 +70,6 @@ impl InlineStore {
         let id = LinkId(self.links.len());
         self.links.push(link);
         id
-    }
-
-    pub(super) fn push_text(&mut self, value: &str) -> InlineText {
-        let start = self.text.len();
-        self.text.push_str(value);
-        self.finish_value(start)
     }
 
     pub(super) fn push_identifier(&mut self, label: &str) -> InlineText {

@@ -1,7 +1,7 @@
 //! The formatter owns this tree and its inline storage.
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 use swc_next_markdown_parser::{
-    self as md, Alignment, Code, Definition, DefinitionEntry, Definitions, Dialect, Fence,
+    self as md, Alignment, CodeSource, Definition, DefinitionEntry, Definitions, Dialect, Fence,
     FrontMatter, Ignore, Inline, InlineNodes, InlineStore, InlineText, Link, LinkId, ParseOptions,
     RecoveryReason, SourceLine, SourceLines, Span, Task, extent, span_text, trim,
 };
@@ -93,6 +93,29 @@ impl Block {
     }
 }
 
+/// A source-backed code block. An edit replaces the logical body without
+/// changing the syntax or the source mapping of the original document.
+#[derive(Debug)]
+pub struct CodeBlock<T> {
+    pub syntax: Box<T>,
+    pub replacement: Option<String>,
+}
+
+impl<T: AsRef<CodeSource>> CodeBlock<T> {
+    /// Lines and positions from the original Markdown, even after editing.
+    pub fn original(&self) -> &CodeSource {
+        self.syntax.as_ref().as_ref()
+    }
+
+    /// The current logical body without the final physical terminator.
+    pub fn value<'a>(&'a self, source: &'a str) -> Cow<'a, str> {
+        match &self.replacement {
+            Some(text) => Cow::Borrowed(text),
+            None => self.original().value(source),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum BlockKind {
     Paragraph(InlineNodes),
@@ -100,8 +123,8 @@ pub enum BlockKind {
     ThematicBreak,
     BlockQuote(Vec<Block>),
     List(List),
-    Fence(Box<Fence>),
-    IndentedCode(Box<Code>),
+    Fence(CodeBlock<Fence>),
+    IndentedCode(CodeBlock<CodeSource>),
     Definition(Arc<Definition>),
     Table(Table),
     FrontMatter(FrontMatter),

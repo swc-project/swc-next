@@ -18,7 +18,7 @@ fn fence(block: &Block) -> &Fence {
     let BlockKind::Fence(value) = &block.kind else {
         panic!("expected fence")
     };
-    value
+    &value.syntax
 }
 
 fn paragraph<'a>(doc: &'a Document<'_>, block: &Block) -> &'a [Inline] {
@@ -112,9 +112,12 @@ fn containers_and_fences() {
     assert_eq!(doc.text(fenced.lang.unwrap()), "ts");
     assert_eq!(doc.text(fenced.meta.unwrap()), "linenums");
     assert_eq!(doc.text(fenced.closing.unwrap()), "~~~~");
-    assert_eq!(fenced.code.value, "const π = 1;");
-    assert_eq!(fenced.code.source_offset(6), offset(doc.source, 'π'));
-    assert_eq!(fenced.code.source_offset(7), None);
+    assert_eq!(fenced.code.value(doc.source), "const π = 1;");
+    assert_eq!(
+        fenced.code.mapped(doc.source).source_offset(6),
+        offset(doc.source, 'π')
+    );
+    assert_eq!(fenced.code.mapped(doc.source).source_offset(7), None);
 
     let doc = parse("> \t~~~\r\n>\t\tλ\r\n");
     let BlockKind::BlockQuote(quote) = &doc.blocks[0].kind else {
@@ -122,19 +125,25 @@ fn containers_and_fences() {
     };
     let fenced = fence(&quote[0]);
     assert_eq!(fenced.closing, None);
-    assert_eq!(fenced.code.value, "\tλ");
+    assert_eq!(fenced.code.value(doc.source), "\tλ");
 
     let doc = parse("  ~~~\r\n\tλ\n  ~~~");
     let fenced = fence(&doc.blocks[0]);
-    assert_eq!(fenced.code.value, "  λ");
-    assert_eq!(fenced.code.source_offset(0), offset(doc.source, '\t'));
-    assert_eq!(fenced.code.source_offset(2), offset(doc.source, 'λ'));
+    assert_eq!(fenced.code.value(doc.source), "  λ");
+    assert_eq!(
+        fenced.code.mapped(doc.source).source_offset(0),
+        offset(doc.source, '\t')
+    );
+    assert_eq!(
+        fenced.code.mapped(doc.source).source_offset(2),
+        offset(doc.source, 'λ')
+    );
 
     let doc = parse("- ~~~\r\n  body\r\n\r\n\r\n- next");
     let BlockKind::List(list) = &doc.blocks[0].kind else {
         panic!("expected a list");
     };
-    let code = &fence(&list.items[0].blocks[0]).code;
+    let code = fence(&list.items[0].blocks[0]).code.mapped(doc.source);
     assert_eq!(code.value, "body\n\n");
     assert_eq!(
         code.source_offset(code.value.len()),
@@ -461,7 +470,7 @@ fn reference_labels() {
 fn inline_values() {
     let doc = parse("` first ` [x][ẞ] `second\nline`");
     let nodes = paragraph(&doc, &doc.blocks[0]);
-    let InlineKind::CodeSpan { value: first, .. } = nodes[0].kind else {
+    let InlineKind::CodeSpan(first) = nodes[0].kind else {
         panic!()
     };
     let InlineKind::Link(link) = nodes[2].kind else {
@@ -470,12 +479,18 @@ fn inline_values() {
     let LinkTarget::Reference { identifier, .. } = doc.link(link).target else {
         panic!()
     };
-    let InlineKind::CodeSpan { value: second, .. } = nodes[4].kind else {
+    let InlineKind::CodeSpan(second) = nodes[4].kind else {
         panic!()
     };
-    assert_eq!(doc.inline_text(first), "first");
+    assert!(matches!(
+        first.value(doc.source, nodes[0].span, &doc.blocks[0].lines),
+        Cow::Borrowed("first")
+    ));
     assert_eq!(doc.inline_text(identifier), "ss");
-    assert_eq!(doc.inline_text(second), "second line");
+    assert_eq!(
+        second.value(doc.source, nodes[4].span, &doc.blocks[0].lines),
+        "second line"
+    );
 
     let doc = parse("| Type |\n| --- |\n| `string \\| number` |");
     let BlockKind::Table(table) = &doc.blocks[0].kind else {
@@ -485,40 +500,52 @@ fn inline_values() {
         panic!()
     };
     let node = doc.inlines(cell.children)[0];
-    let InlineKind::CodeSpan { width: 1, value } = node.kind else {
+    let InlineKind::CodeSpan(code) = node.kind else {
         panic!()
     };
+    assert_eq!(code.width, 1);
     assert_eq!(doc.text(node.span), r"`string \| number`");
-    assert_eq!(doc.inline_text(value), "string | number");
+    assert_eq!(
+        code.value(doc.source, node.span, &doc.blocks[0].lines),
+        "string | number"
+    );
 
     let doc = parse(r"`string \| number`");
-    let InlineKind::CodeSpan { value, .. } = paragraph(&doc, &doc.blocks[0])[0].kind else {
+    let node = paragraph(&doc, &doc.blocks[0])[0];
+    let InlineKind::CodeSpan(code) = node.kind else {
         panic!()
     };
-    assert_eq!(doc.inline_text(value), r"string \| number");
+    assert_eq!(
+        code.value(doc.source, node.span, &doc.blocks[0].lines),
+        r"string \| number"
+    );
 }
 
 #[test]
 fn code_spans() {
-    fn after_escape<'a>(doc: &'a Document<'_>, nodes: &[Inline]) -> (u32, &'a str) {
+    fn after_escape(doc: &Document<'_>, nodes: &[Inline]) -> (u32, String) {
         let [escape, span, ..] = nodes else { panic!() };
         assert!(matches!(escape.kind, InlineKind::Escape));
-        let InlineKind::CodeSpan { width, value } = span.kind else {
+        let InlineKind::CodeSpan(code) = span.kind else {
             panic!()
         };
-        (width, doc.inline_text(value))
+        (
+            code.width,
+            code.value(doc.source, span.span, &doc.blocks[0].lines)
+                .into_owned(),
+        )
     }
 
     let doc = parse(r"Run \``*--help*` to inspect the options.");
     assert_eq!(
         after_escape(&doc, &paragraph(&doc, &doc.blocks[0])[1..]),
-        (1, "*--help*")
+        (1, "*--help*".into())
     );
 
     let doc = parse(r#"Show \``printf "``%s``"`."#);
     assert_eq!(
         after_escape(&doc, &paragraph(&doc, &doc.blocks[0])[1..]),
-        (1, r#"printf "``%s``""#)
+        (1, r#"printf "``%s``""#.into())
     );
 
     let doc = parse(r"Use the [\``]`](/tokens) character.");
@@ -527,14 +554,19 @@ fn code_spans() {
     };
     assert_eq!(
         after_escape(&doc, doc.inlines(doc.link(link).children)),
-        (1, "]")
+        (1, "]".into())
     );
 
     let doc = parse(r"Read ``\`` middle`` after the command.");
-    let InlineKind::CodeSpan { width: 2, value } = paragraph(&doc, &doc.blocks[0])[1].kind else {
+    let node = paragraph(&doc, &doc.blocks[0])[1];
+    let InlineKind::CodeSpan(code) = node.kind else {
         panic!()
     };
-    assert_eq!(doc.inline_text(value), "\\");
+    assert_eq!(code.width, 2);
+    assert_eq!(
+        code.value(doc.source, node.span, &doc.blocks[0].lines),
+        "\\"
+    );
 }
 
 #[test]
@@ -1301,8 +1333,8 @@ fn footnote_paragraphs() {
         let BlockKind::Fence(fence) = &code.kind else {
             panic!();
         };
-        assert!(fence.closing.is_some());
-        assert_eq!(fence.code.value, "  \n\n  ");
+        assert!(fence.syntax.closing.is_some());
+        assert_eq!(fence.value(doc.source), "  \n\n  ");
 
         let doc = parse_with_options("[^abc🙂]: -\tItem\n      > Quote", options);
         let [list, quote] = footnote_blocks(&doc, "abc🙂") else {
@@ -1692,17 +1724,18 @@ fn lexical_fields() {
     let BlockKind::BlockQuote(children) = &doc.blocks[0].kind else {
         panic!()
     };
-    let code = &fence(&children[0]).code;
+    let body = &fence(&children[0]).code;
+    let code = body.mapped(doc.source);
     let parts = code.source_fragments(0..code.value.len()).unwrap();
     assert_eq!(
         parts.into_iter().map(|s| doc.text(s)).collect::<Vec<_>>(),
         ["一\r\n", "two"]
     );
-    assert!(code.contiguous_range().is_none());
+    assert!(body.contiguous_range().is_none());
     assert_eq!(code.source_fragments(1..3), None);
     assert_eq!(code.source_fragments(0..2), None);
     assert_eq!(code.source_fragments(0..code.value.len() + 1), None);
-    let start = code.lines[0].content.start;
+    let start = body.lines[0].content.start;
     assert_eq!(
         code.source_fragments(0..0),
         Some(vec![Span::from(start..start)])
@@ -2019,7 +2052,7 @@ fn recovery() {
     let doc = parse("~~~guest\n**untouched\n  [unterminated(");
     assert!(fence(&doc.blocks[0]).closing.is_none());
     assert_eq!(
-        fence(&doc.blocks[0]).code.value,
+        fence(&doc.blocks[0]).code.value(doc.source),
         "**untouched\n  [unterminated("
     );
 

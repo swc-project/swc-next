@@ -12,7 +12,7 @@ use self::html::{HtmlEnd, complete_html_tag, html_mode};
 pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
 pub use self::table::is_table_delimiter_row;
 use crate::{
-    Block, BlockEvent, Code, Definition, DefinitionEntry, DefinitionIndex, Dialect, Fence,
+    Block, BlockEvent, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Dialect, Fence,
     FrontMatter, Heading, Ignore, ParseOptions, RecoveryReason, SourceLine, SourceLines, Span,
     Task, inline, link, source::span_bytes,
 };
@@ -344,7 +344,10 @@ impl<'a> Parser<'a> {
                 info: (!info.is_empty()).then_some(info),
                 lang,
                 meta,
-                code: Code::from_lines(source, body, first.ending().end),
+                code: CodeSource {
+                    lines: body,
+                    empty_origin: first.ending().end,
+                },
             })),
         )
     }
@@ -361,11 +364,10 @@ impl<'a> Parser<'a> {
         let body = lines[..n].iter().map(|l| l.strip(source, 4)).collect();
         (
             n,
-            BlockEvent::IndentedCode(Box::new(Code::from_lines(
-                source,
-                body,
-                lines[0].content.start,
-            ))),
+            BlockEvent::IndentedCode(Box::new(CodeSource {
+                lines: body,
+                empty_origin: lines[0].content.start,
+            })),
         )
     }
 
@@ -478,7 +480,7 @@ pub(crate) fn paragraph_inline<'s>(
         let mut body = *line;
         body.virtual_spaces = 0;
         body.content = trim(source, line.content);
-        return inline::parse_with_original_lines(source, &[body], lines, options);
+        return inline::parse(source, &[body], options);
     }
     let mut body = Cow::Borrowed(lines);
     for (index, &line) in lines.iter().enumerate() {
@@ -500,7 +502,7 @@ pub(crate) fn paragraph_inline<'s>(
             body.to_mut()[index] = normalized;
         }
     }
-    inline::parse_with_original_lines(source, &body, lines, options)
+    inline::parse(source, &body, options)
 }
 fn setext(source: &str, line: SourceLine) -> Option<(u8, Span)> {
     if line.lazy {

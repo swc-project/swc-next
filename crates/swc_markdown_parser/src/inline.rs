@@ -265,15 +265,6 @@ pub(crate) fn parse<'s>(
     lines: &[SourceLine],
     options: Options<'_, 's>,
 ) -> &'s [Inline] {
-    parse_with_original_lines(source, lines, lines, options)
-}
-
-pub(crate) fn parse_with_original_lines<'s>(
-    source: &str,
-    lines: &[SourceLine],
-    original_lines: &[SourceLine],
-    options: Options<'_, 's>,
-) -> &'s [Inline] {
     if let [line] = lines
         && line.virtual_spaces == 0
         && options.parse.max_nesting > 0
@@ -352,7 +343,6 @@ pub(crate) fn parse_with_original_lines<'s>(
         input: &input,
         store: options.store,
         source,
-        original_lines,
         ticks: TickClosers::default(),
         ascii: input.text.is_ascii(),
         label_angles: HashMap::new(),
@@ -539,7 +529,6 @@ struct Parser<'a> {
     store: &'a mut InlineStore,
     input: &'a Input<'a>,
     source: &'a str,
-    original_lines: &'a [SourceLine],
     ticks: TickClosers,
     ascii: bool,
     /// Complete tokens found during label lookahead are reused when parsing its children.
@@ -713,25 +702,11 @@ impl<'a> Parser<'a> {
                 b'\x60' => {
                     let size = run(bytes, p, end);
                     if let Some(close) = self.ticks.closing(bytes, p, size, end) {
-                        let raw = self.code_span_content(p + size, close);
-                        let value = if raw.starts_with(' ')
-                            && raw.ends_with(' ')
-                            && raw.bytes().any(|b| b != b' ')
-                        {
-                            &raw[1..raw.len() - 1]
-                        } else {
-                            &raw
+                        let code = crate::CodeSpan {
+                            width: size as u32,
+                            table_cell: self.table_cell,
                         };
-                        // The table splitter retains only escaped pipes within a cell.
-                        let value = if self.table_cell
-                            && memchr::memchr(b'|', value.as_bytes()).is_some()
-                        {
-                            self.store.push_text(&value.replace(r"\|", "|"))
-                        } else {
-                            self.store.push_text(value)
-                        };
-                        let width = size as u32;
-                        Some((p, close + size, InlineKind::CodeSpan { width, value }))
+                        Some((p, close + size, InlineKind::CodeSpan(code)))
                     } else {
                         p += size;
                         continue;
@@ -824,35 +799,6 @@ impl<'a> Parser<'a> {
             });
         }
         openings
-    }
-
-    fn code_span_content(&self, start: usize, end: usize) -> Cow<'a, str> {
-        let text = &self.input.text[start..end];
-        if !text.as_bytes().contains(&b'\n') {
-            return Cow::Borrowed(text);
-        }
-        if matches!(self.input.text, Cow::Borrowed(_)) {
-            return Cow::Owned(text.replace('\n', " "));
-        }
-        let mut fragments = text.split('\n');
-        let mut result = fragments.next().unwrap_or_default().to_owned();
-
-        // Paragraphs remove line prefixes for prose. Code spans retain that
-        // indentation after each normalized line ending.
-        let next_line = self.input.line_index(start) + 1;
-        for (index, fragment) in (next_line..).zip(fragments) {
-            let original = self.original_lines[index];
-            let (_, trimmed) = self.input.lines[index];
-            result.push(' ');
-            let virtual_spaces = original.virtual_spaces - trimmed.virtual_spaces;
-            result.extend(std::iter::repeat_n(' ', usize::from(virtual_spaces)));
-            result.push_str(span_text(
-                self.source,
-                original.content.start..trimmed.content.start,
-            ));
-            result.push_str(fragment);
-        }
-        Cow::Owned(result)
     }
 
     fn find(&mut self, start: usize, end: usize, needle: &str) -> Option<usize> {

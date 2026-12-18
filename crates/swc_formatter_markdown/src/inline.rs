@@ -205,50 +205,56 @@ impl<'a> InlineSource<'a> {
     }
 
     // Inline nodes, including children of links and emphasis, are visited in source order.
-    fn paragraph_break_prefix(
-        &self,
-        end: u32,
-        separation: Separation,
-        following: Option<&Inline>,
-    ) -> Option<LinePrefix> {
+    fn lines_at(&self, offset: u32) -> &[SourceLine] {
         let mut index = self.line_index.get();
-        while let [previous, next, ..] = &self.lines[index..] {
-            let line_end = previous.ending().end;
-            if line_end >= end {
-                self.line_index.set(index);
-                if line_end != end || !self.may_need_continuation_prefix(*next) {
-                    return None;
-                }
-                let source = self.document.source;
-                if self.exposes_description(*next) {
-                    return Some(LinePrefix::Indent);
-                }
-                // Prose after a Liquid closer keeps the node inline when dedented.
-                if next.indent_protects_paragraph(source, *previous)
-                    && !following.is_some_and(|inline| {
-                        matches!(inline.kind, InlineKind::Extension(InlineExtension::Liquid))
-                            && source[inline.span.end as usize..]
-                                .split(['\r', '\n'])
-                                .next()
-                                .is_some_and(|rest| !rest.trim().is_empty())
-                    })
-                {
-                    return Some(LinePrefix::JoinOrIndent);
-                }
-                if next.normalization_opens_table(source, *previous) {
-                    // Soft breaks can join the delimiter to its header. An escape
-                    // protects a required break even if its previous line reflows.
-                    return Some(if separation == Separation::SourceLine {
-                        LinePrefix::JoinOrIndent
-                    } else {
-                        LinePrefix::Escape
-                    });
-                }
-                return None;
-            }
+        while self
+            .lines
+            .get(index)
+            .is_some_and(|line| line.ending().end <= offset)
+        {
             index += 1;
         }
         self.line_index.set(index);
+        &self.lines[index..]
+    }
+
+    fn paragraph_break_prefix(
+        &self,
+        span: Span,
+        separation: Separation,
+        following: Option<&Inline>,
+    ) -> Option<LinePrefix> {
+        let [previous, next, ..] = self.lines_at(span.start) else {
+            return None;
+        };
+        if previous.ending().end != span.end || !self.may_need_continuation_prefix(*next) {
+            return None;
+        }
+        let source = self.document.source;
+        if self.exposes_description(*next) {
+            return Some(LinePrefix::Indent);
+        }
+        // Prose after a Liquid closer keeps the node inline when dedented.
+        if next.indent_protects_paragraph(source, *previous)
+            && !following.is_some_and(|inline| {
+                matches!(inline.kind, InlineKind::Extension(InlineExtension::Liquid))
+                    && source[inline.span.end as usize..]
+                        .split(['\r', '\n'])
+                        .next()
+                        .is_some_and(|rest| !rest.trim().is_empty())
+            })
+        {
+            return Some(LinePrefix::JoinOrIndent);
+        }
+        if next.normalization_opens_table(source, *previous) {
+            // Soft breaks can join the delimiter to its header. An escape
+            // protects a required break even if its previous line reflows.
+            return Some(if separation == Separation::SourceLine {
+                LinePrefix::JoinOrIndent
+            } else {
+                LinePrefix::Escape
+            });
+        }
         None
     }
 
@@ -281,12 +287,18 @@ impl<'a> InlineSource<'a> {
             || self.exposes_description(line)
     }
 
-    fn multiline_literal(&self, node: &Inline, column: usize) -> Option<String> {
+    fn lines_if_multiline(&self, span: Span) -> Option<&[SourceLine]> {
+        let lines = self.lines_at(span.start);
+        (span.end > lines.first()?.raw.end).then_some(lines)
+    }
+
+    fn multiline_literal(
+        &self,
+        node: &Inline,
+        lines: &[SourceLine],
+        column: usize,
+    ) -> Option<String> {
         let span = node.span;
-        let start = self
-            .lines
-            .partition_point(|line| line.ending().end <= span.start);
-        let lines = &self.lines[start..];
         let mut text = String::with_capacity((span.end - span.start) as usize);
         for (i, &line) in lines
             .iter()
@@ -299,7 +311,7 @@ impl<'a> InlineSource<'a> {
             if i != 0 && self.literal_needs_indent(lines[i - 1], line, column) {
                 // Paragraph parsing strips continuation indentation. Code spans
                 // keep it as data, so those must use the parsed value instead.
-                if matches!(node.kind, InlineKind::CodeSpan { .. }) {
+                if matches!(node.kind, InlineKind::CodeSpan(_)) {
                     return None;
                 }
                 text.push_str("    ");
@@ -1144,30 +1156,46 @@ impl<'a> Formatter<'a, '_, '_> {
                     };
                     prose.separate(separation);
                     if let Some(prefix) = prose.source.paragraph_break_prefix(
-                        node.span.end,
+                        node.span,
                         separation,
                         nodes.get(index + 1),
                     ) {
                         prose.current.prefix = prefix;
                     }
                 }
-                InlineKind::Raw | InlineKind::Extension(_) | InlineKind::CodeSpan { .. } => {
+                InlineKind::Raw | InlineKind::Extension(_) | InlineKind::CodeSpan(_) => {
                     let raw = self.text(node.span);
+                    // Each cell has its own inline group and cannot cross a row.
+                    let table_cell = matches!(block.kind, BlockKind::Table(_));
+                    let multiline = if table_cell {
+                        None
+                    } else {
+                        prose.source.lines_if_multiline(node.span)
+                    };
                     // Literal continuation lines omit the hanging indent.
                     let column = self.prefix_columns - prose.alignment.len();
-                    if (prose.wrap == ProseWrap::Preserve
-                        || !matches!(node.kind, InlineKind::CodeSpan { .. }))
-                        && memchr::memchr2(b'\r', b'\n', raw.as_bytes()).is_some()
-                        && let Some(text) = prose.source.multiline_literal(node, column)
+                    if let Some(lines) = multiline
+                        && (prose.wrap == ProseWrap::Preserve
+                            || !matches!(node.kind, InlineKind::CodeSpan(_)))
+                        && let Some(text) = prose.source.multiline_literal(node, lines, column)
                     {
                         prose.atom(&text);
-                    } else if let InlineKind::CodeSpan { width, value } = node.kind {
+                        continue;
+                    }
+
+                    // A single backtick is already minimal. Only spaces at both ends
+                    // can need trimming on one line. Table pipes are already escaped.
+                    if let InlineKind::CodeSpan(code) = node.kind
+                        && (multiline.is_some()
+                            || code.width > 1
+                            || raw.starts_with("` ") && raw.ends_with(" `"))
+                    {
                         write_code_span(
-                            self.document.inline_text(value),
-                            width,
+                            &code.value(self.document.source, node.span, &block.lines),
+                            code.width,
                             node.span.start,
                             raw,
-                            matches!(block.kind, BlockKind::Table(_)),
+                            table_cell,
                             prose,
                         );
                     } else {
@@ -1455,7 +1483,7 @@ impl<'a> Formatter<'a, '_, '_> {
         nodes.iter().all(|node| match &node.kind {
             InlineKind::HardBreak => false,
             // Folding part of an opaque value could change what the link shows.
-            InlineKind::CodeSpan { .. }
+            InlineKind::CodeSpan(_)
             | InlineKind::Html
             | InlineKind::Raw
             | InlineKind::Extension(_)

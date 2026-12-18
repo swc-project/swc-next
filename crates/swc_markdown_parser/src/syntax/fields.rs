@@ -48,7 +48,7 @@ pub(super) fn inline_kind(store: &InlineStore, inline: &Inline) -> K {
     match &inline.kind {
         InlineKind::Text => K::Text,
         InlineKind::Escape => K::Escape,
-        InlineKind::CodeSpan { .. } => K::CodeSpan,
+        InlineKind::CodeSpan(_) => K::CodeSpan,
         InlineKind::Emphasis(_) => K::Emphasis,
         InlineKind::Strong(_) => K::Strong,
         InlineKind::Delete(_) => K::Delete,
@@ -203,7 +203,7 @@ pub(super) fn inline_parts(
     let s = i.span;
     match &i.kind {
         InlineKind::Escape => fields.0.push(escape_marker(s)),
-        InlineKind::CodeSpan { width, .. } => fields.delimiters(s, *width),
+        InlineKind::CodeSpan(code) => fields.delimiters(s, code.width),
         InlineKind::Extension(InlineExtension::Math { display }) => {
             fields.delimiters(s, 1 + u32::from(*display));
         }

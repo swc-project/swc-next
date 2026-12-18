@@ -19,8 +19,8 @@ mod tables;
 
 use bridge::DeferredBlock;
 pub use document::{
-    Block, BlockExtension, BlockKind, Description, DescriptionEntry, Document, Heading, ItemBlocks,
-    List, ListItem, Table, TableCell, parse_document, parse_document_with_options,
+    Block, BlockExtension, BlockKind, CodeBlock, Description, DescriptionEntry, Document, Heading,
+    ItemBlocks, List, ListItem, Table, TableCell, parse_document, parse_document_with_options,
 };
 pub use range::{FormatRangeError, ast_range_to_doc, plugin_range_document};
 pub use swc_next_formatter_core::ProseWrap;

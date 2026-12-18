@@ -19,7 +19,12 @@ The parser buffers block boundaries and definitions, then resolves inline
 content in source order. The first matching definition wins. Events expose
 UTF-8 byte spans, punctuation and field roles, logical lines, and mappings
 back to the original source, including container prefixes and line endings.
-Use `parse_with` and a `Sink` to consume completed blocks and inline groups.
+Code blocks retain their original body lines. Consumers can borrow contiguous
+source, request normalized text, or build an offset map on demand.
+
+Use `parse_with` and a `Sink` to consume completed blocks and definitions.
+Sinks can independently request syntax events and retained inline groups.
+Disabling both skips inline parsing.
 
 The default dialect supports tables, task lists, front matter and fenced code.
 The extended dialect adds alerts, description lists, footnote references and

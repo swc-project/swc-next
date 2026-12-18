@@ -3,6 +3,7 @@
 //! The parser buffers block boundaries for forward references and commits one inline group at a time.
 
 mod block;
+mod code;
 mod footnote;
 mod inline;
 mod inline_store;
@@ -19,6 +20,7 @@ pub use block::{
     is_standalone_html_tag, is_table_delimiter_row, liquid_block_delimiter, starts_display_math,
     starts_footnote_definition, trim,
 };
+pub use code::{CodeSource, CodeSpan, MappedCode};
 pub use inline::{delimiter_flanking, emphasis_runs_match};
 pub use inline_store::{InlineNodes, InlineStore, InlineText, LinkId};
 pub use link::{link_suffix_fields, link_title_end};
@@ -28,7 +30,6 @@ pub use syntax::{SyntaxKind, SyntaxPart, SyntaxRole};
 
 use std::{
     collections::{HashMap, HashSet},
-    range::Range,
     sync::Arc,
 };
 
@@ -182,121 +183,7 @@ pub struct Fence {
     pub info: Option<Span>,
     pub lang: Option<Span>,
     pub meta: Option<Span>,
-    pub code: Code,
-}
-
-#[derive(Debug)]
-pub struct Code {
-    /// Logical lines joined by LF, excluding the last physical line terminator.
-    pub value: String,
-    pub lines: SourceLines,
-    line_starts: smallvec::SmallVec<[usize; 4]>,
-    empty_origin: u32,
-}
-
-impl Code {
-    fn from_lines(source: &str, lines: SourceLines, empty_origin: u32) -> Self {
-        if let Some(span) = source::contiguous_content(source, &lines) {
-            let line_starts = lines
-                .iter()
-                .map(|line| (line.content.start - span.start) as usize)
-                .collect();
-            return Self {
-                value: span_text(source, span).to_owned(),
-                lines,
-                line_starts,
-                empty_origin,
-            };
-        }
-        let mut value = String::new();
-        let mut line_starts = smallvec::SmallVec::with_capacity(lines.len());
-        for (index, line) in lines.iter().enumerate() {
-            if index != 0 {
-                value.push('\n');
-            }
-            line_starts.push(value.len());
-            line.append(source, &mut value);
-        }
-        Self {
-            value,
-            lines,
-            line_starts,
-            empty_origin,
-        }
-    }
-    /// Original contiguous code, including its physical final terminator, suitable for borrowing.
-    /// Container-prefix gaps and partially consumed tabs require mapping instead.
-    pub fn contiguous_range(&self) -> Option<Span> {
-        let start = self.lines.first()?.content.start;
-        let mut end = start;
-        for line in &self.lines {
-            if line.virtual_spaces != 0 || line.content.start != end {
-                return None;
-            }
-            end = line.ending().end;
-        }
-        (start < end).then_some(Span { start, end })
-    }
-    /// Translate a cooked UTF-8 byte offset to the original file. Residual spaces map to their tab.
-    pub fn source_offset(&self, offset: usize) -> Option<u32> {
-        if !self.value.is_char_boundary(offset) || offset > self.value.len() {
-            return None;
-        }
-        if self.lines.is_empty() {
-            return Some(self.empty_origin);
-        }
-        let index = self.line_starts.partition_point(|&n| n <= offset) - 1;
-        let within = offset - self.line_starts[index];
-        let line = self.lines[index];
-        let spaces = usize::from(line.virtual_spaces);
-        Some(if within < spaces {
-            line.content.start - 1
-        } else {
-            line.content.start + (within - spaces) as u32
-        })
-    }
-
-    /// Map a byte range in [`Self::value`] to spans in the original source.
-    /// Offsets in the normalized buffer can grow when tabs expand to spaces.
-    /// A logical LF selects the complete original line ending. Any residual spaces select their tab.
-    pub fn source_fragments(&self, range: impl Into<Range<usize>>) -> Option<Vec<Span>> {
-        let range = range.into();
-        if range.start > range.end
-            || !self.value.is_char_boundary(range.end)
-            || range.end > self.value.len()
-        {
-            return None;
-        }
-        let start = self.source_offset(range.start)?;
-        if range.is_empty() {
-            return Some(vec![Span::from(start..start)]);
-        }
-        let first = self.line_starts.partition_point(|&n| n <= range.start) - 1;
-        let mut spans = Vec::new();
-        for i in first..self.lines.len() {
-            let base = self.line_starts[i];
-            if base >= range.end {
-                break;
-            }
-            let line = self.lines[i];
-            let virtual_end = base + usize::from(line.virtual_spaces);
-            let content_end = virtual_end + line.content_len();
-            let from = if line.virtual_spaces != 0 && range.start < virtual_end {
-                line.content.start - 1
-            } else {
-                line.content.start + range.start.saturating_sub(virtual_end) as u32
-            };
-            let to = if range.end > content_end {
-                line.ending().end
-            } else {
-                line.content.start + range.end.saturating_sub(virtual_end) as u32
-            };
-            if from < to {
-                spans.push(Span::from(from..to));
-            }
-        }
-        Some(spans)
-    }
+    pub code: CodeSource,
 }
 
 #[derive(Debug, Clone)]
@@ -400,11 +287,7 @@ pub struct Inline {
 pub enum InlineKind {
     Text,
     Escape,
-    CodeSpan {
-        /// Byte length of each bounding backtick run.
-        width: u32,
-        value: InlineText,
-    },
+    CodeSpan(CodeSpan),
     Emphasis(InlineNodes),
     Strong(InlineNodes),
     Delete(InlineNodes),
@@ -501,6 +384,7 @@ mod tests {
                 }
             }
             if let Some(code) = event.code() {
+                let code = code.mapped(source);
                 for fragment in code.source_fragments(0..code.value.len()).unwrap() {
                     let _ = span_text(source, fragment);
                 }
@@ -706,6 +590,236 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct Recording<const EVENTS: bool, const GROUPS: bool> {
+        events: Vec<EventKind>,
+        blocks: Vec<BlockEvent>,
+        definitions: Definitions,
+        cells: usize,
+        groups: Vec<(InlineNodes, Option<Span>)>,
+        store: InlineStore,
+    }
+
+    impl<const EVENTS: bool, const GROUPS: bool> Sink for Recording<EVENTS, GROUPS> {
+        const SYNTAX_EVENTS: bool = EVENTS;
+        const INLINE_GROUPS: bool = GROUPS;
+
+        fn event(&mut self, event: Event<'_>) {
+            self.events.push(event.kind);
+        }
+
+        fn inlines(&mut self, nodes: InlineNodes, cell: Option<&TableCell>) {
+            assert!(GROUPS);
+            self.groups.push((nodes, cell.map(|c| c.span)));
+        }
+
+        fn start_table(&mut self, cells: usize) {
+            self.cells += cells;
+        }
+
+        fn block(&mut self, _: SourceLines, block: BlockEvent) {
+            self.blocks.push(block);
+        }
+
+        fn finish(
+            &mut self,
+            _: SourceLines,
+            _: Vec<DefinitionEntry>,
+            index: Definitions,
+            store: InlineStore,
+        ) {
+            self.definitions = index;
+            self.store = store;
+        }
+    }
+
+    fn record<const EVENTS: bool, const GROUPS: bool>(
+        source: &str,
+        options: ParseOptions,
+    ) -> Recording<EVENTS, GROUPS> {
+        let mut sink = Recording::default();
+        parse_with(source, options, &mut sink);
+        sink
+    }
+
+    fn blocks(source: &str, options: ParseOptions) -> Recording<false, false> {
+        record(source, options)
+    }
+
+    #[test]
+    fn inline_groups() {
+        let options = ParseOptions::default();
+        let source = "# *a*\n\n| b |\n| --- |\n| [c][d] |\n\n[d]: /url";
+        let syntax = record::<true, false>(source, options);
+        assert!(syntax.groups.is_empty());
+        assert!(
+            syntax
+                .events
+                .contains(&EventKind::Start(SyntaxKind::Emphasis))
+        );
+
+        let both = record::<true, true>(source, options);
+        assert_eq!(both.events, syntax.events);
+
+        let output = record::<false, true>(source, options);
+        assert!(output.events.is_empty());
+        assert_eq!(output.groups.len(), both.groups.len());
+
+        let [(heading, None), (header, Some(key)), (body, Some(value))] = output.groups[..] else {
+            panic!()
+        };
+        let store = &output.store;
+        let InlineKind::Emphasis(children) = store.nodes(heading)[0].kind else {
+            panic!()
+        };
+        assert_eq!(span_text(source, store.nodes(children)[0].span), "a");
+        assert_eq!(span_text(source, key), "b");
+        assert_eq!(store.nodes(header)[0].span, key);
+        assert_eq!(span_text(source, value), "[c][d]");
+        let InlineKind::Link(link) = store.nodes(body)[0].kind else {
+            panic!()
+        };
+        assert_eq!(
+            span_text(source, store.nodes(store.link(link).children)[0].span),
+            "c"
+        );
+    }
+
+    #[test]
+    fn block_parsing() {
+        let markdown = ParseOptions::default();
+        let source = "[x][d]\n\n[d]: /target";
+        let output = blocks(source, markdown);
+        assert!(output.events.is_empty());
+        assert_eq!(output.definitions.lookup("D"), Some(0));
+        assert!(matches!(
+            output.blocks.as_slice(),
+            [
+                BlockEvent::Paragraph,
+                BlockEvent::Blank,
+                BlockEvent::Definition(_)
+            ]
+        ));
+
+        let source = "# *Title* ##";
+        let output = blocks(source, markdown);
+        let [BlockEvent::Heading(heading)] = &output.blocks[..] else {
+            panic!()
+        };
+        assert_eq!(span_text(source, heading.closing.unwrap()), "##");
+        assert!(output.events.is_empty());
+
+        let source = "| key |\n| --- |\n| *value* |";
+        let output = record::<true, false>(source, markdown);
+        let [BlockEvent::Table(table)] = &output.blocks[..] else {
+            panic!()
+        };
+        assert_eq!(output.cells, 2);
+        assert_eq!(table.rows().len(), 2);
+        assert_eq!(
+            output
+                .events
+                .iter()
+                .filter(|e| **e == EventKind::Start(SyntaxKind::Cell))
+                .count(),
+            2
+        );
+        assert!(
+            output
+                .events
+                .contains(&EventKind::Start(SyntaxKind::Emphasis))
+        );
+
+        let output = blocks(source, markdown);
+        assert_eq!(output.cells, 2);
+        assert!(matches!(output.blocks.as_slice(), [BlockEvent::Table(_)]));
+
+        let extended = ParseOptions {
+            dialect: Dialect::Extended,
+            ..markdown
+        };
+        let output = blocks("Term\n: definition", extended);
+        assert!(matches!(output.blocks.first(), Some(BlockEvent::Term)));
+
+        let limited = ParseOptions {
+            max_nesting: 1,
+            ..markdown
+        };
+        let output = blocks("> > nested", limited);
+        assert!(matches!(
+            output.blocks.first(),
+            Some(BlockEvent::Recovery(RecoveryReason::Nesting))
+        ));
+
+        let source = "> ~~~ts\r\n> body\r\n> ~~~";
+        let output = blocks(source, markdown);
+        let [BlockEvent::Fence(fence), BlockEvent::Quote(1)] = &output.blocks[..] else {
+            panic!()
+        };
+        assert_eq!(span_text(source, fence.lang.unwrap()), "ts");
+        assert_eq!(
+            span_text(source, fence.code.contiguous_range().unwrap()),
+            "body\r\n"
+        );
+    }
+
+    #[cfg(feature = "mdx")]
+    #[test]
+    fn mdx_blocks() {
+        let source = "export const s = `start\n\n~~~txt\nhidden\n~~~\nend`\n\n~~~js\nx\n~~~";
+        let output = blocks(source, mdx_options());
+        let [
+            BlockEvent::MdxEsm,
+            BlockEvent::Blank,
+            BlockEvent::Fence(fence),
+        ] = &output.blocks[..]
+        else {
+            panic!()
+        };
+        assert_eq!(span_text(source, fence.lang.unwrap()), "js");
+    }
+
+    #[test]
+    fn code_sources() {
+        use std::borrow::Cow;
+
+        fn body(source: &str) -> CodeSource {
+            let mut code = None;
+            parse(source, ParseOptions::default(), |event| {
+                if let Some(body) = event.code() {
+                    code = Some(body.clone());
+                }
+            });
+            code.unwrap()
+        }
+
+        let source = "~~~txt\none\ntwo\n~~~";
+        let code = body(source);
+        assert!(matches!(code.value(source), Cow::Borrowed("one\ntwo")));
+        assert!(matches!(code.document(source), Cow::Borrowed("one\ntwo\n")));
+
+        let source = "~~~\r\none\r\ntwo\r\n~~~";
+        let code = body(source);
+        assert_eq!(
+            span_text(source, code.contiguous_range().unwrap()),
+            "one\r\ntwo\r\n"
+        );
+        assert_eq!(code.value(source), "one\ntwo");
+        assert_eq!(code.document(source), "one\ntwo\n");
+
+        let source = "  ~~~\n\tλ\n  ~~~";
+        let code = body(source);
+        assert!(code.contiguous_range().is_none());
+        assert_eq!(code.document(source), "  λ\n");
+        assert_eq!(code.mapped(source).source_offset(1), Some(6));
+
+        let source = "~~~\n~~~";
+        let code = body(source);
+        assert!(code.contiguous_range().is_none());
+        assert_eq!(code.document(source), "");
+        assert_eq!(code.mapped(source).source_offset(0), Some(4));
+    }
+
     #[test]
     fn event_sources() {
         let source = "[see][ID](/fallback)\n\n> [id]: /first\n\n[ID]: /second";
@@ -725,6 +839,7 @@ mod tests {
         let mut fragments = Vec::new();
         crate::parse(source, ParseOptions::default(), |event| {
             if let Some(code) = event.code() {
+                let code = code.mapped(source);
                 assert_eq!(code.value, "α\n🦀");
                 assert_eq!(code.source_offset(1), None);
                 let spans = code.source_fragments(0..code.value.len()).unwrap();

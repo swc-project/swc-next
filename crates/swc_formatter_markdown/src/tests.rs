@@ -46,7 +46,7 @@ fn blocks() {
         };
         assert!(matches!(&list.kind, BlockKind::List(list) if list.start() == Some(start)));
         assert!(matches!(blank.kind, BlockKind::Blank));
-        assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value == value));
+        assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value(source) == value));
     }
 
     let layout = PrintOptions::default();
@@ -360,7 +360,7 @@ fn list_code() {
     };
     assert!(matches!(build.kind, BlockKind::List(_)));
     assert!(matches!(install.kind, BlockKind::List(_)));
-    assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value == "  run"));
+    assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value(&result) == "  run"));
 
     let source = "- > Build\n  >\n    \tmake\n";
     let result = format(source, layout, syntax);
@@ -1284,6 +1284,22 @@ fn inline_links() {
 }
 
 #[test]
+fn inline_code() {
+    let layout = PrintOptions::default();
+    let syntax = SyntaxOptions::default();
+
+    let source = "Run ` x ` then `a``b`.\n";
+    assert_eq!(format(source, layout, syntax), "Run `x` then `a``b`.\n");
+
+    let source = "` lead` and `trail ` and `   `\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> First `x`\r\n> [*a `one\r\n> two`*](url) and ` y `.\r\n";
+    let expected = "> First `x`\n> [_a `one\n> two`_](url) and `y`.\n";
+    assert_eq!(format(source, layout, syntax), expected);
+}
+
+#[test]
 fn multiline_code_spans() {
     fn value(source: &str) -> String {
         let doc = parse(source);
@@ -1304,10 +1320,10 @@ fn multiline_code_spans() {
         let [_, code, _] = doc.inlines(group) else {
             panic!("expected text around code")
         };
-        let InlineKind::CodeSpan { value, .. } = code.kind else {
+        let InlineKind::CodeSpan(span) = code.kind else {
             panic!("expected inline code")
         };
-        doc.inline_text(value).to_owned()
+        span.value(doc.source, code.span, &block.lines).into_owned()
     }
 
     fn preserved(source: &str) -> String {
@@ -1907,7 +1923,7 @@ fn display_math() {
                     })
                 ));
                 assert!(
-                    matches!(siblings.next().map(|b| &b.kind), Some(BlockKind::IndentedCode(code)) if code.value == *value)
+                    matches!(siblings.next().map(|b| &b.kind), Some(BlockKind::IndentedCode(code)) if code.value(text) == *value)
                 );
             }
             assert!(siblings.next().is_none());
@@ -2323,7 +2339,7 @@ fn fence_body_lines() {
         let BlockKind::Fence(fence) = &document.blocks[0].kind else {
             panic!()
         };
-        assert_eq!(fence.code.lines.len(), lines);
+        assert_eq!(fence.syntax.code.lines.len(), lines);
         let (fallback, _) = plugin_document(&document, session.context(), options).unwrap();
         assert_eq!(fallback.print(session.print_options()), result);
     }
@@ -2340,7 +2356,9 @@ fn fence_body_lines() {
     let BlockKind::Fence(fence) = &mut document.blocks[0].kind else {
         panic!("expected a fenced code block");
     };
-    fence.code.value.push_str("\nnew line");
+    fence.replacement = Some("body\nnew line".into());
+    assert_eq!(fence.value(document.source), "body\nnew line");
+    assert_eq!(fence.original().value(document.source), "body");
     let session = FormatSession::default();
     let result = format_ast(&document, session.context(), SyntaxOptions::default()).unwrap();
     assert_eq!(result, "```\nbody\nnew line\n```\n");

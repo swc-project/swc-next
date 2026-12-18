@@ -54,6 +54,8 @@ struct Recording {
 }
 
 impl Sink for Recording {
+    const INLINE_GROUPS: bool = true;
+
     fn event(&mut self, event: md::Event<'_>) {
         let kind = match event.kind {
             EventKind::Start(k) => {
@@ -79,20 +81,16 @@ impl Sink for Recording {
         });
     }
 
-    fn start(&mut self, count: usize, store: &mut InlineStore) {
-        self.builder.start(count, store);
-    }
-
-    fn inlines(&mut self, nodes: &[Inline], store: &mut InlineStore) {
-        self.builder.inlines(nodes, store);
+    fn start(&mut self, count: usize) {
+        self.builder.start(count);
     }
 
     fn start_table(&mut self, cells: usize) {
         self.builder.start_table(cells);
     }
 
-    fn cell(&mut self, cell: &md::TableCell, nodes: &[Inline], store: &mut InlineStore) {
-        self.builder.cell(cell, nodes, store);
+    fn inlines(&mut self, nodes: InlineNodes, cell: Option<&md::TableCell>) {
+        self.builder.inlines(nodes, cell);
     }
 
     fn block(&mut self, lines: SourceLines, event: md::BlockEvent) {
