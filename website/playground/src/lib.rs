@@ -1,5 +1,5 @@
 use swc_next::js::{
-    parser::{JsParserConfig as ParserConfig, bridge::parse_to_buffer},
+    parser::{JsParseApiOptions, bridge::parse_to_buffer},
     transformer::bridge::transform_to_buffer,
 };
 #[cfg(target_family = "wasm")]
@@ -14,7 +14,7 @@ use swc_next_bridge::bridge;
 pub unsafe fn parse_sync(
     source: &[u8],
     source_utf16_len: u32,
-    options: Option<ParserConfig>,
+    options: Option<JsParseApiOptions>,
 ) -> Vec<u8> {
     unsafe { parse_to_buffer(source, source_utf16_len, options) }
 }
