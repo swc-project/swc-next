@@ -1,6 +1,6 @@
 # swc_formatter
 
-Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript and Markdown formatting APIs.
+Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown (including MDX) and YAML formatting APIs.
 
 **Experimental and unstable.** APIs, binary formats, and formatting output may change. Use matching SWC Next wrappers and bindings.
 
@@ -20,20 +20,65 @@ to replace and its replacement text.
 
 Convert `PrintConfig` into `swc_next_formatter_core::PrintOptions`, or convert `js::JsFormatterConfig` into `swc_next_formatter_js::FormatOptions`. Enable `serde` for configuration deserialization and `bridge` for internal binary document transport. See the [crate API](src/lib.rs) for options and defaults.
 
-The JavaScript APIs format `md` and `markdown` templates with the built-in
-Markdown formatter. To supply guests for CSS in JS (`css`), GraphQL, HTML,
+The JavaScript APIs use the built-in formatters for GraphQL (`gql` and
+`graphql`) and Markdown (`md` and `markdown`) templates. GraphQL interpolations
+can separate complete documents. Incomplete queries retain their template text.
+To supply guests for CSS in JS (`css`), GraphQL, HTML,
 Angular templates, or Markdown, use `js::format_with_dispatcher` or
 `js::format_ast_with_dispatcher`. The dispatcher returns a template Doc with
 interpolation slots. The JS formatter fills them with its `${…}` Docs before
 printing. Templates without a guest use ordinary JavaScript formatting.
 
+`json::format` accepts comments and trailing commas in both JSON and JSONC.
+`SourceKind::Json` omits trailing commas in the output.
+`SourceKind::Jsonc` follows the `trailing_commas` option. Use
+`json::format_range` for a single selection in UTF-8 byte offsets.
+
+```rust
+use swc_next_formatter::json::{self, SourceKind};
+
+let output = json::format(r#"{"a":[1,2]}"#, SourceKind::Json, Default::default())?;
+```
+
+Use `json::SourceKind::from_path` to select the layout by filename.
+`package.json`, `package-lock.json`, `composer.json`, and `.importmap` files
+use the JSON.stringify layout. Set `options.syntax.sort_package_json` to
+`true` to sort top-level fields and dependencies in `package.json` only.
+Sorting preserves script order and puts the `default` export condition last,
+which can change the resolved entry point.
+
+Use `graphql::format` for queries, fragments and schemas. Set
+`options.syntax.bracket_spacing` to `false` to omit spaces inside object
+values. `graphql::format_range` expands UTF-8 byte selections to complete
+top-level definitions.
+
+```rust
+let output = swc_next_formatter::graphql::format("query Q{viewer{id}}", Default::default())?;
+assert_eq!(output, "query Q {\n  viewer {\n    id\n  }\n}\n");
+```
+
+Use `yaml::format` for complete YAML streams. Indentation always uses spaces,
+including when the surrounding document uses tabs. The event parser tolerates
+incomplete syntax, so formatting is not a substitute for validation.
+
+```rust
+let output = swc_next_formatter::yaml::format("items:  [tea,coffee]", Default::default())?;
+assert_eq!(output, "items: [tea, coffee]\n");
+```
+
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
-document produced by `swc_next_markdown_parser::parse`. JavaScript, JSX,
-TypeScript, TSX and Markdown code fences use the built-in formatters. Unknown
-languages and incomplete code examples retain their contents.
+document produced by `markdown::parse_document`. For MDX, set
+`options.syntax.dialect` to `markdown::Dialect::Mdx` and use
+`options.syntax.parse(source)` to build a document with the same dialect.
+The `format` example selects MDX for `.mdx` files or `--parser mdx`.
+
+The built-in formatters handle JavaScript, JSX, TypeScript, TSX, JSON, JSONC,
+GraphQL, Markdown, MDX and YAML code fences. YAML front matter uses the same
+formatter as YAML fences. Unknown languages and incomplete code examples retain
+their contents.
 
 Use `markdown::format_with_dispatcher` or `markdown::format_ast_with_dispatcher`
-to supply a host for code fences. `BuiltinFormatters` accepts syntax options
+to supply a host for embedded code. `BuiltinFormatters` accepts syntax options
 for each built-in language. A custom `EmbeddedDispatcher` can supply others.
 
 `markdown::format_range` and `markdown::format_ast_range` return one optional
@@ -55,6 +100,7 @@ or `--write` to update them in place.
 
 ```sh
 cargo run -p swc_next_formatter --example format -- index.ts README.md
+cargo run -p swc_next_formatter --example format -- package.json settings.jsonc schema.graphql config.yaml
 cargo run -p swc_next_formatter --example format -- --check src/*.js
 cargo run -p swc_next_formatter --example format -- --write src/*.tsx README.md
 printf 'const answer:number=42\n' | cargo run -p swc_next_formatter --example format -- --stdin-filepath input.ts

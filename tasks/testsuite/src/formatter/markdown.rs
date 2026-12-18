@@ -1,72 +1,27 @@
-//! Upstream Markdown suites include both physical files and generated inline examples.
+//! The Markdown suite covers files and inline examples from both upstream fixture directories,
+//! `markdown` and `mdx`.
 //! Each Jest snapshot carries the options, input and expected output for a single case.
 
 use std::{collections::BTreeMap, env, fmt::Write, fs};
 
 use serde_json::Value;
-use swc_next_formatter::markdown::{self, FormatOptions, ProseWrap, SyntaxOptions};
-use swc_next_markdown_parser::parse;
+use swc_next_formatter::markdown::{self, Dialect, FormatOptions, ProseWrap, SyntaxOptions};
 
 mod prettier;
 
 use super::{
     KNOWN_DIVERGENCES, OptionSet, PRETTIER_COMPATIBILITY_VERSION, PRETTIER_FIXTURE_REVISION,
-    SNAPSHOT_DIR_NAME, SNAPSHOT_FILE_NAME, collect_test_dirs_recursive,
+    SNAPSHOT_DIR_NAME, SNAPSHOT_FILE_NAME,
     options::{format_options, unsupported_option_names},
     print_text_diff,
-    range::{
-        FixtureRange, bound_literal, extract_markers, format_selection, strip_snapshot_gutter,
-    },
-    validate_fixture_version,
+    range::{FixtureRange, format_selection, strip_snapshot_gutter},
+    snapshot::{Snapshot, snapshot_dirs, snapshot_key},
 };
 use crate::util::crate_root;
 use prettier::Collector;
 
-struct Snapshot<'a> {
-    name: &'a str,
-    options: OptionSet,
-    input: &'a str,
-    output: &'a str,
-}
-
-impl<'a> Snapshot<'a> {
-    fn read(entry: &'a str) -> Option<Self> {
-        let (name, body) = entry.split_once("`] = `\n")?;
-        let name = name.strip_suffix(" format 1")?;
-        let (header, body) = body.split_once(
-            "\n=====================================input======================================\n",
-        )?;
-        let (input, body) = body.split_once(
-            "\n=====================================output=====================================\n",
-        )?;
-        let (output, _) = body.rsplit_once(
-            "\n================================================================================",
-        )?;
-        let mut options = OptionSet::new();
-        for line in header.lines().skip(1) {
-            let (key, value) = line.trim().split_once(": ")?;
-            match key {
-                "parsers" => continue,
-                "printWidth" => {
-                    let width = value.split_whitespace().next()?.parse::<u16>().ok()?;
-                    options.insert(key.into(), width.into());
-                }
-                _ => {
-                    let value =
-                        bound_literal(key, value).or_else(|| serde_json::from_str(value).ok())?;
-                    options.insert(key.into(), value);
-                }
-            }
-        }
-        Some(Self {
-            name,
-            options,
-            input,
-            output,
-        })
-    }
-
-    fn format_options(&self, source: &str) -> Result<FormatOptions, String> {
+impl Snapshot<'_> {
+    fn markdown_options(&self, source: &str) -> Result<FormatOptions, String> {
         let mut options = self.options.clone();
         let prose_wrap = match options.remove("proseWrap") {
             None => ProseWrap::Preserve,
@@ -94,6 +49,11 @@ impl<'a> Snapshot<'a> {
             }
         })?;
         let syntax = SyntaxOptions {
+            dialect: if self.parser == "mdx" {
+                Dialect::Mdx
+            } else {
+                Dialect::Markdown
+            },
             prose_wrap,
             single_quote: options
                 .get("singleQuote")
@@ -110,29 +70,6 @@ impl<'a> Snapshot<'a> {
     }
 }
 
-fn snapshot_key(name: &str) -> (&str, &str) {
-    match name.split_once(" - {") {
-        Some((path, _)) => (path, &name[path.len() + " - ".len()..]),
-        None => (name, ""),
-    }
-}
-
-// Jest escapes backticks, backslashes and template interpolation in the snapshot file.
-fn unescape_template(raw: &str) -> String {
-    let mut source = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\\'
-            && let Some(escaped) = chars.next_if(|c| matches!(c, '\\' | '`' | '$'))
-        {
-            source.push(escaped);
-        } else {
-            source.push(ch);
-        }
-    }
-    source
-}
-
 #[derive(Default)]
 struct Counts {
     tested: usize,
@@ -144,23 +81,15 @@ struct Counts {
     misaligned: usize,
 }
 
-/// Format Markdown recursively with SWC and its embedded languages with Prettier.
+/// Compare Markdown with Prettier guests and MDX with native JS and JSX guests.
 pub fn run_markdown_conformance() -> Result<Option<String>, String> {
-    let crate_root = crate_root();
-    let suite = crate_root.join("fixtures/prettier");
-    let root = suite.join("tests/format/markdown");
-    let mut errors = Vec::new();
-    validate_fixture_version(&suite, &mut errors);
-    if !errors.is_empty() {
-        return Err(errors.join("\n"));
-    }
-    let mut dirs = Vec::new();
-    collect_test_dirs_recursive(&root, &mut dirs);
-    if dirs.is_empty() {
-        return Err(format!("no Markdown snapshots under {}", root.display()));
-    }
-
-    let mut collector = Collector::start(&crate_root)?;
+    let markdown = snapshot_dirs("markdown")?;
+    let mdx = snapshot_dirs("mdx")?;
+    let dirs = markdown
+        .into_iter()
+        .map(|dir| ("markdown", dir))
+        .chain(mdx.into_iter().map(|dir| ("mdx", dir)));
+    let mut collector = Collector::start(&crate_root())?;
     let filter = env::var("PRETTIER_FILTER").ok().filter(|s| !s.is_empty());
     let mut total = Counts::default();
     let mut rows = String::new();
@@ -168,12 +97,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
     let mut mismatches = Vec::new();
     let mut unsupported = Vec::new();
     let mut alignment_failures = String::new();
-    for dir in dirs {
-        let group = dir
-            .strip_prefix(&root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
+    for (language, (group, dir)) in dirs {
         let path = dir.join(SNAPSHOT_DIR_NAME).join(SNAPSHOT_FILE_NAME);
         let contents = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut counts = Counts::default();
@@ -181,23 +105,21 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
             let entry = strip_snapshot_gutter(entry);
             let mut case = Snapshot::read(&entry)
                 .ok_or_else(|| format!("invalid snapshot in {}", path.display()))?;
-            let id = format!("markdown/{group}/{}", case.name);
+            let id = format!("{language}/{group}/{}", case.name);
             if filter.as_ref().is_some_and(|filter| !id.contains(filter)) {
                 continue;
             }
-            let (source, filepath) = if case.name.starts_with("snippet: ") {
-                (unescape_template(case.input), dir.join("snippet.md"))
-            } else {
-                let (name, _) = snapshot_key(case.name);
-                let filepath = dir.join(name);
-                let mut source = fs::read_to_string(&filepath).map_err(|e| format!("{id}: {e}"))?;
-                // Physical inputs still contain the markers recorded as offsets in the snapshot.
-                extract_markers(&mut source);
-                (source, filepath)
-            };
+            let (source, filepath) = case.source(
+                &dir,
+                if language == "mdx" {
+                    "snippet.mdx"
+                } else {
+                    "snippet.md"
+                },
+            )?;
             let request = FixtureRange::take(&mut case.options).and_then(|requested| {
                 Ok((
-                    case.format_options(&source)?,
+                    case.markdown_options(&source)?,
                     requested.byte_range(&source)?,
                 ))
             });
@@ -219,7 +141,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     |dispatcher| {
                         format_selection(
                             &source,
-                            range.clone(),
+                            range,
                             || markdown::format_with_dispatcher(&source, layout, dispatcher),
                             |range| {
                                 markdown::format_range_with_dispatcher(
@@ -230,7 +152,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     },
                 )
                 .map_err(|e| format!("{id}: {e}"))?;
-            let ast = parse(&source);
+            let ast = layout.syntax.parse(&source);
             let from_ast = collector
                 .format(
                     &source,
@@ -241,7 +163,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     |dispatcher| {
                         format_selection(
                             &source,
-                            range.clone(),
+                            range,
                             || markdown::format_ast_with_dispatcher(&ast, layout, dispatcher),
                             |range| {
                                 markdown::format_ast_range_with_dispatcher(
@@ -255,7 +177,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
             if actual.text != from_ast.text || actual.alignment != from_ast.alignment {
                 return Err(format!("{id}: source and AST entry points differ"));
             }
-            let expected = unescape_template(case.output);
+            let expected = case.expected();
             let replay = if range.is_none() {
                 Some(
                     collector
@@ -335,6 +257,9 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         total.idempotence_checks += counts.idempotence_checks;
         total.unsupported += counts.unsupported;
         total.misaligned += counts.misaligned;
+        if language == "mdx" {
+            rows.push_str("mdx/");
+        }
         write!(
             rows,
             "{group}: {}/{} matched, {} not idempotent, {} unsupported",
@@ -354,7 +279,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         return Ok(None);
     }
     let stale = KNOWN_DIVERGENCES.stale_fixtures(
-        &["markdown"],
+        &["markdown", "mdx"],
         mismatches.iter().map(|(id, _)| snapshot_key(id)),
     );
     if !stale.is_empty() {
@@ -380,13 +305,13 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         return Err("no supported Markdown comparisons".into());
     }
     let mut report = format!(
-        "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * markdown\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: physical Markdown files and snapshot snippets\n"
+        "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * markdown\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: physical Markdown and MDX files and snapshot snippets\n"
     );
     let compared = tested - misaligned;
     let rate = 100.0 * passed as f64 / tested as f64;
     writeln!(
         report,
-        "Embedded languages: SWC for nested Markdown, Prettier plugins for other languages"
+        "Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages"
     )
     .unwrap();
     writeln!(report, "Passed: {passed}/{tested} ({rate:.2}%)").unwrap();

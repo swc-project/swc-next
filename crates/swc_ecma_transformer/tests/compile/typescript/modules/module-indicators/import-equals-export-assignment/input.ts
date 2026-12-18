@@ -1,1 +1,2 @@
-import Value = require('pkg'); export = Value;
+import Value = require("pkg");
+export = Value;

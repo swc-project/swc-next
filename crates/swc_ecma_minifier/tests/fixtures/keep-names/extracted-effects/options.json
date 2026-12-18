@@ -1,1 +1,10 @@
-{"minify":{"compress":{"keep_fnames":true,"keep_classnames":true},"mangle":false}}
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "keepFnNames": true,
+      "keepClassNames": true
+    },
+    "mangle": false
+  }
+}

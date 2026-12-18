@@ -1,8 +1,8 @@
 //! Link grammar shared by inline links and block reference definitions.
 
-use swc_next_simd::memchr::AsciiByteSet;
+use std::{borrow::Cow, range::Range};
 
-use crate::Span;
+use swc_next_simd::memchr::AsciiByteSet;
 
 const LABEL_SPACE: [char; 4] = [' ', '\t', '\n', '\r'];
 const MAX_LABEL_CHARS: usize = 999;
@@ -31,6 +31,18 @@ pub(super) fn check_label(label: &str) -> Result<(), LabelError> {
         has_text
     };
     has_text.then_some(()).ok_or(LabelError::Blank)
+}
+
+/// Already normalized ASCII labels can be looked up in the completed index directly.
+pub(super) fn lookup_key(label: &str) -> Cow<'_, str> {
+    if label
+        .bytes()
+        .all(|b| b.is_ascii_graphic() && !b.is_ascii_uppercase())
+    {
+        Cow::Borrowed(label)
+    } else {
+        Cow::Owned(identifier(label))
+    }
 }
 
 pub(super) fn identifier(label: &str) -> String {
@@ -77,6 +89,12 @@ pub(super) fn title_closer(opener: u8) -> Option<u8> {
     }
 }
 
+/// End offset of a possible reference title starting at byte zero.
+pub fn link_title_end(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    delimited_end(bytes, 1, title_closer(*bytes.first()?)?).ok()
+}
+
 /// Scan an angle destination or a title. An error at the end of the input
 /// allows a block definition to resume an unfinished title on the next line.
 pub(super) fn delimited_end(bytes: &[u8], mut pos: usize, close: u8) -> Result<usize, usize> {
@@ -98,10 +116,10 @@ fn escaped_punctuation(bytes: &[u8], backslash: usize) -> bool {
         .is_some_and(u8::is_ascii_punctuation)
 }
 
-pub(super) fn destination(bytes: &[u8], start: usize) -> Result<Span, usize> {
+pub(super) fn destination(bytes: &[u8], start: usize) -> Result<Range<usize>, usize> {
     if bytes.get(start) == Some(&b'<') {
         let end = delimited_end(bytes, start + 1, b'>')?;
-        return Ok(Span::new(start, end));
+        return Ok((start..end).into());
     }
     const DELIMITERS: AsciiByteSet = AsciiByteSet::new(b"\\()\x7f").with_range(0, b' ');
     let mut pos = start;
@@ -120,21 +138,25 @@ pub(super) fn destination(bytes: &[u8], start: usize) -> Result<Span, usize> {
         }
         pos += 1;
     }
-    (depth == 0).then(|| Span::new(start, pos)).ok_or(pos)
+    (depth == 0).then(|| (start..pos).into()).ok_or(pos)
 }
 
-fn title_after_space(bytes: &[u8], after_space: usize) -> Result<(usize, Option<Span>), usize> {
+fn title_after_space(
+    bytes: &[u8],
+    after_space: usize,
+) -> Result<(usize, Option<Range<usize>>), usize> {
     let start = skip_space(bytes, after_space);
     let Some(close) = bytes.get(start).copied().and_then(title_closer) else {
         return Ok((start, None));
     };
     let end = delimited_end(bytes, start + 1, close)?;
-    Ok((skip_space(bytes, end), Some(Span::new(start, end))))
+    Ok((skip_space(bytes, end), Some((start..end).into())))
 }
 
 /// Read the destination and optional title following a label. An inline target
 /// must have its closing parenthesis. A definition can end at either field.
-pub fn link_suffix_fields(suffix: &str) -> Option<(Span, Option<Span>)> {
+/// Both ranges index the supplied suffix, which can be normalized text.
+pub fn link_suffix_fields(suffix: &str) -> Option<(Range<usize>, Option<Range<usize>>)> {
     let bytes = suffix.as_bytes();
     match bytes.first()? {
         b'(' => inline_target(bytes, 1)
@@ -157,10 +179,10 @@ pub fn link_suffix_fields(suffix: &str) -> Option<(Span, Option<Span>)> {
     }
 }
 
-pub(super) fn inline_target(
-    bytes: &[u8],
-    start: usize,
-) -> Result<(usize, Span, Option<Span>), usize> {
+/// End of the target, destination and optional title in normalized inline text.
+pub(super) type InlineTarget = (usize, Range<usize>, Option<Range<usize>>);
+
+pub(super) fn inline_target(bytes: &[u8], start: usize) -> Result<InlineTarget, usize> {
     let destination = destination(bytes, skip_space(bytes, start))?;
     match bytes.get(destination.end) {
         Some(b')') => return Ok((destination.end + 1, destination, None)),

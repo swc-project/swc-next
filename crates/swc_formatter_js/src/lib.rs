@@ -33,8 +33,9 @@ pub use options::{
     TrailingCommas,
 };
 pub use producer::{
-    EcmaDocumentProducer, FormatRangeError, PluginDocument, PluginRangeDocument, ast_range_to_doc,
-    ast_to_doc_with_embeds, ast_to_writer, format_to_doc_buffer, format_to_doc_buffer_with_embeds,
+    EcmaDocumentProducer, FormatRangeError, MdxBlock, PluginDocument, PluginRangeDocument,
+    ast_range_to_doc, ast_to_doc_with_embeds, ast_to_writer, format_to_doc_buffer,
+    format_to_doc_buffer_with_embeds, mdx_to_doc,
 };
 
 /// Prettier version used as the output oracle for [`FormatOptions::prettier`].

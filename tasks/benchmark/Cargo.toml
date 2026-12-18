@@ -20,14 +20,18 @@ swc_next_ecma_semantic    = { workspace = true }
 swc_next_ecma_transformer    = { workspace = true }
 swc_next_ecma_transformer_v1 = { workspace = true }
 swc_next_formatter        = { workspace = true }
+swc_next_graphql_parser   = { workspace = true }
+swc_next_json_parser      = { workspace = true }
 swc_next_markdown_parser  = { workspace = true }
 swc_next_type_strip       = { workspace = true, features = ["benchmarking"] }
+swc_next_yaml_parser      = { workspace = true }
 tracy-client              = { workspace = true }
 
 criterion  = { workspace = true }
 gungraun   = { workspace = true }
 mimalloc   = { workspace = true }
 rustc-hash = { workspace = true }
+self_cell  = { workspace = true }
 
 [[bench]]
 harness = false
@@ -52,6 +56,30 @@ name    = "type_strip"
 [[bench]]
 harness = false
 name    = "minifier"
+
+[[bench]]
+harness = false
+name    = "codegen"
+
+[[bench]]
+harness = false
+name    = "formatter"
+
+[[bench]]
+harness = false
+name    = "graphql"
+
+[[bench]]
+harness = false
+name    = "json"
+
+[[bench]]
+harness = false
+name    = "markdown"
+
+[[bench]]
+harness = false
+name    = "yaml"
 
 [[bench]]
 harness = false

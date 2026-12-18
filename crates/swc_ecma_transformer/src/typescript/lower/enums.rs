@@ -109,7 +109,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 }
                 continue;
             };
-            let member_name = self.semantic.symbol(member_symbol).name;
+            let member_name = self.semantic.symbol_name(member_symbol);
             let value = self.analysis.enum_member_value(member);
             let initializer = if let Some(constant) = value.constant() {
                 self.enum_constant_expression(constant, member.span(self.ast_ref()))
@@ -257,7 +257,7 @@ impl EnumInitializerRewriter<'_, '_> {
         let symbol = self
             .semantic
             .reference_of(identifier.node_id())
-            .and_then(|reference| self.semantic.reference(reference).resolution().symbol());
+            .and_then(|reference| self.semantic.reference(reference).symbol);
         if !symbol.is_some_and(|symbol| self.members.contains(&symbol)) {
             return None;
         }

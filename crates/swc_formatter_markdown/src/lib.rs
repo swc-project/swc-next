@@ -1,4 +1,4 @@
-//! Source-backed Markdown formatting and embedded code fence composition.
+//! Source-backed Markdown and MDX formatting with embedded code.
 //!
 //! Experimental and unstable. Use the Markdown parser's source spans to retain
 //! constructs that require verbatim output.
@@ -7,6 +7,8 @@
 #![deny(unused)]
 
 mod blocks;
+pub mod bridge;
+mod document;
 mod extensions;
 mod fences;
 mod front_matter;
@@ -15,46 +17,57 @@ mod link_text;
 mod range;
 mod tables;
 
+use bridge::DeferredBlock;
+pub use document::{
+    Block, BlockExtension, BlockKind, CodeBlock, Description, DescriptionEntry, Document, Heading,
+    ItemBlocks, List, ListItem, Table, TableCell, parse_document, parse_document_with_options,
+};
 pub use range::{FormatRangeError, ast_range_to_doc, plugin_range_document};
+pub use swc_next_formatter_core::ProseWrap;
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
-use swc_next_markdown_parser::{Block, BlockKind, Document, RecoveryReason, Span, parse};
-
-/// Layout of soft breaks within Markdown prose.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ProseWrap {
-    /// Keep the existing line breaks within paragraphs.
-    #[default]
-    Preserve,
-    /// Wrap paragraphs to the document printer's line width.
-    Always,
-    /// Avoid wrapping prose while retaining meaningful source breaks.
-    Never,
-}
+pub use swc_next_markdown_parser::{
+    Dialect, Inline, InlineKind, InlineNodes, Link, LinkTarget, ParseOptions,
+};
+use swc_next_markdown_parser::{RecoveryReason, Span};
 
 /// Markdown options independent of shared document layout.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SyntaxOptions {
+    /// Input dialect when formatting source. Preparsed documents carry their own.
+    pub dialect: Dialect,
     /// How to wrap paragraphs and other prose.
     pub prose_wrap: ProseWrap,
     /// Prefer single quotes for link titles when both quote styles fit.
     pub single_quote: bool,
 }
 
+impl SyntaxOptions {
+    pub fn parse(self, source: &str) -> Document<'_> {
+        parse_document_with_options(
+            source,
+            ParseOptions {
+                dialect: self.dialect,
+                ..Default::default()
+            },
+        )
+    }
+}
+
 /// Metadata for a fenced code block whose fallback has a caller-owned label.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct FenceSlot {
     /// Start of the source block as a UTF-8 byte offset.
-    pub start: usize,
+    pub start: u32,
     /// Exclusive end of the source block as a UTF-8 byte offset.
-    pub end: usize,
+    pub end: u32,
     /// Language name from the info string.
     pub language: String,
     /// Remaining info string, if present.
     pub meta: Option<String>,
     /// Source spelling to print when the decoded info would reparse with different fields.
     pub source_info: Option<String>,
-    /// Logical code with LF line endings and no structural terminal newline.
+    /// Complete guest document between the delimiter lines, with LF line endings.
     pub body: String,
 }
 
@@ -62,9 +75,16 @@ pub struct FenceSlot {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum EmbeddedBlock {
     Fence(FenceSlot),
+    Mdx {
+        start: u32,
+        end: u32,
+        language: &'static str,
+        body: String,
+        body_width: u16,
+    },
     FrontMatter {
-        start: usize,
-        end: usize,
+        start: u32,
+        end: u32,
         language: String,
         opening: String,
         closing: String,
@@ -84,14 +104,15 @@ impl MarkdownDocumentProducer {
     ///
     /// # Errors
     ///
-    /// Returns an error if embedded formatting fails.
+    /// Returns an error if the source exceeds [`u32::MAX`] bytes or embedded formatting fails.
     pub fn write<'a>(
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
         syntax: SyntaxOptions,
     ) -> Result<Writer<'a>, EmbeddedError> {
-        ast_to_writer(&parse(source), context, syntax)
+        u32::try_from(source.len()).map_err(EmbeddedError::new)?;
+        ast_to_writer(&syntax.parse(source), context, syntax)
     }
 }
 
@@ -132,9 +153,8 @@ pub fn plugin_document<'a>(
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<(Doc<'a>, Vec<EmbeddedBlock>), EmbeddedError> {
-    let mut slots = Vec::new();
-    let doc = Formatter::new(document, context, options, Some(&mut slots)).document()?;
-    Ok((doc, slots))
+    let (doc, slots) = bridge::deferred_document(document, context, options)?;
+    Ok((doc, slots.into_iter().map(|slot| slot.block).collect()))
 }
 
 impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
@@ -142,7 +162,7 @@ impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
         document: &'doc Document<'a>,
         context: FormatContext<'a, 'services>,
         options: SyntaxOptions,
-        slots: Option<&'doc mut Vec<EmbeddedBlock>>,
+        slots: Option<&'doc mut Vec<DeferredBlock<'a>>>,
     ) -> Self {
         Self {
             document,
@@ -150,7 +170,7 @@ impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
             options,
             slots,
             prefix_columns: 0,
-            blank_code_indent: BlankCodeIndent::default(),
+            blank_prefix: BlankPrefix::Empty,
             lists_aligned: true,
             original_item_widths: true,
             prose_buffers: inline::ProseBuffers::default(),
@@ -162,9 +182,9 @@ struct Formatter<'a, 'services, 'slots> {
     document: &'slots Document<'a>,
     context: FormatContext<'a, 'services>,
     options: SyntaxOptions,
-    slots: Option<&'slots mut Vec<EmbeddedBlock>>,
+    slots: Option<&'slots mut Vec<DeferredBlock<'a>>>,
     prefix_columns: usize,
-    blank_code_indent: BlankCodeIndent,
+    blank_prefix: BlankPrefix,
     lists_aligned: bool,
     original_item_widths: bool,
     prose_buffers: inline::ProseBuffers,
@@ -177,31 +197,14 @@ enum Prefix<'a> {
     Footnote,
 }
 
-#[derive(Clone, Copy, Default)]
-struct BlankCodeIndent {
-    // Alignment levels starting at the first footnote after the innermost quote.
-    scopes: usize,
-    retained_spaces: usize,
-}
-
-impl BlankCodeIndent {
-    fn without_footnote_prefixes<'a>(
-        self,
-        writer: &mut Writer<'a>,
-        write: impl FnOnce(&mut Writer<'a>),
-    ) {
-        if self.scopes == 0 {
-            writer.align(self.retained_spaces, write);
-        } else {
-            writer.dedent(|writer| {
-                Self {
-                    scopes: self.scopes - 1,
-                    ..self
-                }
-                .without_footnote_prefixes(writer, write);
-            });
-        }
-    }
+// A quote makes a blank line physically nonempty. Keep the full footnote
+// indent on generated blank rows. A source separator can have just the quote
+// marker, in which case the block formatter preserves that boundary.
+#[derive(Clone, Copy)]
+enum BlankPrefix {
+    Empty,
+    Quote,
+    QuotedFootnote,
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -242,8 +245,15 @@ impl<'a> Formatter<'a, '_, '_> {
         Ok(writer)
     }
 
-    fn text(&self, span: Span) -> &'a str {
-        &self.document.source[span.start..span.end]
+    fn text(&self, span: impl Into<Span>) -> &'a str {
+        self.document.text(span)
+    }
+
+    fn blank_line(&self, writer: &mut Writer<'_>) {
+        match self.blank_prefix {
+            BlankPrefix::QuotedFootnote => writer.literal_line_with_indent(),
+            BlankPrefix::Empty | BlankPrefix::Quote => writer.hard_line(),
+        }
     }
 
     fn aligned<T>(
@@ -259,21 +269,16 @@ impl<'a> Formatter<'a, '_, '_> {
         if text.is_empty() {
             return render(self, writer);
         }
-        let indent = self.blank_code_indent;
-        match prefix {
-            Prefix::Footnote => self.blank_code_indent.scopes += 1,
-            // A quote marker prevents the row from being blank to outer footnotes.
-            Prefix::Quote(_) => self.blank_code_indent = BlankCodeIndent::default(),
-            Prefix::Indent(_) if indent.scopes != 0 => {
-                self.blank_code_indent.scopes += 1;
-                self.blank_code_indent.retained_spaces += text.len();
-            }
-            Prefix::Indent(_) => {}
-        }
+        let outer = self.blank_prefix;
+        self.blank_prefix = match prefix {
+            Prefix::Quote(_) => BlankPrefix::Quote,
+            Prefix::Footnote if matches!(outer, BlankPrefix::Quote) => BlankPrefix::QuotedFootnote,
+            _ => outer,
+        };
         self.prefix_columns += text.len();
         let result = writer.align_text(text, |writer| render(self, writer));
         self.prefix_columns -= text.len();
-        self.blank_code_indent = indent;
+        self.blank_prefix = outer;
         result
     }
 }

@@ -165,17 +165,22 @@ const ESTREE_TYPE_ORDER: &[&str] = &[
 
 pub fn estree_encoder(schema: &Schema) -> Vec<RawOutput> {
     let jsx_entities = jsx_entities();
-    let mut outputs = Vec::new();
+    let mut outputs = vec![RawOutput {
+        path: format!("{OUTPUT_DIR}/encode-runtime.js"),
+        content: ENCODE_RUNTIME
+            .replace("__JSX_ENTITIES__", &jsx_entities)
+            .into_bytes(),
+    }];
     for (is_ts, suffix, name) in [(false, "js", "encodeJs"), (true, "ts", "encodeTs")] {
         outputs.push(RawOutput {
             path: format!("{OUTPUT_DIR}/encode-{suffix}.js"),
-            content: encoder_source(schema, is_ts, name, &jsx_entities).into_bytes(),
+            content: encoder_source(schema, is_ts, name).into_bytes(),
         });
     }
     outputs
 }
 
-fn encoder_source(schema: &Schema, is_ts: bool, name: &str, jsx_entities: &str) -> String {
+fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     let encoder_enums: Vec<_> = ENUMS
         .iter()
         .copied()
@@ -189,9 +194,11 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str, jsx_entities: &str) 
         writeln!(enums, "  [{}], // {name}", values.join(", ")).unwrap();
     }
     enums.push_str("]);\n");
-    let mut output = PREAMBLE
-        .replace("__ENUMS__", &enums)
-        .replace("__JSX_ENTITIES__", jsx_entities);
+    let mut output = PREAMBLE.replace("__ENUMS__", &enums);
+    output.push_str("const CTX_ASSIGNMENT = 1 << 0;\n");
+    if is_ts {
+        output.push_str("const CTX_NAMESPACE = 1 << 1;\nconst CTX_IMPORT_TYPE = 1 << 2;\n");
+    }
     let mut helpers = String::from(HELPERS);
     let dispatch = EncoderDispatch::new(schema, is_ts);
     for (kind, ast) in schema
@@ -212,7 +219,7 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str, jsx_entities: &str) 
     for line in helpers.lines() {
         writeln!(output, "{}", line.strip_prefix("  ").unwrap_or(line)).unwrap();
     }
-    output.push_str(&ENCODE_START.replace("encode(program)", &format!("{name}(program)")));
+    output.push_str(&ENCODE_START.replace("function encode(", &format!("function {name}(")));
     output.push_str(&POSTAMBLE.replace("export { encode };", &format!("export {{ {name} }};")));
     // Assign indices from the same table used to emit the enum arrays.
     for (index, (name, _)) in encoder_enums.iter().enumerate() {
@@ -285,6 +292,8 @@ fn write_struct_encoder(
         "FormalParameters" => "n, from = 0, kind = \"formal\"",
         "Function" | "TsFunction" => "n, parameterKind = \"formal\"",
         "TemplateElement" => "n, delimited",
+        "TsQualifiedName" | "ArrayPattern" | "ObjectPattern" | "AssignmentPattern"
+        | "BindingRestElement" | "BindingProperty" => "n, context = 0",
         _ => "n",
     };
     writeln!(output, "  function enc{name}({parameters}) {{").unwrap();
@@ -304,6 +313,8 @@ fn write_struct_encoder(
         let source = if !dispatch.is_ts && name == "PropertyDefinition" && field.name == "accessor"
         {
             "n.type === \"AccessorProperty\"".into()
+        } else if name == "CallExpression" && field.name == "pure" {
+            "pureCallSet !== undefined && pureCallSet.has(n)".into()
         } else if field.attrs.estree_skip {
             "0".into()
         } else {
@@ -696,6 +707,11 @@ fn child_expression(node: &str, field: &str, encoder: &str, source: &str) -> Str
         ("MemberExpression", "property") => {
             format!("n.computed ? encExpr({source}) : {encoder}({source})")
         }
+        ("TsQualifiedName", "left")
+        | ("ArrayPattern" | "ObjectPattern", "rest")
+        | ("AssignmentPattern", "left")
+        | ("BindingRestElement", "argument")
+        | ("BindingProperty", "value") => format!("{encoder}({source}, context)"),
         (
             "MethodDefinition"
             | "TsMethodDefinition"
@@ -891,12 +907,17 @@ fn write_special_prelude(output: &mut String, name: &str, is_ts: bool) {
 "#,
         ),
         "FormalParameters" => {
-            write_rest_array_prelude(output, "n", "from", "encFormalParameterItem", true)
+            write_rest_array_prelude(output, "n", "from", "encFormalParameterItem", true, false)
         }
         "ArrayPattern" => write_array_pattern_prelude(output),
-        "ObjectPattern" => {
-            write_rest_array_prelude(output, "n.properties", "0", "encBindingProperty", false)
-        }
+        "ObjectPattern" => write_rest_array_prelude(
+            output,
+            "n.properties",
+            "0",
+            "encBindingProperty",
+            false,
+            true,
+        ),
         "NumericLiteral" => {
             output.push_str("    const _numericRaw = n.raw == null ? null : numericRaw(n);\n")
         }
@@ -914,7 +935,7 @@ fn write_array_pattern_prelude(output: &mut String) {
     const _itemsStart = _itemCount ? allocExtra(_itemCount) : 0;
     for (let index = 0; index < _itemCount; index++) {
       const value = _values[index];
-      const id = value == null ? NULL : encBindingPattern(value);
+      const id = value == null ? NULL : encBindingPattern(value, context);
       setExtraU32(_itemsStart + index, 0, id);
     }
 "#,
@@ -927,6 +948,7 @@ fn write_rest_array_prelude(
     from: &str,
     encoder: &str,
     spans: bool,
+    pass_context: bool,
 ) {
     writeln!(output, "    const _values = {values};").unwrap();
     output.push_str("    const _length = _values?.length ?? 0;\n");
@@ -945,12 +967,12 @@ fn write_rest_array_prelude(
     if spans {
         writeln!(
             output,
-            "    const _start = _length > {from} ? _values[{from}].start : 0;"
+            "    const _savedSpan = paramSpans?.get(n);\n    const _start = _savedSpan !== undefined ? _savedSpan[0] : (paramSpans !== undefined ? 0 : (_length > {from} ? _values[{from}].start : 0));"
         )
         .unwrap();
         writeln!(
             output,
-            "    const _end = _length > {from} ? _values[_length - 1].end : 0;"
+            "    const _end = _savedSpan !== undefined ? _savedSpan[1] : (paramSpans !== undefined ? 0 : (_length > {from} ? _values[_length - 1].end : 0));"
         )
         .unwrap();
     }
@@ -959,7 +981,11 @@ fn write_rest_array_prelude(
     output.push_str(
         "      const value = _values[i];\n      if (value?.type !== \"RestElement\") {\n",
     );
-    writeln!(output, "        const id = {encoder}(value);").unwrap();
+    if pass_context {
+        writeln!(output, "        const id = {encoder}(value, context);").unwrap();
+    } else {
+        writeln!(output, "        const id = {encoder}(value);").unwrap();
+    }
     output.push_str("        setExtraU32(slot++, 0, id);\n      }\n    }\n");
 }
 
@@ -1074,7 +1100,12 @@ impl EncoderDispatch {
 fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
     for current in &dispatch.enums {
         let name = &current.name;
-        writeln!(output, "  function enc{name}(n) {{").unwrap();
+        let params = if matches!(name.as_str(), "BindingPattern" | "TsQualifiedNameLeft") {
+            "n, context = 0"
+        } else {
+            "n"
+        };
+        writeln!(output, "  function enc{name}({params}) {{").unwrap();
         if name == "JsxAttributeValue" {
             output.push_str("    if (n.type === \"Literal\" && typeof n.value === \"string\") return encStringLiteral({ ...n, raw: jsxStringRaw(n) });\n");
         }
@@ -1104,7 +1135,7 @@ fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
                 writeln!(output, "      case \"{estree}\": return enc{nested}(n);").unwrap();
             } else {
                 writeln!(output, "      case \"{estree}\":").unwrap();
-                write_dispatch(output, estree, &current.direct.groups[estree]);
+                write_dispatch(output, name, estree, &current.direct.groups[estree]);
             }
         }
         if let [(nested, _)] = current.nested.as_slice() {
@@ -1118,7 +1149,46 @@ fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
     }
 }
 
-fn write_dispatch(output: &mut String, estree: &str, candidates: &[String]) {
+fn write_dispatch(output: &mut String, enum_name: &str, estree: &str, candidates: &[String]) {
+    if enum_name == "BindingPattern" {
+        match estree {
+            "Identifier" => {
+                output.push_str("        return (context & CTX_ASSIGNMENT) ? encIdentifierReference(n) : encBindingIdentifier(n);\n");
+                return;
+            }
+            "ArrayPattern" | "ObjectPattern" | "AssignmentPattern" => {
+                writeln!(output, "        return enc{estree}(n, context);").unwrap();
+                return;
+            }
+            "RestElement" => {
+                output.push_str("        return encBindingRestElement(n, context);\n");
+                return;
+            }
+            _ => {}
+        }
+    }
+    if enum_name == "AssignmentTarget" && matches!(estree, "ArrayPattern" | "ObjectPattern") {
+        writeln!(output, "        return enc{estree}(n, CTX_ASSIGNMENT);").unwrap();
+        return;
+    }
+    if enum_name == "TsQualifiedNameLeft" && estree == "Identifier" {
+        output.push_str("        if (context & CTX_NAMESPACE) return encBindingIdentifier(n);\n");
+        output.push_str("        if (context & CTX_IMPORT_TYPE) return encIdentifierName(n);\n");
+        output.push_str("        return encIdentifierReference(n);\n");
+        return;
+    }
+    if estree == "TSQualifiedName" {
+        let context = match enum_name {
+            "TsModuleName" => Some("CTX_NAMESPACE"),
+            "TsImportTypeQualifier" => Some("CTX_IMPORT_TYPE"),
+            "TsQualifiedNameLeft" => Some("context"),
+            _ => None,
+        };
+        if let Some(context) = context {
+            writeln!(output, "        return encTsQualifiedName(n, {context});").unwrap();
+            return;
+        }
+    }
     if let [candidate] = candidates {
         writeln!(output, "        return enc{candidate}(n);").unwrap();
         return;
@@ -1261,10 +1331,9 @@ fn estree_type(name: &str) -> String {
     }
 }
 
-const PREAMBLE: &str = r#"// generated by tasks/ast_tools, do not edit
+const ENCODE_RUNTIME: &str = r#"// generated by tasks/ast_tools, do not edit
 
-const NULL = 0xffffffff;
-const writeUtf8 = (() => {
+export const writeUtf8 = (() => {
   if (typeof Buffer !== "undefined" && typeof Buffer.prototype.write === "function") {
     const write = Buffer.prototype.write;
     // Older Node versions and Buffer polyfills may reject Uint8Array receivers.
@@ -1278,10 +1347,9 @@ const writeUtf8 = (() => {
     return encoder.encodeInto(value, this.subarray(start, start + length)).written;
   };
 })();
-const HEADER_SIZE = 40;
-const NATIVE_LITTLE_ENDIAN =
+export const NATIVE_LITTLE_ENDIAN =
   new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
-const isWellFormed = String.prototype.isWellFormed
+export const isWellFormed = String.prototype.isWellFormed
   ? value => value.isWellFormed()
   : value => {
       for (let index = 0; index < value.length; index++) {
@@ -1294,8 +1362,216 @@ const isWellFormed = String.prototype.isWellFormed
       return true;
     };
 
-__ENUMS__
 __JSX_ENTITIES__
+export function templateRaw(raw) {
+  return raw.includes("\r") ? raw.replace(/\r\n?/g, "\n") : raw;
+}
+
+function numericKind(raw) {
+  if (typeof raw !== "string" || raw.length < 2 || raw.charCodeAt(0) !== 48) return "decimal";
+  const prefix = raw[1].toLowerCase();
+  return prefix === "x" ? "hex" : prefix === "o" || /^0[0-7]+$/.test(raw) ? "octal" : prefix === "b" ? "binary" : "decimal";
+}
+
+export function numericRaw(node) {
+  if (typeof node.raw !== "string") return null;
+  const normalized = node.raw.includes("_") ? node.raw.replaceAll("_", "") : node.raw;
+  const kind = numericKind(normalized);
+  const value = kind === "octal" && normalized[1]?.toLowerCase() !== "o"
+    ? parseInt(normalized.slice(1), 8)
+    : +normalized;
+  return Object.is(value, node.value) ? node.raw : null;
+}
+
+export function bigIntValue(node) {
+  return typeof node.value === "bigint" ? node.value : BigInt(node.bigint ?? 0);
+}
+
+export function bigIntRaw(node) {
+  const value = bigIntValue(node);
+  if (typeof node.raw === "string" && node.raw.endsWith("n")) {
+    const raw = node.raw.slice(0, -1);
+    try {
+      if (BigInt(raw.replaceAll("_", "")) === value) return raw;
+    } catch {}
+  }
+  return String(value);
+}
+
+export function propertyKeyNode(node) {
+  if (node?.type !== "Literal" ||
+      (node.bigint == null && typeof node.value !== "bigint") ||
+      bigIntValue(node) >= 0n) return node;
+  return { ...node, value: String(bigIntValue(node)), bigint: null, raw: "" };
+}
+
+function hexDigit(code) {
+  if (code >= 0x30 && code <= 0x39) return code - 0x30;
+  if (code >= 0x41 && code <= 0x46) return code - 0x41 + 10;
+  if (code >= 0x61 && code <= 0x66) return code - 0x61 + 10;
+  return -1;
+}
+
+export function directiveRawValue(raw, unescaped) {
+  // The caller already matched the raw interior to this existing string.
+  if (raw.indexOf("\\", 1) === -1) return unescaped;
+  let result = "";
+  for (let index = 1; index < raw.length - 1; index++) {
+    let code = raw.charCodeAt(index);
+    if (code !== 0x5c) {
+      result += raw[index];
+      continue;
+    }
+    if (++index >= raw.length - 1) return null;
+    code = raw.charCodeAt(index);
+    if (code === 0x0a || code === 0x2028 || code === 0x2029) continue;
+    if (code === 0x0d) {
+      if (raw.charCodeAt(index + 1) === 0x0a) index++;
+      continue;
+    }
+    const escaped = { 0x62: 0x08, 0x66: 0x0c, 0x6e: 0x0a,
+      0x72: 0x0d, 0x74: 0x09, 0x76: 0x0b }[code];
+    if (escaped !== undefined) {
+      result += String.fromCharCode(escaped);
+      continue;
+    }
+    if (code === 0x78 || code === 0x75) {
+      let digits = code === 0x78 ? 2 : 4;
+      let start = index + 1;
+      let end = start + digits;
+      if (code === 0x75 && raw.charCodeAt(start) === 0x7b) {
+        start++;
+        end = raw.indexOf("}", start);
+        if (end < 0 || end === start) return null;
+      }
+      let value = 0;
+      for (let cursor = start; cursor < end; cursor++) {
+        const digit = hexDigit(raw.charCodeAt(cursor));
+        if (digit < 0) return null;
+        value = value * 16 + digit;
+      }
+      if (end > raw.length - 1 || value > 0x10ffff) return null;
+      result += code === 0x75 && raw.charCodeAt(index + 1) === 0x7b
+        ? String.fromCodePoint(value)
+        : String.fromCharCode(value);
+      index = code === 0x75 && raw.charCodeAt(index + 1) === 0x7b ? end : end - 1;
+      continue;
+    }
+    if (code >= 0x30 && code <= 0x37) {
+      let value = code - 0x30;
+      const maxDigits = code <= 0x33 ? 3 : 2;
+      let digits = 1;
+      while (digits < maxDigits) {
+        const next = raw.charCodeAt(index + 1);
+        if (next < 0x30 || next > 0x37) break;
+        value = value * 8 + next - 0x30;
+        index++;
+        digits++;
+      }
+      result += String.fromCharCode(value);
+      continue;
+    }
+    result += raw[index];
+  }
+  return result;
+}
+
+export function jsxStringRaw(node) {
+  const raw = node.raw;
+  if (typeof raw !== "string" || raw.length < 2) return "";
+  const quote = raw[0];
+  if ((quote !== "\"" && quote !== "'") || raw[raw.length - 1] !== quote) return "";
+  const inner = raw.slice(1, -1);
+  return inner === node.value || decodeJsxEntities(inner, true) === node.value ? raw : "";
+}
+
+function escapeJsxText(value) {
+  return value.replace(/[&<>{}]/g, (ch) => {
+    switch (ch) {
+      case "&": return "&amp;";
+      case "<": return "&lt;";
+      case ">": return "&gt;";
+      case "{": return "&#123;";
+      case "}": return "&#125;";
+      default: return ch;
+    }
+  });
+}
+
+// Decodes character references like `decode_jsx_entities_utf8` /
+// `decode_jsx_entities_wtf8` in `swc_next_ecma_ast::jsx`.
+function decodeJsxEntities(raw, allowSurrogates) {
+  let result = "";
+  let last = 0;
+  for (let amp = raw.indexOf("&"); amp >= 0; amp = raw.indexOf("&", amp + 1)) {
+    let end = amp + 1;
+    let code = -1;
+    if (raw.charCodeAt(end) === 0x23) {
+      const hex = raw.charCodeAt(++end) === 0x78;
+      if (hex) end++;
+      const digits = end;
+      let value = 0;
+      for (; end < raw.length && value <= 0x10ffff; end++) {
+        const ch = raw.charCodeAt(end);
+        const digit = hex ? hexDigit(ch) : ch >= 0x30 && ch <= 0x39 ? ch - 0x30 : -1;
+        if (digit < 0) break;
+        value = value * (hex ? 16 : 10) + digit;
+      }
+      if (end > digits && raw.charCodeAt(end) === 0x3b && value <= 0x10ffff) code = value;
+    } else {
+      while (end < raw.length) {
+        const ch = raw.charCodeAt(end);
+        if (
+          (ch >= 0x30 && ch <= 0x39) ||
+          (ch >= 0x41 && ch <= 0x5a) ||
+          (ch >= 0x61 && ch <= 0x7a)
+        ) {
+          end++;
+        } else {
+          break;
+        }
+      }
+      if (raw.charCodeAt(end) === 0x3b) code = JSX_ENTITIES[raw.slice(amp + 1, end)] ?? -1;
+    }
+    if (code < 0 || (!allowSurrogates && code >= 0xd800 && code <= 0xdfff)) continue;
+    result += raw.slice(last, amp) + String.fromCodePoint(code);
+    last = end + 1;
+    amp = end;
+  }
+  return last === 0 ? raw : result + raw.slice(last);
+}
+
+export function jsxTextValue(node) {
+  const value = node.value;
+  const raw = node.raw;
+  if (typeof value !== "string") return typeof raw === "string" ? raw : "";
+  if (typeof raw === "string" && (raw === value || decodeJsxEntities(raw, false) === value)) {
+    return raw;
+  }
+  return escapeJsxText(value);
+}
+"#;
+
+const PREAMBLE: &str = r#"// generated by tasks/ast_tools, do not edit
+
+import {
+  NATIVE_LITTLE_ENDIAN,
+  bigIntRaw,
+  bigIntValue,
+  directiveRawValue,
+  isWellFormed,
+  jsxStringRaw,
+  jsxTextValue,
+  numericRaw,
+  propertyKeyNode,
+  templateRaw,
+  writeUtf8,
+} from "./encode-runtime.js";
+
+const NULL = 0xffffffff;
+const HEADER_SIZE = 40;
+
+__ENUMS__
 // Maximum combined capacity of the reusable data buffers.
 const MAX_ENCODER_CACHE_BYTES = 32 * 1024 * 1024;
 let reusableBuffers;
@@ -1303,6 +1579,7 @@ let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
+let baseOffset = 0, hasExternalSource = false, asciiSource, paramSpans, pureCallSet;
 
 function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
@@ -1328,6 +1605,9 @@ function createBuffers(sizeHint) {
 const HELPERS: &str = r#"  function clearState() {
     // Uncached buffers must not remain reachable through the module state.
     spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
+    paramSpans = pureCallSet = asciiSource = undefined;
+    baseOffset = 0;
+    hasExternalSource = false;
   }
 
   function enumValue(enumIndex, value) {
@@ -1430,13 +1710,39 @@ const HELPERS: &str = r#"  function clearState() {
     view.setUint32(offset + 4, start + length, true);
   }
 
+  function encSourceStr(value, view, offset) {
+    const spanIdx = (nodeCount - 1) * 2;
+    const s = spans[spanIdx];
+    const e = spans[spanIdx + 1];
+    if (e <= baseOffset) {
+      const diff = e - s - value.length;
+      if (diff === 0 && asciiSource.startsWith(value, s)) {
+        view.setUint32(offset, s, true);
+        view.setUint32(offset + 4, e, true);
+        return true;
+      }
+      if (diff === 2 && asciiSource.startsWith(value, s + 1)) {
+        view.setUint32(offset, s + 1, true);
+        view.setUint32(offset + 4, e - 1, true);
+        return true;
+      }
+      if (diff === 1 && asciiSource.startsWith(value, s + 1)) {
+        view.setUint32(offset, s + 1, true);
+        view.setUint32(offset + 4, e, true);
+        return true;
+      }
+    }
+    return false;
+  }
+
   function encStr(value, view, offset, wtf8) {
     if (typeof value === "string") {
+      if (asciiSource !== undefined && encSourceStr(value, view, offset)) return;
       const length = value.length;
       const start = poolLength;
       const end = start + length;
       // Keep the short ASCII path small enough to inline into field encoders.
-      if (length > 0 && length <= 64 && end <= pool.length && end <= 0x7fffffff) {
+      if (length > 0 && length <= 64 && end <= pool.length && baseOffset + end <= 0x7fffffff) {
         let index = 0;
         for (; index < length; index++) {
           const code = value.charCodeAt(index);
@@ -1445,8 +1751,8 @@ const HELPERS: &str = r#"  function clearState() {
         }
         if (index === length) {
           poolLength = end;
-          view.setUint32(offset, start, true);
-          view.setUint32(offset + 4, end, true);
+          view.setUint32(offset, baseOffset + start, true);
+          view.setUint32(offset + 4, baseOffset + end, true);
           return;
         }
       }
@@ -1475,8 +1781,8 @@ const HELPERS: &str = r#"  function clearState() {
       while (value.charCodeAt(index) < 0x80) index++;
       firstNonAsciiPos = start + index;
     }
-    view.setUint32(offset, start, true);
-    view.setUint32(offset + 4, poolLength, true);
+    view.setUint32(offset, baseOffset + start, true);
+    view.setUint32(offset + 4, baseOffset + poolLength, true);
   }
 
   function writeWtf8(value, start) {
@@ -1511,212 +1817,25 @@ const HELPERS: &str = r#"  function clearState() {
 
   function ensurePool(additionalBytes) {
     const required = poolLength + additionalBytes;
-    if (required > 0x7fffffff) throw new RangeError("AST string source exceeds signed 32-bit range");
+    if (baseOffset + required > 0x7fffffff) throw new RangeError("AST string source exceeds signed 32-bit range");
     if (required <= poolCapacity) return;
     do poolCapacity *= 2; while (required > poolCapacity);
     const next = new Uint8Array(poolCapacity);
     next.set(pool.subarray(0, poolLength)); pool = next;
   }
 
-  function templateRaw(raw) {
-    return raw.includes("\r") ? raw.replace(/\r\n?/g, "\n") : raw;
-  }
-
-  function numericKind(raw) {
-    if (typeof raw !== "string" || raw.length < 2 || raw.charCodeAt(0) !== 48) return "decimal";
-    const prefix = raw[1].toLowerCase();
-    return prefix === "x" ? "hex" : prefix === "o" || /^0[0-7]+$/.test(raw) ? "octal" : prefix === "b" ? "binary" : "decimal";
-  }
-  function numericRaw(node) {
-    if (typeof node.raw !== "string") return null;
-    const normalized = node.raw.includes("_") ? node.raw.replaceAll("_", "") : node.raw;
-    const kind = numericKind(normalized);
-    const value = kind === "octal" && normalized[1]?.toLowerCase() !== "o"
-      ? parseInt(normalized.slice(1), 8)
-      : +normalized;
-    return Object.is(value, node.value) ? node.raw : null;
-  }
-
-  function bigIntValue(node) {
-    return typeof node.value === "bigint" ? node.value : BigInt(node.bigint ?? 0);
-  }
-
-  function bigIntRaw(node) {
-    const value = bigIntValue(node);
-    if (typeof node.raw === "string" && node.raw.endsWith("n")) {
-      const raw = node.raw.slice(0, -1);
-      try {
-        if (BigInt(raw.replaceAll("_", "")) === value) return raw;
-      } catch {}
-    }
-    return String(value);
-  }
-
-  function propertyKeyNode(node) {
-    if (node?.type !== "Literal" ||
-        (node.bigint == null && typeof node.value !== "bigint") ||
-        bigIntValue(node) >= 0n) return node;
-    return { ...node, value: String(bigIntValue(node)), bigint: null, raw: "" };
-  }
-
-  function hexDigit(code) {
-    if (code >= 0x30 && code <= 0x39) return code - 0x30;
-    if (code >= 0x41 && code <= 0x46) return code - 0x41 + 10;
-    if (code >= 0x61 && code <= 0x66) return code - 0x61 + 10;
-    return -1;
-  }
-
-  function directiveRawValue(raw, unescaped) {
-    // The caller already matched the raw interior to this existing string.
-    if (raw.indexOf("\\", 1) === -1) return unescaped;
-    let result = "";
-    for (let index = 1; index < raw.length - 1; index++) {
-      let code = raw.charCodeAt(index);
-      if (code !== 0x5c) {
-        result += raw[index];
-        continue;
-      }
-      if (++index >= raw.length - 1) return null;
-      code = raw.charCodeAt(index);
-      if (code === 0x0a || code === 0x2028 || code === 0x2029) continue;
-      if (code === 0x0d) {
-        if (raw.charCodeAt(index + 1) === 0x0a) index++;
-        continue;
-      }
-      const escaped = { 0x62: 0x08, 0x66: 0x0c, 0x6e: 0x0a,
-        0x72: 0x0d, 0x74: 0x09, 0x76: 0x0b }[code];
-      if (escaped !== undefined) {
-        result += String.fromCharCode(escaped);
-        continue;
-      }
-      if (code === 0x78 || code === 0x75) {
-        let digits = code === 0x78 ? 2 : 4;
-        let start = index + 1;
-        let end = start + digits;
-        if (code === 0x75 && raw.charCodeAt(start) === 0x7b) {
-          start++;
-          end = raw.indexOf("}", start);
-          if (end < 0 || end === start) return null;
-        }
-        let value = 0;
-        for (let cursor = start; cursor < end; cursor++) {
-          const digit = hexDigit(raw.charCodeAt(cursor));
-          if (digit < 0) return null;
-          value = value * 16 + digit;
-        }
-        if (end > raw.length - 1 || value > 0x10ffff) return null;
-        result += code === 0x75 && raw.charCodeAt(index + 1) === 0x7b
-          ? String.fromCodePoint(value)
-          : String.fromCharCode(value);
-        index = code === 0x75 && raw.charCodeAt(index + 1) === 0x7b ? end : end - 1;
-        continue;
-      }
-      if (code >= 0x30 && code <= 0x37) {
-        let value = code - 0x30;
-        const maxDigits = code <= 0x33 ? 3 : 2;
-        let digits = 1;
-        while (digits < maxDigits) {
-          const next = raw.charCodeAt(index + 1);
-          if (next < 0x30 || next > 0x37) break;
-          value = value * 8 + next - 0x30;
-          index++;
-          digits++;
-        }
-        result += String.fromCharCode(value);
-        continue;
-      }
-      result += raw[index];
-    }
-    return result;
-  }
-
-  function jsxStringRaw(node) {
-    const raw = node.raw;
-    if (typeof raw !== "string" || raw.length < 2) return "";
-    const quote = raw[0];
-    if ((quote !== "\"" && quote !== "'") || raw[raw.length - 1] !== quote) return "";
-    const inner = raw.slice(1, -1);
-    return inner === node.value || decodeJsxEntities(inner, true) === node.value ? raw : "";
-  }
-
-  function escapeJsxText(value) {
-    return value.replace(/[&<>{}]/g, (ch) => {
-      switch (ch) {
-        case "&": return "&amp;";
-        case "<": return "&lt;";
-        case ">": return "&gt;";
-        case "{": return "&#123;";
-        case "}": return "&#125;";
-        default: return ch;
-      }
-    });
-  }
-
-  // Decodes character references like `decode_jsx_entities_utf8` /
-  // `decode_jsx_entities_wtf8` in `swc_next_ecma_ast::jsx`.
-  function decodeJsxEntities(raw, allowSurrogates) {
-    let result = "";
-    let last = 0;
-    for (let amp = raw.indexOf("&"); amp >= 0; amp = raw.indexOf("&", amp + 1)) {
-      let end = amp + 1;
-      let code = -1;
-      if (raw.charCodeAt(end) === 0x23) {
-        const hex = raw.charCodeAt(++end) === 0x78;
-        if (hex) end++;
-        const digits = end;
-        let value = 0;
-        for (; end < raw.length && value <= 0x10ffff; end++) {
-          const ch = raw.charCodeAt(end);
-          const digit = hex ? hexDigit(ch) : ch >= 0x30 && ch <= 0x39 ? ch - 0x30 : -1;
-          if (digit < 0) break;
-          value = value * (hex ? 16 : 10) + digit;
-        }
-        if (end > digits && raw.charCodeAt(end) === 0x3b && value <= 0x10ffff) code = value;
-      } else {
-        while (end < raw.length) {
-          const ch = raw.charCodeAt(end);
-          if (
-            (ch >= 0x30 && ch <= 0x39) ||
-            (ch >= 0x41 && ch <= 0x5a) ||
-            (ch >= 0x61 && ch <= 0x7a)
-          ) {
-            end++;
-          } else {
-            break;
-          }
-        }
-        if (raw.charCodeAt(end) === 0x3b) code = JSX_ENTITIES[raw.slice(amp + 1, end)] ?? -1;
-      }
-      if (code < 0 || (!allowSurrogates && code >= 0xd800 && code <= 0xdfff)) continue;
-      result += raw.slice(last, amp) + String.fromCodePoint(code);
-      last = end + 1;
-      amp = end;
-    }
-    return last === 0 ? raw : result + raw.slice(last);
-  }
-
-  function jsxTextValue(node) {
-    const value = node.value;
-    const raw = node.raw;
-    if (typeof value !== "string") return typeof raw === "string" ? raw : "";
-    if (typeof raw === "string" && (raw === value || decodeJsxEntities(raw, false) === value)) {
-      return raw;
-    }
-    return escapeJsxText(value);
-  }
-
 "#;
 
 const ENCODE_START: &str = r#"
-function encode(program) {
+function encode(program, options) {
   try {
-    return _encode(program);
+    return _encode(program, options);
   } finally {
     clearState();
   }
 }
 
-function _encode(program) {
+function _encode(program, options) {
   const sizeHint = program.end || 0;
   const buffers = reusableBuffers ?? createBuffers(sizeHint);
   reusableBuffers = undefined;
@@ -1728,6 +1847,17 @@ function _encode(program) {
   hasWtf8 = false;
   isTs = 0;
   firstNonAsciiPos = NULL;
+  const sourceByteLength = options?.sourceByteLength;
+  baseOffset = sourceByteLength ?? 0;
+  hasExternalSource = sourceByteLength !== undefined;
+  const source = options?.source;
+  asciiSource =
+    hasExternalSource && typeof source === "string" && source.length === baseOffset
+      ? source
+      : undefined;
+  const metadata = options?.metadata;
+  paramSpans = metadata?.parameterSpans;
+  pureCallSet = metadata?.pureCalls;
 
   // Fields and padding not explicitly written by a node must remain zero.
   new Uint8Array(payloadBuffer).fill(0, 0, buffers.nodeCount * 8);
@@ -1740,17 +1870,22 @@ const POSTAMBLE: &str = r#"  const root = encProgram(program);
 
   view.setUint32(0, nodeCount, true);
   view.setUint32(4, extraCount, true);
-  // A source section must be valid UTF-8. Move strings containing lone
-  // surrogates into the extra WTF-8 pool without changing any string offset.
-  view.setUint32(8, hasWtf8 ? poolLength : 0, true);
-  view.setUint32(12, hasWtf8 ? 0 : poolLength, true);
+  if (hasExternalSource) {
+    view.setUint32(8, poolLength, true);
+    view.setUint32(12, baseOffset, true);
+  } else {
+    // A source section must be valid UTF-8. Move strings containing lone
+    // surrogates into the extra WTF-8 pool without changing any string offset.
+    view.setUint32(8, hasWtf8 ? poolLength : 0, true);
+    view.setUint32(12, hasWtf8 ? 0 : poolLength, true);
+  }
   view.setUint32(16, 0, true);
   view.setUint32(20, 0, true);
   view.setUint32(24, 0, true);
   view.setUint32(28, root, true);
   const sourceType = enumValue("SourceType", program.sourceType);
   view.setUint32(32, sourceType | ((isTs !== 0) << 2), true);
-  view.setUint32(36, hasWtf8 ? 0 : firstNonAsciiPos === NULL ? poolLength : firstNonAsciiPos, true);
+  view.setUint32(36, hasExternalSource || hasWtf8 ? 0 : firstNonAsciiPos === NULL ? poolLength : firstNonAsciiPos, true);
 
   let spanBytes = new Uint8Array(spans.buffer, 0, nodeCount * 8);
   if (!NATIVE_LITTLE_ENDIAN) {

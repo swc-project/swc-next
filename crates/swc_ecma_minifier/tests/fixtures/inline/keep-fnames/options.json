@@ -1,0 +1,8 @@
+{
+  "minify": {
+    "compress": {
+      "keepFnNames": true
+    },
+    "mangle": false
+  }
+}

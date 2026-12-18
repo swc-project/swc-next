@@ -1,1 +1,5 @@
-const enum E { X = 0 } const a = []; a[E.X]++;
+const enum E {
+  X = 0,
+}
+const a = [];
+a[E.X]++;

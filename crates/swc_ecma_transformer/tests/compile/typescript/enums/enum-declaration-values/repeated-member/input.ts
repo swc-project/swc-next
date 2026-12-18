@@ -1,1 +1,4 @@
-enum E { A = sideEffect(), A = 2 }
+enum E {
+  A = sideEffect(),
+  A = 2,
+}

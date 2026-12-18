@@ -1,3 +1,3 @@
-'use strict';
-'other directive';
+"use strict";
+"other directive";
 export class Foo {}

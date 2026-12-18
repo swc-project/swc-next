@@ -4,7 +4,7 @@ use quote::{format_ident, quote};
 
 use crate::{
     AST_CRATE_PATH,
-    output::{RawOutput, RustOutput, output_path},
+    output::{RawOutput, RustOutput, module_output_path},
     schema::{AstStruct, AstType, LayoutMode, Schema},
     util::safe_ident,
 };
@@ -187,7 +187,7 @@ pub fn ast_payload(schema: &Schema) -> RawOutput {
     }
 
     RustOutput {
-        path: output_path(AST_CRATE_PATH, "ast_payload"),
+        path: module_output_path(AST_CRATE_PATH, "native", "ast_payload"),
         tokens: quote! {
             #![allow(unused)]
             use crate::*;

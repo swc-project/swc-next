@@ -1,5 +1,6 @@
+use crate::document::Document;
 use swc_next_markdown_parser::{
-    Document, Inline, InlineKind, Link, LinkTarget, Span, delimiter_flanking,
+    Inline, InlineKind, Link, LinkTarget, Span, delimiter_flanking, span_text,
 };
 
 use super::{bit, source_marker};
@@ -82,8 +83,9 @@ impl LiteralRuns {
         // An opener inside literal brackets can close an enclosing emphasis.
         let marker = source_marker(source, node);
         let mark = char::from(marker.as_bytes()[0]);
-        let opening = Span::new(node.span.start, node.span.start + marker.len());
-        let closing = Span::new(node.span.end - marker.len(), node.span.end);
+        let width = marker.len() as u32;
+        let opening = Span::from(node.span.start..node.span.start + width);
+        let closing = Span::from(node.span.end - width..node.span.end);
         if source_flanking(source, opening, mark).1 || source_flanking(source, closing, mark).0 {
             self.record(mark, (true, true), true);
         }
@@ -107,22 +109,25 @@ impl LiteralRuns {
 }
 
 fn marker_runs(source: &str, span: Span) -> impl Iterator<Item = (char, (bool, bool))> + '_ {
-    let mut rest = span.text(source);
+    let mut rest = span_text(source, span);
     std::iter::from_fn(move || {
         let run = &rest[rest.find(['*', '_'])?..];
         let mark = char::from(run.as_bytes()[0]);
         rest = run.trim_start_matches(mark);
-        let run = Span::new(span.end - run.len(), span.end - rest.len());
+        let run = Span::from(span.end - run.len() as u32..span.end - rest.len() as u32);
         Some((mark, source_flanking(source, run, mark)))
     })
 }
 
 fn source_flanking(source: &str, span: Span, mark: char) -> (bool, bool) {
     // A leftover beside emphasis still has the flanks of its full source run.
-    let left = source[..span.start]
+    let left = source[..span.start as usize]
         .trim_end_matches(mark)
         .chars()
         .next_back();
-    let right = source[span.end..].trim_start_matches(mark).chars().next();
+    let right = source[span.end as usize..]
+        .trim_start_matches(mark)
+        .chars()
+        .next();
     delimiter_flanking(mark, left, right)
 }

@@ -36,26 +36,87 @@ test("returns labeled documents and UTF-16 fence spans", () => {
   });
   assert(doc instanceof Uint8Array);
   assert.equal(new TextDecoder().decode(doc.subarray(0, 4)), "SWCD");
+  const [{ template: tsTemplate, ...ts }, { template: textTemplate, ...text }] =
+    embeds;
+  assert.equal(embeds.length, 2);
+  assert.equal(printDocBufferSync(tsTemplate), "```ts example\n\n```");
+  assert.equal(printDocBufferSync(textTemplate), "```text\n\n```");
+  assert.deepEqual(
+    [ts, text],
+    [
+      {
+        start: source.indexOf("```ts"),
+        end: source.indexOf("```\r\n") + 3,
+        language: "ts",
+        meta: "example",
+        body: "const café=1\n",
+        bodyWidth: 31,
+        blankLines: "unindented",
+      },
+      {
+        start: source.indexOf("~~~text"),
+        end: source.length,
+        language: "text",
+        meta: undefined,
+        body: "λ\n",
+        bodyWidth: 31,
+        blankLines: "unindented",
+      },
+    ],
+  );
+});
+
+test("forwards the MDX dialect and UTF-16 bounds for deferred blocks and ranges", () => {
+  const source = "😀\r\n\r\n<My.View n={a+b}/>\r\n";
+  const options = { dialect: "mdx", lineWidth: 32 };
+  const { embeds } = formatDocSync(source, options);
+  const start = source.indexOf("<");
+  const end = source.indexOf(">") + 1;
   assert.deepEqual(embeds, [
     {
-      start: source.indexOf("```ts"),
-      end: source.indexOf("```\r\n") + 3,
-      language: "ts",
-      meta: "example",
-      body: "const café=1",
-    },
-    {
-      start: source.indexOf("~~~text"),
-      end: source.length,
-      language: "text",
-      meta: undefined,
-      body: "λ",
+      start,
+      end,
+      language: "mdx-jsx",
+      mdx: true,
+      body: source.slice(start, end),
+      bodyWidth: 32,
     },
   ]);
+  assert.deepEqual(formatDocSync(source).embeds, []);
+
+  const offset = source.indexOf("a+b");
+  const selected = formatRange(
+    source,
+    { start: offset, end: offset + 1 },
+    options,
+  );
+  assert.deepEqual(printRange(source, selected), {
+    start,
+    end,
+    replacement: "<My.View n={a + b} />",
+  });
+});
+
+test("passes the available width and blank prefix policy to deferred fences", () => {
+  const source =
+    "> [^x]:\n>     ```js\n>     first\n>     ```\n\n> ```js\n> second\n> ```\n";
+  const { embeds } = formatDocSync(source, { lineWidth: 20 });
+  assert.equal(embeds[0].bodyWidth, 14);
+  assert.equal(embeds[0].blankLines, "preserve");
+  assert.equal(embeds[1].bodyWidth, 18);
+  assert.equal(embeds[1].blankLines, "trim");
+});
+
+test("checks the bounds of deferred fence templates", () => {
+  const source = "```js\n42\n```\n";
+  const { doc } = formatDocSync(source);
+  const [record] = readDocument(doc).labelData;
+  assert.throws(() => decodeEmbeddedBlocks([record.subarray(0, -1)], source));
 });
 
 test("validates Markdown options before invoking the binding", () => {
   assert.throws(() => formatDocSync(123), TypeError);
+  assert.throws(() => formatDocSync("", { dialect: "unknown" }), TypeError);
   assert.throws(() => formatDocSync("", { proseWrap: "unknown" }), TypeError);
   assert.throws(() => formatDocSync("", { includeEmbeds: "off" }), TypeError);
   assert.throws(() => formatDocSync("", { indentWidth: 65 }), RangeError);
@@ -90,6 +151,7 @@ test("indexes front matter and fences in the same document", () => {
     false,
     0,
     true,
+    false,
   );
   assert.deepEqual(doc, buffer);
   assert.equal(new DataView(doc.buffer, doc.byteOffset).getUint32(4, true), 0);

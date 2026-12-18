@@ -1,7 +1,8 @@
 {
+  "source_type": "script",
   "minify": {
     "compress": {
-      "const_to_let": false
+      "constToLet": false
     }
   }
 }

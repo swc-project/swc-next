@@ -9,7 +9,7 @@ Semantic analysis tracks scopes, declarations, and references, so tools can dete
 
 ## Example
 
-```js title="Input"
+```js filename="input.js"
 const value = 1;
 function read(value) {
   return value;

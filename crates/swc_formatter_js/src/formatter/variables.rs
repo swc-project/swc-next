@@ -227,15 +227,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 Writer::hard_line,
                             );
                         } else {
-                            ListLayout::Lines.separator(
-                                separator,
+                            let constraint = if matches!(context, VariableContext::ForInitializer)
+                                && transition.is_none()
+                            {
+                                self.token_gap_constraint(previous_end, next)
+                            } else {
                                 self.source_separator_constraint(
                                     previous_end,
                                     next,
                                     transition.as_ref(),
-                                ),
-                                writer,
-                            );
+                                )
+                            };
+                            ListLayout::Lines.separator(separator, constraint, writer);
                         }
                     }
                     let mut item = self.prepare_delimited_item(

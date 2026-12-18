@@ -1,10 +1,4 @@
-import { transformSync as __transformSync } from "./binding.js";
-import { encodeSource } from "@swc-next/protocol/source";
-import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
-import { decodeJsOutput } from "@swc-next/protocol/output";
+import * as binding from "./binding.js";
+import { createApi } from "./api.js";
 
-export function transformSync(source, options) {
-  const config = encodeTransformApiOptions(options);
-  const output = __transformSync(encodeSource(source), source.length, config);
-  return decodeJsOutput(output, source, options?.filename);
-}
+export const { transformSync, mergePlugins } = createApi(binding);

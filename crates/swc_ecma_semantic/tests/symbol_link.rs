@@ -12,9 +12,11 @@ use swc_next_ecma_semantic::{ScopeModel, Semantic, SyntaxChecks};
 fn symbol_links(source: &str, options: TestOptions, name: &str) -> Vec<Vec<usize>> {
     let inspect = |ast: &Ast<'_>, semantic: Semantic<'_>| {
         let symbols = semantic
-            .iter_symbols()
-            .filter(|entry| ast.get_wtf8(entry.symbol.name).as_bytes() == name.as_bytes())
-            .map(|entry| entry.id)
+            .symbol_names()
+            .iter_enumerated()
+            .filter_map(|(id, &symbol_name)| {
+                (ast.get_wtf8(symbol_name).as_bytes() == name.as_bytes()).then_some(id)
+            })
             .collect::<Vec<_>>();
         assert!(!symbols.is_empty());
         let mut groups = Vec::new();
@@ -185,22 +187,22 @@ fn parameter_linked_symbols() {
     assert_eq!(actual, [vec![1], vec![3]]);
 
     let actual = symbol_links("function f(a = 1) { var a; return a; }", ts_module, "a");
-    assert_eq!(actual, [vec![2, 3]]);
+    assert_eq!(actual, [vec![1, 2]]);
 
     let actual = symbol_links("function f(a = 1, read = () => a) { var a; a = 2; return read(); }", ts_module, "a");
-    assert_eq!(actual, [vec![2, 4]]);
+    assert_eq!(actual, [vec![1, 3]]);
 
     let actual = symbol_links("function f(a = 1) { try {} catch (a) { var a; } return a; }", ts_module, "a");
-    assert_eq!(actual, [vec![2, 3, 4]]);
+    assert_eq!(actual, [vec![1, 2, 3]]);
 
     let actual = symbol_links("function f(a) { var a; return a; }", ts_module, "a");
-    assert_eq!(actual, [vec![2]]);
+    assert_eq!(actual, [vec![1]]);
 
     let actual = symbol_links("function f(a = 1) { function g() { var a; } }", ts_module, "a");
-    assert_eq!(actual, [vec![2], vec![4]]);
+    assert_eq!(actual, [vec![1], vec![3]]);
 
     let actual = symbol_links("function f(a = 1) { type a = number; var a; }", ts_module, "a");
-    assert_eq!(actual, [vec![2, 3]]);
+    assert_eq!(actual, [vec![1, 2]]);
 
     let actual = symbol_links("function f(a = 1) { var a; function a() {} return a; }", js_module, "a");
     assert_eq!(actual, [vec![1], vec![2]]);

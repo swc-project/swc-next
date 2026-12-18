@@ -1,15 +1,33 @@
 use std::cell::OnceCell;
 
+use crate::document::{BlockKind, Document, parse_document_with_options};
 use swc_next_markdown_parser::{
-    BlockKind, Document, Inline, InlineKind, ParseOptions, Span, delimiter_flanking,
-    emphasis_runs_match, parse_with_options,
+    Inline, InlineKind, ParseOptions, Span, delimiter_flanking, emphasis_runs_match, span_text,
 };
 
 mod literals;
 
 use literals::LiteralRuns;
 
-use super::is_word_char;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Neighbor {
+    Boundary,
+    Word,
+    Symbol,
+}
+
+fn neighbor(ch: char) -> Neighbor {
+    use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
+
+    if ch.is_whitespace() || ch.is_ascii_punctuation() {
+        return Neighbor::Boundary;
+    }
+    match ch.general_category_group() {
+        GeneralCategoryGroup::Punctuation => Neighbor::Boundary,
+        GeneralCategoryGroup::Symbol => Neighbor::Symbol,
+        _ => Neighbor::Word,
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Spelling {
@@ -105,10 +123,10 @@ impl<'a> EmphasisScope<'a> {
         Self {
             document,
             nodes,
-            span: Span::new(
-                nodes.first().map_or(0, |n| n.span.start),
-                nodes.last().map_or(0, |n| n.span.end),
-            ),
+            span: Span {
+                start: nodes.first().map_or(0, |n| n.span.start),
+                end: nodes.last().map_or(0, |n| n.span.end),
+            },
             literals: OnceCell::new(),
         }
     }
@@ -138,20 +156,25 @@ impl<'a> EmphasisScope<'a> {
         // adjoins punctuation inside the enclosing delimiter scope.
         let left = before
             .map_or_else(
-                || &source[self.span.start..node.span.start],
-                |n| n.span.text(source),
+                || self.document.text(self.span.start..node.span.start),
+                |n| self.document.text(n.span),
             )
             .chars()
             .next_back();
         let right = after
             .map_or_else(
-                || &source[node.span.end..self.span.end],
-                |n| n.span.text(source),
+                || self.document.text(node.span.end..self.span.end),
+                |n| self.document.text(n.span),
             )
             .chars()
             .next();
-        let adjoins_word = || left.is_some_and(is_word_char) || right.is_some_and(is_word_char);
-        let preferred = if strong {
+        let adjacent = [left, right].map(|ch| ch.map_or(Neighbor::Boundary, neighbor));
+        let adjoins_word = adjacent.contains(&Neighbor::Word);
+        // GFM treats non-ASCII symbols as word characters, while CommonMark
+        // treats them as punctuation. A marker swap may create or lose emphasis.
+        let preferred = if adjacent.contains(&Neighbor::Symbol) {
+            original
+        } else if strong {
             "**"
         } else if children
             .first()
@@ -160,7 +183,7 @@ impl<'a> EmphasisScope<'a> {
             original
         } else if context.italic
             || context.strong_adjoins_word
-            || adjoins_word()
+            || adjoins_word
             || original == "*"
                 && node.span.end < self.span.end
                 && self.ends_in_autolink_host(children)
@@ -189,7 +212,7 @@ impl<'a> EmphasisScope<'a> {
                     && children
                         .iter()
                         .any(|n| matches!(n.kind, InlineKind::Emphasis(_)))
-                    && adjoins_word(),
+                    && adjoins_word,
                 ..context
             },
         }
@@ -238,7 +261,7 @@ impl<'a> EmphasisScope<'a> {
         if !word.contains([':', '.']) {
             return false;
         }
-        let doc = parse_with_options(
+        let doc = parse_document_with_options(
             word,
             ParseOptions {
                 dialect: self.document.dialect(),
@@ -324,7 +347,7 @@ impl<'a> EmphasisScope<'a> {
         let span = node.span;
         let opening = Delimiter {
             start: span.start,
-            width: pair.preferred.len(),
+            width: pair.preferred.len() as u32,
             marker: pair.marker(),
             opens: true,
         };
@@ -356,8 +379,8 @@ impl<'a> EmphasisScope<'a> {
 
 #[derive(Clone, Copy)]
 struct Delimiter {
-    start: usize,
-    width: usize,
+    start: u32,
+    width: u32,
     marker: char,
     opens: bool,
 }
@@ -372,8 +395,8 @@ fn nested_pairs_match(
 ) -> bool {
     struct Opening {
         marker: char,
-        width: usize,
-        remaining: usize,
+        width: u32,
+        remaining: u32,
         can_close: bool,
         previous: u8,
     }
@@ -395,12 +418,12 @@ fn nested_pairs_match(
         let before = if first.start == start {
             left
         } else {
-            source[..first.start].chars().next_back()
+            source[..first.start as usize].chars().next_back()
         };
         let after = if parts.is_empty() {
             right
         } else {
-            source[end..].chars().next()
+            source[end as usize..].chars().next()
         };
         let (can_open, can_close) = delimiter_flanking(first.marker, before, after);
         let width = end - first.start;
@@ -411,7 +434,12 @@ fn nested_pairs_match(
             };
             if !can_close
                 || open.marker != first.marker
-                || !emphasis_runs_match(open.width, open.can_close, width, can_open)
+                || !emphasis_runs_match(
+                    open.width as usize,
+                    open.can_close,
+                    width as usize,
+                    can_open,
+                )
                 || open.remaining.min(remaining).min(2) != closing.width
             {
                 return false;
@@ -457,7 +485,7 @@ fn source_marker<'a>(source: &'a str, node: &Inline) -> &'a str {
     } else {
         1
     };
-    &node.span.text(source)[..width]
+    &span_text(source, node.span)[..width]
 }
 
 fn is_marker(ch: Option<char>) -> bool {

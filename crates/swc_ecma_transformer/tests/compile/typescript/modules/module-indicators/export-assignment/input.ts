@@ -1,1 +1,2 @@
-const value = 1; export = value;
+const value = 1;
+export = value;

@@ -1,1 +1,6 @@
-namespace N { const enum E { A=0 } } console.log(N);
+namespace N {
+  const enum E {
+    A = 0,
+  }
+}
+console.log(N);

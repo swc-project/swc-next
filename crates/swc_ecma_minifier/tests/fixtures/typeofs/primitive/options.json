@@ -1,7 +1,8 @@
 {
+  "source_type": "script",
   "minify": {
     "compress": {
-      "reduce_vars": false
+      "reduceVars": false
     }
   }
 }

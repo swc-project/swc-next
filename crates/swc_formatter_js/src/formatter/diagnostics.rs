@@ -4,7 +4,7 @@ use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
 use super::line_layout::LineConstraint;
-use super::source::{is_directive_whitespace, is_source_whitespace};
+use super::source::{SourceLine, is_directive_whitespace, is_source_whitespace};
 use crate::FormatError;
 
 pub(super) struct DiagnosticLines {
@@ -59,81 +59,67 @@ impl DiagnosticLines {
     pub(super) fn new(source: &str, comments: &[Comment], directive_ends: Vec<u32>) -> Self {
         let mut lines = Vec::new();
         let mut statement_terminators = Vec::new();
-        if directive_ends.is_empty() {
-            return Self {
-                lines,
-                directive_ends,
-                statement_terminators,
-            };
-        }
         let mut directives = directive_ends.iter().copied().peekable();
-        let mut boundaries = source
-            .match_indices(['\n', '\r', '\u{2028}', '\u{2029}'])
-            .peekable();
-        let mut start = 0;
         let mut covered: Option<(u32, usize)> = None;
         let mut comment_index = 0;
+        let mut next_start = 0;
         loop {
-            let (end, next_start) = match boundaries.next() {
-                Some((end, terminator)) => {
-                    let mut next = end + terminator.len();
-                    if terminator == "\r" && boundaries.peek() == Some(&(next, "\n")) {
-                        boundaries.next();
-                        next += 1;
-                    }
-                    (end, next)
-                }
-                None => (source.len(), source.len()),
+            // Only a pending directive can reach the next physical line.
+            // Otherwise jump straight to the next directive's ending line.
+            let line = if covered.is_some() {
+                SourceLine::starting_at(source, next_start)
+            } else if let Some(&offset) = directives.peek() {
+                SourceLine::containing(source, offset, next_start)
+            } else {
+                break;
             };
+            let Span { start, end } = line.span;
             let mut directive_end = None;
-            while let Some(comment_end) =
-                directives.next_if(|&comment_end| comment_end as usize <= end)
-            {
+            while let Some(comment_end) = directives.next_if(|&comment_end| comment_end <= end) {
                 directive_end.get_or_insert(comment_end);
             }
-            let sensitive = match (covered, directive_end) {
-                (Some((owner, _)), _) => Some((start as u32, owner)),
-                (None, Some(owner)) => Some((owner, owner)),
-                (None, None) => None,
+            let (sensitive_start, owner) = if let Some((owner, _)) = covered {
+                (start, owner)
+            } else {
+                let owner = directive_end.expect("line contains the next directive");
+                (owner, owner)
             };
-            if let Some((sensitive_start, owner)) = sensitive {
-                let (terminal_suffix_start, opening_tokens, terminator) = covered_line_tokens(
-                    source,
-                    comments,
-                    &mut comment_index,
-                    start,
-                    end,
-                    sensitive_start,
-                );
-                if covered.is_some()
-                    && let Some(terminator) = terminator
-                {
-                    statement_terminators.push(terminator);
-                }
-                lines.push(DiagnosticLine {
-                    span: Span::new(start as u32, end as u32),
-                    sensitive_start,
-                    directive_end: owner,
-                    terminal_suffix_start,
-                    opening_tokens,
-                    has_directive: directive_end.is_some(),
-                    has_following_content: false,
-                });
-            }
-            let text = source[start..end].trim_matches(is_directive_whitespace);
-            let skips_line = text.is_empty() || text.starts_with("//");
-            if let Some((_, owner_line)) = covered
-                && !skips_line
+            let (terminal_suffix_start, opening_tokens, terminator) = covered_line_tokens(
+                source,
+                comments,
+                &mut comment_index,
+                line.span,
+                sensitive_start,
+            );
+            if covered.is_some()
+                && let Some(terminator) = terminator
             {
-                lines[owner_line].has_following_content = true;
+                statement_terminators.push(terminator);
             }
-            covered = directive_end
-                .map(|owner| (owner, lines.len() - 1))
-                .or_else(|| covered.filter(|_| skips_line));
-            if end == source.len() || covered.is_none() && directives.peek().is_none() {
+            lines.push(DiagnosticLine {
+                span: line.span,
+                sensitive_start,
+                directive_end: owner,
+                terminal_suffix_start,
+                opening_tokens,
+                has_directive: directive_end.is_some(),
+                has_following_content: false,
+            });
+            if let Some((_, owner_line)) = covered {
+                let text =
+                    source[start as usize..end as usize].trim_matches(is_directive_whitespace);
+                if !text.is_empty() && !text.starts_with("//") {
+                    lines[owner_line].has_following_content = true;
+                    covered = None;
+                }
+            }
+            if let Some(owner) = directive_end {
+                covered = Some((owner, lines.len() - 1));
+            }
+            if end == source.len() as u32 {
                 break;
             }
-            start = next_start;
+            next_start = line.next;
         }
         Self {
             lines,
@@ -212,13 +198,12 @@ fn covered_line_tokens(
     source: &str,
     comments: &[Comment],
     comment_index: &mut usize,
-    start: usize,
-    end: usize,
+    Span { start, end }: Span,
     sensitive_start: u32,
 ) -> (u32, Option<Span>, Option<u32>) {
     while comments
         .get(*comment_index)
-        .is_some_and(|comment| comment.span.end as usize <= start)
+        .is_some_and(|comment| comment.span.end <= start)
     {
         *comment_index += 1;
     }
@@ -229,17 +214,17 @@ fn covered_line_tokens(
     while position < end {
         let comment = comments.get(*comment_index);
         if let Some(comment) = comment
-            && comment.span.start as usize <= position
+            && comment.span.start <= position
         {
-            position = (comment.span.end as usize).min(end);
-            if comment.span.end as usize <= end {
+            position = comment.span.end.min(end);
+            if comment.span.end <= end {
                 *comment_index += 1;
             }
             continue;
         }
-        let gap_end = comment.map_or(end, |comment| (comment.span.start as usize).min(end));
-        for (offset, character) in source[position..gap_end].char_indices() {
-            let token_start = (position + offset) as u32;
+        let gap_end = comment.map_or(end, |comment| comment.span.start.min(end));
+        for (offset, character) in source[position as usize..gap_end as usize].char_indices() {
+            let token_start = position + offset as u32;
             if token_start >= sensitive_start && !is_source_whitespace(character) {
                 let token_end = token_start + character.len_utf8() as u32;
                 only_opening &= character == '(';
@@ -250,7 +235,7 @@ fn covered_line_tokens(
             }
             if !is_source_whitespace(character) && !matches!(character, ')' | ']' | '}' | ',' | ';')
             {
-                suffix = position + offset + character.len_utf8();
+                suffix = token_start + character.len_utf8() as u32;
             }
         }
         position = gap_end;
@@ -259,7 +244,7 @@ fn covered_line_tokens(
     let terminator = tokens
         .filter(|tokens| suffix == start && source.as_bytes()[tokens.start as usize] == b';')
         .map(|tokens| tokens.start + 1);
-    (suffix as u32, tokens.filter(|_| only_opening), terminator)
+    (suffix, tokens.filter(|_| only_opening), terminator)
 }
 
 pub(super) fn is_diagnostic_directive(source: &str, kind: CommentKind) -> bool {
@@ -419,6 +404,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     pub(super) fn diagnostic_line_is_covered(&self, position: u32) -> bool {
         self.diagnostic_lines.covered_line_at(position).is_some()
+    }
+
+    /// A covered list can exceed the width without breaking. Its optional
+    /// comma only belongs to a layout that can move the closing delimiter.
+    pub(super) fn diagnostic_keeps_list_inline(&self, content: Span) -> bool {
+        !self.diagnostic_lines.is_empty()
+            && self.terminal_close != Some(content.end)
+            && self
+                .diagnostic_lines
+                .covered_line_at(content.start)
+                .is_some_and(|line| content.end < line.span.end)
     }
 
     /// An interior directive can cover the closer on a line after the operand.

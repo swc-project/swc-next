@@ -186,8 +186,7 @@ impl<'ast> Visit<'ast> for AnalysisCollector<'_, 'ast> {
     }
 
     fn visit_member_expression(&mut self, member: MemberExpression) {
-        self.enums
-            .record_member_expression(member, self.ast, self.semantic);
+        self.enums.record_member_expression(member, self.ast);
         member.visit_children_with(self);
     }
 }

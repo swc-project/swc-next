@@ -1,3 +1,4 @@
+use sourcemap::SourceMap as DecodedSourceMap;
 use swc_next_allocator::{
     Allocator,
     wtf8::{Wtf8, Wtf8Buf},
@@ -7,7 +8,9 @@ use swc_next_ecma_ast::{
     ObjectPropertyKind, PropertyKey, PropertyKind, SetSpan, SourceType, Stmt, StmtData,
     StringLiteral, SubRange, UnaryOperator, VisitMut, VisitMutWith,
 };
-use swc_next_ecma_codegen::{NumberFormat, Options as GeneratorOptions, generate};
+use swc_next_ecma_codegen::{
+    NumberFormat, Options as GeneratorOptions, SourceMap, generate, generate_expression,
+};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
 
 use crate::{
@@ -191,6 +194,85 @@ fn test_generate_result_ownership() {
     assert_eq!(code, "const value = 1;\n");
 }
 
+struct ExpressionOutput {
+    code: String,
+    map: Option<SourceMap>,
+    legal_comments: usize,
+}
+
+/// Prints the right-hand side of the assignment in the first statement.
+fn generate_right_side(source: &str, options: &GeneratorOptions) -> ExpressionOutput {
+    let allocator = Allocator::new();
+    let parse_options = ParseOptions {
+        source_type: SourceType::Script,
+        preserve_parens: false,
+        ..ParseOptions::default()
+    };
+    let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+    assert!(parsed.diagnostics.is_empty());
+    parsed.ast.with(|ast| {
+        let assignment = first_expression(ast).as_assignment_expression(ast).unwrap();
+        let generated = generate_expression(ast, assignment.right(ast), options.clone());
+        ExpressionOutput {
+            code: generated.code,
+            map: generated.map.map(SourceMap::into_owned),
+            legal_comments: generated.legal_comments.len(),
+        }
+    })
+}
+
+#[test]
+fn test_generate_expression() {
+    let pretty = GeneratorOptions::default();
+    let minified = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+    let mapped = GeneratorOptions {
+        source_map_path: Some("input.js".into()),
+        ..minified.clone()
+    };
+
+    let output = generate_right_side("x = (a, b);", &pretty);
+    assert_eq!(output.code, "a, b");
+
+    let output = generate_right_side("x = (a, b);", &minified);
+    assert_eq!(output.code, "a,b");
+
+    let output = generate_right_side("x = (function (e) { e.v(1) });", &mapped);
+    assert_eq!(output.code, "function(e){e.v(1)}");
+    let map = output.map.unwrap().to_json_string(None);
+    let map = DecodedSourceMap::from_slice(map.as_bytes()).unwrap();
+    let token = map.get_token(0).unwrap();
+    assert_eq!((token.get_dst_line(), token.get_dst_col()), (0, 0));
+    assert_eq!((token.get_src_line(), token.get_src_col()), (0, 5));
+
+    let output = generate_right_side("/*!a*/ x = /*#__PURE__*/ f(/*!b*/ 1); /*!c*/", &minified);
+    assert_eq!(output.code, "/* #__PURE__ */ f(/*!b*/1)");
+    assert_eq!(output.legal_comments, 1);
+
+    let output = generate_right_side("x = /*#__PURE__*/ (0, f)(a);", &minified);
+    assert_eq!(output.code, "/* #__PURE__ */ (0,f)(a)");
+
+    let output = generate_right_side("x = /*!a*/ //! b\nf();", &minified);
+    assert_eq!(output.code, "/*!a*/f()");
+    assert_eq!(output.legal_comments, 1);
+
+    let output = generate_right_side("x = /*!a*/ (//! b\nf());", &minified);
+    assert_eq!(output.code, "/*!a*/f()");
+    assert_eq!(output.legal_comments, 1);
+
+    let output = generate_right_side("x = /*!a*/\u{a0}f();", &minified);
+    assert_eq!(output.code, "/*!a*/f()");
+    assert_eq!(output.legal_comments, 1);
+
+    let output = generate_right_side("x = a /*!b*/ .c;", &minified);
+    assert_eq!(output.code, "a.c/*!b*/");
+
+    let output = generate_right_side("x = a /*!b*/ .c;", &pretty);
+    assert_eq!(output.code, "a.c /*!b*/");
+}
+
 #[test]
 fn test_minify_computed_properties() {
     expect_generated_minify("({get [x](){}});", "({get[x](){}});");
@@ -340,6 +422,10 @@ fn test_expression_token_boundaries() {
 
 #[test]
 fn test_expression_token_boundary_controls() {
+    expect_generated_minify("f((a < b), c > (d || e));", "f(a<b,c>(d||e));");
+
+    expect_generated_minify("(a < b) > (c || d);", "a<b>(c||d);");
+
     expect_token_boundary("await x", "await x;");
 
     expect_token_boundary("await 42", "await 42;");
@@ -362,6 +448,8 @@ fn test_expression_token_boundary_controls() {
 #[test]
 fn test_expression_token_boundary_mappings() {
     // VLQ segments map each token after its inserted separator.
+    expect_token_boundary_mapping("await value", b"AAAA,MAAMA");
+
     expect_token_boundary_mapping("await true", b"AAAA,MAAM");
 
     expect_token_boundary_mapping("throw await null", b"AAAA,MAAM,MAAM");
@@ -370,7 +458,7 @@ fn test_expression_token_boundary_mappings() {
 
     expect_token_boundary_mapping("await new this", b"AAAA,MAAM,IAAI");
 
-    expect_token_boundary_mapping("await import('x')", b"AAAA,MAAM,OAAO");
+    expect_token_boundary_mapping("await import('x')", b"AAAA,MAAM,OAAO,GAAG");
 }
 
 #[track_caller]
@@ -715,6 +803,87 @@ fn test_string_property_keys() {
 }
 
 #[test]
+fn test_minify_string_quoting() {
+    let minified = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+    let jsx = ParseOptions {
+        lang: Lang::Jsx,
+        preserve_parens: false,
+        ..ParseOptions::default()
+    };
+    let generate_jsx_attr = |value: &str| {
+        crate::generate_edited("<A b=\"old\" />;", jsx, &minified, |ast| {
+            let literal = jsx_attribute_literal(ast);
+            let replacement = ast.add_wtf8(Wtf8::from_str(value));
+            literal.set_value(ast, replacement);
+            literal.set_raw(ast, swc_next_ecma_ast::AstUtf8::EMPTY);
+        })
+    };
+    let generate_directive = |value: &str| {
+        crate::generate_edited("\"old\";", ParseOptions::default(), &minified, |ast| {
+            let id = ast.root_program().directives(ast).iter().next().unwrap();
+            let literal = ast.get_node_in_sub_range(id).expression(ast);
+            let replacement = ast.add_wtf8(Wtf8::from_str(value));
+            literal.set_value(ast, replacement);
+            literal.set_raw(ast, swc_next_ecma_ast::AstUtf8::EMPTY);
+        })
+    };
+
+    expect_generated_minify(
+        r#"function f(){return "first line\nsecond line\nthird line"}"#,
+        "function f(){return`first line\nsecond line\nthird line`}",
+    );
+
+    expect_generated(
+        r#"function f(){return "first line\nsecond line\nthird line"}"#,
+        "function f() {\n  return \"first line\\nsecond line\\nthird line\";\n}\n",
+    );
+
+    expect_generated_minify(r#"let x = "a\nb";"#, "let x=`a\nb`;");
+
+    expect_generated_minify(r#"let x = "a\r\nb";"#, "let x=`a\\r\nb`;");
+
+    expect_generated_minify(r#"let x = "a\rb";"#, r#"let x="a\rb";"#);
+
+    expect_generated_minify(r#"let x = "a\n`b";"#, r#"let x="a\n`b";"#);
+
+    expect_generated_minify(r#"let x = "a\nb\n`c";"#, "let x=`a\nb\n\\`c`;");
+
+    expect_generated_minify(r#"let x = "a\n${b}";"#, r#"let x="a\n${b}";"#);
+
+    expect_generated_minify(r#"let x = "a\nb\n${c}";"#, "let x=`a\nb\n\\${c}`;");
+
+    expect_generated_minify(r#"let x = "'\"\n${b}";"#, "let x=`'\"\n\\${b}`;");
+
+    expect_generated_minify(r#"let x = "$${a}\n\n";"#, "let x=`$\\${a}\n\n`;");
+
+    expect_generated_minify(r#"let x = "${{a}}\n\n";"#, "let x=`\\${{a}}\n\n`;");
+
+    expect_generated_minify(r#""a\nb";"#, r#""a\nb";"#);
+
+    let output = generate_directive("a\nb");
+    assert_eq!(output, r#""a\nb";"#);
+
+    expect_generated_minify(r#"import "a\nb";"#, r#"import"a\nb";"#);
+
+    expect_generated_minify(
+        r#"export { a as "b\nc" } from "d\ne";"#,
+        r#"export{a as"b\nc"}from"d\ne";"#,
+    );
+
+    expect_generated_minify(r#"({ "a\nb": 1 });"#, r#"({"a\nb":1});"#);
+
+    expect_generated_minify(r#"({ ["a\nb"]: 1 });"#, "({[`a\nb`]:1});");
+
+    expect_generated_jsx_minify("<A b=\"a\nb\" />;", "<A b=\"a\nb\"/>;");
+
+    let output = generate_jsx_attr("a\nb");
+    assert_eq!(output, r#"<A b={"a\nb"}/>;"#);
+}
+
+#[test]
 fn synthesized_number_property_keys() {
     assert_eq!(
         generate_synthesized_number_property_key(f64::NAN, false, false),
@@ -913,6 +1082,12 @@ fn test_directive_string_value() {
 
     expect_generated_script(r#""\u0061""#, "\"\\u0061\";\n");
 
+    expect_generated_minify(r#"("a\"'");"#, r#"`a"'`;"#);
+
+    expect_generated_minify(r#"function f() { ("a\"'"); }"#, r#"function f(){`a"'`}"#);
+
+    expect_generated_minify(r#"("use strict");"#, r#"("use strict");"#);
+
     // The following statement verifies that the escaped directive stays non-strict.
     expect_generated_script(
         r#"'use\x20strict'; with (x) foo = bar;"#,
@@ -985,7 +1160,7 @@ fn test_computed_key_comments() {
     );
 }
 
-fn first_expression(ast: &Ast<'_>) -> swc_next_ecma_ast::Expr {
+fn first_expression<B>(ast: &Ast<'_, B>) -> swc_next_ecma_ast::Expr<B> {
     let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
     statement
         .as_expression_statement(ast)
@@ -1117,6 +1292,12 @@ fn test_jsx_container_comments() {
 
 #[test]
 fn test_container_comments() {
+    let without_comments = GeneratorOptions {
+        comments: false,
+        ..GeneratorOptions::default()
+    };
+    expect_generated_with_options("f(a, /* c */ b);", "f(a, b);\n", without_comments);
+
     expect_stable("let x /*! license */;", "let x /*! license */ ;\n");
 
     expect_stable("const x = [1 /* keep */];", "const x = [1 /* keep */ ];\n");
@@ -1157,6 +1338,53 @@ fn test_update_expression_parentheses() {
     expect_generated_minify("a++;", "a++;");
 
     expect_generated_minify("++a;", "++a;");
+}
+
+#[test]
+fn test_destructuring_assignment_arguments() {
+    expect_generated_minify("n({a:1},([c]=l));", "n({a:1},([c]=l));");
+
+    expect_generated_minify("n({a:1},({c}=l));", "n({a:1},({c}=l));");
+
+    expect_generated_minify("n({a:1},...([c]=l));", "n({a:1},...([c]=l));");
+
+    expect_generated_minify("new N([1],([c]=l));", "new N([1],([c]=l));");
+
+    expect_generated_minify("import({a:1},([c]=l));", "import({a:1},([c]=l));");
+
+    expect_generated("n({a:1},([c]=l),2);", "n({ a: 1 }, ([c] = l), 2);\n");
+
+    expect_generated_minify("n(f({a:1}),([c]=l));", "n(f({a:1}),([c]=l));");
+
+    expect_generated_minify("n({a:1},x,([c]=l));", "n({a:1},x,([c]=l));");
+
+    expect_generated_minify("n(([c]=l),{a:1});", "n([c]=l,{a:1});");
+
+    expect_generated_minify("n(x,1,\"s\",this,([c]=l));", "n(x,1,\"s\",this,[c]=l);");
+
+    expect_generated_minify("n({a:1},(x=l));", "n({a:1},x=l);");
+
+    expect_generated_minify("n([{a:1},([c]=l)]);", "n([{a:1},[c]=l]);");
+
+    expect_generated_minify(
+        "function*g(){n({a:1},(yield[c]=l))}",
+        "function*g(){n({a:1},(yield[c]=l))}",
+    );
+
+    expect_generated_minify(
+        "function*g(){n({a:1},(yield*{c}=l))}",
+        "function*g(){n({a:1},(yield*{c}=l))}",
+    );
+
+    expect_generated_minify(
+        "function*g(){n({a:1},(yield yield[c]=l))}",
+        "function*g(){n({a:1},(yield yield[c]=l))}",
+    );
+
+    expect_generated_minify(
+        "function*g(){n({a:1},yield,(yield x))}",
+        "function*g(){n({a:1},yield,yield x)}",
+    );
 }
 
 #[test]
@@ -1667,6 +1895,28 @@ fn test_for_initializer_comments() {
 
 #[test]
 fn test_for_initializers() {
+    let pretty = GeneratorOptions::default();
+    let minified = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+
+    expect_stable_with_parens("for ((a in b);;);", "for ((a in b); ; ) ;\n", &pretty);
+
+    expect_stable_with_parens("for ((a in b);;);", "for((a in b);;);", &minified);
+
+    expect_stable_with_parens(
+        "for (var f = function() { return a in b; };;);",
+        "for (var f = function() {\n  return a in b;\n}; ; ) ;\n",
+        &pretty,
+    );
+
+    expect_stable_with_parens(
+        "for (var f = function() { return a in b; };;);",
+        "for(var f=function(){return a in b};;);",
+        &minified,
+    );
+
     expect_stable(
         r#"for (obj = { get ["x" in empty]() {}, value: "x" in empty }; ;);"#,
         "for (obj = { get [\"x\" in empty]() {\n}, value: \"x\" in empty }; ; ) ;\n",

@@ -1,1 +1,6 @@
-function run(flag) { if (flag) function App() { useState(); } }
+function run(flag) {
+  if (flag)
+    function App() {
+      useState();
+    }
+}

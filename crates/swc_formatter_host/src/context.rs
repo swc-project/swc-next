@@ -1,4 +1,4 @@
-use std::{borrow::Cow, fmt, ops::Range};
+use std::{borrow::Cow, fmt, range::Range};
 
 use swc_next_allocator::Allocator;
 use swc_next_formatter_core::{Doc, PrintOptions};
@@ -94,10 +94,10 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         self,
         producer: &P,
         source: &'a str,
-        requested: Range<usize>,
+        requested: impl Into<Range<u32>>,
         options: &P::Options,
     ) -> Result<Option<RangeDocument<'a>>, P::RangeError> {
-        producer.produce_range(self, source, requested, options)
+        producer.produce_range(self, source, requested.into(), options)
     }
 
     /// Dispatches one embedded input on a derived child context.

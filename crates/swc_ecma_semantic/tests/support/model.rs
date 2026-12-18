@@ -6,7 +6,7 @@ use swc_next_ecma_ast::{
     TsEnumDeclaration, TsGlobalDeclaration, TsImportEqualsDeclaration, TsModuleBodyData,
     TsModuleDeclaration, TsModuleNameData, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 pub(crate) fn span(ast: &Ast<'_>, node: NodeId) -> String {
     let span = ast.span(node);
@@ -17,25 +17,14 @@ pub(crate) fn span(ast: &Ast<'_>, node: NodeId) -> String {
 pub(crate) enum TestResolution {
     Unresolved,
     Resolved(usize),
-    Uncertain { candidate: usize },
 }
 
-impl From<NameResolution> for TestResolution {
-    fn from(resolution: NameResolution) -> Self {
-        let (snapshot, symbol, candidate) = match resolution {
-            NameResolution::Unresolved => (Self::Unresolved, None, None),
-            NameResolution::Resolved(id) => (Self::Resolved(id.index()), Some(id), Some(id)),
-            NameResolution::Uncertain { candidate } => (
-                Self::Uncertain {
-                    candidate: candidate.index(),
-                },
-                None,
-                Some(candidate),
-            ),
-        };
-        assert_eq!(resolution.symbol(), symbol);
-        assert_eq!(resolution.candidate(), candidate);
-        snapshot
+impl From<Option<SymbolId>> for TestResolution {
+    fn from(resolution: Option<SymbolId>) -> Self {
+        match resolution {
+            None => Self::Unresolved,
+            Some(id) => Self::Resolved(id.index()),
+        }
     }
 }
 
@@ -61,6 +50,7 @@ pub(crate) struct TestNodes<'a, 's> {
     pub(crate) export_names: BTreeMap<SymbolId, BTreeSet<String>>,
     pub(crate) initializers: BTreeMap<SymbolId, Vec<Option<ReferenceId>>>,
     pub(crate) import_references: BTreeSet<ReferenceId>,
+    pub(crate) qualified_import_targets: BTreeSet<ReferenceId>,
 }
 
 impl<'a, 's> TestNodes<'a, 's> {
@@ -68,11 +58,12 @@ impl<'a, 's> TestNodes<'a, 's> {
         let mut nodes = Self {
             ast,
             semantic,
-            owner: semantic.ts_source_module_symbol(),
+            owner: None,
             container_owners: BTreeMap::new(),
             export_names: BTreeMap::new(),
             initializers: BTreeMap::new(),
             import_references: BTreeSet::new(),
+            qualified_import_targets: BTreeSet::new(),
         };
         ast.root_program().visit_with(&mut nodes);
         nodes
@@ -138,10 +129,14 @@ impl<'a> Visit<'a> for TestNodes<'a, '_> {
 
     fn visit_ts_import_equals_declaration(&mut self, node: TsImportEqualsDeclaration) {
         let reference = self.semantic.import_equals_reference(self.ast, node);
+        let target = self.semantic.import_equals_target_reference(self.ast, node);
         if let Some(symbol) = self.semantic.symbol_of(node.id(self.ast).node_id()) {
             self.initializers.entry(symbol).or_default().push(reference);
         }
         self.import_references.extend(reference);
+        if target != reference {
+            self.qualified_import_targets.extend(target);
+        }
         node.visit_children_with(self);
     }
 }

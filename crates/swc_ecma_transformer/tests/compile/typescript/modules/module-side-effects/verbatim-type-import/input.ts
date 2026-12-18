@@ -1,1 +1,1 @@
-import type {} from 'dep';
+import type {} from "dep";

@@ -1,1 +1,4 @@
-namespace N { interface T {} } export type { N };
+namespace N {
+  interface T {}
+}
+export type { N };

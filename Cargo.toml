@@ -1,12 +1,15 @@
 [workspace]
-exclude = ["npm/core-browser"]
 members = [
     "crates/*",
     "npm/*",
     "packages/helpers",
+    "plugins/wasm/*",
     "tasks/ast_tools",
     "tasks/benchmark",
+    "tasks/benchmark/wasm-plugin",
     "tasks/bridge_cli",
+    "tasks/js_exec",
+    "tasks/minifier_fuzz",
     "tasks/testsuite",
     "website/playground",
 ]
@@ -29,11 +32,12 @@ browserslist      = { package = "browserslist-rs", version = "=0.22.0", default-
 bumpalo          = "3.20.4"
 chumsky          = { version = "0.14.2", default-features = false }
 cow-utils        = "0.1.3"
+directories      = "6.0.0"
 encoding_rs      = { version = "0.8.44", default-features = false }
 getrandom        = "0.4.4"
 hashbrown        = "0.17.2"
 html-escape      = { version = "0.3.1", default-features = false }
-indexmap         = "2.14.2"
+indexmap         = "2.15.0"
 memchr           = "2.8.4"
 num-bigint       = "0.5.1"
 oxc_index        = { version = "5.0.1", features = ["nonmax"] }
@@ -43,16 +47,17 @@ rustc-hash       = "2.1.4"
 serde            = "1.0.229"
 serde_json       = "1.0.157"
 sha1             = "0.11.0"
+sha2             = "0.10.9"
 smallvec         = "1.16.6"
 sourcemap        = "9.3.2"
 unicase          = "2.10.0"
-unicode-id-start = "=1.5.0" # Regenerate the formatter's ES5 exclusions when upgrading.
+unicode-id-start = "1.5.0"
 unicode-properties = { version = "0.1.5", default-features = false }
 unicode-width    = { version = "0.2.3", default-features = false }
 zmij_ecma        = "1.0.23"
 
 # SWC
-swc_core = { version = "=86.0.1", features = [
+swc_core = { version = "=87.0.0", features = [
     "ecma_ast",
     "ecma_codegen",
     "__ecma",
@@ -66,11 +71,14 @@ swc_core = { version = "=86.0.1", features = [
 # 3.16.3 adds 31-42 KiB to the stripped Linux x64 bindings through namespace registration and native borrow tracking.
 napi        = { version = "=3.16.2", default-features = false, features = ["dyn-symbols", "napi3"] }
 napi-build  = "2.7.0"
-napi-derive = "3.7.2"
+napi-derive = "3.8.0"
 
 # Bridge tooling
 cargo_metadata = "0.23.1"
+wasm-encoder   = { version = "0.264.0", default-features = false, features = ["std", "wasmparser"] }
 wasmparser     = { version = "0.264.0", default-features = false, features = ["std"] }
+wasmtime       = { version = "51.0.0", default-features = false, features = ["anyhow", "cranelift", "runtime", "std"] }
+wat            = "1.257.1"
 
 # Ast tool
 convert_case = "0.12.0"
@@ -81,27 +89,34 @@ quote        = "1.0.47"
 syn          = { version = "3.0.10", default-features = false }
 
 # Workspace
-swc_next                       = { version = "0.10.1", path = "crates/swc" }
-swc_next_allocator             = { version = "0.10.1", path = "crates/swc_allocator" }
-swc_next_ast_macros            = { version = "0.10.1", path = "crates/swc_ast_macros" }
-swc_next_bridge                = { version = "0.10.1", path = "crates/swc_bridge" }
-swc_next_bridge_macros         = { version = "0.10.1", path = "crates/swc_bridge_macros" }
-swc_next_ecma_ast              = { version = "0.10.1", path = "crates/swc_ecma_ast" }
-swc_next_ecma_codegen          = { version = "0.10.1", path = "crates/swc_ecma_codegen" }
-swc_next_ecma_minifier         = { version = "0.10.1", path = "crates/swc_ecma_minifier" }
-swc_next_ecma_parser           = { version = "0.10.1", path = "crates/swc_ecma_parser" }
-swc_next_ecma_semantic         = { version = "0.10.1", path = "crates/swc_ecma_semantic" }
-swc_next_ecma_transformer      = { version = "0.10.1", path = "crates/swc_ecma_transformer" }
-swc_next_ecma_transformer_v1   = { version = "0.10.1", path = "crates/swc_ecma_transformer_v1" }
-swc_next_formatter             = { version = "0.10.1", path = "crates/swc_formatter" }
-swc_next_formatter_core        = { version = "0.10.1", path = "crates/swc_formatter_core" }
-swc_next_formatter_host        = { version = "0.10.1", path = "crates/swc_formatter_host" }
-swc_next_formatter_js          = { version = "0.10.1", path = "crates/swc_formatter_js" }
-swc_next_formatter_markdown    = { version = "0.10.1", path = "crates/swc_formatter_markdown" }
-swc_next_markdown_parser       = { version = "0.10.1", path = "crates/swc_markdown_parser" }
-swc_next_simd                  = { version = "0.10.1", path = "crates/swc_simd" }
-swc_next_type_strip            = { version = "0.10.1", path = "crates/swc_type_strip" }
-swc_next_helpers               = { version = "0.10.1", path = "packages/helpers" }
+swc_next                       = { version = "0.11.0", path = "crates/swc" }
+swc_next_allocator             = { version = "0.11.0", path = "crates/swc_allocator" }
+swc_next_ast_macros            = { version = "0.11.0", path = "crates/swc_ast_macros" }
+swc_next_bridge                = { version = "0.11.0", path = "crates/swc_bridge" }
+swc_next_bridge_macros         = { version = "0.11.0", path = "crates/swc_bridge_macros" }
+swc_next_ecma_ast              = { version = "0.11.0", path = "crates/swc_ecma_ast" }
+swc_next_ecma_ast_provider     = { version = "0.11.0", path = "crates/swc_ecma_ast_provider" }
+swc_next_ecma_codegen          = { version = "0.11.0", path = "crates/swc_ecma_codegen" }
+swc_next_ecma_minifier         = { version = "0.11.0", path = "crates/swc_ecma_minifier" }
+swc_next_ecma_parser           = { version = "0.11.0", path = "crates/swc_ecma_parser" }
+swc_next_ecma_semantic         = { version = "0.11.0", path = "crates/swc_ecma_semantic" }
+swc_next_ecma_transformer      = { version = "0.11.0", path = "crates/swc_ecma_transformer" }
+swc_next_ecma_transformer_v1   = { version = "0.11.0", path = "crates/swc_ecma_transformer_v1" }
+swc_next_formatter             = { version = "0.11.0", path = "crates/swc_formatter" }
+swc_next_formatter_core        = { version = "0.11.0", path = "crates/swc_formatter_core" }
+swc_next_formatter_graphql     = { version = "0.11.0", path = "crates/swc_formatter_graphql" }
+swc_next_formatter_host        = { version = "0.11.0", path = "crates/swc_formatter_host" }
+swc_next_formatter_js          = { version = "0.11.0", path = "crates/swc_formatter_js" }
+swc_next_formatter_json        = { version = "0.11.0", path = "crates/swc_formatter_json" }
+swc_next_formatter_markdown    = { version = "0.11.0", path = "crates/swc_formatter_markdown" }
+swc_next_formatter_yaml        = { version = "0.11.0", path = "crates/swc_formatter_yaml" }
+swc_next_graphql_parser        = { version = "0.11.0", path = "crates/swc_graphql_parser" }
+swc_next_json_parser           = { version = "0.11.0", path = "crates/swc_json_parser" }
+swc_next_markdown_parser       = { version = "0.11.0", path = "crates/swc_markdown_parser" }
+swc_next_simd                  = { version = "0.11.0", path = "crates/swc_simd" }
+swc_next_type_strip            = { version = "0.11.0", path = "crates/swc_type_strip" }
+swc_next_yaml_parser           = { version = "0.11.0", path = "crates/swc_yaml_parser" }
+swc_next_helpers               = { version = "0.11.0", path = "packages/helpers" }
 
 # Dev
 anyhow        = "1.0.105"
@@ -111,11 +126,11 @@ gungraun      = "0.20.1"
 insta         = "1.49.0"
 jwalk         = "0.9.0"
 jsonc-parser  = { version = "0.34.2", features = ["serde"] }
-libtest-mimic = "0.8.2"
 mimalloc      = "0.1.52"
-oxc           = { version = "0.162.0", features = ["ast_visit", "semantic"] }
-oxc_allocator = "0.162.0"
+oxc           = { version = "0.163.0", features = ["ast_visit", "semantic"] }
+oxc_allocator = "0.163.0"
 saphyr        = "0.4.1"
+self_cell     = "1.3.0"
 tempfile      = "3.27.0"
 tracy-client  = { version = "=0.18.1", features = ["enable", "sampling", "demangle", "system-tracing"] }
 

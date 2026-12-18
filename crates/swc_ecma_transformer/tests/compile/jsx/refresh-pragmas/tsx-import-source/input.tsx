@@ -1,1 +1,4 @@
-/** @jsxImportSource preact */ function App() { useState(); return <i />; }
+/** @jsxImportSource preact */ function App() {
+  useState();
+  return <i />;
+}

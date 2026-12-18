@@ -1,77 +1,78 @@
-use std::{hash::BuildHasher, iter::successors, mem::swap};
+use std::{iter::successors, mem::swap};
 
 use hashbrown::HashMap;
 use rustc_hash::FxBuildHasher;
 use swc_next_allocator::{
-    Allocator, Idx, IndexSlice,
-    boxed::Box as ArenaBox,
+    Allocator, IndexSlice,
     hash_map::HashMap as ArenaHashMap,
     vec::{ArenaIndexVec, ArenaVec},
 };
 use swc_next_ecma_ast::{
-    AssignmentExpression, AssignmentOperator, Ast, AstUtf8, AstWtf8, BindingIdentifier, Class,
-    ClassType, ExportNamedDeclaration, ExportSpecifier, Function, FunctionType,
-    IdentifierReference, ImportDeclaration, ImportOrExportKind, ImportSpecifier, JsxClosingElement,
-    JsxElementName, JsxElementNameData, JsxIdentifier, JsxMemberExpressionObjectData,
-    JsxOpeningElement, MemberExpression, ModuleExportName, ModuleExportNameData, NodeId, NodeKind,
-    NodeKindData, ReferenceId, ScopeId, SymbolId, TsEnumDeclaration, TsEnumMember, TsFunction,
+    Ast, AstUtf8, AstWtf8, BindingIdentifier, Class, ClassElementData, ClassType,
+    ExportNamedDeclaration, ExportSpecifier, Function, FunctionType, IdentifierReference,
+    ImportDeclaration, ImportOrExportKind, ImportSpecifier, JsxClosingElement, JsxElementName,
+    JsxElementNameData, JsxIdentifier, JsxMemberExpressionObjectData, JsxOpeningElement, NodeId,
+    NodeKind, NodeKindData, ReferenceId, ScopeId, SymbolId, TsEnumDeclaration, TsEnumMember,
     TsGlobalDeclaration, TsImportEqualsDeclaration, TsInterfaceDeclaration, TsModuleDeclaration,
-    TsModuleName, TsModuleNameData, TsNamespaceExportDeclaration, TsQualifiedName,
-    TsQualifiedNameLeftData, TsTypeAliasDeclaration, TsTypePredicate, VariableDeclaration,
-    VariableKind,
+    TsModuleName, TsModuleNameData, TsModuleReferenceData, TsNamespaceExportDeclaration,
+    TsQualifiedName, TsQualifiedNameLeftData, TsTypeAliasDeclaration, TsTypeNameData,
+    TsTypePredicate, VariableDeclaration, VariableKind,
 };
 
 use crate::{
-    DeclarationId, Declarations, HoistingMap, NodeSemanticId, Redeclarations, ScopeMap, ScopeMaps,
-    Scopes, Semantic, Symbols,
-    scope::{Scope, ScopeKind, ScopeTree},
+    DeclarationId, HoistingVariables, NodeSemanticId, Redeclarations, ScopeMap, ScopeMaps,
+    Semantic,
+    scope::{Scope, ScopeFlags, ScopeKind, ScopeTable},
+    scope_table::NameQuery,
 };
 
-mod aliases;
 mod annex_b;
-mod lookup;
-mod member_facts;
+pub(crate) mod lookup;
 mod module_instance;
 
 use lookup::{
-    LexicalLookup, NameBinding, NameLookupQuery, TsNameLookup, lookup_lexical_name,
-    lookup_lexical_name_with_import_aliases, lookup_name_in_scopes, lookup_name_with_ts_views,
-    precise_import_alias_spaces, symbol_visibility,
+    LexicalLookup, NameLookupQuery, TsNameLookup, lookup_lexical_name, lookup_name_in_scopes,
+    lookup_name_with_ts_containers, symbol_visible_in,
 };
 
 use annex_b::AnnexBFunction;
-use member_facts::{PropertyValue, TsExpandoBindingSite, text_member_name};
 use module_instance::{TsModuleInstanceMemo, TsModuleInstanceState, ts_module_instance_state};
 
-/// A declared binding.
-///
-/// ## Example
-/// ```ts
-/// interface Shape { kind: string }
-/// class Shape { kind = "circle" }
-/// //    ^^^^^ one symbol with two declarations, occupying
-/// //          both value space and type space
-/// ```
-///
-/// Declarations that legally share a name merge into one symbol,
-/// such as `var` redeclarations, TS function overloads, and `class`
-/// with `interface` merging. [`Semantic::declarations`] lists every declaration
-/// site.
-///
-/// `flags` is the aggregate of every compatible declaration's kinds,
-/// modifiers, and spaces. Inspect [`Semantic::declarations`] when the
-/// contribution of an individual declaration matters.
-#[derive(Debug, Clone, Copy)]
-pub struct Symbol {
-    /// Same-named declarations that shadow an internal name reuse its name
-    /// handle, so lexical lookup can compare names without reading the AST.
-    pub name: AstWtf8,
-    pub flags: SymbolFlags,
-    /// The first declaration contributing to this symbol.
-    pub declaration: DeclarationId,
+swc_next_allocator::multi_index_vec! {
+    /// Arena-backed SoA storage for declared bindings (`flags`, `declaration`,
+    /// `name`).
+    ///
+    /// ## Example
+    /// ```ts
+    /// interface Shape { kind: string }
+    /// class Shape { kind = "circle" }
+    /// //    ^^^^^ one symbol with two declarations, occupying
+    /// //          both value space and type space
+    /// ```
+    ///
+    /// Declarations that legally share a name merge into one symbol, such as
+    /// `var` redeclarations, TS function overloads, and `class` with
+    /// `interface` merging. [`Semantic::declarations`] lists every declaration
+    /// site.
+    ///
+    /// `flags` is the aggregate of every compatible declaration's kinds,
+    /// modifiers, and spaces. Inspect [`Semantic::declarations`] when the
+    /// contribution of an individual declaration matters.
+    pub(crate) struct SymbolTable<'a, SymbolId> {
+        pub(crate) flags => flags_mut => flags_unchecked => flags_mut_unchecked: SymbolFlags,
+        pub(crate) declaration => declaration_mut => declaration_unchecked => declaration_mut_unchecked: DeclarationId,
+        pub(crate) name => name_mut => name_unchecked => name_mut_unchecked: AstWtf8,
+    }
 }
 
-/// One declaration contributing to a [`Symbol`].
+impl<'a> SymbolTable<'a> {
+    #[inline]
+    pub(crate) fn next_idx(&self) -> SymbolId {
+        SymbolId::from_usize(self.len())
+    }
+}
+
+/// One declaration contributing to a symbol ([`SymbolId`]).
 ///
 /// Unlike the aggregate flags on a symbol, `flags` describes only this
 /// declaration. This preserves the distinct type, value, and namespace
@@ -80,6 +81,7 @@ pub struct Symbol {
 /// Annex B functions can also contribute a lexical declaration and a
 /// companion var declaration to distinct symbols. Both retain the same node;
 /// the node's symbol identity belongs to the lexical declaration.
+#[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct Declaration {
     pub node: NodeId,
@@ -94,7 +96,17 @@ pub struct Declaration {
     pub flags: SymbolFlags,
 }
 
+const _: () = {
+    assert!(std::mem::size_of::<Declaration>() == 16);
+    assert!(std::mem::align_of::<Declaration>() == 4);
+    assert!(std::mem::offset_of!(Declaration, node) == 0);
+    assert!(std::mem::offset_of!(Declaration, symbol) == 4);
+    assert!(std::mem::offset_of!(Declaration, scope) == 8);
+    assert!(std::mem::offset_of!(Declaration, flags) == 12);
+};
+
 bitflags::bitflags! {
+    #[repr(transparent)]
     #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
     pub struct SymbolFlags: u32 {
         const FUNCTION_SCOPED_VAR = 1 << 0;
@@ -372,11 +384,60 @@ impl Excludes {
     );
 }
 
+swc_next_allocator::multi_index_vec! {
+    /// Struct-of-arrays storage for references, splitting each 16-byte [`Reference`]
+    /// record (`data`) from its 8-byte identifier spelling (`name`) in a single
+    /// arena allocation.
+    ///
+    /// Most scans and random lookups in semantic finalization and downstream passes
+    /// (such as the minifier) only inspect `(node, symbol, scope, flags)` and never
+    /// read `name`. Keeping `data` in a dense 16-byte-aligned array cuts cache
+    /// traffic by one-third and avoids cache-line splits on 64-byte cache lines,
+    /// while `name` remains available on demand via [`crate::Semantic::reference_names`]
+    /// and [`crate::ScopeModel::reference_names`].
+    pub(crate) struct ReferenceTable<'a, ReferenceId> {
+        pub(crate) data => data_mut => data_unchecked => data_mut_unchecked: Reference,
+        pub(crate) name => name_mut => name_unchecked => name_mut_unchecked: AstUtf8,
+    }
+}
+
+impl<'a> ReferenceTable<'a> {
+    #[inline]
+    pub(crate) fn as_slice(&self) -> &[Reference] {
+        self.as_slices().0
+    }
+
+    #[inline]
+    pub(crate) fn indices(&self) -> impl Iterator<Item = ReferenceId> + use<> {
+        (0..self.len()).map(ReferenceId::from_usize)
+    }
+}
+
+impl std::ops::Index<ReferenceId> for ReferenceTable<'_> {
+    type Output = Reference;
+
+    #[inline]
+    fn index(&self, id: ReferenceId) -> &Self::Output {
+        self.data(id)
+    }
+}
+
+impl std::ops::IndexMut<ReferenceId> for ReferenceTable<'_> {
+    #[inline]
+    fn index_mut(&mut self, id: ReferenceId) -> &mut Self::Output {
+        self.data_mut(id)
+    }
+}
+
 /// A use of a name. One is recorded for every `identifier_reference`
 /// in the source, for the local name in an `export { name }` specifier,
 /// for JSX component tag names (`<Foo>`), and for TS type-predicate parameters
 /// (`x is T`). Re-export names in `export { name } from "module"` are external
 /// names, not references.
+///
+/// The referenced identifier spelling is stored separately in a cold array and
+/// queried via [`crate::Semantic::reference_names`] or
+/// [`crate::ScopeModel::reference_names`].
 ///
 /// ## Example
 /// ```ts
@@ -384,41 +445,68 @@ impl Excludes {
 /// //      ^ a read of `b`
 /// //         ^ a write of `a`, flags.is_write()
 /// ```
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
+#[repr(C, align(16))]
 pub struct Reference {
-    pub name: AstUtf8,
-    /// The scope the reference appears in.
-    pub scope: ScopeId,
     /// The referencing node.
     pub node: NodeId,
-    /// The nearest canonical name-resolution candidate. `None` for names with
-    /// no lexical binding or TypeScript container member visible in the
-    /// reference's space.
-    ///
-    /// When [`ReferenceFlags::is_uncertain`] is true, this candidate may not
-    /// occupy the requested space. [`Semantic::reference_candidates`] includes
-    /// the other possible targets; [`Reference::resolution`] exposes certainty.
+    /// Resolved binding, or `None` when no lexical binding or TypeScript
+    /// container member is visible in the reference's space.
     pub symbol: Option<SymbolId>,
+    /// The scope the reference appears in.
+    pub scope: ScopeId,
     pub flags: ReferenceFlags,
+    _reserved: u16,
+}
+
+impl std::fmt::Debug for Reference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reference")
+            .field("node", &self.node)
+            .field("symbol", &self.symbol)
+            .field("scope", &self.scope)
+            .field("flags", &self.flags)
+            .finish()
+    }
 }
 
 impl Reference {
-    /// Name-resolution certainty.
-    pub fn resolution(self) -> NameResolution {
-        match self.symbol {
-            Some(candidate) if self.flags.is_uncertain() => NameResolution::Uncertain { candidate },
-            Some(symbol) => NameResolution::Resolved(symbol),
-            None => NameResolution::Unresolved,
+    /// Creates a new reference record with zeroed trailing wire bytes.
+    #[inline(always)]
+    pub const fn new(
+        node: NodeId,
+        symbol: Option<SymbolId>,
+        scope: ScopeId,
+        flags: ReferenceFlags,
+    ) -> Self {
+        Self {
+            node,
+            symbol,
+            scope,
+            flags,
+            _reserved: 0,
         }
     }
 }
+
+const _: () = {
+    assert!(std::mem::size_of::<Reference>() == 16);
+    assert!(std::mem::align_of::<Reference>() == 16);
+    assert!(std::mem::offset_of!(Reference, node) == 0);
+    assert!(std::mem::offset_of!(Reference, symbol) == 4);
+    assert!(std::mem::offset_of!(Reference, scope) == 8);
+    assert!(std::mem::offset_of!(Reference, flags) == 12);
+    assert!(std::mem::offset_of!(Reference, _reserved) == 14);
+    assert!(std::mem::size_of::<ReferenceFlags>() == 2);
+    assert!(std::mem::offset_of!(ReferenceFlags, properties) == 0);
+    assert!(std::mem::offset_of!(ReferenceFlags, space) == 1);
+};
 
 bitflags::bitflags! {
     #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
     struct ReferenceProperties: u8 {
         const READ = 1 << 0;
         const WRITE = 1 << 1;
-        const UNCERTAIN = 1 << 2;
     }
 }
 
@@ -430,6 +518,11 @@ bitflags::bitflags! {
 /// being exposed as separate reference kinds. Alias positions retain a read
 /// only when their resolved symbol can contribute a runtime value; unresolved
 /// aliases conservatively retain it.
+///
+/// Stored as 2 little-endian bytes (`properties` at offset `0`, `space` at
+/// offset `1`). Combined with [`Reference`]'s zeroed trailing bytes, the
+/// 4-byte slot at offset `12` of [`Reference`] has no uninitialized padding.
+#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReferenceFlags {
     properties: ReferenceProperties,
@@ -438,6 +531,7 @@ pub struct ReferenceFlags {
 }
 
 impl Default for ReferenceFlags {
+    #[inline(always)]
     fn default() -> Self {
         Self {
             properties: ReferenceProperties::READ,
@@ -447,64 +541,67 @@ impl Default for ReferenceFlags {
 }
 
 impl ReferenceFlags {
+    /// Returns the little-endian `u32` wire representation (`properties | (space << 8)`).
+    #[inline(always)]
+    pub const fn raw(self) -> u32 {
+        (self.properties.bits() as u32) | ((self.space as u32) << 8)
+    }
+
     /// True when evaluation reads the binding's value.
+    #[inline(always)]
     pub fn is_read(self) -> bool {
         self.properties.contains(ReferenceProperties::READ)
     }
 
     /// True when evaluation assigns to the binding.
+    #[inline(always)]
     pub fn is_write(self) -> bool {
         self.properties.contains(ReferenceProperties::WRITE)
     }
 
     /// True when the same reference both reads and writes the binding,
     /// as in `value += 1` or `value++`.
+    #[inline(always)]
     pub fn is_read_write(self) -> bool {
         self.properties
             .contains(ReferenceProperties::READ | ReferenceProperties::WRITE)
     }
 
     /// True when evaluation only reads the binding.
+    #[inline(always)]
     pub fn is_read_only(self) -> bool {
         self.is_read() && !self.is_write()
     }
 
     /// True when evaluation only writes the binding.
+    #[inline(always)]
     pub fn is_write_only(self) -> bool {
         self.is_write() && !self.is_read()
     }
 
-    /// True when opaque TypeScript alias or property facts leave more than
-    /// one possible lookup outcome, including the absence of a local target.
-    /// Such a reference is included in every possible target's use index.
-    pub fn is_uncertain(self) -> bool {
-        self.properties.contains(ReferenceProperties::UNCERTAIN)
-    }
-
     /// Changes name lookup without changing runtime access properties.
+    #[inline(always)]
     pub(crate) fn with_space(mut self, space: ReferenceSpace) -> Self {
         self.space = space;
         self
     }
 
+    #[inline(always)]
     pub fn write_only(mut self) -> Self {
         self.properties = ReferenceProperties::WRITE;
         self
     }
 
+    #[inline(always)]
     pub(crate) fn read_write(mut self) -> Self {
         self.properties = ReferenceProperties::READ | ReferenceProperties::WRITE;
         self
     }
 
+    #[inline(always)]
     pub(crate) fn no_access(mut self) -> Self {
         self.properties
             .remove(ReferenceProperties::READ | ReferenceProperties::WRITE);
-        self
-    }
-
-    fn with_uncertain(mut self) -> Self {
-        self.properties.insert(ReferenceProperties::UNCERTAIN);
         self
     }
 }
@@ -552,17 +649,6 @@ impl ReferenceSpace {
         }
     }
 
-    // None denotes the unrestricted alias space, including empty flag sets.
-    fn symbol_mask(self) -> Option<SymbolFlags> {
-        Some(match self {
-            Self::Value => SymbolFlags::IMPORT | SymbolFlags::VALUE_SPACE,
-            Self::Typeof => SymbolFlags::ANY_IMPORT | SymbolFlags::VALUE_SPACE,
-            Self::Type => SymbolFlags::ANY_IMPORT | SymbolFlags::TYPE_SPACE,
-            Self::Namespace => SymbolFlags::ANY_IMPORT | SymbolFlags::NAMESPACE_SPACE,
-            Self::Any => return None,
-        })
-    }
-
     /// Spaces used when traversing type syntax. This alone does not determine
     /// runtime access: `Namespace` also occurs in internal import aliases.
     pub fn in_type_position(self) -> bool {
@@ -570,64 +656,9 @@ impl ReferenceSpace {
     }
 }
 
-/// The certainty of a name lookup in its requested declaration space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NameResolution {
-    /// No lexical binding or container member is visible in this space.
-    Unresolved,
-    /// The candidate is known to occupy the requested space.
-    Resolved(SymbolId),
-    /// An opaque alias or computed name may occupy this space. The nearest
-    /// candidate is retained, but outer bindings may also be referenced.
-    Uncertain { candidate: SymbolId },
-}
-
-impl NameResolution {
-    /// The definite target, or `None` when lookup is unresolved or uncertain.
-    pub fn symbol(self) -> Option<SymbolId> {
-        match self {
-            Self::Resolved(symbol) => Some(symbol),
-            Self::Unresolved | Self::Uncertain { .. } => None,
-        }
-    }
-
-    /// The nearest possible target, including an uncertain candidate.
-    pub fn candidate(self) -> Option<SymbolId> {
-        match self {
-            Self::Resolved(symbol) | Self::Uncertain { candidate: symbol } => Some(symbol),
-            Self::Unresolved => None,
-        }
-    }
-}
-
-swc_next_allocator::define_nonmax_u32_index_type! {
-    struct TsMemberEnvironmentId;
-}
-
-type TsMemberMap<'a> = ArenaHashMap<'a, &'a [u8], TsMemberEntry>;
-type TsNamespaceExportAliasMap<'a> = ArenaHashMap<'a, &'a [u8], TsNamespaceExportAliasEntry<'a>>;
-
-#[derive(Debug)]
-struct TsMemberEnvironment<'a> {
-    // Canonical declarations visible from other bodies merged into the same
-    // namespace or enum.
-    members: TsMemberMap<'a>,
-    // Public aliases do not become lexical bindings in merged namespace
-    // bodies. TypeScript likewise keeps container locals and exports apart.
-    export_aliases: TsNamespaceExportAliasMap<'a>,
-}
-
 bitflags::bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    struct TsMemberKinds: u8 {
-        const MODULE = 1 << 0;
-        const ENUM = 1 << 1;
-    }
-}
-
-bitflags::bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    struct TsMemberSpaces: u8 {
+    pub(crate) struct TsSpaceMask: u8 {
         const VALUE = 1 << 0;
         const TYPE = 1 << 1;
         const NAMESPACE = 1 << 2;
@@ -635,8 +666,8 @@ bitflags::bitflags! {
     }
 }
 
-impl TsMemberSpaces {
-    fn from_flags(flags: SymbolFlags) -> Self {
+impl TsSpaceMask {
+    pub(crate) fn from_flags(flags: SymbolFlags) -> Self {
         let mut spaces = Self::empty();
         spaces.set(Self::VALUE, flags.visible_in(ReferenceSpace::Value));
         spaces.set(Self::TYPE, flags.visible_in(ReferenceSpace::Type));
@@ -645,7 +676,7 @@ impl TsMemberSpaces {
         spaces
     }
 
-    fn visible_in(self, space: ReferenceSpace) -> bool {
+    pub(crate) fn visible_in(self, space: ReferenceSpace) -> bool {
         match space {
             ReferenceSpace::Value => self.contains(Self::VALUE),
             ReferenceSpace::Type => self.contains(Self::TYPE),
@@ -656,523 +687,10 @@ impl TsMemberSpaces {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct TsMemberEntry {
-    symbol: SymbolId,
-    kinds: TsMemberKinds,
-    module_spaces: TsMemberVisibility,
-    enum_spaces: TsMemberSpaces,
-    // Excludes enum-only and import-alias contributions to the shared symbol.
-    module_declaration: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TsMemberVisibility {
-    possible: TsMemberSpaces,
-    certain: TsMemberSpaces,
-}
-
-impl TsMemberVisibility {
-    fn certain(spaces: TsMemberSpaces) -> Self {
-        Self {
-            possible: spaces,
-            certain: spaces,
-        }
-    }
-
-    fn insert(&mut self, other: Self) {
-        self.possible |= other.possible;
-        self.certain |= other.certain;
-    }
-
-    fn in_space(self, space: ReferenceSpace) -> BindingVisibility {
-        if self.certain.visible_in(space) {
-            BindingVisibility::Present
-        } else if self.possible.visible_in(space) {
-            BindingVisibility::Unknown
-        } else {
-            BindingVisibility::Absent
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BindingVisibility {
-    Absent,
-    Present,
-    Unknown,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TsNamespaceExportAliasEntry<'a> {
-    type_only: bool,
-    resolution: TsExportAliasResolution<'a>,
-    node: NodeId,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum TsExportAliasResolution<'a> {
-    Resolved(TsResolvedExportAliasTarget<'a>),
-    Unresolved,
-    NonLocal,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TsMemberViewKind {
-    Module,
-    AmbientModule,
-    SourceFile,
-    Enum,
-}
-
-impl TsMemberViewKind {
-    fn accepts(self, kinds: TsMemberKinds) -> bool {
-        match self {
-            Self::Module | Self::AmbientModule | Self::SourceFile => {
-                kinds.contains(TsMemberKinds::MODULE)
-            }
-            Self::Enum => kinds.contains(TsMemberKinds::ENUM),
-        }
-    }
-
-    fn spaces(self, entry: TsMemberEntry) -> TsMemberVisibility {
-        match self {
-            Self::Module | Self::AmbientModule | Self::SourceFile => entry.module_spaces,
-            Self::Enum => TsMemberVisibility::certain(entry.enum_spaces),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TsMemberView {
-    environment: TsMemberEnvironmentId,
-    kind: TsMemberViewKind,
-}
-
-impl TsMemberView {
-    #[inline(always)]
-    fn candidates<'lookup, 'a>(
-        self,
-        environments: &'lookup TsMemberEnvironments<'a>,
-        hash: u64,
-        name: &[u8],
-    ) -> Option<TsMemberCandidates<'lookup, 'a>> {
-        let environment = &environments.environments[self.environment];
-        let direct = environment
-            .members
-            .raw_entry()
-            .from_hash(hash, |candidate| *candidate == name)
-            .map(|(_, entry)| *entry)
-            .filter(|entry| self.kind.accepts(entry.kinds));
-        let alias = if matches!(self.kind, TsMemberViewKind::Enum)
-            || environment.export_aliases.is_empty()
-        {
-            None
-        } else {
-            environment
-                .export_aliases
-                .raw_entry()
-                .from_hash(hash, |candidate| *candidate == name)
-                .map(|(_, entry)| entry)
-        };
-        // TS7 excludes pure export specifiers in source files and ambient module bodies.
-        // A symbol with its own declaration meaning still exposes its alias
-        // contribution, even when the direct declaration occupies another space.
-        if matches!(
-            self.kind,
-            TsMemberViewKind::AmbientModule | TsMemberViewKind::SourceFile
-        ) && alias.is_some()
-        {
-            let has_declaration = direct.is_some_and(|entry| entry.module_declaration);
-            if !has_declaration {
-                return None;
-            }
-        }
-        Some(TsMemberCandidates { direct, alias })
-    }
-
-    #[inline(always)]
-    fn lookup<'a>(
-        self,
-        environments: &TsMemberEnvironments<'a>,
-        hash: u64,
-        name: &[u8],
-    ) -> Option<TsMemberLookup<'a>> {
-        let TsMemberCandidates { direct, alias } = self.candidates(environments, hash, name)?;
-        let target = TsResolvedImportTarget::from_members(direct.map(|entry| entry.symbol), alias)?;
-        let direct_spaces = direct
-            .map(|entry| self.kind.spaces(entry))
-            .unwrap_or_else(|| TsMemberVisibility::certain(TsMemberSpaces::empty()));
-        Some(TsMemberLookup {
-            target,
-            direct_spaces,
-        })
-    }
-}
-
-struct TsMemberCandidates<'lookup, 'a> {
-    direct: Option<TsMemberEntry>,
-    alias: Option<&'lookup TsNamespaceExportAliasEntry<'a>>,
-}
-
-struct TsMemberLookup<'a> {
-    target: TsResolvedImportTarget<'a>,
-    direct_spaces: TsMemberVisibility,
-}
-
-impl TsMemberLookup<'_> {
-    fn visit_candidates<const PRECISE_IMPORT_ALIASES: bool>(
-        &self,
-        symbols: &Symbols,
-        import_alias_spaces: &TsImportAliasSpaces,
-        space: ReferenceSpace,
-        mut accept: impl FnMut(SymbolId, BindingVisibility) -> bool,
-    ) -> bool {
-        if let Some(symbol) = self.target.direct
-            && accept(symbol, self.direct_spaces.in_space(space))
-        {
-            return true;
-        }
-        let Some(alias) = self.target.alias else {
-            return false;
-        };
-        for contribution in alias
-            .target
-            .public_contributions(self.target.type_only_export)
-        {
-            if contribution.type_only_export.is_some() && space == ReferenceSpace::Value {
-                continue;
-            }
-            let visibility = if PRECISE_IMPORT_ALIASES
-                && let Some(spaces) =
-                    precise_import_alias_spaces(symbols, import_alias_spaces, contribution.symbol)
-            {
-                // Namespace-body lookup uses ModuleMember, excluding property
-                // values even when a qualified alias could access them.
-                spaces
-                    .difference(
-                        TsResolvedAliasSpaces::PROPERTY_VALUE
-                            | TsResolvedAliasSpaces::UNKNOWN_PROPERTY_VALUE,
-                    )
-                    .visibility(space, symbols[contribution.symbol].flags)
-            } else {
-                symbol_visibility::<PRECISE_IMPORT_ALIASES>(
-                    symbols,
-                    import_alias_spaces,
-                    contribution.symbol,
-                    space,
-                )
-            };
-            if accept(contribution.symbol, visibility) {
-                return true;
-            }
-        }
-        false
-    }
-}
-
-#[derive(Debug)]
-struct TsMemberEnvironments<'a> {
-    owners: ArenaHashMap<'a, SymbolId, TsMemberEnvironmentId>,
-    environments: ArenaIndexVec<'a, TsMemberEnvironmentId, TsMemberEnvironment<'a>>,
-}
-
-impl<'a> TsMemberEnvironments<'a> {
-    fn needs_value_projections(&self) -> bool {
-        self.environments.iter().any(|environment| {
-            environment.export_aliases.iter().any(|(name, alias)| {
-                let direct = environment.members.get(name).map(|entry| entry.symbol);
-                TsResolvedImportTarget::from_members(direct, Some(alias))
-                    .is_some_and(TsResolvedImportTarget::needs_value_projection)
-            })
-        })
-    }
-
-    fn new_in(allocator: &'a Allocator) -> Self {
-        Self {
-            owners: ArenaHashMap::new_in(allocator),
-            environments: ArenaIndexVec::new_in(allocator),
-        }
-    }
-
-    fn ensure(&mut self, owner: SymbolId, allocator: &'a Allocator) -> TsMemberEnvironmentId {
-        *self.owners.entry(owner).or_insert_with(|| {
-            let environment = self.environments.next_idx();
-            self.environments.push(TsMemberEnvironment {
-                members: TsMemberMap::new_in(allocator),
-                export_aliases: TsNamespaceExportAliasMap::new_in(allocator),
-            });
-            environment
-        })
-    }
-
-    fn get(&self, owner: SymbolId) -> Option<&TsMemberEnvironment<'a>> {
-        let environment = *self.owners.get(&owner)?;
-        Some(&self.environments[environment])
-    }
-
-    fn members(&self, owner: SymbolId) -> Option<&TsMemberMap<'a>> {
-        self.get(owner).map(|environment| &environment.members)
-    }
-
-    fn environment(&self, environment: TsMemberEnvironmentId) -> &TsMemberMap<'a> {
-        &self.environments[environment].members
-    }
-
-    fn environment_mut(&mut self, environment: TsMemberEnvironmentId) -> &mut TsMemberMap<'a> {
-        &mut self.environments[environment].members
-    }
-
-    fn environment_export_aliases(
-        &self,
-        environment: TsMemberEnvironmentId,
-    ) -> &TsNamespaceExportAliasMap<'a> {
-        &self.environments[environment].export_aliases
-    }
-
-    fn export_aliases_mut(
-        &mut self,
-        environment: TsMemberEnvironmentId,
-    ) -> &mut TsNamespaceExportAliasMap<'a> {
-        &mut self.environments[environment].export_aliases
-    }
-
-    fn member(&self, environment: TsMemberEnvironmentId, name: &[u8]) -> Option<SymbolId> {
-        self.environment(environment)
-            .get(name)
-            .map(|entry| entry.symbol)
-    }
-}
-
-type TsImportAliasSpaces = IndexSlice<SymbolId, [Option<TsResolvedAliasSpaces>]>;
-
-#[derive(Debug)]
-struct TsImportAliasIndex<'a> {
-    spaces: ArenaIndexVec<'a, SymbolId, Option<TsResolvedAliasSpaces>>,
-    targets: ArenaIndexVec<'a, SymbolId, Option<SymbolId>>,
-}
-
-#[derive(Debug)]
-pub(crate) struct TsMemberIndex<'a> {
-    source_exports: Option<TsSourceExports<'a>>,
-    local_exports: TsLocalExportMap<'a>,
-    environments: TsMemberEnvironments<'a>,
-    scope_views: Option<TsScopeViewIndex<'a>>,
-    views: ArenaVec<'a, TsMemberView>,
-    import_aliases: Option<TsImportAliasIndex<'a>>,
-    reference_values: Option<ArenaBox<'a, TsReferenceValues<'a>>>,
-}
-
-impl TsMemberIndex<'_> {
-    pub(crate) fn reference_values(&self, reference: ReferenceId) -> Option<&[NameResolution]> {
-        self.reference_values.as_ref()?.get(reference)
-    }
-
-    pub(crate) fn import_alias_target(&self, alias: SymbolId) -> Option<SymbolId> {
-        self.import_aliases
-            .as_ref()?
-            .targets
-            .get(alias)
-            .copied()
-            .flatten()
-    }
-
-    pub(crate) fn value_target(
-        &self,
-        symbols: &Symbols,
-        declarations: &Declarations,
-        scope_maps: &ScopeMaps<'_>,
-        resolution: NameResolution,
-        name: &[u8],
-        space: ReferenceSpace,
-    ) -> Option<NameResolution> {
-        let spaces = self
-            .import_aliases
-            .as_ref()
-            .map(|aliases| aliases.spaces.as_slice())
-            .unwrap_or_default();
-        let symbol = resolution.candidate()?;
-        let target = TsValueTargetLookup {
-            locals: &self.local_exports,
-            symbols,
-            declarations,
-            scope_maps,
-            import_alias_spaces: spaces,
-        }
-        .target::<true>(symbol, name, space);
-        let candidate = target.candidate()?;
-        if matches!(resolution, NameResolution::Uncertain { .. }) {
-            Some(NameResolution::Uncertain { candidate })
-        } else {
-            Some(target)
-        }
-    }
-
-    pub(crate) fn source_module_symbol(&self) -> Option<SymbolId> {
-        self.source_exports.as_ref().map(|source| source.owner)
-    }
-
-    pub(crate) fn default_export_symbol(&self) -> Option<SymbolId> {
-        self.source_exports
-            .as_ref()?
-            .default
-            .as_ref()
-            .map(|default| default.symbol)
-    }
-
-    pub(crate) fn source_binding(&self, name: &[u8]) -> Option<SymbolId> {
-        if name == b"default" {
-            return None;
-        }
-        let source = self.source_exports.as_ref()?;
-        self.environments.member(source.environment, name)
-    }
-
-    pub(crate) fn source_bindings<'s>(
-        &'s self,
-        locals: &'s ScopeMap<'s>,
-    ) -> Option<TsSourceBindingIterator<'s>> {
-        let source = self.source_exports.as_ref()?;
-        Some(TsSourceBindingIterator {
-            inner: self.environments.environment(source.environment).iter(),
-            locals,
-        })
-    }
-
-    pub(crate) fn namespace_members(&self, owner: SymbolId) -> impl Iterator<Item = SymbolId> + '_ {
-        self.members(owner, TsMemberViewKind::Module)
-    }
-
-    pub(crate) fn namespace_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
-        self.member(owner, name, TsMemberViewKind::Module)
-    }
-
-    pub(crate) fn namespace_has_export_aliases(&self, owner: SymbolId) -> bool {
-        self.environments
-            .get(owner)
-            .is_some_and(|environment| !environment.export_aliases.is_empty())
-    }
-
-    pub(crate) fn namespace_value_targets<'s>(
-        &'s self,
-        symbols: &'s Symbols,
-        declarations: &'s Declarations,
-        scope_maps: &'s ScopeMaps<'_>,
-        owner: SymbolId,
-        name: &'s [u8],
-    ) -> impl Iterator<Item = NameResolution> + 's {
-        let target = self.environments.get(owner).and_then(|environment| {
-            let direct = environment.members.get(name).map(|entry| entry.symbol);
-            let alias = environment.export_aliases.get(name);
-            TsResolvedImportTarget::from_members(direct, alias)
-        });
-        target
-            .into_iter()
-            .flat_map(TsResolvedImportTarget::public_contributions)
-            .filter_map(move |contribution| {
-                if contribution.type_only_export.is_some() {
-                    return None;
-                }
-                self.value_target(
-                    symbols,
-                    declarations,
-                    scope_maps,
-                    NameResolution::Resolved(contribution.symbol),
-                    name,
-                    ReferenceSpace::Value,
-                )
-            })
-    }
-
-    pub(crate) fn enum_members(&self, owner: SymbolId) -> impl Iterator<Item = SymbolId> + '_ {
-        self.members(owner, TsMemberViewKind::Enum)
-    }
-
-    pub(crate) fn enum_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
-        self.member(owner, name, TsMemberViewKind::Enum)
-    }
-
-    fn members(
-        &self,
-        owner: SymbolId,
-        kind: TsMemberViewKind,
-    ) -> impl Iterator<Item = SymbolId> + '_ {
-        self.environments
-            .members(owner)
-            .into_iter()
-            .flat_map(|members| members.values())
-            .filter(move |entry| kind.accepts(entry.kinds))
-            .map(|entry| entry.symbol)
-    }
-
-    fn member(&self, owner: SymbolId, name: &[u8], kind: TsMemberViewKind) -> Option<SymbolId> {
-        self.environments
-            .members(owner)
-            .and_then(|members| members.get(name))
-            .filter(|entry| kind.accepts(entry.kinds))
-            .map(|entry| entry.symbol)
-    }
-
-    pub(crate) fn resolve_name(
-        &self,
-        semantic: &Semantic<'_>,
-        scope: ScopeId,
-        name: &[u8],
-        space: ReferenceSpace,
-    ) -> NameResolution {
-        let query = NameLookupQuery { scope, name, space };
-        let lexical = LexicalLookup {
-            scopes: &semantic.scopes.list,
-            symbols: &semantic.symbols,
-            internal_names: &semantic.internal_names,
-            scope_maps: &semantic.scope_maps,
-        };
-        let ts = TsNameLookup {
-            source_exports: self.source_exports.as_ref(),
-            local_exports: &self.local_exports,
-            environments: &self.environments,
-            views: &self.views,
-            import_alias_spaces: self
-                .import_aliases
-                .as_ref()
-                .map(|aliases| aliases.spaces.as_slice())
-                .unwrap_or_default(),
-        };
-        if self.import_aliases.is_some() {
-            lookup_name_in_scopes::<true, true>(
-                lexical,
-                &ts,
-                self.scope_views.as_ref(),
-                query,
-                |_| {},
-            )
-            .resolution()
-        } else {
-            lookup_name_in_scopes::<true, false>(
-                lexical,
-                &ts,
-                self.scope_views.as_ref(),
-                query,
-                |_| {},
-            )
-            .resolution()
-        }
-    }
-}
-
-pub(crate) struct TsSourceBindingIterator<'a> {
-    inner: swc_next_allocator::hash_map::Iter<'a, &'a [u8], TsMemberEntry>,
-    locals: &'a ScopeMap<'a>,
-}
-
-impl Iterator for TsSourceBindingIterator<'_> {
-    type Item = SymbolId;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.inner.find_map(|(&name, member)| {
-            (name != b"default" && !self.locals.contains_key(name)).then_some(member.symbol)
-        })
-    }
+pub(crate) struct TsContainer {
+    pub(crate) owner: SymbolId,
+    pub(crate) is_enum: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1181,13 +699,12 @@ enum TsContainerContext {
         body: Option<NodeId>,
     },
     Member {
-        environment: TsMemberEnvironmentId,
-        views: Range,
+        owner: SymbolId,
+        containers: Range,
         projection_scope: Option<ScopeId>,
         body: Option<NodeId>,
         body_scope: Option<ScopeId>,
         implicit_exports: bool,
-        public_exports: bool,
     },
 }
 
@@ -1200,256 +717,19 @@ impl TsContainerContext {
 }
 
 #[derive(Clone, Copy)]
-struct PendingTsNamespaceExportAlias<'a> {
-    type_only: bool,
-    environment: TsMemberEnvironmentId,
+struct TsNamespaceExportAlias<'a> {
+    owner: SymbolId,
+    scope: ScopeId,
+    local_name: &'a [u8],
     exported_name: &'a [u8],
-    local_reference: ReferenceId,
-    node: NodeId,
-    previous: Option<NodeId>,
 }
 
 #[derive(Clone, Copy)]
-struct TsImportAliasTarget {
+struct TsImportEqualsTarget {
     alias: SymbolId,
     declaration: TsImportEqualsDeclaration,
     root_reference: ReferenceId,
-}
-
-// Like TS7's merged export symbols, these nodes retain the public name at
-// which alias resolution meets declaration meaning. Pure forwarding aliases
-// share their target; only a direct-plus-alias combination allocates a node.
-#[derive(Debug, Clone, Copy)]
-enum TsExportTarget<'a> {
-    // Public access may cross an exported-value bridge; conflict checks keep
-    // the lexical declaration meaning. Both stay compact for simple targets.
-    Symbols { lexical: SymbolId, public: SymbolId },
-    Member(&'a TsExportMember<'a>),
-}
-
-#[derive(Debug)]
-struct TsExportMember<'a> {
-    direct: SymbolId,
-    alias: TsResolvedExportAliasTarget<'a>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TsResolvedExportAliasTarget<'a> {
-    target: TsExportTarget<'a>,
-    type_only_export: Option<NodeId>,
-}
-
-impl<'a> TsResolvedExportAliasTarget<'a> {
-    fn target(target: TsExportTarget<'a>) -> Self {
-        Self {
-            target,
-            type_only_export: None,
-        }
-    }
-
-    fn symbol(symbol: SymbolId) -> Self {
-        Self::target(TsExportTarget::Symbols {
-            lexical: symbol,
-            public: symbol,
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TsExportContribution {
-    symbol: SymbolId,
-    type_only_export: Option<NodeId>,
-}
-
-struct TsExportContributions<'a> {
-    target: Option<TsExportTarget<'a>>,
-    conflict: bool,
-    type_only_export: Option<NodeId>,
-}
-
-impl<'a> TsExportTarget<'a> {
-    fn public_contributions(self, type_only_export: Option<NodeId>) -> TsExportContributions<'a> {
-        TsExportContributions {
-            target: Some(self),
-            conflict: false,
-            type_only_export,
-        }
-    }
-
-    fn conflict_contributions(self) -> TsExportContributions<'a> {
-        TsExportContributions {
-            target: Some(self),
-            conflict: true,
-            type_only_export: None,
-        }
-    }
-}
-
-impl Iterator for TsExportContributions<'_> {
-    type Item = TsExportContribution;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let target = self.target.take()?;
-        let type_only_export = self.type_only_export;
-        let symbol = match target {
-            TsExportTarget::Symbols { lexical, public } => {
-                if self.conflict {
-                    lexical
-                } else {
-                    public
-                }
-            }
-            TsExportTarget::Member(member) => {
-                self.target = Some(member.alias.target);
-                // The member is already a public export symbol. Its alias edge
-                // crosses the exported-value bridge, even when the caller is
-                // checking a new alias against the member's declaration spaces.
-                self.conflict = false;
-                self.type_only_export = self.type_only_export.or(member.alias.type_only_export);
-                member.direct
-            }
-        };
-        Some(TsExportContribution {
-            symbol,
-            type_only_export,
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TsResolvedImportTarget<'a> {
-    direct: Option<SymbolId>,
-    alias: Option<TsResolvedExportAliasTarget<'a>>,
-    type_only_export: Option<NodeId>,
-    // Includes implicit members such as prototype; no lexical binding or
-    // explicit member AST node is required to preserve this value meaning.
-    property_value: PropertyValue,
-}
-
-impl<'a> TsResolvedImportTarget<'a> {
-    fn needs_value_projection(self) -> bool {
-        self.alias.is_some_and(|alias| match alias.target {
-            TsExportTarget::Member(_) => true,
-            TsExportTarget::Symbols { public, .. } => match self.direct {
-                Some(direct) => direct != public,
-                None => self.type_only_export.is_some(),
-            },
-        })
-    }
-
-    fn from_members(
-        direct: Option<SymbolId>,
-        alias: Option<&TsNamespaceExportAliasEntry<'a>>,
-    ) -> Option<Self> {
-        let alias = alias.and_then(|entry| match entry.resolution {
-            TsExportAliasResolution::Resolved(target) => Some(target),
-            TsExportAliasResolution::Unresolved | TsExportAliasResolution::NonLocal => None,
-        });
-        if direct.is_none() && alias.is_none() {
-            return None;
-        }
-        Some(Self {
-            direct,
-            alias,
-            type_only_export: alias.and_then(|alias| alias.type_only_export),
-            property_value: PropertyValue::Absent,
-        })
-    }
-
-    fn symbol(symbol: SymbolId) -> Self {
-        Self {
-            direct: Some(symbol),
-            alias: None,
-            type_only_export: None,
-            property_value: PropertyValue::Absent,
-        }
-    }
-
-    fn property_value(value: PropertyValue) -> Self {
-        Self {
-            direct: None,
-            alias: None,
-            type_only_export: None,
-            property_value: value,
-        }
-    }
-
-    fn non_symbol_spaces(self) -> TsResolvedAliasSpaces {
-        match self.property_value {
-            PropertyValue::Absent => TsResolvedAliasSpaces::empty(),
-            PropertyValue::Present => TsResolvedAliasSpaces::PROPERTY_VALUE,
-            PropertyValue::Unknown => TsResolvedAliasSpaces::UNKNOWN_PROPERTY_VALUE,
-        }
-    }
-
-    // Symbol contributions exclude static members represented by non_symbol_spaces.
-    fn public_contributions(self) -> impl Iterator<Item = TsExportContribution> + 'a {
-        let direct = self.direct.map(|symbol| TsExportContribution {
-            symbol,
-            type_only_export: None,
-        });
-        direct.into_iter().chain(
-            self.alias
-                .into_iter()
-                .flat_map(move |alias| alias.target.public_contributions(self.type_only_export)),
-        )
-    }
-
-    fn public_symbols(self) -> impl Iterator<Item = SymbolId> + 'a {
-        self.public_contributions()
-            .map(|contribution| contribution.symbol)
-    }
-
-    fn conflict_symbols(self) -> impl Iterator<Item = SymbolId> + 'a {
-        // A pure alias still checks its immediate lexical target. A name with
-        // declarations of its own is already a public symbol: subsequent alias
-        // edges contribute their exported meanings, not private bridge sources.
-        let immediate_lexical_target =
-            self.direct.is_none() && self.property_value == PropertyValue::Absent;
-        self.direct
-            .into_iter()
-            .chain(self.alias.into_iter().flat_map(move |alias| {
-                let contributions = if immediate_lexical_target {
-                    alias.target.conflict_contributions()
-                } else {
-                    alias.target.public_contributions(None)
-                };
-                contributions.map(|contribution| contribution.symbol)
-            }))
-    }
-
-    fn with_type_only_export(mut self, node: Option<NodeId>) -> Self {
-        self.type_only_export = self.type_only_export.or(node);
-        self
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum TsNamespaceExportAliasIssue {
-    Missing { name: AstUtf8, node: NodeId },
-    NonLocal { name: AstUtf8, node: NodeId },
-    Duplicate { node: NodeId, previous: NodeId },
-    Conflict { node: NodeId, previous: NodeId },
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct TsImportAliasConflictIssue {
-    pub(crate) name: AstWtf8,
-    pub(crate) node: NodeId,
-    pub(crate) previous: NodeId,
-    pub(crate) previous_flags: SymbolFlags,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum TsImportAliasIssue {
-    Conflict(TsImportAliasConflictIssue),
-    TypeOnlyExport { node: NodeId, export: NodeId },
-}
-
-enum TsNamespaceExportAliasLookup<'a> {
-    Resolved(TsResolvedExportAliasTarget<'a>),
-    Missing,
-    NonLocal,
+    target_reference: ReferenceId,
 }
 
 bitflags::bitflags! {
@@ -1466,328 +746,22 @@ bitflags::bitflags! {
     }
 }
 
-bitflags::bitflags! {
-    /// Value, type, and namespace spaces contributed by a resolved internal
-    /// TypeScript alias, plus uncertainty from opaque dependencies. Known bits
-    /// prove contributions; UNKNOWN only permits conservative reference access.
-    /// These results must not be written back into [`SymbolFlags`].
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    struct TsResolvedAliasSpaces: u8 {
-        const VALUE = 1 << 0;
-        const TYPE = 1 << 1;
-        const NAMESPACE = 1 << 2;
-        // Opaque dependencies may contribute any reference space, but do not
-        // prove a declaration-space conflict. Propagates with the known bits.
-        const UNKNOWN = 1 << 3;
-        // Properties and methods have value meaning, but are excluded by
-        // TypeScript's ModuleMember mask inside merged namespace bodies.
-        const PROPERTY_VALUE = 1 << 4;
-        // Unresolved property names may add value meaning, but do not prove
-        // existence, a conflict, or type/namespace contributions.
-        const UNKNOWN_PROPERTY_VALUE = 1 << 5;
-    }
-}
-
-impl TsResolvedAliasSpaces {
-    fn known(self) -> Self {
-        self.difference(Self::UNKNOWN | Self::UNKNOWN_PROPERTY_VALUE)
-    }
-
-    fn visibility(self, space: ReferenceSpace, flags: SymbolFlags) -> BindingVisibility {
-        if self.known().visible_in(space, flags) {
-            BindingVisibility::Present
-        } else if self.visible_in(space, flags) {
-            BindingVisibility::Unknown
-        } else {
-            BindingVisibility::Absent
-        }
-    }
-
-    fn may_have(self, space: Self) -> bool {
-        self.intersects(space | Self::UNKNOWN)
-            || (space.contains(Self::PROPERTY_VALUE) && self.contains(Self::UNKNOWN_PROPERTY_VALUE))
-    }
-
-    fn may_have_value(self) -> bool {
-        self.may_have(Self::VALUE | Self::PROPERTY_VALUE)
-    }
-
-    fn declaration_spaces(mut self) -> Self {
-        if self.contains(Self::PROPERTY_VALUE) {
-            self.remove(Self::PROPERTY_VALUE);
-            self.insert(Self::VALUE);
-        }
-        self.intersection(Self::VALUE | Self::TYPE | Self::NAMESPACE)
-    }
-
-    fn visible_in(self, space: ReferenceSpace, flags: SymbolFlags) -> bool {
-        match space {
-            ReferenceSpace::Value => {
-                // Type-only restricts the import contribution, not an
-                // independent value declaration merged into the same symbol.
-                flags.in_value_space()
-                    || (flags.contains(SymbolFlags::IMPORT) && self.may_have_value())
-            }
-            ReferenceSpace::Typeof => self.may_have_value(),
-            ReferenceSpace::Type => self.may_have(Self::TYPE),
-            ReferenceSpace::Namespace => self.may_have(Self::NAMESPACE),
-            ReferenceSpace::Any => true,
-        }
-    }
-}
-
 /// A `(start, len)` window into a backing slice.
+#[repr(C)]
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Range {
     pub(crate) start: u32,
     pub(crate) len: u32,
 }
 
+const _: () = {
+    assert!(std::mem::size_of::<Range>() == 8);
+    assert!(std::mem::align_of::<Range>() == 4);
+    assert!(std::mem::offset_of!(Range, start) == 0);
+    assert!(std::mem::offset_of!(Range, len) == 4);
+};
+
 type UseRanges = IndexSlice<SymbolId, [Range]>;
-
-/// Additional targets of uncertain references. The nearest candidate stays
-/// on Reference, so ordinary references need no entry or per-reference slice.
-#[derive(Debug)]
-pub(crate) struct ReferenceCandidates<'a> {
-    ranges: ArenaHashMap<'a, ReferenceId, Range>,
-    symbols: ArenaVec<'a, SymbolId>,
-}
-
-impl<'a> ReferenceCandidates<'a> {
-    fn new_in(allocator: &'a Allocator) -> Self {
-        Self {
-            ranges: ArenaHashMap::new_in(allocator),
-            symbols: ArenaVec::new_in(allocator),
-        }
-    }
-
-    pub(crate) fn additional(&self, reference: ReferenceId) -> &[SymbolId] {
-        let Some(range) = self.ranges.get(&reference) else {
-            return &[];
-        };
-        let start = range.start as usize;
-        &self.symbols[start..start + range.len as usize]
-    }
-
-    #[inline]
-    fn record(
-        &mut self,
-        id: ReferenceId,
-        reference: &mut Reference,
-        resolution: NameResolution,
-        candidates: &mut Vec<SymbolId>,
-        use_ranges: &mut UseRanges,
-    ) {
-        reference.symbol = resolution.candidate();
-        if let Some(symbol) = reference.symbol {
-            use_ranges[symbol].len += 1;
-        }
-        if let NameResolution::Uncertain { candidate } = resolution {
-            reference.flags = reference.flags.with_uncertain();
-            self.record_additional(id, candidate, candidates, use_ranges);
-        }
-    }
-
-    #[cold]
-    fn record_additional(
-        &mut self,
-        id: ReferenceId,
-        candidate: SymbolId,
-        candidates: &mut Vec<SymbolId>,
-        use_ranges: &mut UseRanges,
-    ) {
-        candidates.retain(|&symbol| symbol != candidate);
-        // A merged symbol can be encountered through both lexical and
-        // member views. Count each reference once per possible target.
-        candidates.sort_unstable();
-        candidates.dedup();
-        if candidates.is_empty() {
-            return;
-        }
-        self.ranges.insert(
-            id,
-            Range {
-                start: self.symbols.len() as u32,
-                len: candidates.len() as u32,
-            },
-        );
-        self.symbols.extend(candidates.iter().copied());
-        for &symbol in candidates.iter() {
-            use_ranges[symbol].len += 1;
-        }
-    }
-}
-
-/// Value projections for references that selected an alias-backed member.
-/// Other references use their canonical candidates without additional storage.
-#[derive(Debug)]
-struct TsReferenceValues<'a> {
-    ranges: ArenaHashMap<'a, ReferenceId, Range>,
-    targets: ArenaVec<'a, NameResolution>,
-}
-
-impl<'a> TsReferenceValues<'a> {
-    fn new_in(allocator: &'a Allocator) -> Self {
-        Self {
-            ranges: ArenaHashMap::new_in(allocator),
-            targets: ArenaVec::new_in(allocator),
-        }
-    }
-
-    fn get(&self, reference: ReferenceId) -> Option<&[NameResolution]> {
-        let range = self.ranges.get(&reference)?;
-        let start = range.start as usize;
-        Some(&self.targets[start..start + range.len as usize])
-    }
-
-    fn record(&mut self, reference: ReferenceId, targets: &[NameResolution]) {
-        self.ranges.insert(
-            reference,
-            Range {
-                start: self.targets.len() as u32,
-                len: targets.len() as u32,
-            },
-        );
-        self.targets.extend(targets.iter().copied());
-    }
-}
-
-#[derive(Debug)]
-struct TsScopeViewIndex<'a> {
-    ranges: ArenaIndexVec<'a, ScopeId, Range>,
-    lookup: ArenaIndexVec<'a, ScopeId, TsScopeLookup>,
-}
-
-#[derive(Debug, Default, Clone, Copy)]
-struct TsScopeLookup {
-    // The nearest member overlay also bounds the ordinary lexical prefix.
-    members: Option<ScopeId>,
-    // An ancestor signature or conditional-type view can restrict lexical lookup.
-    restricted_lexical: bool,
-}
-
-/// Source-file locals and exports have different identities. Named exports
-/// use the common member environment; default declarations share its `default`
-/// entry even when their local names differ. Local export links preserve TS7's
-/// ExportValue and LocalSymbol.ExportSymbol relationship without duplicating
-/// declaration ownership.
-#[derive(Debug)]
-struct TsSourceExports<'a> {
-    owner: SymbolId,
-    environment: TsMemberEnvironmentId,
-    implicit_exports: bool,
-    default: Option<TsDefaultExport<'a>>,
-}
-
-#[derive(Debug)]
-struct TsDefaultExport<'a> {
-    symbol: SymbolId,
-    first_local: Option<&'a [u8]>,
-    first_local_is_function: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TsExportLocal {
-    target: SymbolId,
-    target_is_function: bool,
-    exported_value: bool,
-    default_declarations: Option<TsDefaultLocal>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct TsDefaultLocal {
-    node: NodeId,
-    flags: SymbolFlags,
-}
-
-/// TS7 local export links belong to a declaration body, even when its public
-/// member environment is shared across several namespace bodies. Recording
-/// them during binding prevents same-named members in other bodies from
-/// acquiring a local ExportValue relationship.
-type TsLocalExportMap<'a> = ArenaHashMap<'a, (ScopeId, &'a [u8]), TsExportLocal>;
-
-impl TsExportLocal {
-    fn exported_value(self) -> Option<SymbolId> {
-        self.exported_value.then_some(self.target)
-    }
-}
-
-fn ts_exported_value(
-    locals: &TsLocalExportMap<'_>,
-    symbols: &Symbols,
-    declarations: &Declarations,
-    scope_maps: &ScopeMaps<'_>,
-    lexical: SymbolId,
-    name: &[u8],
-) -> Option<SymbolId> {
-    let first = symbols[lexical].declaration;
-    let scope = declarations[first].scope;
-    let target = locals.get(&(scope, name))?.exported_value()?;
-    (scope_maps[scope].get(name).copied() == Some(lexical)).then_some(target)
-}
-
-struct TsValueTargetLookup<'lookup, 'arena> {
-    locals: &'lookup TsLocalExportMap<'arena>,
-    symbols: &'lookup Symbols,
-    declarations: &'lookup Declarations,
-    scope_maps: &'lookup ScopeMaps<'arena>,
-    import_alias_spaces: &'lookup TsImportAliasSpaces,
-}
-
-impl TsValueTargetLookup<'_, '_> {
-    fn target<const PRECISE_IMPORT_ALIASES: bool>(
-        &self,
-        symbol: SymbolId,
-        name: &[u8],
-        space: ReferenceSpace,
-    ) -> NameResolution {
-        debug_assert!(matches!(
-            space,
-            ReferenceSpace::Value | ReferenceSpace::Typeof
-        ));
-        let symbol = ts_exported_value(
-            self.locals,
-            self.symbols,
-            self.declarations,
-            self.scope_maps,
-            symbol,
-            name,
-        )
-        .unwrap_or(symbol);
-        match symbol_visibility::<PRECISE_IMPORT_ALIASES>(
-            self.symbols,
-            self.import_alias_spaces,
-            symbol,
-            space,
-        ) {
-            BindingVisibility::Absent => NameResolution::Unresolved,
-            BindingVisibility::Present => NameResolution::Resolved(symbol),
-            BindingVisibility::Unknown => NameResolution::Uncertain { candidate: symbol },
-        }
-    }
-}
-
-impl TsSourceExports<'_> {
-    fn lookup(
-        &self,
-        name: &[u8],
-        space: ReferenceSpace,
-        symbols: &Symbols,
-        locals: &TsLocalExportMap<'_>,
-    ) -> Option<SymbolId> {
-        if matches!(space, ReferenceSpace::Value | ReferenceSpace::Typeof)
-            && let Some(symbol) = locals
-                .get(&(ScopeId::MODULE, name))
-                .and_then(|local| local.exported_value())
-            && symbols[symbol].flags.visible_in(space)
-        {
-            return Some(symbol);
-        }
-        let default = self.default.as_ref()?;
-        (default.first_local == Some(name) && symbols[default.symbol].flags.visible_in(space))
-            .then_some(default.symbol)
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 struct SymbolLink {
@@ -1818,8 +792,13 @@ impl<'a> SymbolLinks<'a> {
         }
     }
 
+    #[inline]
     pub(crate) fn symbols(&self, symbol: SymbolId) -> impl Iterator<Item = SymbolId> + '_ {
+        let empty = self.links.is_empty();
         successors(Some(symbol), move |current| {
+            if empty {
+                return None;
+            }
             self.links
                 .get(current)
                 .map(|link| link.next)
@@ -1875,29 +854,25 @@ impl<'a> SymbolLinks<'a> {
 pub(crate) struct SymbolTracker<'a> {
     allocator: &'a Allocator,
     internal_names: crate::InternalNames<'a>,
-    symbols: ArenaIndexVec<'a, SymbolId, Symbol>,
+    symbols: SymbolTable<'a>,
     symbol_links: SymbolLinks<'a>,
-    references: ArenaIndexVec<'a, ReferenceId, Reference>,
+    references: ReferenceTable<'a>,
     jsx_usages: ArenaVec<'a, crate::JsxUsage>,
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     redeclarations: Redeclarations<'a>,
     node_semantic: ArenaIndexVec<'a, NodeId, NodeSemanticId>,
     scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
-    hoisting_variables: ArenaIndexVec<'a, ScopeId, HoistingMap<'a>>,
+    hoisting_variables: HoistingVariables<'a>,
     annex_b_functions: ArenaVec<'a, AnnexBFunction>,
     ts_type_parameter_owners: ArenaHashMap<'a, ScopeId, SymbolId>,
     ts_type_parameters: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
-    ts_source_exports: Option<TsSourceExports<'a>>,
-    ts_local_exports: TsLocalExportMap<'a>,
-    ts_member_environments: TsMemberEnvironments<'a>,
+    ts_namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    ts_enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
     ts_global_owner: Option<SymbolId>,
-    ts_member_views: ArenaVec<'a, TsMemberView>,
-    ts_scope_view_records: ArenaVec<'a, (ScopeId, Range)>,
-    ts_scope_view_index: Option<TsScopeViewIndex<'a>>,
-    pending_ts_namespace_export_aliases: ArenaVec<'a, PendingTsNamespaceExportAlias<'a>>,
-    ts_import_alias_targets: ArenaVec<'a, TsImportAliasTarget>,
-    ts_expando_assignments: ArenaVec<'a, (MemberExpression, TsExpandoBindingSite)>,
-    ts_import_aliases: Option<TsImportAliasIndex<'a>>,
+    ts_containers: ArenaVec<'a, TsContainer>,
+    ts_scope_containers: ArenaHashMap<'a, ScopeId, Range>,
+    ts_namespace_export_aliases: ArenaVec<'a, TsNamespaceExportAlias<'a>>,
+    ts_import_equals_targets: ArenaVec<'a, TsImportEqualsTarget>,
     ts_container_stack: Vec<TsContainerContext>,
     ts_module_instance_scratch: HashMap<NodeId, TsModuleInstanceMemo, FxBuildHasher>,
     ts_enum_owner_stack: Vec<SymbolId>,
@@ -1911,9 +886,6 @@ pub(crate) struct SymbolTracker<'a> {
     pub(crate) export_state: ExportState,
     // true inside an ambient (`declare`) context
     ambient: bool,
-    // snapshots taken before declaration nodes rewrite the context,
-    // restored on exit
-    saved_stack: Vec<SavedContext>,
 }
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
@@ -1956,18 +928,18 @@ struct PendingDeclaration {
 #[derive(Clone, Copy)]
 enum DeclarationDestination {
     Scope,
-    TsDefaultExport,
     TsTypeParameter {
         owner: SymbolId,
     },
     TsMember {
-        environment: TsMemberEnvironmentId,
+        owner: SymbolId,
+        is_enum: bool,
         // Synthetic qualified-name members have no lexical binding scope.
         // Ordinary namespace and enum members retain their body scope on the
         // declaration occurrence.
         body_scope: Option<ScopeId>,
         // Global augmentations are canonical members and global bindings at
-        // the same time. Their environment and root scope therefore share a
+        // the same time. Their container and root scope therefore share a
         // symbol instead of adding a root lookup overlay.
         projection_scope: Option<ScopeId>,
     },
@@ -1983,7 +955,6 @@ pub(crate) struct PreparedDeclaration {
     shared: Option<SymbolId>,
     // The symbol that receives this declaration after conflict checking.
     existing: Option<SymbolId>,
-    default_local: Option<(SymbolId, TsDefaultLocal)>,
 }
 
 #[derive(Clone, Copy)]
@@ -1998,7 +969,6 @@ enum DeclarationConflictKind {
     // A private lexical declaration in a namespace body only conflicts with
     // the canonical member contributions declared in that same body.
     Scope(ScopeId),
-    DefaultLocal(TsDefaultLocal),
 }
 
 impl PreparedDeclaration {
@@ -2027,13 +997,7 @@ impl PreparedDeclaration {
             symbol,
             kind: DeclarationConflictKind::Symbol,
         });
-        // A shared default export key is not a lexical redeclaration. TS
-        // duplicate exports belong to type checking; the local-name candidate
-        // below still checks declarations that actually share a binding name.
-        let distinct_shared = self.shared.filter(|&shared| {
-            Some(shared) != self.local
-                && !matches!(self.destination, DeclarationDestination::TsDefaultExport)
-        });
+        let distinct_shared = self.shared.filter(|&shared| Some(shared) != self.local);
         let shared_scope = matches!(self.destination, DeclarationDestination::Scope)
             .then_some(self.declaration.binding.scope);
         let shared = distinct_shared.map(|symbol| DeclarationConflictCandidate {
@@ -2043,13 +1007,7 @@ impl PreparedDeclaration {
                 DeclarationConflictKind::Scope,
             ),
         });
-        let default_local =
-            self.default_local
-                .map(|(symbol, local)| DeclarationConflictCandidate {
-                    symbol,
-                    kind: DeclarationConflictKind::DefaultLocal(local),
-                });
-        local.into_iter().chain(shared).chain(default_local)
+        local.into_iter().chain(shared)
     }
 }
 
@@ -2064,7 +1022,7 @@ impl Default for PendingBinding {
 }
 
 #[derive(Clone, Copy)]
-struct SavedContext {
+pub(crate) struct SavedContext {
     pending: PendingBinding,
     export_state: ExportState,
     ambient: bool,
@@ -2075,33 +1033,32 @@ impl<'a> SymbolTracker<'a> {
         let allocator = tree.allocator();
         let nodes = tree.node_count();
         let mut node_semantic = ArenaIndexVec::with_capacity_in(nodes, allocator);
-        node_semantic.resize(nodes, NodeSemanticId::None);
-        let mut tracker = Self {
+        node_semantic.resize(nodes, NodeSemanticId::NONE);
+        let symbol_cap = (nodes / 12).max(4).min(nodes);
+        let ref_cap = (nodes / 4).max(4).min(nodes);
+        let scope_cap = (nodes / 16).max(2);
+        Self {
             allocator,
             internal_names: crate::InternalNames::new_in(allocator),
-            symbols: ArenaIndexVec::with_capacity_in(16usize.max(nodes / 12), allocator),
+            symbols: SymbolTable::with_capacity_in(symbol_cap, allocator),
             symbol_links: SymbolLinks::new_in(allocator),
-            references: ArenaIndexVec::with_capacity_in(16usize.max(nodes / 4), allocator),
+            references: ReferenceTable::with_capacity_in(ref_cap, allocator),
             jsx_usages: ArenaVec::new_in(allocator),
-            declarations: ArenaIndexVec::with_capacity_in(16usize.max(nodes / 12), allocator),
+            declarations: ArenaIndexVec::with_capacity_in(symbol_cap, allocator),
             redeclarations: Redeclarations::new_in(allocator),
             node_semantic,
-            scope_maps: ArenaIndexVec::with_capacity_in(8usize.max(nodes / 16), allocator),
-            hoisting_variables: ArenaIndexVec::with_capacity_in(8usize.max(nodes / 16), allocator),
+            scope_maps: ArenaIndexVec::with_capacity_in(scope_cap, allocator),
+            hoisting_variables: HoistingVariables::new_in(allocator),
             annex_b_functions: ArenaVec::new_in(allocator),
             ts_type_parameter_owners: ArenaHashMap::new_in(allocator),
             ts_type_parameters: ArenaHashMap::new_in(allocator),
-            ts_source_exports: None,
-            ts_local_exports: ArenaHashMap::new_in(allocator),
-            ts_member_environments: TsMemberEnvironments::new_in(allocator),
+            ts_namespace_members: ArenaHashMap::new_in(allocator),
+            ts_enum_members: ArenaHashMap::new_in(allocator),
             ts_global_owner: None,
-            ts_member_views: ArenaVec::new_in(allocator),
-            ts_scope_view_records: ArenaVec::new_in(allocator),
-            ts_scope_view_index: None,
-            pending_ts_namespace_export_aliases: ArenaVec::new_in(allocator),
-            ts_import_alias_targets: ArenaVec::new_in(allocator),
-            ts_expando_assignments: ArenaVec::new_in(allocator),
-            ts_import_aliases: None,
+            ts_containers: ArenaVec::new_in(allocator),
+            ts_scope_containers: ArenaHashMap::new_in(allocator),
+            ts_namespace_export_aliases: ArenaVec::new_in(allocator),
+            ts_import_equals_targets: ArenaVec::new_in(allocator),
             ts_container_stack: Vec::new(),
             ts_module_instance_scratch: HashMap::with_hasher(FxBuildHasher),
             ts_enum_owner_stack: Vec::new(),
@@ -2109,54 +1066,7 @@ impl<'a> SymbolTracker<'a> {
             export_state: ExportState::None,
             // A declaration file is ambient in its entirety.
             ambient: tree.lang() == swc_next_ecma_ast::Lang::Dts,
-            saved_stack: Vec::with_capacity(32),
-        };
-        if tree.is_ts() && tree.is_module() {
-            tracker.init_ts_source_exports(tree);
         }
-        tracker
-    }
-
-    fn init_ts_source_exports(&mut self, tree: &Ast<'a>) {
-        let program = tree.root_program();
-        let (owner, _) = self.declare_symbol(
-            tree,
-            PendingDeclaration {
-                name: tree.empty_wtf8(),
-                node: program.node_id(),
-                binding: PendingBinding {
-                    flags: SymbolFlags::VALUE_MODULE | SymbolFlags::NAMESPACE_MODULE,
-                    excludes: SymbolFlags::empty(),
-                    scope: ScopeId::ROOT,
-                },
-            },
-            None,
-            false,
-        );
-        let environment = self.ts_member_environments.ensure(owner, self.allocator);
-        let start = self.ts_member_views.len();
-        self.ts_member_views.push(TsMemberView {
-            environment,
-            kind: TsMemberViewKind::SourceFile,
-        });
-        self.record_ts_scope_views(
-            ScopeId::MODULE,
-            Range {
-                start: start as u32,
-                len: 1,
-            },
-        );
-        let implicit_exports = self.ambient
-            && !program.body(tree).iter().any(|statement| {
-                let statement = tree.get_node_in_sub_range(statement).node_id();
-                ts_statement_is_export_declaration(tree, statement)
-            });
-        self.ts_source_exports = Some(TsSourceExports {
-            owner,
-            environment,
-            implicit_exports,
-            default: None,
-        });
     }
 
     pub fn enter_export_named_declaration(
@@ -2182,18 +1092,19 @@ impl<'a> SymbolTracker<'a> {
         self.export_state = ExportState::None;
     }
 
+    #[inline]
     pub fn enter_variable_declaration(
         &mut self,
         tree: &Ast<'a>,
         declaration: VariableDeclaration,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         let kind = declaration.kind(tree);
         self.pending = match kind {
             VariableKind::Var => {
-                let target = scope.get(current_scope).hoist_target;
+                let target = *scope.hoist_target(current_scope);
                 let mut excludes = Excludes::FUNCTION_SCOPED_VAR;
                 // JS permits var/function merges in hoist scopes, except modules.
                 if !tree.is_ts() && scope.get(target).kind != ScopeKind::Module {
@@ -2227,17 +1138,19 @@ impl<'a> SymbolTracker<'a> {
                 scope: current_scope,
             },
         };
+        saved
     }
 
+    #[inline]
     pub fn enter_function(
         &mut self,
         tree: &Ast<'a>,
         function: Function,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
         annex_b_if_body: bool,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         let is_declaration = function.function_type(tree) == FunctionType::FunctionDeclaration;
         let enclosing = scope
             .get(current_scope)
@@ -2245,7 +1158,7 @@ impl<'a> SymbolTracker<'a> {
             .expect("a function scope has an enclosing scope");
         // Declaration placement follows the enclosing code, independently
         // of a "use strict" directive in the function's own body.
-        let strict = scope.get(enclosing).flags.strict;
+        let strict = scope.get(enclosing).flags.contains(ScopeFlags::STRICT);
         let ordinary = !function.generator(tree) && !function.r#async(tree);
         // Preserve the branch-local binding without allocating an implicit
         // block. Like an expression name, it is distinct from parameters,
@@ -2296,19 +1209,16 @@ impl<'a> SymbolTracker<'a> {
         // Expression names are local.
         if !is_declaration {
             self.export_state = ExportState::None;
-        } else if function.id(tree).is_none() {
-            self.declare_anonymous_default(tree, function.node_id());
         }
+        saved
     }
 
     pub fn enter_ts_function(
         &mut self,
-        tree: &Ast<'a>,
-        function: TsFunction,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         let target = scope
             .get(current_scope)
             .parent
@@ -2318,19 +1228,17 @@ impl<'a> SymbolTracker<'a> {
             excludes: Excludes::FUNCTION,
             scope: target,
         };
-        if function.id(tree).is_none() {
-            self.declare_anonymous_default(tree, function.node_id());
-        }
+        saved
     }
 
     pub fn enter_class(
         &mut self,
         tree: &Ast<'a>,
         class: Class,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         let is_declaration = class.class_type(tree) == ClassType::ClassDeclaration;
         self.pending = PendingBinding {
             flags: SymbolFlags::CLASS
@@ -2353,13 +1261,13 @@ impl<'a> SymbolTracker<'a> {
         // Expression names are local.
         if !is_declaration {
             self.export_state = ExportState::None;
-        } else if class.id(tree).is_none() {
-            self.declare_anonymous_default(tree, class.node_id());
         }
+        saved
     }
 
-    pub fn enter_formal_parameters(&mut self, current_scope: ScopeId) {
-        self.push_saved_context();
+    #[inline]
+    pub fn enter_formal_parameters(&mut self, current_scope: ScopeId) -> SavedContext {
+        let saved = self.save_context();
         self.pending = PendingBinding {
             flags: (SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER).with(
                 SymbolFlags::AMBIENT,
@@ -2369,28 +1277,45 @@ impl<'a> SymbolTracker<'a> {
             scope: current_scope,
         };
         self.export_state = ExportState::None;
+        saved
     }
 
     /// Restores the context to what it was before the matching enter.
-    pub fn exit_formal_parameters(&mut self) {
-        let saved = self
-            .saved_stack
-            .pop()
-            .expect("formal parameters have a saved binding context");
+    #[inline]
+    pub fn exit_formal_parameters(&mut self, saved: SavedContext) {
         self.pending = saved.pending;
         self.ambient = saved.ambient;
     }
 
+    #[inline]
+    pub(crate) fn enter_js_pattern_binding(
+        &mut self,
+        flags: SymbolFlags,
+        excludes: SymbolFlags,
+        scope: ScopeId,
+    ) -> SavedContext {
+        let saved = self.save_context();
+        self.pending = PendingBinding {
+            flags,
+            excludes,
+            scope,
+        };
+        saved
+    }
+
+    #[inline]
     pub fn enter_arrow_function_expression(&mut self) -> ExportState {
         std::mem::take(&mut self.export_state)
     }
 
+    #[inline]
     pub fn exit_arrow_function_expression(&mut self, saved: ExportState) {
         debug_assert_eq!(self.export_state, ExportState::None);
         self.export_state = saved;
     }
 
     // Members are not the exported binding.
+    #[inline]
     pub fn enter_class_body(&mut self) {
         self.export_state = ExportState::None;
     }
@@ -2402,14 +1327,16 @@ impl<'a> SymbolTracker<'a> {
             .last_mut()
             .expect("a TypeScript module block has a context");
         let TsContainerContext::Member {
-            views, body_scope, ..
+            containers,
+            body_scope,
+            ..
         } = context
         else {
             return;
         };
         *body_scope = Some(current_scope);
-        let views = *views;
-        self.record_ts_scope_views(current_scope, views);
+        let containers = *containers;
+        self.record_ts_scope_containers(current_scope, containers);
     }
 
     pub fn enter_ts_enum_body(&mut self, current_scope: ScopeId) {
@@ -2418,19 +1345,18 @@ impl<'a> SymbolTracker<'a> {
             .ts_enum_owner_stack
             .last()
             .expect("an enum body has an owner");
-        let environment = self.ts_member_environments.ensure(owner, self.allocator);
-        let start = self.ts_member_views.len();
-        self.ts_member_views.push(TsMemberView {
-            environment,
-            kind: TsMemberViewKind::Enum,
+        let start = self.ts_containers.len();
+        self.ts_containers.push(TsContainer {
+            owner,
+            is_enum: true,
         });
-        self.ts_scope_view_records.push((
+        self.record_ts_scope_containers(
             current_scope,
             Range {
                 start: start as u32,
                 len: 1,
             },
-        ));
+        );
     }
 
     pub fn enter_ts_enum_members(&mut self, owner: SymbolId) {
@@ -2448,22 +1374,21 @@ impl<'a> SymbolTracker<'a> {
         declaration: TsModuleDeclaration,
     ) -> Vec<PreparedDeclaration> {
         let name = declaration.id(tree);
-        let (declarations, views) = self.prepare_ts_module_views(tree, name);
+        let (declarations, containers) = self.prepare_ts_module_containers(tree, name);
         let body = declaration.body(tree).map(|body| body.node_id());
-        let context = if views.len == 0 {
+        let context = if containers.len == 0 {
             TsContainerContext::UnsupportedExternalModule { body }
         } else {
-            // The body's own environment precedes qualified-name ancestors.
-            let environment = self.ts_member_views[views.start as usize].environment;
+            // The body's own owner precedes qualified-name ancestors.
+            let owner = self.ts_containers[containers.start as usize].owner;
             TsContainerContext::Member {
-                environment,
-                views,
+                owner,
+                containers,
                 projection_scope: None,
                 body,
                 body_scope: None,
                 implicit_exports: self.ambient
                     && !ts_module_has_export_declarations(tree, declaration.body(tree)),
-                public_exports: true,
             }
         };
         self.ts_container_stack.push(context);
@@ -2481,48 +1406,57 @@ impl<'a> SymbolTracker<'a> {
         tree: &Ast<'a>,
         declaration: ImportDeclaration,
         current_scope: ScopeId,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         self.pending = import_pending(declaration.import_kind(tree), current_scope);
+        saved
     }
 
     pub fn enter_ts_import_equals_declaration(
         &mut self,
         import_kind: ImportOrExportKind,
         current_scope: ScopeId,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         self.pending = import_pending(import_kind, current_scope);
         self.pending.flags |= SymbolFlags::IMPORT_EQUALS;
+        saved
     }
 
-    pub fn enter_import_specifier(&mut self, tree: &Ast, specifier: ImportSpecifier) {
-        self.push_saved_context();
+    pub fn enter_import_specifier(
+        &mut self,
+        tree: &Ast,
+        specifier: ImportSpecifier,
+    ) -> SavedContext {
+        let saved = self.save_context();
         if specifier.import_kind(tree) == ImportOrExportKind::Type {
             self.pending.flags = SymbolFlags::TYPE_IMPORT;
             self.pending.excludes = Excludes::IMPORT_BINDING;
         }
+        saved
     }
 
-    pub fn enter_catch_clause(&mut self, current_scope: ScopeId) {
-        self.push_saved_context();
+    #[inline]
+    pub fn enter_catch_clause(&mut self, current_scope: ScopeId) -> SavedContext {
+        let saved = self.save_context();
         self.pending = PendingBinding {
             flags: SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::CATCH_VAR,
             excludes: Excludes::CATCH_VAR,
             scope: current_scope,
         };
+        saved
     }
 
     pub fn enter_ts_interface_declaration(
         &mut self,
         tree: &Ast<'a>,
         declaration: TsInterfaceDeclaration,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
-    ) {
+    ) -> SavedContext {
         // The id binds in the surrounding scope. Type-parameter and
         // body bindings live in a scope pushed by the builder.
-        self.push_saved_context();
+        let saved = self.save_context();
         self.pending = PendingBinding {
             flags: SymbolFlags::INTERFACE.with(
                 SymbolFlags::AMBIENT,
@@ -2534,16 +1468,17 @@ impl<'a> SymbolTracker<'a> {
                 .parent
                 .expect("an interface scope has a parent"),
         };
+        saved
     }
 
     pub fn enter_ts_type_alias_declaration(
         &mut self,
         tree: &Ast<'a>,
         declaration: TsTypeAliasDeclaration,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         self.pending = PendingBinding {
             flags: SymbolFlags::TYPE_ALIAS.with(
                 SymbolFlags::AMBIENT,
@@ -2555,6 +1490,7 @@ impl<'a> SymbolTracker<'a> {
                 .parent
                 .expect("a type alias scope has a parent"),
         };
+        saved
     }
 
     pub fn enter_ts_enum_declaration(
@@ -2562,8 +1498,8 @@ impl<'a> SymbolTracker<'a> {
         tree: &Ast<'a>,
         declaration: TsEnumDeclaration,
         current_scope: ScopeId,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         self.pending = PendingBinding {
             flags: if declaration.is_const(tree) {
                 SymbolFlags::CONST_ENUM
@@ -2581,6 +1517,7 @@ impl<'a> SymbolTracker<'a> {
             },
             scope: current_scope,
         };
+        saved
     }
 
     pub fn enter_ts_module_declaration(
@@ -2588,8 +1525,8 @@ impl<'a> SymbolTracker<'a> {
         tree: &Ast<'a>,
         declaration: TsModuleDeclaration,
         current_scope: ScopeId,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         if matches!(
             tree.ts_module_name_data(declaration.id(tree)),
             TsModuleNameData::StringLiteral(_)
@@ -2597,7 +1534,7 @@ impl<'a> SymbolTracker<'a> {
             if declaration.declare(tree) {
                 self.ambient = true;
             }
-            return;
+            return saved;
         }
         let state = ts_module_instance_state(
             tree,
@@ -2627,14 +1564,15 @@ impl<'a> SymbolTracker<'a> {
         if declaration.declare(tree) {
             self.ambient = true;
         }
+        saved
     }
 
     pub fn enter_ts_global_declaration(
         &mut self,
         tree: &Ast<'a>,
         declaration: TsGlobalDeclaration,
-    ) {
-        self.push_saved_context();
+    ) -> SavedContext {
+        let saved = self.save_context();
         let identifier = declaration.id(tree);
         let existing = self.ts_global_owner;
         let (owner, _) = self.declare_symbol(
@@ -2651,43 +1589,41 @@ impl<'a> SymbolTracker<'a> {
             existing,
             true,
         );
-        let views = self.append_ts_namespace_views([owner], TsMemberViewKind::Module);
+        let containers = self.append_ts_namespace_containers([owner]);
         if existing.is_none() {
             self.ts_global_owner = Some(owner);
         }
         self.ambient = true;
-        let environment = self.ts_member_views[views.start as usize].environment;
         self.ts_container_stack.push(TsContainerContext::Member {
-            environment,
-            views,
+            owner,
+            containers,
             projection_scope: Some(ScopeId::ROOT),
             body: Some(declaration.body(tree).node_id()),
             body_scope: None,
             implicit_exports: true,
-            public_exports: false,
         });
+        saved
     }
 
-    pub fn exit_ts_global_declaration(&mut self) {
+    pub fn exit_ts_global_declaration(&mut self, saved: SavedContext) {
         self.ts_container_stack
             .pop()
             .expect("a TypeScript global body context exists");
-        self.exit_saved_context();
+        self.restore_context(saved);
     }
 
     pub fn enter_ts_type_parameter(
         &mut self,
         tree: &Ast<'a>,
-        parent: Option<NodeId>,
-        scope: &ScopeTree<'a>,
+        in_infer_type: bool,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
-    ) {
+    ) -> SavedContext {
         // `TsTypeParameter` wraps `<T>` and `infer U`.
-        self.push_saved_context();
+        let saved = self.save_context();
         // `infer` declares in the enclosing conditional scope so the
         // true branch sees it, even from inside a signature type.
-        let target = if parent.is_some_and(|parent| tree.node_kind(parent) == NodeKind::TsInferType)
-        {
+        let target = if in_infer_type {
             infer_owner(scope, current_scope)
         } else if scope.get(current_scope).kind == ScopeKind::TsTypeParameters {
             scope
@@ -2707,11 +1643,9 @@ impl<'a> SymbolTracker<'a> {
         // that identity index separate from both lexical scopes and exports.
         let owner = match tree.kind_data(scope.get(target).node) {
             NodeKindData::Class(class) if class.class_type(tree) == ClassType::ClassDeclaration => {
-                if let Some(id) = class.id(tree) {
-                    self.symbol_of_node(id.node_id())
-                } else {
-                    self.default_export_symbol()
-                }
+                class
+                    .id(tree)
+                    .and_then(|id| self.symbol_of_node(id.node_id()))
             }
             NodeKindData::TsInterfaceDeclaration(interface) => {
                 self.symbol_of_node(interface.id(tree).node_id())
@@ -2722,20 +1656,19 @@ impl<'a> SymbolTracker<'a> {
             self.ts_type_parameter_owners.insert(target, owner);
         }
         self.export_state = ExportState::None;
+        saved
     }
 
     pub fn enter_ts_mapped_type(
         &mut self,
-        tree: &Ast<'a>,
-        parent: Option<NodeId>,
-        scope: &ScopeTree<'a>,
+        in_infer_type: bool,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
-    ) {
+    ) -> SavedContext {
         // Mapped type keys `[K in T]` are bare binding identifiers, so the
         // same pending context as a type parameter applies.
-        self.push_saved_context();
-        let target = if parent.is_some_and(|parent| tree.node_kind(parent) == NodeKind::TsInferType)
-        {
+        let saved = self.save_context();
+        let target = if in_infer_type {
             infer_owner(scope, current_scope)
         } else {
             current_scope
@@ -2746,60 +1679,63 @@ impl<'a> SymbolTracker<'a> {
             scope: target,
         };
         self.export_state = ExportState::None;
+        saved
     }
 
-    pub fn enter_ts_function_type(&mut self, current_scope: ScopeId) {
-        self.enter_signature_type(current_scope);
+    pub fn enter_ts_function_type(&mut self, current_scope: ScopeId) -> SavedContext {
+        self.enter_signature_type(current_scope)
     }
 
-    pub fn enter_ts_constructor_type(&mut self, current_scope: ScopeId) {
-        self.enter_signature_type(current_scope);
+    pub fn enter_ts_constructor_type(&mut self, current_scope: ScopeId) -> SavedContext {
+        self.enter_signature_type(current_scope)
     }
 
-    pub fn enter_ts_method_signature(&mut self, current_scope: ScopeId) {
-        self.enter_signature_type(current_scope);
+    pub fn enter_ts_method_signature(&mut self, current_scope: ScopeId) -> SavedContext {
+        self.enter_signature_type(current_scope)
     }
 
-    pub fn enter_ts_call_signature_declaration(&mut self, current_scope: ScopeId) {
-        self.enter_signature_type(current_scope);
+    pub fn enter_ts_call_signature_declaration(&mut self, current_scope: ScopeId) -> SavedContext {
+        self.enter_signature_type(current_scope)
     }
 
-    pub fn enter_ts_construct_signature_declaration(&mut self, current_scope: ScopeId) {
-        self.enter_signature_type(current_scope);
+    pub fn enter_ts_construct_signature_declaration(
+        &mut self,
+        current_scope: ScopeId,
+    ) -> SavedContext {
+        self.enter_signature_type(current_scope)
     }
 
-    pub fn enter_ts_index_signature(&mut self, current_scope: ScopeId) {
-        self.enter_signature_type(current_scope);
+    pub fn enter_ts_index_signature(&mut self, current_scope: ScopeId) -> SavedContext {
+        self.enter_signature_type(current_scope)
     }
 
-    fn enter_signature_type(&mut self, current_scope: ScopeId) {
+    fn enter_signature_type(&mut self, current_scope: ScopeId) -> SavedContext {
         // Erasure does not remove signature parameters from the value namespace.
         // FormalParameters uses the same role; index signatures bind directly.
-        self.push_saved_context();
+        let saved = self.save_context();
         self.pending = PendingBinding {
             flags: SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER,
             excludes: Excludes::PARAMETER,
             scope: current_scope,
         };
         self.export_state = ExportState::None;
+        saved
     }
 
-    pub fn exit_saved_context(&mut self) {
-        let saved = self
-            .saved_stack
-            .pop()
-            .expect("binding context entry and exit are paired");
-        self.pending = saved.pending;
-        self.export_state = saved.export_state;
-        self.ambient = saved.ambient;
-    }
-
-    fn push_saved_context(&mut self) {
-        self.saved_stack.push(SavedContext {
+    #[inline]
+    pub(crate) fn save_context(&self) -> SavedContext {
+        SavedContext {
             pending: self.pending,
             export_state: self.export_state,
             ambient: self.ambient,
-        });
+        }
+    }
+
+    #[inline]
+    pub(crate) fn restore_context(&mut self, saved: SavedContext) {
+        self.pending = saved.pending;
+        self.export_state = saved.export_state;
+        self.ambient = saved.ambient;
     }
 
     #[inline(always)]
@@ -2813,48 +1749,34 @@ impl<'a> SymbolTracker<'a> {
         let local = self
             .own_binding(self.pending.scope, name_text)
             .filter(|&symbol| {
-                !self.symbols[symbol]
-                    .flags
+                !self
+                    .symbols
+                    .flags(symbol)
                     .intersects(SymbolFlags::INTERNAL_NAME)
             });
-        let (destination, shared, existing) = if self.pending_is_default_export(tree) {
-            let shared = self
-                .ts_source_exports
-                .as_ref()
-                .and_then(|source| source.default.as_ref())
-                .map(|default| default.symbol);
-            (DeclarationDestination::TsDefaultExport, shared, shared)
-        } else if let Some(owner) = self.pending_type_parameter_owner() {
+        let (destination, shared, existing) = if let Some(owner) =
+            self.pending_type_parameter_owner()
+        {
             let shared = self
                 .ts_type_parameters
                 .get(&owner)
-                .and_then(|parameters| parameters.get(name_text).copied());
+                .and_then(|parameters| parameters.get(name_text));
             (
                 DeclarationDestination::TsTypeParameter { owner },
                 shared,
                 local.or(shared),
             )
-        } else if let Some(environment) = self.pending_ts_source_destination() {
-            let shared = self.ts_member_environments.member(environment, name_text);
+        } else if let Some((owner, projection_scope)) = self.pending_ts_namespace_destination() {
+            let mut shared = self.ts_container_member(owner, name_text);
+            if shared.is_none()
+                && let Some(scope) = projection_scope
+            {
+                shared = self.binding(scope, name_text);
+            }
             (
                 DeclarationDestination::TsMember {
-                    environment,
-                    body_scope: Some(ScopeId::MODULE),
-                    projection_scope: None,
-                },
-                shared,
-                shared,
-            )
-        } else if let Some((environment, projection_scope)) =
-            self.pending_ts_namespace_destination()
-        {
-            let shared = self
-                .ts_member_environments
-                .member(environment, name_text)
-                .or_else(|| projection_scope.and_then(|scope| self.binding(scope, name_text)));
-            (
-                DeclarationDestination::TsMember {
-                    environment,
+                    owner,
+                    is_enum: false,
                     body_scope: Some(self.pending.scope),
                     projection_scope,
                 },
@@ -2879,23 +1801,12 @@ impl<'a> SymbolTracker<'a> {
                 ..self.pending
             },
         };
-        let default_local = if self.pending.scope == ScopeId::MODULE {
-            self.ts_source_exports.as_ref().and_then(|export| {
-                let local = self.ts_local_exports.get(&(ScopeId::MODULE, name_text))?;
-                let declarations = local.default_declarations?;
-                let symbol = export.default.as_ref()?.symbol;
-                Some((symbol, declarations))
-            })
-        } else {
-            None
-        };
         PreparedDeclaration {
             declaration,
             destination,
             local,
             shared,
             existing,
-            default_local,
         }
     }
 
@@ -2903,7 +1814,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         identifier: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         let Some((node, name)) = self.binding_identifier_declaration(tree, identifier, scope)
@@ -2914,11 +1825,82 @@ impl<'a> SymbolTracker<'a> {
         self.finish_binding_identifier(tree, name, declaration_id, scope, current_scope);
     }
 
+    #[inline]
+    pub(crate) fn record_annex_b_function(&mut self, name: BindingIdentifier, scope: ScopeId) {
+        self.annex_b_functions.push(AnnexBFunction { name, scope });
+    }
+
+    #[inline]
+    pub(crate) fn declare_js_simple_binding(
+        &mut self,
+        tree: &Ast<'a>,
+        identifier: BindingIdentifier,
+        target: ScopeId,
+        flags: SymbolFlags,
+        excludes: SymbolFlags,
+    ) -> DeclarationId {
+        let node = identifier.node_id();
+        debug_assert!(!tree.is_ts());
+        debug_assert!(node.index() < tree.node_count());
+        debug_assert!(!flags.intersects(SymbolFlags::INTERNAL_NAME));
+        let name = identifier.name(tree);
+        let name_text = tree.get_utf8(name).as_bytes();
+        let declaration_id = self.declarations.next_idx();
+        let bindings = &mut self.scope_maps[target];
+        let query = NameQuery::new(name_text);
+        let id = match bindings.entry_with_query(query) {
+            swc_next_allocator::hash_table::Entry::Vacant(vacant) => {
+                let new_id = self.symbols.next_idx();
+                self.symbols.push(flags, declaration_id, name.into());
+                vacant.insert(query.into_entry(name_text, new_id));
+                new_id
+            }
+            swc_next_allocator::hash_table::Entry::Occupied(mut entry) => declare_occupied_binding(
+                &mut self.symbols,
+                &mut self.redeclarations,
+                self.allocator,
+                entry.get_mut().symbol_mut(),
+                declaration_id,
+                flags,
+                excludes,
+            ),
+        };
+        self.declarations.push(Declaration {
+            node,
+            symbol: id,
+            scope: target,
+            flags,
+        });
+        self.node_semantic[node] = NodeSemanticId::from_symbol(id);
+        declaration_id
+    }
+
+    #[inline]
+    pub fn declare_js_binding_identifier(
+        &mut self,
+        tree: &Ast<'a>,
+        identifier: BindingIdentifier,
+        scope: &ScopeTable<'a>,
+        current_scope: ScopeId,
+    ) {
+        debug_assert!(!tree.is_ts());
+        debug_assert_eq!(self.scope_maps.len(), scope.len());
+        if self.pending.flags.is_empty() {
+            return;
+        }
+        let node = identifier.node_id();
+        let name = identifier.name(tree);
+        let declaration_id = self.declare_scope_binding(tree, name.into(), node);
+        if self.pending.flags.is_hoisting_var() && current_scope != self.pending.scope {
+            self.record_hoisting_var(tree, name, declaration_id, scope, current_scope);
+        }
+    }
+
     pub(crate) fn declare_prepared_binding_identifier(
         &mut self,
         tree: &Ast<'a>,
         identifier: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
         prepared: PreparedDeclaration,
     ) {
@@ -2936,7 +1918,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         member: TsEnumMember,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) -> Option<PreparedDeclaration> {
         self.sync_scope_maps_from(scope);
@@ -2955,13 +1937,8 @@ impl<'a> SymbolTracker<'a> {
             .last()
             .expect("an enum member has an owner");
         let flags = SymbolFlags::ENUM_MEMBER.with(SymbolFlags::AMBIENT, self.ambient);
-        let environment = self.ts_member_environments.ensure(owner, self.allocator);
         let name_text = tree.get_wtf8(name).as_bytes();
-        let shared = self
-            .ts_member_environments
-            .environment(environment)
-            .get(name_text)
-            .map(|entry| entry.symbol);
+        let shared = self.ts_container_member(owner, name_text);
         let local = self.own_binding(current_scope, name_text);
         let prepared = PreparedDeclaration {
             declaration: PendingDeclaration {
@@ -2974,14 +1951,14 @@ impl<'a> SymbolTracker<'a> {
                 },
             },
             destination: DeclarationDestination::TsMember {
-                environment,
+                owner,
+                is_enum: true,
                 body_scope: Some(current_scope),
                 projection_scope: None,
             },
             local,
             shared,
             existing: shared,
-            default_local: None,
         };
         Some(prepared)
     }
@@ -3004,107 +1981,85 @@ impl<'a> SymbolTracker<'a> {
     pub fn declare(&mut self, tree: &Ast<'a>, name: AstWtf8, node: NodeId) -> DeclarationId {
         debug_assert!(node.index() < tree.node_count());
 
-        let name_text = tree.get_wtf8(name).as_bytes();
-        if self.ts_container_stack.is_empty()
-            && self.pending_type_parameter_owner().is_none()
-            && (self.pending.scope != ScopeId::MODULE
-                || (!self.pending_is_default_export(tree)
-                    && self.pending_ts_source_destination().is_none()))
-        {
-            let target = self.pending.scope;
-            let mut declaration_flags = self.pending.flags;
-            declaration_flags.set(SymbolFlags::EXPORTED, self.export_state.is_exported());
-            declaration_flags.set(SymbolFlags::IS_DEFAULT, self.export_state.is_default());
-            let declaration_id = self.declarations.next_idx();
-            let bindings = &mut self.scope_maps[target];
-            let hash = bindings.hasher().hash_one(name_text);
-            let entry = bindings
-                .raw_entry_mut()
-                .from_key_hashed_nocheck(hash, name_text);
-            // The internal name shares the function scope, but is shadowed
-            // rather than redeclared by parameters and local declarations.
-            // Keep its symbol and AST identity while replacing the name map.
-            let (entry, symbol_name) = match entry {
-                hashbrown::hash_map::RawEntryMut::Occupied(entry)
-                    if self.symbols[*entry.get()]
-                        .flags
-                        .intersects(SymbolFlags::INTERNAL_NAME) =>
-                {
-                    let symbol_name = self.symbols[*entry.get()].name;
-                    entry.remove_entry();
-                    (
-                        bindings
-                            .raw_entry_mut()
-                            .from_key_hashed_nocheck(hash, name_text),
-                        symbol_name,
-                    )
-                }
-                entry => (entry, name),
-            };
-            let id = match entry {
-                hashbrown::hash_map::RawEntryMut::Occupied(entry) => {
-                    let existing = *entry.get();
-                    let symbol = &mut self.symbols[existing];
-                    let merges = !symbol.flags.intersects(self.pending.excludes);
-                    if merges {
-                        symbol.flags = merge_symbol_flags(symbol.flags, declaration_flags);
-                    }
-                    self.redeclarations
-                        .entry(existing)
-                        .or_insert_with(|| ArenaVec::with_capacity_in(1, self.allocator))
-                        .push(declaration_id);
-                    existing
-                }
-                hashbrown::hash_map::RawEntryMut::Vacant(vacant) => {
-                    let new_id = self.symbols.next_idx();
-                    self.symbols.push(Symbol {
-                        name: symbol_name,
-                        flags: declaration_flags,
-                        declaration: declaration_id,
-                    });
-                    vacant.insert_hashed_nocheck(hash, name_text, new_id);
-                    new_id
-                }
-            };
-            self.declarations.push(Declaration {
-                node,
-                symbol: id,
-                scope: target,
-                flags: declaration_flags,
-            });
-            self.record_internal_name(id);
-            self.node_semantic[node] = NodeSemanticId::Symbol(id);
-            return declaration_id;
+        if self.ts_container_stack.is_empty() && self.pending_type_parameter_owner().is_none() {
+            return self.declare_scope_binding(tree, name, node);
         }
 
         self.declare_ts_context_binding(tree, name, node)
     }
 
-    fn record_ts_scope_views(&mut self, scope: ScopeId, views: Range) {
-        self.ts_scope_view_records.push((scope, views));
+    #[inline]
+    fn declare_scope_binding(
+        &mut self,
+        tree: &Ast<'a>,
+        name: AstWtf8,
+        node: NodeId,
+    ) -> DeclarationId {
+        debug_assert!(node.index() < tree.node_count());
+        let name_text = tree.get_wtf8(name).as_bytes();
+        let target = self.pending.scope;
+        let mut declaration_flags = self.pending.flags;
+        declaration_flags.set(SymbolFlags::EXPORTED, self.export_state.is_exported());
+        declaration_flags.set(SymbolFlags::IS_DEFAULT, self.export_state.is_default());
+        let declaration_id = self.declarations.next_idx();
+        let bindings = &mut self.scope_maps[target];
+        let query = NameQuery::new(name_text);
+        let id = match bindings.entry_with_query(query) {
+            swc_next_allocator::hash_table::Entry::Vacant(vacant) => {
+                let new_id = self.symbols.next_idx();
+                self.symbols.push(declaration_flags, declaration_id, name);
+                vacant.insert(query.into_entry(name_text, new_id));
+                new_id
+            }
+            swc_next_allocator::hash_table::Entry::Occupied(mut entry) => declare_occupied_binding(
+                &mut self.symbols,
+                &mut self.redeclarations,
+                self.allocator,
+                entry.get_mut().symbol_mut(),
+                declaration_id,
+                declaration_flags,
+                self.pending.excludes,
+            ),
+        };
+        self.declarations.push(Declaration {
+            node,
+            symbol: id,
+            scope: target,
+            flags: declaration_flags,
+        });
+        if declaration_flags.intersects(SymbolFlags::INTERNAL_NAME) {
+            self.record_internal_name(id);
+        }
+        self.node_semantic[node] = NodeSemanticId::from_symbol(id);
+        declaration_id
     }
 
-    fn append_ts_namespace_views(
+    fn record_ts_scope_containers(&mut self, scope: ScopeId, containers: Range) {
+        let prev = self.ts_scope_containers.insert(scope, containers);
+        debug_assert!(prev.is_none());
+    }
+
+    fn append_ts_namespace_containers(
         &mut self,
         owners: impl IntoIterator<Item = SymbolId>,
-        kind: TsMemberViewKind,
     ) -> Range {
-        let start = self.ts_member_views.len();
+        let start = self.ts_containers.len();
         for owner in owners {
-            let environment = self.ts_member_environments.ensure(owner, self.allocator);
-            self.ts_member_views
-                .push(TsMemberView { environment, kind });
+            self.ts_containers.push(TsContainer {
+                owner,
+                is_enum: false,
+            });
         }
         Range {
             start: start as u32,
-            len: (self.ts_member_views.len() - start) as u32,
+            len: (self.ts_containers.len() - start) as u32,
         }
     }
 
     #[inline(always)]
-    fn pending_ts_namespace_destination(&self) -> Option<(TsMemberEnvironmentId, Option<ScopeId>)> {
+    fn pending_ts_namespace_destination(&self) -> Option<(SymbolId, Option<ScopeId>)> {
         let TsContainerContext::Member {
-            environment,
+            owner,
             projection_scope,
             body_scope,
             implicit_exports,
@@ -3117,51 +2072,13 @@ impl<'a> SymbolTracker<'a> {
             && body_scope == Some(self.pending.scope)
             && !self.pending.flags.intersects(SymbolFlags::ANY_IMPORT);
         (self.export_state.is_exported() || implicitly_exported)
-            .then_some((environment, projection_scope))
-    }
-
-    fn pending_ts_source_destination(&self) -> Option<TsMemberEnvironmentId> {
-        if self.pending.scope != ScopeId::MODULE {
-            return None;
-        }
-        let source = self.ts_source_exports.as_ref()?;
-        let implicit =
-            source.implicit_exports && !self.pending.flags.intersects(SymbolFlags::ANY_IMPORT);
-        (self.export_state.is_exported() || implicit).then_some(source.environment)
-    }
-
-    fn current_ts_namespace_export_environment(
-        &self,
-        scope: ScopeId,
-    ) -> Option<TsMemberEnvironmentId> {
-        if scope == ScopeId::MODULE
-            && let Some(source) = &self.ts_source_exports
-        {
-            return Some(source.environment);
-        }
-        let TsContainerContext::Member {
-            environment,
-            body_scope,
-            public_exports,
-            ..
-        } = *self.ts_container_stack.last()?
-        else {
-            return None;
-        };
-        (public_exports && body_scope == Some(scope)).then_some(environment)
+            .then_some((owner, projection_scope))
     }
 
     #[inline(always)]
     fn current_ts_body_member(&self, scope: ScopeId, name: &[u8]) -> Option<SymbolId> {
-        if scope == ScopeId::MODULE
-            && let Some(source) = &self.ts_source_exports
-        {
-            return self.ts_member_environments.member(source.environment, name);
-        }
         let TsContainerContext::Member {
-            environment,
-            body_scope,
-            ..
+            owner, body_scope, ..
         } = *self.ts_container_stack.last()?
         else {
             return None;
@@ -3169,29 +2086,27 @@ impl<'a> SymbolTracker<'a> {
         if body_scope != Some(scope) {
             return None;
         }
-        let member = self.ts_member_environments.member(environment, name)?;
+        let member = self
+            .ts_namespace_members
+            .get(&owner)
+            .and_then(|members| members.get(name))?;
         self.symbol_declared_in_scope(member, scope)
             .then_some(member)
     }
 
     #[inline(always)]
-    fn prepare_ts_module_views(
+    fn prepare_ts_module_containers(
         &mut self,
         tree: &Ast<'a>,
         name: TsModuleName,
     ) -> (Vec<PreparedDeclaration>, Range) {
-        let kind = if self.ambient {
-            TsMemberViewKind::AmbientModule
-        } else {
-            TsMemberViewKind::Module
-        };
         match tree.ts_module_name_data(name) {
             TsModuleNameData::BindingIdentifier(identifier) => {
                 let owner = self.node_semantic[identifier.node_id()].symbol();
-                let views = owner.map_or_else(Range::default, |owner| {
-                    self.append_ts_namespace_views([owner], kind)
+                let containers = owner.map_or_else(Range::default, |owner| {
+                    self.append_ts_namespace_containers([owner])
                 });
-                (Vec::new(), views)
+                (Vec::new(), containers)
             }
             TsModuleNameData::StringLiteral(_) => (Vec::new(), Range::default()),
             TsModuleNameData::TsQualifiedName(qualified) => {
@@ -3225,8 +2140,8 @@ impl<'a> SymbolTracker<'a> {
                     }
                     owners.push(owner);
                 }
-                let views = self.append_ts_namespace_views(owners.into_iter().rev(), kind);
-                (declarations, views)
+                let containers = self.append_ts_namespace_containers(owners.into_iter().rev());
+                (declarations, containers)
             }
         }
     }
@@ -3266,127 +2181,13 @@ impl<'a> SymbolTracker<'a> {
             .copied()
     }
 
-    fn pending_is_default_export(&self, tree: &Ast) -> bool {
-        tree.is_ts()
-            && self.ts_source_exports.is_some()
-            && self.export_state.is_default()
-            && self.pending.scope == ScopeId::MODULE
-            && self
-                .pending
-                .flags
-                .intersects(SymbolFlags::FUNCTION | SymbolFlags::CLASS | SymbolFlags::INTERFACE)
-    }
-
-    fn declare_anonymous_default(&mut self, tree: &Ast<'a>, node: NodeId) {
-        if !self.pending_is_default_export(tree) {
-            return;
-        }
-        let declaration = PendingDeclaration {
-            name: tree.empty_wtf8(),
-            node,
-            binding: PendingBinding {
-                flags: self.pending.flags | SymbolFlags::EXPORTED | SymbolFlags::IS_DEFAULT,
-                ..self.pending
-            },
-        };
-        self.declare_default_export(tree, declaration, false);
-    }
-
-    fn declare_default_export(
-        &mut self,
-        tree: &Ast<'a>,
-        declaration: PendingDeclaration,
-        named: bool,
-    ) -> DeclarationId {
-        let mut source = self
-            .ts_source_exports
-            .take()
-            .expect("a default export belongs to a source module");
-        let environment = source.environment;
-        let existing = source.default.as_ref().map(|default| default.symbol);
-        let merges =
-            existing.is_none_or(|existing| self.declaration_merges(existing, declaration.binding));
-        let (symbol, declaration_id) = self.declare_symbol(tree, declaration, existing, named);
-        let default = source.default.get_or_insert(TsDefaultExport {
-            symbol,
-            first_local: None,
-            first_local_is_function: false,
-        });
-        if named {
-            let name = tree.get_wtf8(declaration.name).as_bytes();
-            let function = declaration.binding.flags.contains(SymbolFlags::FUNCTION);
-            if default.first_local.is_none() || function && !default.first_local_is_function {
-                default.first_local = Some(name);
-                default.first_local_is_function = function;
-            }
-        }
-        self.ts_source_exports = Some(source);
-        if merges {
-            self.record_ts_member(
-                environment,
-                b"default",
-                symbol,
-                TsMemberKinds::MODULE,
-                declaration.binding.flags,
-            );
-        }
-        if named {
-            self.record_ts_export_local(tree, declaration, symbol);
-        }
-        declaration_id
-    }
-
-    fn record_ts_export_local(
-        &mut self,
-        tree: &Ast<'a>,
-        declaration: PendingDeclaration,
-        symbol: SymbolId,
-    ) {
-        let flags = declaration.binding.flags;
-        // TS7 declares exported import-equals aliases only in Exports.
-        if flags.intersects(SymbolFlags::ANY_IMPORT) {
-            return;
-        }
-        let name = tree.get_wtf8(declaration.name).as_bytes();
-        let function = flags.contains(SymbolFlags::FUNCTION);
-        let scope = declaration.binding.scope;
-        let local = self
-            .ts_local_exports
-            .entry((scope, name))
-            .or_insert(TsExportLocal {
-                target: symbol,
-                target_is_function: function,
-                exported_value: false,
-                default_declarations: None,
-            });
-        local.exported_value |= flags.in_value_space();
-        // declareModuleMember replaces LocalSymbol.ExportSymbol on every
-        // export declaration. TS7 visits statement-list functions first, then
-        // all other statements, each in source order.
-        if local.target_is_function || !function {
-            local.target = symbol;
-            local.target_is_function = function;
-        }
-        if flags.contains(SymbolFlags::IS_DEFAULT) && scope == ScopeId::MODULE {
-            match &mut local.default_declarations {
-                Some(local) => local.flags = merge_symbol_flags(local.flags, flags),
-                local @ None => {
-                    *local = Some(TsDefaultLocal {
-                        node: declaration.node,
-                        flags,
-                    })
-                }
-            }
-        }
-    }
-
     /// An infer parameter is visible in its own constraint as well as the
     /// conditional true branch, without exposing its siblings' infer names.
     pub fn expose_ts_infer_parameter(
         &mut self,
         tree: &Ast<'a>,
         name: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         self.sync_scope_maps_from(scope);
@@ -3401,7 +2202,7 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         identifier: BindingIdentifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
     ) -> Option<(NodeId, AstUtf8)> {
         self.sync_scope_maps_from(scope);
         // The declaration role comes from the enclosing syntax, independently
@@ -3418,49 +2219,66 @@ impl<'a> SymbolTracker<'a> {
         tree: &Ast<'a>,
         name: AstUtf8,
         declaration_id: DeclarationId,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         // Register a hoisting var in every block it passes through so
         // block-scoped redeclarations see it.
         let declaration = self.declarations[declaration_id];
         if declaration.flags.is_hoisting_var() && current_scope != declaration.scope {
-            let name = tree.get_utf8(name).as_bytes();
-            for scope_id in scope.ancestors(Some(current_scope)) {
-                if scope_id == declaration.scope {
-                    break;
-                }
-                self.hoisting_variables[scope_id]
-                    .get_or_insert_with(|| {
-                        self.allocator.boxed(ArenaHashMap::new_in(self.allocator))
-                    })
-                    .entry(name)
-                    .or_insert(declaration_id);
-                if tree.node_kind(scope.get(scope_id).node) == NodeKind::CatchClause
-                    && let Some(catch) = self.own_binding(scope_id, name)
-                    && self.symbols[catch].flags.contains(SymbolFlags::CATCH_VAR)
-                {
-                    self.symbol_links.link(declaration.symbol, catch);
-                }
+            self.record_hoisting_var(tree, name, declaration_id, scope, current_scope);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn record_hoisting_var(
+        &mut self,
+        tree: &Ast<'a>,
+        name: AstUtf8,
+        declaration_id: DeclarationId,
+        scope: &ScopeTable<'a>,
+        current_scope: ScopeId,
+    ) {
+        let declaration = self.declarations[declaration_id];
+        let name = tree.get_utf8(name).as_bytes();
+        for scope_id in scope.ancestors(Some(current_scope)) {
+            if scope_id == declaration.scope {
+                break;
+            }
+            self.hoisting_variables
+                .entry(scope_id)
+                .or_insert_with(|| ArenaHashMap::new_in(self.allocator))
+                .entry(name)
+                .or_insert(declaration_id);
+            if tree.node_kind(scope.get(scope_id).node) == NodeKind::CatchClause
+                && let Some(catch) = self.own_binding(scope_id, name)
+                && self.symbols.flags(catch).contains(SymbolFlags::CATCH_VAR)
+            {
+                self.symbol_links.link(declaration.symbol, catch);
             }
         }
     }
 
-    pub(crate) fn link_parameter_vars(&mut self, scopes: &ScopeTree<'a>, body: ScopeId) {
+    pub(crate) fn link_parameter_vars(&mut self, scopes: &ScopeTable<'a>, body: ScopeId) {
         self.sync_scope_maps_from(scopes);
         let parameters = scopes.get(body).parent.expect("function body has a parent");
         // Inspect the completed body so a function implementation suppresses
         // parameter-to-var initialization independently of declaration order.
-        for (&name, &parameter) in &self.scope_maps[parameters] {
-            if self.symbols[parameter]
-                .flags
+        for entry in self.scope_maps[parameters].iter() {
+            let parameter = entry.symbol();
+            if self
+                .symbols
+                .flags(parameter)
                 .contains(SymbolFlags::PARAMETER)
-                && let Some(var) = self.own_binding(body, name)
-                && self.symbols[var]
-                    .flags
+                && let Some(var) = self.scope_maps[body].get_by_entry(entry)
+                && self
+                    .symbols
+                    .flags(var)
                     .contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                && !self.symbols[var]
-                    .flags
+                && !self
+                    .symbols
+                    .flags(var)
                     .contains(SymbolFlags::FUNCTION_IMPLEMENTATION)
             {
                 self.symbol_links.link(parameter, var);
@@ -3483,9 +2301,6 @@ impl<'a> SymbolTracker<'a> {
     #[inline(always)]
     fn declare_prepared(&mut self, tree: &Ast<'a>, plan: PreparedDeclaration) -> DeclarationId {
         match plan.destination {
-            DeclarationDestination::TsDefaultExport => {
-                self.declare_default_export(tree, plan.declaration, true)
-            }
             DeclarationDestination::TsTypeParameter { owner } => {
                 let declaration = plan.declaration;
                 let (id, declaration_id) =
@@ -3498,12 +2313,13 @@ impl<'a> SymbolTracker<'a> {
                         id,
                     );
                 }
+                let allocator = self.allocator;
                 let parameters = self
                     .ts_type_parameters
                     .entry(owner)
-                    .or_insert_with(|| ScopeMap::new_in(self.allocator));
+                    .or_insert_with(|| ScopeMap::new_in(allocator));
                 let name = tree.get_wtf8(declaration.name).as_bytes();
-                if !parameters.contains_key(name) {
+                if parameters.get(name).is_none() {
                     parameters.insert(name, id);
                 }
                 declaration_id
@@ -3523,18 +2339,30 @@ impl<'a> SymbolTracker<'a> {
                 declaration_id
             }
             DeclarationDestination::TsMember {
-                environment,
+                owner,
+                is_enum,
                 body_scope,
                 projection_scope,
-            } => self.declare_ts_member_in_environment(
+            } => self.declare_ts_member_in_container(
                 tree,
-                environment,
+                owner,
+                is_enum,
                 body_scope,
                 projection_scope,
                 plan.declaration,
                 plan.existing,
             ),
         }
+    }
+
+    fn ts_container_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
+        if let Some(members) = self.ts_namespace_members.get(&owner)
+            && let Some(symbol) = members.get(name)
+        {
+            return Some(symbol);
+        }
+        let members = self.ts_enum_members.get(&owner)?;
+        members.get(name)
     }
 
     fn declare_ts_namespace_member(
@@ -3546,8 +2374,7 @@ impl<'a> SymbolTracker<'a> {
     ) -> (SymbolId, PreparedDeclaration) {
         let name = declaration.name;
         let name_text = tree.get_wtf8(name).as_bytes();
-        let environment = self.ts_member_environments.ensure(owner, self.allocator);
-        let shared_existing = self.ts_member_environments.member(environment, name_text);
+        let shared_existing = self.ts_container_member(owner, name_text);
         let local_existing = actual_scope.and_then(|scope| self.own_binding(scope, name_text));
         let target = actual_scope.unwrap_or(declaration.binding.scope);
         let mut declaration = declaration;
@@ -3555,24 +2382,26 @@ impl<'a> SymbolTracker<'a> {
         let prepared = PreparedDeclaration {
             declaration,
             destination: DeclarationDestination::TsMember {
-                environment,
+                owner,
+                is_enum: false,
                 body_scope: actual_scope,
                 projection_scope: None,
             },
             local: local_existing,
             shared: shared_existing,
             existing: shared_existing,
-            default_local: None,
         };
         let declaration_id = self.declare_prepared(tree, prepared);
         let symbol = self.declarations[declaration_id].symbol;
         (symbol, prepared)
     }
 
-    fn declare_ts_member_in_environment(
+    #[expect(clippy::too_many_arguments)]
+    fn declare_ts_member_in_container(
         &mut self,
         tree: &Ast<'a>,
-        environment: TsMemberEnvironmentId,
+        owner: SymbolId,
+        is_enum: bool,
         body_scope: Option<ScopeId>,
         projection_scope: Option<ScopeId>,
         mut declaration: PendingDeclaration,
@@ -3580,11 +2409,6 @@ impl<'a> SymbolTracker<'a> {
     ) -> DeclarationId {
         let name = declaration.name;
         let name_text = tree.get_wtf8(name).as_bytes();
-        let kind = if declaration.binding.flags.contains(SymbolFlags::ENUM_MEMBER) {
-            TsMemberKinds::ENUM
-        } else {
-            TsMemberKinds::MODULE
-        };
         let symbol_scope = body_scope.unwrap_or(declaration.binding.scope);
         declaration.binding.scope = symbol_scope;
         let merges =
@@ -3592,7 +2416,18 @@ impl<'a> SymbolTracker<'a> {
         let (id, declaration_id) = self.declare_symbol(tree, declaration, existing, true);
 
         if merges {
-            self.record_ts_member(environment, name_text, id, kind, declaration.binding.flags);
+            let map = if is_enum {
+                &mut self.ts_enum_members
+            } else {
+                &mut self.ts_namespace_members
+            };
+            let allocator = self.allocator;
+            let members = map
+                .entry(owner)
+                .or_insert_with(|| ScopeMap::new_in(allocator));
+            if members.get(name_text).is_none() {
+                members.insert(name_text, id);
+            }
             if let Some(scope) = projection_scope {
                 if let Some(projected) = self.binding(scope, name_text) {
                     debug_assert_eq!(projected, id);
@@ -3601,58 +2436,7 @@ impl<'a> SymbolTracker<'a> {
                 }
             }
         }
-        if kind == TsMemberKinds::MODULE && body_scope.is_some() {
-            self.record_ts_export_local(tree, declaration, id);
-        }
         declaration_id
-    }
-
-    fn record_ts_member(
-        &mut self,
-        environment: TsMemberEnvironmentId,
-        name: &'a [u8],
-        symbol: SymbolId,
-        kind: TsMemberKinds,
-        flags: SymbolFlags,
-    ) {
-        let spaces = TsMemberSpaces::from_flags(flags);
-        let module_declaration =
-            kind == TsMemberKinds::MODULE && !flags.intersects(SymbolFlags::ANY_IMPORT);
-        let members = self.ts_member_environments.environment_mut(environment);
-        let hash = members.hasher().hash_one(name);
-        match members.raw_entry_mut().from_key_hashed_nocheck(hash, name) {
-            hashbrown::hash_map::RawEntryMut::Occupied(mut entry) => {
-                let entry = entry.get_mut();
-                debug_assert_eq!(entry.symbol, symbol);
-                entry.kinds.insert(kind);
-                entry.module_declaration |= module_declaration;
-                if kind == TsMemberKinds::MODULE {
-                    entry
-                        .module_spaces
-                        .insert(TsMemberVisibility::certain(spaces));
-                } else {
-                    entry.enum_spaces.insert(spaces);
-                }
-            }
-            hashbrown::hash_map::RawEntryMut::Vacant(entry) => {
-                let (module_spaces, enum_spaces) = if kind == TsMemberKinds::MODULE {
-                    (spaces, TsMemberSpaces::empty())
-                } else {
-                    (TsMemberSpaces::empty(), spaces)
-                };
-                entry.insert_hashed_nocheck(
-                    hash,
-                    name,
-                    TsMemberEntry {
-                        symbol,
-                        kinds: kind,
-                        module_spaces: TsMemberVisibility::certain(module_spaces),
-                        enum_spaces,
-                        module_declaration,
-                    },
-                );
-            }
-        }
     }
 
     #[inline(always)]
@@ -3673,9 +2457,9 @@ impl<'a> SymbolTracker<'a> {
         let declaration_id = self.declarations.next_idx();
         let id = if let Some(existing) = existing {
             let merges = self.declaration_merges(existing, binding);
-            let symbol = &mut self.symbols[existing];
             if merges {
-                symbol.flags = merge_symbol_flags(symbol.flags, declaration_flags);
+                let flags = self.symbols.flags_mut(existing);
+                *flags = merge_symbol_flags(*flags, declaration_flags);
             }
             self.redeclarations
                 .entry(existing)
@@ -3684,17 +2468,18 @@ impl<'a> SymbolTracker<'a> {
             existing
         } else {
             let new_id = self.symbols.next_idx();
-            self.symbols.push(Symbol {
-                name: self
-                    .scope_maps
-                    .get(binding.scope)
-                    .and_then(|bindings| bindings.get(tree.get_wtf8(name).as_bytes()))
-                    .map(|&symbol| self.symbols[symbol])
-                    .filter(|symbol| symbol.flags.intersects(SymbolFlags::INTERNAL_NAME))
-                    .map_or(name, |symbol| symbol.name),
-                flags: declaration_flags,
-                declaration: declaration_id,
-            });
+            let symbol_name = self
+                .scope_maps
+                .get(binding.scope)
+                .and_then(|bindings| bindings.get(tree.get_wtf8(name).as_bytes()))
+                .filter(|&symbol| {
+                    self.symbols
+                        .flags(symbol)
+                        .intersects(SymbolFlags::INTERNAL_NAME)
+                })
+                .map_or(name, |symbol| *self.symbols.name(symbol));
+            self.symbols
+                .push(declaration_flags, declaration_id, symbol_name);
             new_id
         };
 
@@ -3706,21 +2491,25 @@ impl<'a> SymbolTracker<'a> {
         });
         self.record_internal_name(id);
         if record_node {
-            debug_assert!(matches!(
-                self.node_semantic[node],
-                NodeSemanticId::None | NodeSemanticId::Symbol(_)
-            ));
-            self.node_semantic[node] = NodeSemanticId::Symbol(id);
+            debug_assert!(
+                self.node_semantic[node].is_none() || self.node_semantic[node].symbol().is_some()
+            );
+            self.node_semantic[node] = NodeSemanticId::from_symbol(id);
         }
         (id, declaration_id)
     }
 
+    #[cold]
+    #[inline(never)]
     fn record_internal_name(&mut self, id: SymbolId) {
-        let symbol = self.symbols[id];
-        if symbol.flags.intersects(SymbolFlags::INTERNAL_NAME) {
-            let scope = self.declarations[symbol.declaration].scope;
+        if self
+            .symbols
+            .flags(id)
+            .intersects(SymbolFlags::INTERNAL_NAME)
+        {
+            let scope = self.declarations[*self.symbols.declaration(id)].scope;
             self.internal_names
-                .entry((scope, symbol.name))
+                .entry((scope, *self.symbols.name(id)))
                 .or_insert(id);
         }
     }
@@ -3737,20 +2526,17 @@ impl<'a> SymbolTracker<'a> {
         self.scope_maps[scope].insert(name, id);
     }
 
-    fn sync_scope_maps_from(&mut self, scope: &ScopeTree<'a>) {
-        if self.scope_maps.len() < scope.list.len() {
-            self.sync_scope_maps(scope.list.len());
+    fn sync_scope_maps_from(&mut self, scope: &ScopeTable<'a>) {
+        if self.scope_maps.len() < scope.len() {
+            self.sync_scope_maps(scope.len());
         }
     }
 
     fn sync_scope_maps(&mut self, count: usize) {
-        debug_assert_eq!(self.scope_maps.len(), self.hoisting_variables.len());
         let additional = count - self.scope_maps.len();
         self.scope_maps.reserve(additional);
-        self.hoisting_variables.reserve(additional);
         for _ in 0..additional {
             self.scope_maps.push(ScopeMap::new_in(self.allocator));
-            self.hoisting_variables.push(None);
         }
     }
 
@@ -3758,10 +2544,16 @@ impl<'a> SymbolTracker<'a> {
         &mut self,
         tree: &Ast<'a>,
         declaration: TsImportEqualsDeclaration,
+        current_scope: ScopeId,
     ) {
         let alias = self
             .symbol_of_node(declaration.id(tree).node_id())
             .expect("an import-equals binding has a symbol");
+        let TsModuleReferenceData::TsTypeName(type_name) =
+            tree.ts_module_reference_data(declaration.module_reference(tree))
+        else {
+            return;
+        };
         let Some(root) = crate::ecmascript::import_equals_reference_node(tree, declaration) else {
             return;
         };
@@ -3769,9 +2561,11 @@ impl<'a> SymbolTracker<'a> {
         // the last reference. Match the node instead of relying on that order.
         let root_reference = self
             .references
-            .iter_enumerated()
+            .as_slice()
+            .iter()
+            .enumerate()
             .rfind(|(_, reference)| reference.node == root)
-            .map(|(id, _)| id);
+            .map(|(idx, _)| ReferenceId::from_usize(idx));
         debug_assert!(
             root_reference.is_some(),
             "an internal import target has a root reference"
@@ -3779,13 +2573,28 @@ impl<'a> SymbolTracker<'a> {
         let Some(root_reference) = root_reference else {
             return;
         };
-        self.ts_import_alias_targets.push(TsImportAliasTarget {
+        let target_reference = match tree.ts_type_name_data(type_name) {
+            TsTypeNameData::IdentifierReference(_) => root_reference,
+            TsTypeNameData::TsQualifiedName(qualified) => {
+                let right = qualified.right(tree);
+                let flags = ReferenceFlags::default()
+                    .no_access()
+                    .with_space(ReferenceSpace::Any);
+                self.references.push(
+                    Reference::new(right.node_id(), None, current_scope, flags),
+                    right.name(tree),
+                )
+            }
+        };
+        self.ts_import_equals_targets.push(TsImportEqualsTarget {
             alias,
             declaration,
             root_reference,
+            target_reference,
         });
     }
 
+    #[inline]
     pub fn add_identifier_reference(
         &mut self,
         tree: &Ast<'a>,
@@ -3802,83 +2611,79 @@ impl<'a> SymbolTracker<'a> {
         );
     }
 
+    #[inline(always)]
+    pub(crate) fn add_js_reference(
+        &mut self,
+        tree: &Ast<'a>,
+        name: AstUtf8,
+        current_scope: ScopeId,
+        node: NodeId,
+        flags: ReferenceFlags,
+    ) {
+        debug_assert!(!self.in_ambient_context());
+        debug_assert!(node.index() < tree.node_count());
+        self.references
+            .push(Reference::new(node, None, current_scope, flags), name);
+    }
+
+    #[inline(always)]
+    pub fn add_js_identifier_reference(
+        &mut self,
+        tree: &Ast<'a>,
+        identifier: IdentifierReference,
+        current_scope: ScopeId,
+        flags: ReferenceFlags,
+    ) {
+        self.add_js_reference(
+            tree,
+            identifier.name(tree),
+            current_scope,
+            identifier.node_id(),
+            flags,
+        );
+    }
+
     pub fn add_local_export_reference(
         &mut self,
         tree: &Ast<'a>,
         specifier: ExportSpecifier,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
         flags: ReferenceFlags,
-        type_only: bool,
     ) {
         let Some(local) = specifier.local(tree).as_identifier_name(tree) else {
             return;
         };
         self.sync_scope_maps_from(scope);
-        let local_reference = self.add_reference(
+        self.add_reference(
             tree,
             local.name(tree),
             current_scope,
             local.node_id(),
             flags,
         );
-        let Some(environment) = self.current_ts_namespace_export_environment(current_scope) else {
-            return;
-        };
-        let exported_name = ts_module_export_name(tree, specifier.exported(tree));
-        let exported_name = tree.get_wtf8(exported_name).as_bytes();
-        let aliases = self.ts_member_environments.export_aliases_mut(environment);
-        let previous = aliases.get(exported_name).map(|entry| entry.node);
-        if previous.is_none() {
-            aliases.insert(
-                exported_name,
-                TsNamespaceExportAliasEntry {
-                    type_only,
-                    resolution: TsExportAliasResolution::Unresolved,
-                    node: specifier.node_id(),
-                },
-            );
+        if flags.is_read()
+            && let Some(TsContainerContext::Member {
+                owner, body_scope, ..
+            }) = self.ts_container_stack.last().copied()
+            && body_scope == Some(current_scope)
+            && let Some(exported) = specifier.exported(tree).as_identifier_name(tree)
+        {
+            self.ts_namespace_export_aliases
+                .push(TsNamespaceExportAlias {
+                    owner,
+                    scope: current_scope,
+                    local_name: tree.get_utf8(local.name(tree)).as_bytes(),
+                    exported_name: tree.get_utf8(exported.name(tree)).as_bytes(),
+                });
         }
-        self.pending_ts_namespace_export_aliases
-            .push(PendingTsNamespaceExportAlias {
-                type_only,
-                environment,
-                exported_name,
-                local_reference,
-                node: specifier.node_id(),
-                previous,
-            });
-    }
-
-    /// Save property assignments with TS7's binder containers. These are not
-    /// lexical queries: crossing a function or namespace changes ownership.
-    pub fn record_ts_expando_assignment(
-        &mut self,
-        tree: &Ast<'a>,
-        node: AssignmentExpression,
-        scope: &ScopeTree<'a>,
-        current_scope: ScopeId,
-        ancestors: impl Iterator<Item = NodeId>,
-    ) {
-        if !tree.lang().is_typescript() || node.operator(tree) != AssignmentOperator::Assign {
-            return;
-        }
-        let left = crate::ecmascript::unwrap_parentheses(tree, node.left(tree).node_id());
-        let NodeKindData::MemberExpression(member) = tree.kind_data(left) else {
-            return;
-        };
-        if !member_facts::is_expando_assignment(tree, member) {
-            return;
-        }
-        let site = TsExpandoBindingSite::new(tree, scope, current_scope, ancestors);
-        self.ts_expando_assignments.push((member, site));
     }
 
     pub fn add_ts_type_predicate_reference(
         &mut self,
         tree: &Ast<'a>,
         predicate: TsTypePredicate,
-        scope: &ScopeTree<'a>,
+        scope: &ScopeTable<'a>,
         current_scope: ScopeId,
     ) {
         self.sync_scope_maps_from(scope);
@@ -3904,8 +2709,7 @@ impl<'a> SymbolTracker<'a> {
             return;
         };
         if !self
-            .symbol(parameter)
-            .flags
+            .symbol_flags(parameter)
             .contains(SymbolFlags::PARAMETER)
         {
             return;
@@ -3993,15 +2797,8 @@ impl<'a> SymbolTracker<'a> {
         } else {
             flags
         };
-        let id = self.references.next_idx();
-        self.references.push(Reference {
-            name,
-            scope,
-            node,
-            symbol: None,
-            flags,
-        });
-        id
+        self.references
+            .push(Reference::new(node, None, scope, flags), name)
     }
 
     #[inline]
@@ -4018,13 +2815,14 @@ impl<'a> SymbolTracker<'a> {
 
     #[inline(always)]
     fn declaration_merges(&self, existing: SymbolId, binding: PendingBinding) -> bool {
-        let existing = self.symbols[existing].flags;
+        let existing = *self.symbols.flags(existing);
         !existing.intersects(binding.excludes)
     }
 
-    /// The symbol with the given id.
-    pub fn symbol(&self, id: SymbolId) -> Symbol {
-        self.symbols[id]
+    /// The aggregate declaration flags of `id`.
+    #[inline]
+    pub(crate) fn symbol_flags(&self, id: SymbolId) -> SymbolFlags {
+        *self.symbols.flags(id)
     }
 
     #[inline]
@@ -4033,11 +2831,10 @@ impl<'a> SymbolTracker<'a> {
         candidate: DeclarationConflictCandidate,
     ) -> (SymbolFlags, NodeId) {
         match candidate.kind {
-            DeclarationConflictKind::DefaultLocal(local) => return (local.flags, local.node),
             DeclarationConflictKind::Symbol => {
-                let symbol = self.symbols[candidate.symbol];
-                let declaration = self.declarations[symbol.declaration];
-                return (symbol.flags, declaration.node);
+                let flags = *self.symbols.flags(candidate.symbol);
+                let declaration = self.declarations[*self.symbols.declaration(candidate.symbol)];
+                return (flags, declaration.node);
             }
             DeclarationConflictKind::Scope(_) => {}
         }
@@ -4068,8 +2865,7 @@ impl<'a> SymbolTracker<'a> {
         &self,
         candidate: DeclarationConflictCandidate,
     ) -> impl Iterator<Item = Declaration> + '_ {
-        let symbol = self.symbols[candidate.symbol];
-        let first = std::iter::once(symbol.declaration);
+        let first = std::iter::once(*self.symbols.declaration(candidate.symbol));
         let rest = self
             .redeclarations
             .get(&candidate.symbol)
@@ -4089,41 +2885,37 @@ impl<'a> SymbolTracker<'a> {
         self.node_semantic[node].symbol()
     }
 
+    /// Reserves room for `additional` bindings in `scope`, so that scopes
+    /// with many declarations do not rehash their names while they grow.
     #[inline]
-    pub(crate) fn record_scope(&mut self, node: NodeId, id: ScopeId) {
-        let slot = &mut self.node_semantic[node];
-        debug_assert!(matches!(
-            *slot,
-            NodeSemanticId::None | NodeSemanticId::Scope(_)
-        ));
-        *slot = NodeSemanticId::Scope(id);
+    pub(crate) fn reserve_bindings(&mut self, scope: ScopeId, additional: usize) {
+        self.scope_maps[scope].reserve(additional);
     }
 
-    fn default_export_symbol(&self) -> Option<SymbolId> {
-        self.ts_source_exports
-            .as_ref()?
-            .default
-            .as_ref()
-            .map(|default| default.symbol)
+    #[inline]
+    pub(crate) fn record_scope(&mut self, node: NodeId, id: ScopeId) {
+        debug_assert_eq!(self.scope_maps.len(), id.index());
+        self.scope_maps.push(ScopeMap::new_in(self.allocator));
+        let slot = &mut self.node_semantic[node];
+        debug_assert!(slot.is_none() || slot.scope().is_some());
+        *slot = NodeSemanticId::from_scope(id);
     }
 
     /// The `binding_identifier` node of the earliest declaration of `id`.
     /// Later declarations merged into the symbol do not change it.
     pub fn first_decl_of(&self, id: SymbolId) -> NodeId {
-        let declaration_id = self.symbols[id].declaration;
+        let declaration_id = *self.symbols.declaration(id);
         self.declarations[declaration_id].node
     }
 
     /// The binding of `name` declared directly in `scope`, excluding
     /// hoisting `var`s passing through.
     pub fn own_binding(&self, scope: ScopeId, name: &[u8]) -> Option<SymbolId> {
-        self.scope_maps
-            .get(scope)
-            .and_then(|map| map.get(name).copied())
+        self.scope_maps.get(scope).and_then(|map| map.get(name))
     }
 
     fn symbol_declared_in_scope(&self, symbol: SymbolId, scope: ScopeId) -> bool {
-        let first = self.symbols[symbol].declaration;
+        let first = *self.symbols.declaration(symbol);
         if self.declarations[first].scope == scope {
             return true;
         }
@@ -4160,7 +2952,7 @@ impl<'a> SymbolTracker<'a> {
         if incoming_spaces.is_empty() {
             return false;
         }
-        let first = self.symbols[symbol].declaration;
+        let first = *self.symbols.declaration(symbol);
         if self.declaration_has_export_visibility_conflict(
             first,
             target,
@@ -4207,9 +2999,11 @@ impl<'a> SymbolTracker<'a> {
     }
 
     fn hoisting_declaration(&self, scope: ScopeId, name: &[u8]) -> Option<DeclarationId> {
+        if self.hoisting_variables.is_empty() {
+            return None;
+        }
         self.hoisting_variables
-            .get(scope)
-            .and_then(Option::as_deref)
+            .get(&scope)
             .and_then(|map| map.get(name).copied())
     }
 
@@ -4234,130 +3028,73 @@ impl<'a> SymbolTracker<'a> {
         Some(self.declarations[declaration])
     }
 
-    /// Follow a recorded local ExportValue link without changing the local
-    /// symbol used for conflict checks or qualified namespace ownership.
-    fn ts_exported_value(&self, lexical: SymbolId, name: &[u8]) -> Option<SymbolId> {
-        ts_exported_value(
-            &self.ts_local_exports,
-            &self.symbols,
-            &self.declarations,
-            &self.scope_maps,
-            lexical,
-            name,
-        )
-    }
-
-    fn ts_member_declared_in_scope(
-        &self,
-        scope: ScopeId,
-        name: &[u8],
-        scope_views: &TsScopeViewIndex<'_>,
-    ) -> Option<SymbolId> {
-        let range = scope_views.ranges[scope];
-        if range.len == 0 {
-            return None;
-        }
-        // The body's own container view precedes qualified-name ancestors.
-        // Restrict the result to a contribution declared in this body, since
-        // the environment itself is shared by all merged bodies.
-        let view = self.ts_member_views[range.start as usize];
-        self.ts_member_environments
-            .environment(view.environment)
-            .get(name)
-            .filter(|entry| {
-                view.kind.accepts(entry.kinds) && self.symbol_declared_in_scope(entry.symbol, scope)
-            })
-            .map(|entry| entry.symbol)
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn ts_public_member(&self, owner: SymbolId, name: &[u8]) -> Option<TsResolvedImportTarget<'a>> {
-        // TypeScript's public export symbol can combine a direct member and
-        // an export alias under one name. Keep both contributions here rather
-        // than mutating either canonical symbol with the other's meanings.
-        let environment = self.ts_member_environments.get(owner)?;
-        let direct = environment.members.get(name).map(|entry| entry.symbol);
-        let alias = environment.export_aliases.get(name);
-        TsResolvedImportTarget::from_members(direct, alias)
-    }
-
     /// Finalizes the tracker into a complete [`Semantic`]. Builds the
     /// declaration, use, and node indexes and resolves every reference
     /// to its declaring symbol. The result aliases tracker storage and
     /// remains valid for the source tree's arena lifetime.
-    pub fn finalize(mut self, tree: &Ast<'a>, scopes: ScopeTree<'a>) -> Semantic<'a> {
+    pub fn finalize(mut self, tree: &Ast<'a>, mut scopes: ScopeTable<'a>) -> Semantic<'a> {
         // The walk must have ended balanced.
-        debug_assert!(self.saved_stack.is_empty());
         debug_assert_eq!(self.export_state, ExportState::None);
         debug_assert!(self.ts_container_stack.is_empty());
         debug_assert!(self.ts_enum_owner_stack.is_empty());
-        self.sync_scope_maps(scopes.list.len());
-        let ts_scope_views = self
-            .ts_scope_view_index
-            .take()
-            .or_else(|| self.finalize_ts_scope_views(&scopes.list));
+        if self.scope_maps.len() < scopes.len() {
+            self.sync_scope_maps(scopes.len());
+        }
+        for &scope in self.ts_scope_containers.keys() {
+            scopes
+                .data_mut(scope)
+                .flags
+                .insert(ScopeFlags::HAS_TS_CONTAINERS);
+        }
+        if !self.ts_namespace_export_aliases.is_empty() {
+            self.resolve_ts_namespace_export_aliases();
+        }
         let symbol_count = self.symbols.len();
 
         let mut use_ranges = ArenaIndexVec::with_capacity_in(symbol_count, self.allocator);
         use_ranges.resize(symbol_count, Range::default());
 
-        let mut reference_candidates = ReferenceCandidates::new_in(self.allocator);
-        let mut reference_values = TsReferenceValues::new_in(self.allocator);
-        let precise_import_aliases = self.ts_import_aliases.is_some();
-        if let Some(scope_views) = ts_scope_views.as_ref() {
-            if precise_import_aliases {
-                reference_values = self.resolve_references_with_ts_views::<true>(
-                    tree,
-                    &scopes,
-                    scope_views,
-                    &mut use_ranges,
-                    &mut reference_candidates,
-                );
-            } else {
-                reference_values = self.resolve_references_with_ts_views::<false>(
-                    tree,
-                    &scopes,
-                    scope_views,
-                    &mut use_ranges,
-                    &mut reference_candidates,
-                );
-            }
-        } else if precise_import_aliases {
-            self.resolve_lexical_references::<true, true, true>(
+        let ts_import_alias_spaces = if self.ts_import_equals_targets.is_empty() {
+            ArenaHashMap::new_in(self.allocator)
+        } else {
+            self.resolve_ts_import_equals_targets(tree, &scopes, &mut use_ranges)
+        };
+
+        if !self.ts_scope_containers.is_empty() {
+            self.resolve_references_with_ts_containers(
                 tree,
                 &scopes,
+                &ts_import_alias_spaces,
                 &mut use_ranges,
-                &mut reference_candidates,
             );
         } else if scopes
-            .list
+            .data_slice()
             .iter()
             .any(|scope| scope.kind.is_ts_lookup_view())
         {
-            self.resolve_lexical_references::<false, true, true>(
+            self.resolve_lexical_references::<true, true>(
                 tree,
                 &scopes,
+                &ts_import_alias_spaces,
                 &mut use_ranges,
-                &mut reference_candidates,
             );
         } else if tree.is_ts() {
             // No signature or conditional-type view can alter lexical lookup.
             // Select the policy once instead of testing every ancestor edge.
-            self.resolve_lexical_references::<false, false, true>(
+            self.resolve_lexical_references::<false, true>(
                 tree,
                 &scopes,
+                &ts_import_alias_spaces,
                 &mut use_ranges,
-                &mut reference_candidates,
             );
         } else if !self.references.is_empty() {
             // No signature or conditional-type view can alter lexical lookup.
             // Select the policy once instead of testing every ancestor edge.
-            self.resolve_lexical_references::<false, false, false>(
+            self.resolve_lexical_references::<false, false>(
                 tree,
                 &scopes,
+                &ts_import_alias_spaces,
                 &mut use_ranges,
-                &mut reference_candidates,
             );
         }
 
@@ -4369,47 +3106,51 @@ impl<'a> SymbolTracker<'a> {
             use_offset += range.len;
             range.len = 0;
         }
-        let mut use_ids = ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
-        use_ids.resize(use_offset as usize, ReferenceId::from_usize(0));
-        if reference_candidates.ranges.is_empty() {
-            for (id, reference) in self.references.iter_enumerated() {
+        let mut use_ids: ArenaVec<'a, ReferenceId> =
+            ArenaVec::with_capacity_in(use_offset as usize, self.allocator);
+        {
+            let dst = use_ids.as_mut_ptr();
+            for (idx, reference) in self.references.as_slice().iter().enumerate() {
+                let id = ReferenceId::from_usize(idx);
                 if let Some(symbol) = reference.symbol {
                     let range = &mut use_ranges[symbol];
-                    use_ids[(range.start + range.len) as usize] = id;
+                    let index = (range.start + range.len) as usize;
+                    debug_assert!(index < use_offset as usize);
+                    // SAFETY: `index < use_offset == use_ids.capacity()`, and every
+                    // slot in `0..use_offset` is written once.
+                    unsafe {
+                        dst.add(index).write(id);
+                    }
                     range.len += 1;
                 }
+                let slot = &mut self.node_semantic[reference.node];
+                debug_assert!(slot.is_none() || slot.reference().is_some());
+                *slot = NodeSemanticId::from_reference(id);
             }
-        } else {
-            for (id, reference) in self.references.iter_enumerated() {
-                let targets = reference
-                    .symbol
-                    .into_iter()
-                    .chain(reference_candidates.additional(id).iter().copied());
-                for symbol in targets {
-                    let range = &mut use_ranges[symbol];
-                    use_ids[(range.start + range.len) as usize] = id;
-                    range.len += 1;
-                }
-            }
+        }
+        debug_assert_eq!(
+            use_ranges.iter().map(|r| r.len).sum::<u32>(),
+            use_offset,
+            "every use slot must be initialized before set_len",
+        );
+        // SAFETY: Every slot in `0..use_offset` was written exactly once above
+        // because `use_offset` is the prefix sum of per-symbol use counts over
+        // the same `self.references` and `reference_candidates`.
+        unsafe {
+            use_ids.set_len(use_offset as usize);
         }
 
-        for (id, reference) in self.references.iter_enumerated() {
-            let slot = &mut self.node_semantic[reference.node];
-            debug_assert!(matches!(
-                *slot,
-                NodeSemanticId::None | NodeSemanticId::Reference(_)
-            ));
-            *slot = NodeSemanticId::Reference(id);
-        }
         let declarations = self.declarations;
         let redeclarations = self.redeclarations;
+        let mut redeclared = ArenaVec::new_in(self.allocator);
+        if !redeclarations.is_empty() {
+            redeclared.resize(symbol_count.div_ceil(64), 0u64);
+            for &symbol in redeclarations.keys() {
+                let index = symbol.index();
+                redeclared[index >> 6] |= 1u64 << (index & 63);
+            }
+        }
         let node_semantic = self.node_semantic;
-
-        let reference_values = if reference_values.ranges.is_empty() {
-            None
-        } else {
-            Some(self.allocator.boxed(reference_values))
-        };
 
         Semantic {
             scopes,
@@ -4417,344 +3158,931 @@ impl<'a> SymbolTracker<'a> {
             symbol_links: self.symbol_links,
             references: self.references,
             jsx_usages: self.jsx_usages,
-            reference_candidates,
             declarations,
             redeclarations,
+            redeclared,
             use_ids,
             use_ranges,
             scope_maps: self.scope_maps,
             internal_names: self.internal_names,
             hoisting_variables: self.hoisting_variables,
             node_semantic,
-            ts_members: TsMemberIndex {
-                source_exports: self.ts_source_exports,
-                local_exports: self.ts_local_exports,
-                environments: self.ts_member_environments,
-                scope_views: ts_scope_views,
-                views: self.ts_member_views,
-                import_aliases: self.ts_import_aliases,
-                reference_values,
+            ts_namespace_members: self.ts_namespace_members,
+            ts_enum_members: self.ts_enum_members,
+            ts_scope_containers: self.ts_scope_containers,
+            ts_containers: self.ts_containers,
+            ts_import_alias_spaces,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn resolve_ts_namespace_export_aliases(&mut self) {
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for index in 0..self.ts_namespace_export_aliases.len() {
+                let alias = self.ts_namespace_export_aliases[index];
+                let symbol = self.scope_maps[alias.scope]
+                    .get(alias.local_name)
+                    .or_else(|| {
+                        self.ts_namespace_members
+                            .get(&alias.owner)
+                            .and_then(|members| members.get(alias.local_name))
+                    });
+                let Some(symbol) = symbol else {
+                    continue;
+                };
+                let allocator = self.allocator;
+                let members = self
+                    .ts_namespace_members
+                    .entry(alias.owner)
+                    .or_insert_with(|| ScopeMap::new_in(allocator));
+                if members.get(alias.exported_name).is_none() {
+                    members.insert(alias.exported_name, symbol);
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn resolve_ts_import_equals_targets(
+        &mut self,
+        tree: &Ast<'a>,
+        scopes: &ScopeTable<'_>,
+        use_ranges: &mut UseRanges,
+    ) -> ArenaHashMap<'a, SymbolId, TsSpaceMask> {
+        let count = self.ts_import_equals_targets.len();
+        let mut alias_indices = HashMap::with_capacity_and_hasher(count, FxBuildHasher);
+        for (index, target) in self.ts_import_equals_targets.iter().enumerate() {
+            alias_indices.entry(target.alias).or_insert(index);
+        }
+
+        let lexical = LexicalLookup {
+            scopes: scopes.data_slice(),
+            function_bodies: scopes.function_body_slice(),
+            symbols: &self.symbols,
+            internal_names: &self.internal_names,
+            scope_maps: &self.scope_maps,
+        };
+
+        let mut alias_spaces = ArenaHashMap::new_in(self.allocator);
+        let mut states = vec![ImportEqualsState::Pending; count];
+        let mut root_owners = vec![None; count];
+        let mut stack: Vec<ImportEqualsFrame<'a>> = Vec::new();
+        let mut terminals: Vec<Option<ImportEqualsTerminal>> = vec![None; count];
+        let mut visited_flag = vec![0u8; count]; // 0 = pending, 1 = visiting, 2 = done
+        let mut path = Vec::new();
+
+        for _pass in 0..=count {
+            states.fill(ImportEqualsState::Pending);
+            let ts = TsNameLookup {
+                namespace_members: &self.ts_namespace_members,
+                enum_members: &self.ts_enum_members,
+                scope_containers: &self.ts_scope_containers,
+                containers: &self.ts_containers,
+                import_alias_spaces: &alias_spaces,
+            };
+
+            self.resolve_import_equals_pass(
+                tree,
+                lexical,
+                &ts,
+                &alias_indices,
+                &mut states,
+                &mut root_owners,
+                &mut stack,
+            );
+            compute_import_equals_terminals(
+                &alias_indices,
+                &states,
+                &mut terminals,
+                &mut visited_flag,
+                &mut path,
+            );
+            let (next_alias_spaces, any_non_namespace) =
+                self.collect_import_alias_spaces(tree, lexical, &ts, &root_owners, &terminals);
+            let needs_repass = any_non_namespace
+                && self.import_equals_needs_repass(tree, lexical, &root_owners, &next_alias_spaces);
+            alias_spaces = next_alias_spaces;
+            if !needs_repass {
+                break;
+            }
+        }
+
+        for (entry, state) in self.ts_import_equals_targets.iter().copied().zip(states) {
+            let ImportEqualsState::Resolved { symbol, .. } = state else {
+                unreachable!("all import-equals targets resolved");
+            };
+            if entry.target_reference != entry.root_reference {
+                self.references[entry.target_reference].symbol = symbol;
+                if let Some(symbol) = symbol {
+                    use_ranges[symbol].len += 1;
+                }
+            }
+        }
+        alias_spaces
+    }
+
+    fn make_import_equals_frame(
+        &self,
+        tree: &Ast<'a>,
+        lexical: LexicalLookup<'_, '_>,
+        ts: &TsNameLookup<'_, '_>,
+        index: usize,
+        root_owners: &mut [Option<SymbolId>],
+    ) -> ImportEqualsFrame<'a> {
+        let entry = self.ts_import_equals_targets[index];
+        let root_ref = self.references[entry.root_reference];
+        let root_name = tree
+            .get_utf8(*self.references.name(entry.root_reference))
+            .as_bytes();
+        let owner = lookup_name_in_scopes(
+            lexical,
+            ts,
+            NameLookupQuery {
+                scope: root_ref.scope,
+                name: root_name,
+                space: ReferenceSpace::Namespace,
             },
+        );
+        root_owners[index] = owner;
+        let segments = collect_import_equals_segments(tree, entry);
+        ImportEqualsFrame {
+            index,
+            segments,
+            seg_idx: 0,
+            owner,
+            has_static_property: false,
         }
     }
 
-    #[cold]
-    #[inline(never)]
-    fn finalize_ts_scope_views(&self, scopes: &Scopes) -> Option<TsScopeViewIndex<'a>> {
-        if self.ts_scope_view_records.is_empty() {
-            return None;
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_import_equals_pass(
+        &self,
+        tree: &Ast<'a>,
+        lexical: LexicalLookup<'_, '_>,
+        ts: &TsNameLookup<'_, '_>,
+        alias_indices: &HashMap<SymbolId, usize, FxBuildHasher>,
+        states: &mut [ImportEqualsState],
+        root_owners: &mut [Option<SymbolId>],
+        stack: &mut Vec<ImportEqualsFrame<'a>>,
+    ) {
+        for root in 0..states.len() {
+            if !matches!(states[root], ImportEqualsState::Pending) {
+                continue;
+            }
+            states[root] = ImportEqualsState::Resolving;
+            stack.push(self.make_import_equals_frame(tree, lexical, ts, root, root_owners));
+            while let Some(frame) = stack.last_mut() {
+                if frame.owner.is_none() || frame.seg_idx == frame.segments.len() {
+                    states[frame.index] = ImportEqualsState::Resolved {
+                        symbol: frame.owner,
+                        has_static_property: frame.has_static_property,
+                    };
+                    stack.pop();
+                    continue;
+                }
+                let current = frame.owner.unwrap();
+                if let Some(&alias_index) = alias_indices.get(&current) {
+                    match states[alias_index] {
+                        ImportEqualsState::Resolved { symbol, .. } => {
+                            frame.owner =
+                                follow_resolved_aliases(alias_indices, states, current, symbol);
+                        }
+                        ImportEqualsState::Resolving => frame.owner = None,
+                        ImportEqualsState::Pending => {
+                            states[alias_index] = ImportEqualsState::Resolving;
+                            stack.push(self.make_import_equals_frame(
+                                tree,
+                                lexical,
+                                ts,
+                                alias_index,
+                                root_owners,
+                            ));
+                        }
+                    }
+                    continue;
+                }
+                let segment = frame.segments[frame.seg_idx];
+                frame.seg_idx += 1;
+                let owner_flags = *self.symbols.flags(current);
+                frame.has_static_property = owner_flags.contains(SymbolFlags::FUNCTION)
+                    || (owner_flags.contains(SymbolFlags::CLASS)
+                        && self.class_has_static_member(tree, lexical.scopes, current, segment));
+                frame.owner = self.ts_container_member(current, segment);
+            }
         }
-        let scope_count = scopes.len();
-        let mut ranges = ArenaIndexVec::with_capacity_in(scope_count, self.allocator);
-        ranges.resize(scope_count, Range::default());
-        for &(scope, range) in &self.ts_scope_view_records {
-            debug_assert_eq!(ranges[scope].len, 0);
-            ranges[scope] = range;
+    }
+
+    fn class_has_static_member(
+        &self,
+        tree: &Ast<'a>,
+        scopes: &crate::Scopes,
+        class_symbol: SymbolId,
+        name: &[u8],
+    ) -> bool {
+        if name == b"prototype" {
+            return true;
         }
-        let mut lookup: ArenaIndexVec<ScopeId, TsScopeLookup> =
-            ArenaIndexVec::with_capacity_in(scope_count, self.allocator);
-        for (id, scope) in scopes.iter_enumerated() {
-            let parent = scope
-                .parent
-                .map(|parent| lookup[parent])
-                .unwrap_or_default();
-            lookup.push(TsScopeLookup {
-                members: if ranges[id].len != 0 {
-                    Some(id)
-                } else {
-                    parent.members
+        for scope in scopes {
+            if scope.kind != ScopeKind::Class {
+                continue;
+            }
+            let NodeKindData::Class(class) = tree.kind_data(scope.node) else {
+                continue;
+            };
+            if class
+                .id(tree)
+                .and_then(|id| self.node_semantic[id.node_id()].symbol())
+                != Some(class_symbol)
+            {
+                continue;
+            }
+            for element in class.body(tree).body(tree).iter() {
+                let element = tree.get_node_in_sub_range(element);
+                let (is_static, key, computed) = match tree.class_element_data(element) {
+                    ClassElementData::PropertyDefinition(prop) => {
+                        (prop.r#static(tree), prop.key(tree), prop.computed(tree))
+                    }
+                    ClassElementData::MethodDefinition(method) => (
+                        method.r#static(tree),
+                        method.key(tree),
+                        method.computed(tree),
+                    ),
+                    ClassElementData::TsMethodDefinition(method) => (
+                        method.r#static(tree),
+                        method.key(tree),
+                        method.computed(tree),
+                    ),
+                    _ => continue,
+                };
+                if !is_static {
+                    continue;
+                }
+                let key = crate::ecmascript::unwrap_parentheses(tree, key.node_id());
+                if let Some(text) = text_member_name(tree, key, computed) {
+                    if tree.get_wtf8(text).as_bytes() == name {
+                        return true;
+                    }
+                } else if computed && !is_numeric_property_key(tree, key) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn collect_import_alias_spaces(
+        &self,
+        tree: &Ast<'a>,
+        lexical: LexicalLookup<'_, '_>,
+        ts: &TsNameLookup<'_, '_>,
+        root_owners: &[Option<SymbolId>],
+        terminals: &[Option<ImportEqualsTerminal>],
+    ) -> (ArenaHashMap<'a, SymbolId, TsSpaceMask>, bool) {
+        let mut next_alias_spaces = ArenaHashMap::new_in(self.allocator);
+        let mut any_non_namespace = false;
+        for (index, (entry, terminal)) in self
+            .ts_import_equals_targets
+            .iter()
+            .copied()
+            .zip(terminals.iter().copied())
+            .enumerate()
+        {
+            let mut spaces = match terminal {
+                Some(ImportEqualsTerminal {
+                    symbol: terminal,
+                    has_static_property,
+                }) => {
+                    let terminal_flags = *self.symbols.flags(terminal);
+                    let mut spaces = if terminal_flags.contains(SymbolFlags::IMPORT) {
+                        TsSpaceMask::all()
+                    } else if terminal_flags.contains(SymbolFlags::TYPE_IMPORT) {
+                        TsSpaceMask::TYPE | TsSpaceMask::NAMESPACE | TsSpaceMask::TYPEOF
+                    } else {
+                        TsSpaceMask::from_flags(terminal_flags)
+                    };
+                    if has_static_property {
+                        spaces |= TsSpaceMask::VALUE | TsSpaceMask::TYPEOF;
+                    }
+                    spaces
+                }
+                None => TsSpaceMask::all(),
+            };
+            if entry.target_reference == entry.root_reference {
+                let root_owner = root_owners[index];
+                let root_ref = self.references[entry.root_reference];
+                let root_name = tree
+                    .get_utf8(*self.references.name(entry.root_reference))
+                    .as_bytes();
+                if !spaces.contains(TsSpaceMask::VALUE)
+                    && lookup_name_in_scopes(
+                        lexical,
+                        ts,
+                        NameLookupQuery {
+                            scope: root_ref.scope,
+                            name: root_name,
+                            space: ReferenceSpace::Value,
+                        },
+                    )
+                    .is_some_and(|symbol| Some(symbol) != root_owner)
+                {
+                    spaces |= TsSpaceMask::VALUE | TsSpaceMask::TYPEOF;
+                }
+                if !spaces.contains(TsSpaceMask::TYPE)
+                    && lookup_name_in_scopes(
+                        lexical,
+                        ts,
+                        NameLookupQuery {
+                            scope: root_ref.scope,
+                            name: root_name,
+                            space: ReferenceSpace::Type,
+                        },
+                    )
+                    .is_some_and(|symbol| Some(symbol) != root_owner)
+                {
+                    spaces |= TsSpaceMask::TYPE;
+                }
+                if !spaces.contains(TsSpaceMask::TYPEOF)
+                    && lookup_name_in_scopes(
+                        lexical,
+                        ts,
+                        NameLookupQuery {
+                            scope: root_ref.scope,
+                            name: root_name,
+                            space: ReferenceSpace::Typeof,
+                        },
+                    )
+                    .is_some_and(|symbol| Some(symbol) != root_owner)
+                {
+                    spaces |= TsSpaceMask::TYPEOF;
+                }
+            }
+            if entry.declaration.import_kind(tree) == ImportOrExportKind::Type {
+                spaces.remove(TsSpaceMask::VALUE);
+            }
+            if let Some(redeclarations) = self.redeclarations.get(&entry.alias) {
+                let first = *self.symbols.declaration(entry.alias);
+                for decl_id in std::iter::once(first).chain(redeclarations.iter().copied()) {
+                    let flags = self.declarations[decl_id].flags;
+                    if !flags.intersects(SymbolFlags::IMPORT_EQUALS | SymbolFlags::ENUM_MEMBER) {
+                        spaces |= TsSpaceMask::from_flags(flags);
+                    }
+                }
+            }
+            next_alias_spaces
+                .entry(entry.alias)
+                .and_modify(|existing| *existing |= spaces)
+                .or_insert(spaces);
+        }
+        next_alias_spaces.retain(|_, spaces| *spaces != TsSpaceMask::all());
+        for &spaces in next_alias_spaces.values() {
+            if !spaces.contains(TsSpaceMask::NAMESPACE) {
+                any_non_namespace = true;
+                break;
+            }
+        }
+        (next_alias_spaces, any_non_namespace)
+    }
+
+    fn import_equals_needs_repass(
+        &self,
+        tree: &Ast<'a>,
+        lexical: LexicalLookup<'_, '_>,
+        root_owners: &[Option<SymbolId>],
+        next_alias_spaces: &ArenaHashMap<'a, SymbolId, TsSpaceMask>,
+    ) -> bool {
+        let next_ts = TsNameLookup {
+            namespace_members: &self.ts_namespace_members,
+            enum_members: &self.ts_enum_members,
+            scope_containers: &self.ts_scope_containers,
+            containers: &self.ts_containers,
+            import_alias_spaces: next_alias_spaces,
+        };
+        for (index, &prev) in root_owners.iter().enumerate() {
+            let Some(prev) = prev else {
+                continue;
+            };
+            let Some(&spaces) = next_alias_spaces.get(&prev) else {
+                continue;
+            };
+            if spaces.contains(TsSpaceMask::NAMESPACE) {
+                continue;
+            }
+            let root_ref_id = self.ts_import_equals_targets[index].root_reference;
+            let root_ref = self.references[root_ref_id];
+            let resolved = lookup_name_in_scopes(
+                lexical,
+                &next_ts,
+                NameLookupQuery {
+                    scope: root_ref.scope,
+                    name: tree.get_utf8(*self.references.name(root_ref_id)).as_bytes(),
+                    space: ReferenceSpace::Namespace,
                 },
-                restricted_lexical: scope.kind.is_ts_lookup_view() || parent.restricted_lexical,
-            });
+            );
+            if resolved != Some(prev) {
+                return true;
+            }
         }
-        Some(TsScopeViewIndex { ranges, lookup })
+        false
     }
 
-    fn resolve_references_with_ts_views<const PRECISE_IMPORT_ALIASES: bool>(
-        &mut self,
-        tree: &Ast<'a>,
-        scopes: &ScopeTree<'_>,
-        scope_views: &TsScopeViewIndex<'_>,
-        use_ranges: &mut UseRanges,
-        additional_targets: &mut ReferenceCandidates<'a>,
-    ) -> TsReferenceValues<'a> {
-        if self.ts_member_environments.needs_value_projections() {
-            self.resolve_references_with_ts_views_policy::<PRECISE_IMPORT_ALIASES, true>(
-                tree,
-                scopes,
-                scope_views,
-                use_ranges,
-                additional_targets,
-            )
-        } else {
-            self.resolve_references_with_ts_views_policy::<PRECISE_IMPORT_ALIASES, false>(
-                tree,
-                scopes,
-                scope_views,
-                use_ranges,
-                additional_targets,
-            )
+    #[inline(always)]
+    fn is_pre_resolved_import_equals_target(&self, cursor: &mut usize, id: ReferenceId) -> bool {
+        while let Some(target) = self.ts_import_equals_targets.get(*cursor) {
+            if target.target_reference == target.root_reference || target.target_reference < id {
+                *cursor += 1;
+            } else {
+                break;
+            }
         }
+        let Some(target) = self.ts_import_equals_targets.get(*cursor) else {
+            return false;
+        };
+        if target.target_reference == id {
+            *cursor += 1;
+            return true;
+        }
+        false
     }
 
     #[cold]
     #[inline(never)]
-    fn resolve_references_with_ts_views_policy<
-        const PRECISE_IMPORT_ALIASES: bool,
-        const MEMBER_VALUES: bool,
-    >(
+    fn resolve_references_with_ts_containers(
         &mut self,
         tree: &Ast<'a>,
-        scopes: &ScopeTree<'_>,
-        scope_views: &TsScopeViewIndex<'_>,
+        scopes: &ScopeTable<'_>,
+        import_alias_spaces: &ArenaHashMap<'a, SymbolId, TsSpaceMask>,
         use_ranges: &mut UseRanges,
-        additional_targets: &mut ReferenceCandidates<'a>,
-    ) -> TsReferenceValues<'a> {
-        let mut reference_values = TsReferenceValues::new_in(self.allocator);
-        let import_alias_spaces = self
-            .ts_import_aliases
-            .as_ref()
-            .map(|aliases| aliases.spaces.as_slice())
-            .unwrap_or_default();
-        let mut candidates = Vec::new();
-        let mut bindings = Vec::new();
-        let mut values = Vec::new();
+    ) {
+        let mut target_cursor = 0usize;
         for id in self.references.indices() {
-            candidates.clear();
-            bindings.clear();
+            if self.is_pre_resolved_import_equals_target(&mut target_cursor, id) {
+                continue;
+            }
             let reference = self.references[id];
-            let name = tree.get_utf8(reference.name).as_bytes();
+            let name = tree.get_utf8(*self.references.name(id)).as_bytes();
             let query = NameLookupQuery {
                 scope: reference.scope,
                 name,
                 space: reference.flags.space,
             };
-            let result = lookup_name_with_ts_views::<true, PRECISE_IMPORT_ALIASES, MEMBER_VALUES>(
-                LexicalLookup {
-                    scopes: &scopes.list,
-                    symbols: &self.symbols,
-                    internal_names: &self.internal_names,
-                    scope_maps: &self.scope_maps,
-                },
-                &TsNameLookup {
-                    source_exports: self.ts_source_exports.as_ref(),
-                    local_exports: &self.ts_local_exports,
-                    environments: &self.ts_member_environments,
-                    views: &self.ts_member_views,
-                    import_alias_spaces,
-                },
-                scope_views,
-                query,
-                |binding| {
-                    if MEMBER_VALUES {
-                        bindings.push(binding);
-                    } else {
-                        candidates.push(binding.symbol);
-                    }
-                },
-            );
-            let resolved = result.resolution();
-            let has_member = MEMBER_VALUES
-                && (result
-                    .binding
-                    .is_some_and(|binding| binding.member.is_some())
-                    || bindings.iter().any(|binding| binding.member.is_some()));
-            let selected = result.binding.into_iter().chain(bindings.iter().copied());
-            if has_member {
-                values.clear();
-                self.collect_binding_values::<PRECISE_IMPORT_ALIASES>(
-                    name,
-                    selected,
-                    matches!(resolved, NameResolution::Uncertain { .. }),
-                    reference.flags.space.value_target_space(),
-                    &mut values,
-                );
-                if reference.flags.space == ReferenceSpace::Any && values.is_empty() {
-                    self.references[id].flags = reference.flags.no_access();
-                }
-                reference_values.record(id, &values);
-            } else if reference.flags.space == ReferenceSpace::Any {
-                self.references[id].flags = self
-                    .resolved_reference_flags::<PRECISE_IMPORT_ALIASES>(tree, reference, resolved);
-            }
-            if MEMBER_VALUES {
-                candidates.extend(bindings.iter().map(|binding| binding.symbol));
-            }
-            additional_targets.record(
-                id,
-                &mut self.references[id],
-                resolved,
-                &mut candidates,
-                use_ranges,
-            );
-        }
-        reference_values
-    }
-
-    fn resolve_lexical_references<
-        const PRECISE_IMPORT_ALIASES: bool,
-        const TS_LOOKUP: bool,
-        const FILTER_BY_SPACE: bool,
-    >(
-        &mut self,
-        tree: &Ast<'a>,
-        scopes: &ScopeTree<'_>,
-        use_ranges: &mut UseRanges,
-        additional_targets: &mut ReferenceCandidates<'a>,
-    ) {
-        let import_alias_spaces = self
-            .ts_import_aliases
-            .as_ref()
-            .map(|aliases| aliases.spaces.as_slice())
-            .unwrap_or_default();
-        let mut candidates = Vec::new();
-        let mut binding_ancestors = Vec::new();
-        if !PRECISE_IMPORT_ALIASES && !TS_LOOKUP && !FILTER_BY_SPACE {
-            // JavaScript name lookup can skip scopes without bindings: record,
-            // for every scope, its nearest ancestor that declares a name. Keep
-            // the original tree for public queries and `arguments` lookup.
-            binding_ancestors.reserve(scopes.list.len());
-            for (id, scope) in scopes.list.iter_enumerated() {
-                let ancestor = scope.parent.and_then(|parent| {
-                    debug_assert!(parent.index() < id.index());
-                    if self.scope_maps[parent].is_empty() {
-                        binding_ancestors[parent.index()]
-                    } else {
-                        Some(parent)
-                    }
-                });
-                binding_ancestors.push(ancestor);
-            }
-        }
-        for id in self.references.indices() {
-            candidates.clear();
-            let reference = self.references[id];
-            // JavaScript and JSX only produce runtime-value references here;
-            // `Any` is the name-only form used by local export specifiers.
-            debug_assert!(
-                FILTER_BY_SPACE
-                    || matches!(
-                        reference.flags.space,
-                        ReferenceSpace::Value | ReferenceSpace::Any
-                    )
-            );
-            let query = NameLookupQuery {
-                scope: reference.scope,
-                name: tree.get_utf8(reference.name).as_bytes(),
-                space: reference.flags.space,
-            };
             let lexical = LexicalLookup {
-                scopes: &scopes.list,
+                scopes: scopes.data_slice(),
+                function_bodies: scopes.function_body_slice(),
                 symbols: &self.symbols,
                 internal_names: &self.internal_names,
                 scope_maps: &self.scope_maps,
             };
-            let resolved = if PRECISE_IMPORT_ALIASES {
-                lookup_lexical_name_with_import_aliases::<true>(
+            let ts = TsNameLookup {
+                namespace_members: &self.ts_namespace_members,
+                enum_members: &self.ts_enum_members,
+                scope_containers: &self.ts_scope_containers,
+                containers: &self.ts_containers,
+                import_alias_spaces,
+            };
+            let resolved = lookup_name_with_ts_containers(lexical, &ts, query);
+            if reference.flags.space == ReferenceSpace::Any {
+                self.references[id].flags = self.resolved_reference_flags(
+                    reference,
+                    name,
+                    resolved,
                     lexical,
                     import_alias_spaces,
-                    query,
-                    |symbol| candidates.push(symbol),
-                )
-            } else if !TS_LOOKUP && !FILTER_BY_SPACE {
-                lookup::lookup_javascript_name(lexical, query, &binding_ancestors)
-            } else {
-                lookup_lexical_name::<true, TS_LOOKUP, FILTER_BY_SPACE>(lexical, query)
-            };
-            if reference.flags.space == ReferenceSpace::Any {
-                self.references[id].flags = self
-                    .resolved_reference_flags::<PRECISE_IMPORT_ALIASES>(tree, reference, resolved);
-            }
-            additional_targets.record(
-                id,
-                &mut self.references[id],
-                resolved,
-                &mut candidates,
-                use_ranges,
-            );
-        }
-    }
-
-    fn collect_binding_values<const PRECISE_IMPORT_ALIASES: bool>(
-        &self,
-        name: &[u8],
-        bindings: impl Iterator<Item = NameBinding>,
-        uncertain: bool,
-        space: ReferenceSpace,
-        targets: &mut Vec<NameResolution>,
-    ) {
-        let spaces = self
-            .ts_import_aliases
-            .as_ref()
-            .map(|aliases| aliases.spaces.as_slice())
-            .unwrap_or_default();
-        let hash = self.scope_maps[ScopeId::ROOT].hasher().hash_one(name);
-        let value_targets = TsValueTargetLookup {
-            locals: &self.ts_local_exports,
-            symbols: &self.symbols,
-            declarations: &self.declarations,
-            scope_maps: &self.scope_maps,
-            import_alias_spaces: spaces,
-        };
-        let mut accept = |symbol, visibility| {
-            let value = value_targets.target::<PRECISE_IMPORT_ALIASES>(symbol, name, space);
-            if let Some(candidate) = value.candidate() {
-                let value = if uncertain || visibility == BindingVisibility::Unknown {
-                    NameResolution::Uncertain { candidate }
-                } else {
-                    value
-                };
-                if !targets.contains(&value) {
-                    targets.push(value);
-                }
-            }
-            visibility == BindingVisibility::Present
-        };
-        for binding in bindings {
-            if let Some(view) = binding.member {
-                let member = view
-                    .lookup(&self.ts_member_environments, hash, name)
-                    .expect("the selected member remains in its environment");
-                member.visit_candidates::<PRECISE_IMPORT_ALIASES>(
-                    &self.symbols,
-                    spaces,
-                    space,
-                    &mut accept,
+                    Some(&ts),
                 );
-            } else {
-                accept(binding.symbol, BindingVisibility::Present);
+            }
+            self.references[id].symbol = resolved;
+            if let Some(symbol) = resolved {
+                use_ranges[symbol].len += 1;
             }
         }
     }
 
-    fn resolved_reference_flags<const PRECISE_IMPORT_ALIASES: bool>(
-        &self,
+    fn resolve_lexical_references<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
+        &mut self,
         tree: &Ast<'a>,
+        scopes: &ScopeTable<'_>,
+        import_alias_spaces: &ArenaHashMap<'a, SymbolId, TsSpaceMask>,
+        use_ranges: &mut UseRanges,
+    ) {
+        if !TS_LOOKUP && !FILTER_BY_SPACE {
+            self.resolve_javascript_references(tree, scopes, use_ranges);
+            return;
+        }
+        let mut target_cursor = 0usize;
+        for id in self.references.indices() {
+            if self.is_pre_resolved_import_equals_target(&mut target_cursor, id) {
+                continue;
+            }
+            let reference = self.references[id];
+            let name = tree.get_utf8(*self.references.name(id)).as_bytes();
+            let query = NameLookupQuery {
+                scope: reference.scope,
+                name,
+                space: reference.flags.space,
+            };
+            let lexical = LexicalLookup {
+                scopes: scopes.data_slice(),
+                function_bodies: scopes.function_body_slice(),
+                symbols: &self.symbols,
+                internal_names: &self.internal_names,
+                scope_maps: &self.scope_maps,
+            };
+            let resolved = lookup_lexical_name::<TS_LOOKUP, FILTER_BY_SPACE>(
+                lexical,
+                Some(import_alias_spaces),
+                query,
+            );
+            if reference.flags.space == ReferenceSpace::Any {
+                self.references[id].flags = self.resolved_reference_flags(
+                    reference,
+                    query.name,
+                    resolved,
+                    lexical,
+                    import_alias_spaces,
+                    None,
+                );
+            }
+            self.references[id].symbol = resolved;
+            if let Some(symbol) = resolved {
+                use_ranges[symbol].len += 1;
+            }
+        }
+    }
+
+    fn resolve_javascript_references(
+        &mut self,
+        tree: &Ast<'a>,
+        scopes: &ScopeTable<'_>,
+        use_ranges: &mut UseRanges,
+    ) {
+        #[derive(Clone, Copy)]
+        struct ScopeJump {
+            effective: Option<ScopeId>,
+            next: Option<ScopeId>,
+        }
+
+        const EMPTY_JUMP: ScopeJump = ScopeJump {
+            effective: None,
+            next: None,
+        };
+
+        // JavaScript name lookup can skip scopes without bindings: record,
+        // for every scope, its nearest binding scope (`effective`) and the
+        // nearest binding ancestor of `effective` (`next`). Keep the original
+        // tree for public queries and `arguments` lookup.
+        let scope_count = scopes.len();
+        let mut stack_jumps = [EMPTY_JUMP; 64];
+        let mut heap_jumps = Vec::new();
+        let jumps: &mut [ScopeJump] = if scope_count <= stack_jumps.len() {
+            &mut stack_jumps[..scope_count]
+        } else {
+            heap_jumps.resize(scope_count, EMPTY_JUMP);
+            &mut heap_jumps
+        };
+        for (id, scope) in scopes.data_slice().iter_enumerated() {
+            let parent_jump = scope.parent.map(|parent| {
+                debug_assert!(parent.index() < id.index());
+                jumps[parent.index()]
+            });
+            let jump = if self.scope_maps[id].is_empty() {
+                parent_jump.unwrap_or(EMPTY_JUMP)
+            } else {
+                ScopeJump {
+                    effective: Some(id),
+                    next: parent_jump.and_then(|jump| jump.effective),
+                }
+            };
+            jumps[id.index()] = jump;
+        }
+
+        #[cold]
+        #[inline(never)]
+        fn resolve_arguments(
+            scopes: &ScopeTable<'_>,
+            symbols: &SymbolTable<'_>,
+            internal_names: &crate::InternalNames<'_>,
+            scope_maps: &ScopeMaps<'_>,
+            scope: ScopeId,
+            name: &[u8],
+            space: ReferenceSpace,
+        ) -> Option<SymbolId> {
+            let lexical = LexicalLookup {
+                scopes: scopes.data_slice(),
+                function_bodies: scopes.function_body_slice(),
+                symbols,
+                internal_names,
+                scope_maps,
+            };
+            let query = NameLookupQuery { scope, name, space };
+            lookup_lexical_name::<false, false>(lexical, None, query)
+        }
+
+        let scope_maps = &self.scope_maps;
+        let symbols = &self.symbols;
+        let internal_names = &self.internal_names;
+
+        let (references, names) = self.references.as_slices_mut();
+        for (reference, &ref_name) in references.iter_mut().zip(names.iter()) {
+            debug_assert!(matches!(
+                reference.flags.space,
+                ReferenceSpace::Value | ReferenceSpace::Any
+            ));
+            let name = tree.get_utf8(ref_name).as_bytes();
+            let resolved_symbol = if name == b"arguments" {
+                resolve_arguments(
+                    scopes,
+                    symbols,
+                    internal_names,
+                    scope_maps,
+                    reference.scope,
+                    name,
+                    reference.flags.space,
+                )
+            } else {
+                let jump = jumps[reference.scope.index()];
+                if let Some(first) = jump.effective {
+                    let query = NameQuery::new(name);
+                    if query.is_inline() {
+                        let (hash, w0, w1, w2) = (query.hash, query.w0, query.w1, query.w2);
+                        if let Some(sym) = scope_maps[first].get_inline(hash, w0, w1, w2) {
+                            Some(sym)
+                        } else if let Some(mut current) = jump.next {
+                            let mut found = None;
+                            loop {
+                                if let Some(sym) = scope_maps[current].get_inline(hash, w0, w1, w2)
+                                {
+                                    found = Some(sym);
+                                    break;
+                                }
+                                let Some(next) = jumps[current.index()].next else {
+                                    break;
+                                };
+                                current = next;
+                            }
+                            found
+                        } else {
+                            None
+                        }
+                    } else {
+                        let hash = query.hash;
+                        if let Some(sym) = scope_maps[first].get_heap(hash, name) {
+                            Some(sym)
+                        } else if let Some(mut current) = jump.next {
+                            let mut found = None;
+                            loop {
+                                if let Some(sym) = scope_maps[current].get_heap(hash, name) {
+                                    found = Some(sym);
+                                    break;
+                                }
+                                let Some(next) = jumps[current.index()].next else {
+                                    break;
+                                };
+                                current = next;
+                            }
+                            found
+                        } else {
+                            None
+                        }
+                    }
+                } else {
+                    None
+                }
+            };
+
+            if let Some(symbol) = resolved_symbol {
+                if reference.flags.space == ReferenceSpace::Any
+                    && !symbols.flags(symbol).visible_in(ReferenceSpace::Value)
+                {
+                    reference.flags = reference.flags.no_access();
+                }
+                reference.symbol = Some(symbol);
+                use_ranges[symbol].len += 1;
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn resolved_reference_flags(
+        &self,
         reference: Reference,
-        resolved: NameResolution,
+        name: &[u8],
+        resolved: Option<SymbolId>,
+        lexical: LexicalLookup<'_, '_>,
+        import_alias_spaces: &ArenaHashMap<'a, SymbolId, TsSpaceMask>,
+        ts: Option<&TsNameLookup<'_, '_>>,
     ) -> ReferenceFlags {
         debug_assert_eq!(reference.flags.space, ReferenceSpace::Any);
-        let Some(symbol) = resolved.candidate() else {
+        let Some(symbol) = resolved else {
             return reference.flags;
         };
-        let name = tree.get_utf8(reference.name).as_bytes();
-        let spaces = self
-            .ts_import_aliases
-            .as_ref()
-            .map(|aliases| aliases.spaces.as_slice())
-            .unwrap_or_default();
-        let target = TsValueTargetLookup {
-            locals: &self.ts_local_exports,
-            symbols: &self.symbols,
-            declarations: &self.declarations,
-            scope_maps: &self.scope_maps,
-            import_alias_spaces: spaces,
+        if symbol_visible_in(
+            &self.symbols,
+            import_alias_spaces,
+            symbol,
+            ReferenceSpace::Value,
+        ) {
+            return reference.flags;
         }
-        .target::<PRECISE_IMPORT_ALIASES>(symbol, name, ReferenceSpace::Value);
-        if target.candidate().is_some() {
+        let value_query = NameLookupQuery {
+            scope: reference.scope,
+            name,
+            space: ReferenceSpace::Value,
+        };
+        let has_outer_value = match ts {
+            Some(ts) => lookup_name_in_scopes(lexical, ts, value_query).is_some(),
+            None => lookup::lookup_lexical_name_ts(lexical, Some(import_alias_spaces), value_query)
+                .is_some(),
+        };
+        if has_outer_value {
             reference.flags
         } else {
             reference.flags.no_access()
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn declare_occupied_binding<'a>(
+    symbols: &mut SymbolTable<'a>,
+    redeclarations: &mut Redeclarations<'a>,
+    allocator: &'a Allocator,
+    existing_slot: &mut SymbolId,
+    declaration_id: DeclarationId,
+    declaration_flags: SymbolFlags,
+    excludes: SymbolFlags,
+) -> SymbolId {
+    let existing = *existing_slot;
+    let existing_flags = *symbols.flags(existing);
+    // The internal name shares the function scope, but is shadowed
+    // rather than redeclared by parameters and local declarations.
+    // Keep its symbol and AST identity while replacing the name map.
+    if existing_flags.intersects(SymbolFlags::INTERNAL_NAME) {
+        let symbol_name = *symbols.name(existing);
+        let new_id = symbols.next_idx();
+        symbols.push(declaration_flags, declaration_id, symbol_name);
+        *existing_slot = new_id;
+        new_id
+    } else {
+        let merges = !existing_flags.intersects(excludes);
+        if merges {
+            *symbols.flags_mut(existing) = merge_symbol_flags(existing_flags, declaration_flags);
+        }
+        redeclarations
+            .entry(existing)
+            .or_insert_with(|| ArenaVec::with_capacity_in(1, allocator))
+            .push(declaration_id);
+        existing
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ImportEqualsState {
+    Pending,
+    Resolving,
+    Resolved {
+        symbol: Option<SymbolId>,
+        has_static_property: bool,
+    },
+}
+
+struct ImportEqualsFrame<'a> {
+    index: usize,
+    segments: Vec<&'a [u8]>,
+    seg_idx: usize,
+    owner: Option<SymbolId>,
+    has_static_property: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ImportEqualsTerminal {
+    symbol: SymbolId,
+    has_static_property: bool,
+}
+
+fn collect_import_equals_segments<'a>(
+    tree: &Ast<'a>,
+    entry: TsImportEqualsTarget,
+) -> Vec<&'a [u8]> {
+    if entry.target_reference == entry.root_reference {
+        return Vec::new();
+    }
+    let TsModuleReferenceData::TsTypeName(type_name) =
+        tree.ts_module_reference_data(entry.declaration.module_reference(tree))
+    else {
+        return Vec::new();
+    };
+    let TsTypeNameData::TsQualifiedName(mut qualified) = tree.ts_type_name_data(type_name) else {
+        return Vec::new();
+    };
+    let mut segments = Vec::new();
+    loop {
+        segments.push(tree.get_utf8(qualified.right(tree).name(tree)).as_bytes());
+        match tree.ts_qualified_name_left_data(qualified.left(tree)) {
+            TsQualifiedNameLeftData::TsQualifiedName(left) => qualified = left,
+            _ => break,
+        }
+    }
+    segments.reverse();
+    segments
+}
+
+fn step_resolved_alias(
+    alias_indices: &HashMap<SymbolId, usize, FxBuildHasher>,
+    states: &[ImportEqualsState],
+    symbol: SymbolId,
+) -> Option<Option<SymbolId>> {
+    let &index = alias_indices.get(&symbol)?;
+    match states[index] {
+        ImportEqualsState::Resolved { symbol: next, .. } => Some(next),
+        ImportEqualsState::Pending | ImportEqualsState::Resolving => None,
+    }
+}
+
+fn follow_resolved_aliases(
+    alias_indices: &HashMap<SymbolId, usize, FxBuildHasher>,
+    states: &[ImportEqualsState],
+    start: SymbolId,
+    first_next: Option<SymbolId>,
+) -> Option<SymbolId> {
+    let mut slow = Some(start);
+    let mut fast = first_next;
+    while let Some(next) = fast {
+        let Some(step1) = step_resolved_alias(alias_indices, states, next) else {
+            break;
+        };
+        fast = step1;
+        if fast == slow {
+            return None;
+        }
+        let Some(next2) = fast else {
+            break;
+        };
+        let Some(step2) = step_resolved_alias(alias_indices, states, next2) else {
+            break;
+        };
+        fast = step2;
+        slow = slow.and_then(|symbol| step_resolved_alias(alias_indices, states, symbol).flatten());
+        if fast == slow {
+            return None;
+        }
+    }
+    fast
+}
+
+fn compute_import_equals_terminals(
+    alias_indices: &HashMap<SymbolId, usize, FxBuildHasher>,
+    states: &[ImportEqualsState],
+    terminals: &mut [Option<ImportEqualsTerminal>],
+    visited_flag: &mut [u8],
+    path: &mut Vec<usize>,
+) {
+    terminals.fill(None);
+    visited_flag.fill(0);
+    for root in 0..states.len() {
+        if visited_flag[root] != 0 {
+            continue;
+        }
+        let mut cur = root;
+        let mut resolved = loop {
+            visited_flag[cur] = 1;
+            path.push(cur);
+            let ImportEqualsState::Resolved {
+                symbol: Some(symbol),
+                has_static_property,
+            } = states[cur]
+            else {
+                break None;
+            };
+            let Some(&next) = alias_indices.get(&symbol) else {
+                break Some(ImportEqualsTerminal {
+                    symbol,
+                    has_static_property,
+                });
+            };
+            match visited_flag[next] {
+                0 => cur = next,
+                1 => break None,
+                _ => break terminals[next],
+            }
+        };
+        for idx in path.drain(..).rev() {
+            visited_flag[idx] = 2;
+            if let Some(terminal) = &mut resolved
+                && let ImportEqualsState::Resolved {
+                    has_static_property: true,
+                    ..
+                } = states[idx]
+            {
+                terminal.has_static_property = true;
+            }
+            terminals[idx] = resolved;
         }
     }
 }
@@ -4771,7 +4099,7 @@ fn import_pending(kind: ImportOrExportKind, scope: ScopeId) -> PendingBinding {
     }
 }
 
-fn infer_owner(scope: &ScopeTree<'_>, current_scope: ScopeId) -> ScopeId {
+fn infer_owner(scope: &ScopeTable<'_>, current_scope: ScopeId) -> ScopeId {
     // Like TS7's getInferTypeContainer, select the nearest conditional whose
     // extends subtree contains the declaration, even across nested branches.
     for id in scope.ancestors(Some(current_scope)) {
@@ -4802,13 +4130,6 @@ fn collect_ts_module_path(
     let right = qualified.right(tree);
     members.push((right.name(tree).into(), right.node_id()));
     Some(root)
-}
-
-fn ts_module_export_name(tree: &Ast<'_>, name: ModuleExportName) -> AstWtf8 {
-    match tree.module_export_name_data(name) {
-        ModuleExportNameData::IdentifierName(identifier) => identifier.name(tree).into(),
-        ModuleExportNameData::StringLiteral(literal) => literal.value(tree),
-    }
 }
 
 // Walks a JSX tag name to its leftmost JsxIdentifier. Returns None for
@@ -4921,23 +4242,37 @@ fn ts_declaration_spaces(flags: SymbolFlags) -> TsDeclarationSpaces {
     spaces
 }
 
-fn ts_resolved_alias_spaces(flags: SymbolFlags) -> TsResolvedAliasSpaces {
-    let spaces = ts_declaration_spaces(flags);
-    let mut resolved = TsResolvedAliasSpaces::empty();
-    resolved.set(
-        TsResolvedAliasSpaces::VALUE,
-        spaces.contains(TsDeclarationSpaces::VALUE),
-    );
-    resolved.set(
-        TsResolvedAliasSpaces::TYPE,
-        spaces.contains(TsDeclarationSpaces::TYPE),
-    );
-    resolved.set(
-        TsResolvedAliasSpaces::NAMESPACE,
-        spaces.contains(TsDeclarationSpaces::NAMESPACE),
-    );
-    if flags.intersects(SymbolFlags::REGULAR_ENUM | SymbolFlags::CONST_ENUM) {
-        resolved.insert(TsResolvedAliasSpaces::NAMESPACE);
+fn is_numeric_property_key(tree: &Ast<'_>, node: NodeId) -> bool {
+    match tree.kind_data(node) {
+        NodeKindData::NumericLiteral(_) => true,
+        NodeKindData::UnaryExpression(unary) => {
+            matches!(
+                unary.operator(tree),
+                swc_next_ecma_ast::UnaryOperator::Positive
+                    | swc_next_ecma_ast::UnaryOperator::Negate
+            ) && matches!(
+                tree.kind_data(crate::ecmascript::unwrap_parentheses(
+                    tree,
+                    unary.argument(tree).node_id(),
+                )),
+                NodeKindData::NumericLiteral(_)
+            )
+        }
+        _ => false,
     }
-    resolved
+}
+
+fn text_member_name(tree: &Ast<'_>, node: NodeId, computed: bool) -> Option<AstWtf8> {
+    match tree.kind_data(node) {
+        NodeKindData::IdentifierName(identifier) if !computed => Some(identifier.name(tree).into()),
+        NodeKindData::StringLiteral(literal) => Some(literal.value(tree)),
+        NodeKindData::TemplateLiteral(template)
+            if template.expressions(tree).is_empty() && template.quasis(tree).len() == 1 =>
+        {
+            let quasi_id = template.quasis(tree).iter().next()?;
+            let quasi = tree.get_node_in_sub_range(quasi_id);
+            (!quasi.is_cooked_undefined(tree)).then(|| quasi.cooked(tree))
+        }
+        _ => None,
+    }
 }

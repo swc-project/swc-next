@@ -1,12 +1,24 @@
-use bumpalo::Bump;
 use std::{alloc::Layout, cell::Cell, ptr::NonNull};
 
 mod allocator_api;
 pub mod boxed;
 pub mod hash_map;
 pub mod hash_set;
+pub mod hash_table;
 pub mod vec;
 pub mod wtf8;
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
+mod wasm_plugin;
+
+cfg_select! {
+    all(target_arch = "wasm32", feature = "wasm_plugin") => {
+        use wasm_plugin::Arena;
+    }
+    _ => {
+        use bumpalo::Bump as Arena;
+    }
+}
 
 pub use oxc_index::{Idx, IndexSlice, IndexVec, define_index_type, define_nonmax_u32_index_type};
 
@@ -151,6 +163,7 @@ impl<'a, T> FromIn<'a, Option<T>> for Option<boxed::Box<'a, T>> {
 ///
 /// Shared references cannot cross thread boundaries because allocation mutates
 /// unsynchronized arena state.
+/// Wasm plugins receive an allocator from their transform entry point.
 ///
 /// ```compile_fail,E0277
 /// use swc_next_allocator::Allocator;
@@ -161,17 +174,30 @@ impl<'a, T> FromIn<'a, Option<T>> for Option<boxed::Box<'a, T>> {
 ///     scope.spawn(move || { shared.alloc(1_u64); });
 /// });
 /// ```
+#[cfg_attr(
+    all(target_arch = "wasm32", feature = "wasm_plugin"),
+    repr(transparent)
+)]
 pub struct Allocator {
-    arena: Bump,
+    arena: Arena,
 }
 
 impl Allocator {
+    #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
     pub fn new() -> Self {
-        Self { arena: Bump::new() }
+        Self {
+            arena: Arena::new(),
+        }
     }
 
+    #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
     pub fn reset(&mut self) {
         self.arena.reset();
+    }
+
+    #[doc(hidden)]
+    pub fn allocated_bytes(&self) -> usize {
+        self.arena.allocated_bytes()
     }
 
     pub fn alloc<T>(&self, value: T) -> &mut T {
@@ -188,6 +214,17 @@ impl Allocator {
         self.arena.alloc_layout(layout)
     }
 
+    /// Tries to allocate uninitialized storage with the requested layout.
+    ///
+    /// The storage remains valid until the allocator is reset or dropped.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the arena cannot satisfy the allocation.
+    pub fn try_alloc_layout(&self, layout: Layout) -> Result<NonNull<u8>, bumpalo::AllocErr> {
+        self.arena.try_alloc_layout(layout)
+    }
+
     pub fn boxed<T>(&self, value: T) -> boxed::Box<'_, T> {
         boxed::Box::new_in(value, self)
     }
@@ -197,6 +234,7 @@ impl Allocator {
     }
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 impl Default for Allocator {
     fn default() -> Self {
         Self::new()

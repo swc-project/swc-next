@@ -1,1 +1,9 @@
-{"minify":{"compress":null,"mangle":{"keep_fnames":true,"keep_classnames":true}}}
+{
+  "minify": {
+    "compress": false,
+    "mangle": {
+      "keepFnNames": true,
+      "keepClassNames": true
+    }
+  }
+}

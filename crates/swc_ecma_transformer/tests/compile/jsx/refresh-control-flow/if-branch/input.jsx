@@ -1,1 +1,4 @@
-if (flag) function App() { useState(); }
+if (flag)
+  function App() {
+    useState();
+  }

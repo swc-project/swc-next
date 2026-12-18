@@ -1,1 +1,1 @@
-function f(){let e=g(),{d:s,e:[c]}=e,o=e;use(e,s,c,o)}let a=source(),b=source();use(a,b);
+let e=source(),o=source();use(e,o);export function f(){let e=g(),{d:o,e:[s]}=e;use(e,o,s,e)}

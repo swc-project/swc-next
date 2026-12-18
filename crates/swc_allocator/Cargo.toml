@@ -6,7 +6,10 @@ keywords.workspace    = true
 license.workspace     = true
 name                  = "swc_next_allocator"
 repository.workspace  = true
-version               = "0.10.1"
+version               = "0.11.0"
+
+[features]
+wasm_plugin = []
 
 [dependencies]
 allocator-api2 = { workspace = true }

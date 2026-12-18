@@ -1,0 +1,268 @@
+//! Prettier's Jest snapshots contain both file fixtures and inline snippets.
+use std::{
+    env,
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use super::{
+    OptionSet, PRETTIER_COMPATIBILITY_VERSION, PRETTIER_FIXTURE_REVISION, SNAPSHOT_DIR_NAME,
+    SNAPSHOT_FILE_NAME, collect_test_dirs_recursive, print_text_diff,
+    range::{bound_literal, extract_markers, strip_snapshot_gutter},
+    validate_fixture_version,
+};
+use crate::util::crate_root;
+
+pub(super) fn snapshot_dirs(language: &str) -> Result<Vec<(String, PathBuf)>, String> {
+    let suite = crate_root().join("fixtures/prettier");
+    let root = suite.join("tests/format").join(language);
+    let mut errors = Vec::new();
+    validate_fixture_version(&suite, &mut errors);
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    let mut dirs = Vec::new();
+    collect_test_dirs_recursive(&root, &mut dirs);
+    if dirs.is_empty() {
+        return Err(format!("no Prettier snapshots under {}", root.display()));
+    }
+    Ok(dirs
+        .into_iter()
+        .map(|dir| {
+            let group = super::report_path(&dir, &root);
+            (group, dir)
+        })
+        .collect())
+}
+
+pub(super) struct Snapshot<'a> {
+    pub name: &'a str,
+    pub parser: &'a str,
+    pub options: OptionSet,
+    input: &'a str,
+    output: &'a str,
+}
+
+impl<'a> Snapshot<'a> {
+    pub fn read(entry: &'a str) -> Option<Self> {
+        let (name, body) = entry.split_once("`] = `\n")?;
+        let (name, number) = name.rsplit_once(" format ")?;
+        number.parse::<usize>().ok()?;
+        let (header, body) = body.split_once(
+            "\n=====================================input======================================\n",
+        )?;
+        let (input, body) = body.split_once(
+            "\n=====================================output=====================================\n",
+        )?;
+        let (output, _) = body.rsplit_once(
+            "\n================================================================================",
+        )?;
+        let mut parser = None;
+        let mut options = OptionSet::new();
+        for line in header.lines().skip(1) {
+            let (key, value) = line.trim().split_once(": ")?;
+            match key {
+                // The first parser produces the reference output. Other parsers may
+                // have separate error snapshots for the same input.
+                "parsers" => {
+                    let parsers: Vec<&str> = serde_json::from_str(value).ok()?;
+                    parser = parsers.first().copied();
+                }
+                "printWidth" => {
+                    let width = value.split_whitespace().next()?.parse::<u16>().ok()?;
+                    options.insert(key.into(), width.into());
+                }
+                _ => {
+                    let value =
+                        bound_literal(key, value).or_else(|| serde_json::from_str(value).ok())?;
+                    options.insert(key.into(), value);
+                }
+            }
+        }
+        Some(Self {
+            name,
+            parser: parser?,
+            options,
+            input,
+            output,
+        })
+    }
+
+    pub fn source(&self, dir: &Path, snippet: &str) -> Result<(String, PathBuf), String> {
+        if self.name.starts_with("snippet: ") {
+            return Ok((unescape_template(self.input), dir.join(snippet)));
+        }
+        let (name, _) = snapshot_key(self.name);
+        let filepath = dir.join(name);
+        let mut source = fs::read_to_string(&filepath)
+            .map_err(|error| format!("{}: {error}", filepath.display()))?;
+        // Physical inputs still contain the markers recorded as offsets in the snapshot.
+        extract_markers(&mut source);
+        Ok((source, filepath))
+    }
+
+    pub fn expected(&self) -> String {
+        unescape_template(self.output)
+    }
+}
+
+pub(super) fn snapshot_key(name: &str) -> (&str, &str) {
+    match name.split_once(" - {") {
+        Some((path, _)) => (path, &name[path.len() + " - ".len()..]),
+        None => (name, ""),
+    }
+}
+
+// Jest escapes backticks, backslashes and template interpolation in the snapshot file.
+fn unescape_template(raw: &str) -> String {
+    let mut source = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\'
+            && let Some(escaped) = chars.next_if(|c| matches!(c, '\\' | '`' | '$'))
+        {
+            source.push(escaped);
+        } else {
+            source.push(ch);
+        }
+    }
+    source
+}
+
+#[derive(Default)]
+pub(super) struct Results {
+    pub tested: usize,
+    pub passed: usize,
+    pub idempotence_checks: usize,
+    pub rejected: Vec<String>,
+    pub mismatched: Vec<String>,
+    pub unstable: Vec<String>,
+}
+
+impl Results {
+    pub fn report(&self, language: &str, scope: &str) -> Result<String, String> {
+        let tested = self.tested;
+        if tested == 0 {
+            return Err(format!("no {language} formatting comparisons"));
+        }
+        let formatted = tested - self.rejected.len();
+        let matched = formatted - self.mismatched.len();
+        let rate = 100.0 * self.passed as f64 / tested as f64;
+        let mut report = format!(
+            "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * {language}\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: {scope} (files and snippets)\n"
+        );
+        writeln!(report, "Passed: {}/{tested} ({rate:.2}%)", self.passed).unwrap();
+        writeln!(report, "Snapshot matched: {matched}/{tested}").unwrap();
+        writeln!(report, "Mismatched: {}/{tested}", self.mismatched.len()).unwrap();
+        writeln!(report, "Parse errors: {}/{tested}", self.rejected.len()).unwrap();
+        writeln!(
+            report,
+            "Not idempotent: {}/{}",
+            self.unstable.len(),
+            self.idempotence_checks
+        )
+        .unwrap();
+        for (heading, cases) in [
+            ("Mismatched", &self.mismatched),
+            ("Parse errors", &self.rejected),
+            ("Not idempotent", &self.unstable),
+        ] {
+            if cases.is_empty() {
+                continue;
+            }
+            writeln!(report, "\n# {heading}\n").unwrap();
+            for id in cases {
+                writeln!(report, "- {id}").unwrap();
+            }
+        }
+        println!("{language} passed {}/{tested} ({rate:.2}%)", self.passed);
+        Ok(report)
+    }
+}
+
+/// Single-parser suites configure each case once, then run the same formatter
+/// on its own output. A selection cannot reuse offsets after an edit.
+pub(super) fn run_snapshots<F, E>(
+    language: &str,
+    scope: &str,
+    configure: impl Fn(&str, &mut OptionSet) -> Result<F, String>,
+) -> Result<Option<String>, String>
+where
+    F: Fn(&str) -> Result<String, E>,
+    E: std::fmt::Display,
+{
+    let filter = env::var("PRETTIER_FILTER").ok().filter(|s| !s.is_empty());
+    let mut results = Results::default();
+    for (group, dir) in snapshot_dirs(language)? {
+        let path = dir.join(SNAPSHOT_DIR_NAME).join(SNAPSHOT_FILE_NAME);
+        let contents = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        for entry in contents.split("\nexports[`").skip(1) {
+            // Diagnostic snapshots have no expected formatted output.
+            if entry
+                .lines()
+                .nth(1)
+                .is_some_and(|line| line.starts_with('"'))
+            {
+                continue;
+            }
+            let entry = strip_snapshot_gutter(entry);
+            let mut case = Snapshot::read(&entry).ok_or_else(|| {
+                format!(
+                    "invalid snapshot in {}: {:?}",
+                    path.display(),
+                    entry.lines().next()
+                )
+            })?;
+            if case.parser != language {
+                continue;
+            }
+            let id = format!("{language}/{group}/{}", case.name);
+            if filter.as_ref().is_some_and(|filter| !id.contains(filter)) {
+                continue;
+            }
+            let (source, _) = case.source(&dir, &format!("snippet.{language}"))?;
+            let range =
+                case.options.contains_key("rangeStart") || case.options.contains_key("rangeEnd");
+            let format = configure(&source, &mut case.options).map_err(|e| format!("{id}: {e}"))?;
+            results.tested += 1;
+            let actual = match format(&source) {
+                Ok(text) => text,
+                Err(error) => {
+                    if filter.is_some() {
+                        println!("{id}: {error}\n{source}");
+                    }
+                    results.rejected.push(id);
+                    continue;
+                }
+            };
+            let expected = case.expected();
+            let second = (!range).then(|| {
+                results.idempotence_checks += 1;
+                format(&actual).unwrap_or_else(|error| error.to_string())
+            });
+            let unstable = second.as_ref().filter(|second| **second != actual);
+            if actual == expected && unstable.is_none() {
+                results.passed += 1;
+                continue;
+            }
+            if filter.is_some() {
+                println!("{id}");
+                print_text_diff(&expected, &actual);
+                if let Some(second) = unstable {
+                    println!("--- Second pass\n{second}");
+                }
+            }
+            if actual != expected {
+                results.mismatched.push(id.clone());
+            }
+            if unstable.is_some() {
+                results.unstable.push(id);
+            }
+        }
+    }
+    if filter.is_some() {
+        return Ok(None);
+    }
+    results.report(language, scope).map(Some)
+}

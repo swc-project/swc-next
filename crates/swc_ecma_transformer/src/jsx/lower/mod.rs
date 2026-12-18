@@ -1,5 +1,5 @@
 use super::{JsxOptions, self_context::JsxSelfContext, source::SourceLocations};
-use crate::uid::UidGenerator;
+use crate::{intern::StringInterner, uid::UidGenerator};
 pub(crate) use runtime::RuntimeBindings;
 use swc_next_ecma_ast::{AstUtf8, Diagnostic, Stmt};
 
@@ -24,7 +24,8 @@ pub(crate) struct JsxLowerer<'options, 'ast> {
     options: &'options JsxOptions,
     pure: bool,
     bindings: RuntimeBindings<'options>,
-    uid_generator: UidGenerator<'ast>,
+    interner: &'options mut StringInterner<'ast>,
+    uid_generator: UidGenerator,
     self_context: JsxSelfContext,
     source_locations: SourceLocations,
     source_path: &'options str,
@@ -37,7 +38,8 @@ impl<'options, 'ast> JsxLowerer<'options, 'ast> {
     pub(crate) fn new(
         options: &'options JsxOptions,
         bindings: RuntimeBindings<'options>,
-        uid_generator: UidGenerator<'ast>,
+        interner: &'options mut StringInterner<'ast>,
+        uid_generator: UidGenerator,
         source_path: Option<&'options str>,
     ) -> Self {
         let pure = options
@@ -48,6 +50,7 @@ impl<'options, 'ast> JsxLowerer<'options, 'ast> {
             options,
             pure,
             bindings,
+            interner,
             uid_generator,
             self_context,
             source_locations: SourceLocations::default(),

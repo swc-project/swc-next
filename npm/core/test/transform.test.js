@@ -184,6 +184,8 @@ test("transform transports source maps and diagnostics", () => {
 });
 
 test("transform validates configuration values", () => {
+  assert.throws(() => transformProtocol("", { plugins: [] }), TypeError);
+
   for (const transform of [transformSync, transformStandalone, transformProtocol]) {
     assert.throws(() => transform("", { parser: { lang: "invalid" } }), TypeError);
 

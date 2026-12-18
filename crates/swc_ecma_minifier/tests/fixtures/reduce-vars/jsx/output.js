@@ -1,0 +1,1 @@
+export function h(){let Tag="div";return<Tag className="x">hi</Tag>}export function m(){let Tag="div";return<Tag.x/>}export function v(){let Tag="div";return<Tag>{Tag}</Tag>}export function n(){return<tag>{"div"}</tag>}

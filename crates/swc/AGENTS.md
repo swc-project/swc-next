@@ -7,3 +7,9 @@
 - **JavaScript-only options**: Keep runtime-only JS options (e.g. `errorRecovery`, future JS plugins) in the JavaScript wrapper types rather than adding unused fields to Rust structs.
 - **Standalone generator exception**: `GeneratorConfig` covers printing options (`minify`, `asciiOnly`, `inlineScript`), while comment preservation and source maps live on source-to-source APIs (`transformSync`, `minifySync`).
 - **Legacy `.swcrc` compatibility**: Map supported `.swcrc` capabilities into this model when designing equivalents; full `.swcrc` schema compatibility is a non-goal.
+
+# Imports and Feature Organization
+
+- Prefer qualified paths for one-off or `#[cfg]`-gated symbols instead of adding single-use `use` statements across feature/target boundaries.
+- Import a module alias or symbol when it is used repeatedly or when long nested paths (such as `napi::bindgen_prelude::*` or `swc_next_bridge::NativeAbi`) hurt readability.
+- Keep target-specific implementations (such as Node vs. Wasm) grouped in dedicated submodules instead of scattering per-item `#[cfg]` attributes.

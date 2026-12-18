@@ -1,7 +1,8 @@
 {
+  "source_type": "script",
   "minify": {
     "compress": {
-      "pristine_globals": false
+      "pristineGlobals": false
     }
   }
 }

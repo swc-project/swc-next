@@ -1,0 +1,1 @@
+export class A{#a=1;#b;static #c=0;get #d(){return this.#a*2}#e(e){return e+this.#a+this.#a}has(e){return#a in e}inner(){return class extends Base{#f=2;#g;read(e){return[e.#b,this.#f,this.#g]}}}run(){return[this.#d,this.#e("a"),A.#c]}}export class B{#a;read(){return this.#a}}

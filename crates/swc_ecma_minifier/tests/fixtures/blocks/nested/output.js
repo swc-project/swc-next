@@ -1,1 +1,1 @@
-a();b();c();switch(x){case 1:d()}function f(){e()}
+a();b();c();x===1&&d();function f(){e()}

@@ -19,8 +19,6 @@ SWC Next is a fast JavaScript and TypeScript toolchain written in Rust. It is a 
 - **JavaScript Extensibility:** Fast AST round trips between Rust and JavaScript enable writing plugins in JavaScript.
 - **Correctness:** Tested against Test262, TypeScript, and Babel, supplemented by additional unit tests.
 
-The Rust API is still in a very early stage; please continue to use SWC's Rust API for production.
-
 ## Usage
 
 The JavaScript API is available from [`@swc-next/core`](npm/core). Install it with `npm install @swc-next/core`:

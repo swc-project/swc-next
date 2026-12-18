@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::options::TestOptions;
 use serde::Serialize;
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::Ast;
+use swc_next_ecma_ast::{Ast, ScopeId};
 use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Declaration, Reference, Semantic, check_syntax, scope::Scope,
@@ -52,31 +52,154 @@ pub(crate) fn analyze_fixture<T>(
     };
     let semantic = result.semantic.into_parts().1;
     assert_indexes(ast, &semantic);
+    if !options.checks.is_empty() {
+        let unchecked = swc_next_ecma_semantic::analyze(&parsed.ast, AnalyzeOptions::default());
+        assert!(unchecked.diagnostics.is_empty());
+        let unchecked = unchecked.semantic.into_parts().1;
+        assert_indexes(ast, &unchecked);
+        assert_semantic_parity(&semantic, &unchecked);
+    }
     (inspect(ast, semantic), diagnostics)
+}
+
+fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
+    let scope_fields = |semantic: &Semantic<'_>, id: ScopeId, s: Scope| {
+        (
+            s.node,
+            s.kind,
+            s.parent,
+            semantic.scope_hoist_target(id),
+            semantic.scope_function_body(id),
+            s.flags,
+        )
+    };
+    let checked_scopes: Vec<_> = checked
+        .scopes()
+        .iter_enumerated()
+        .map(|(id, &scope)| (id, scope_fields(checked, id, scope)))
+        .collect();
+    let unchecked_scopes: Vec<_> = unchecked
+        .scopes()
+        .iter_enumerated()
+        .map(|(id, &scope)| (id, scope_fields(unchecked, id, scope)))
+        .collect();
+    assert_eq!(checked_scopes, unchecked_scopes);
+
+    let checked_symbols: Vec<_> = checked
+        .symbol_ids()
+        .map(|id| {
+            (
+                id,
+                checked.symbol_name(id),
+                checked.symbol_flags(id),
+                checked.symbol_declaration(id),
+            )
+        })
+        .collect();
+    let unchecked_symbols: Vec<_> = unchecked
+        .symbol_ids()
+        .map(|id| {
+            (
+                id,
+                unchecked.symbol_name(id),
+                unchecked.symbol_flags(id),
+                unchecked.symbol_declaration(id),
+            )
+        })
+        .collect();
+    assert_eq!(checked_symbols, unchecked_symbols);
+
+    let checked_decls: Vec<_> = checked
+        .iter_declarations()
+        .map(|e| {
+            (
+                e.id,
+                e.declaration.node,
+                e.declaration.symbol,
+                e.declaration.scope,
+                e.declaration.flags,
+            )
+        })
+        .collect();
+    let unchecked_decls: Vec<_> = unchecked
+        .iter_declarations()
+        .map(|e| {
+            (
+                e.id,
+                e.declaration.node,
+                e.declaration.symbol,
+                e.declaration.scope,
+                e.declaration.flags,
+            )
+        })
+        .collect();
+    assert_eq!(checked_decls, unchecked_decls);
+
+    let checked_refs: Vec<_> = checked
+        .iter_references()
+        .map(|e| {
+            (
+                e.id,
+                e.reference.node,
+                checked.reference_names()[e.id],
+                e.reference.scope,
+                e.reference.flags,
+                e.reference.symbol,
+            )
+        })
+        .collect();
+    let unchecked_refs: Vec<_> = unchecked
+        .iter_references()
+        .map(|e| {
+            (
+                e.id,
+                e.reference.node,
+                unchecked.reference_names()[e.id],
+                e.reference.scope,
+                e.reference.flags,
+                e.reference.symbol,
+            )
+        })
+        .collect();
+    assert_eq!(checked_refs, unchecked_refs);
+
+    let checked_jsx: Vec<_> = checked
+        .jsx_usages()
+        .iter()
+        .map(|u| (u.node, u.scope, u.is_fragment))
+        .collect();
+    let unchecked_jsx: Vec<_> = unchecked
+        .jsx_usages()
+        .iter()
+        .map(|u| (u.node, u.scope, u.is_fragment))
+        .collect();
+    assert_eq!(checked_jsx, unchecked_jsx);
+
+    for (id, _) in checked.scopes().iter_enumerated() {
+        let mut checked_hoisting: Vec<_> = checked.hoisting_declarations(id).collect();
+        let mut unchecked_hoisting: Vec<_> = unchecked.hoisting_declarations(id).collect();
+        checked_hoisting.sort_unstable();
+        unchecked_hoisting.sort_unstable();
+        assert_eq!(checked_hoisting, unchecked_hoisting);
+    }
+
+    for id in checked.symbol_ids() {
+        let mut checked_linked: Vec<_> = checked.linked_symbols(id).collect();
+        let mut unchecked_linked: Vec<_> = unchecked.linked_symbols(id).collect();
+        checked_linked.sort_unstable();
+        unchecked_linked.sort_unstable();
+        assert_eq!(checked_linked, unchecked_linked);
+    }
 }
 
 // The iterators and ID-based accessors expose the same records.
 fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
-    let scope_fields = |s: Scope| {
-        (
-            s.active,
-            s.node,
-            s.kind,
-            s.parent,
-            s.hoist_target,
-            s.function_body,
-            s.flags.strict,
-            s.flags.arguments_barrier,
-        )
-    };
-    for entry in semantic.iter_scopes() {
-        assert_eq!(
-            scope_fields(semantic.scope(entry.id)),
-            scope_fields(entry.scope)
-        );
+    let scope_fields = |s: Scope| (s.node, s.kind, s.parent, s.flags);
+    for (id, &scope) in semantic.scopes().iter_enumerated() {
+        assert_eq!(scope_fields(semantic.scope(id)), scope_fields(scope));
     }
 
-    let reference_fields = |r: Reference| (r.node, r.name, r.scope, r.flags, r.symbol);
+    let reference_fields = |r: Reference| (r.node, r.scope, r.flags, r.symbol);
     for entry in semantic.iter_references() {
         assert_eq!(
             reference_fields(semantic.reference(entry.id)),
@@ -102,16 +225,10 @@ fn assert_indexes(ast: &Ast<'_>, semantic: &Semantic<'_>) {
             .or_insert_with(Vec::new)
             .push(entry.id);
     }
-    for entry in semantic.iter_symbols() {
-        let symbol = semantic.symbol(entry.id);
-        let listed = entry.symbol;
-        assert_eq!(
-            (symbol.name, symbol.declaration, symbol.flags),
-            (listed.name, listed.declaration, listed.flags)
-        );
-        let expected = &by_symbol[&entry.id];
-        assert_eq!(entry.symbol.declaration, expected[0]);
-        let ids = semantic.declaration_ids(entry.id);
+    for id in semantic.symbol_ids() {
+        let expected = &by_symbol[&id];
+        assert_eq!(semantic.symbol_declaration(id), expected[0]);
+        let ids = semantic.declaration_ids(id);
         assert_eq!(ids.len(), expected.len());
         assert!(ids.clone().eq(expected.iter().copied()));
         assert!(ids.rev().eq(expected.iter().rev().copied()));

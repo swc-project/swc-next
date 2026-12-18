@@ -134,26 +134,29 @@ impl TransformCtx<'_, '_> {
     /// // Reserve _temp3 immediately so another allocation cannot reuse it; no binding is registered yet.
     /// ```
     pub fn generate_name(&mut self, base: &str, start_suffix: u64) -> AstUtf8 {
+        let ast = &mut *self.ast;
+        let interner = &mut self.state.interner;
+        let semantic = &self.state.semantic;
         let names = self.state.used_names.get_or_insert_with(|| {
-            let mut names = UidGenerator::new(self.ast.allocator());
-            for entry in self.state.semantic.iter_symbols() {
-                names.observe(self.ast.get_wtf8(entry.symbol.name).as_bytes());
+            let mut names = UidGenerator::new();
+            for &name in semantic.symbol_names() {
+                names.observe_wtf8(ast, interner, name);
             }
             // Merged TypeScript declarations can have different source names
             // while sharing a canonical symbol, notably default exports.
-            for entry in self.state.semantic.iter_declarations() {
+            for entry in semantic.iter_declarations() {
                 if let NodeKindData::BindingIdentifier(identifier) =
-                    self.ast.kind_data(entry.declaration.node)
+                    ast.kind_data(entry.declaration.node)
                 {
-                    names.observe(self.ast.get_utf8(identifier.name(self.ast)).as_bytes());
+                    names.observe_utf8(ast, interner, identifier.name(ast));
                 }
             }
-            for entry in self.state.semantic.iter_references() {
-                names.observe(self.ast.get_utf8(entry.reference.name).as_bytes());
+            for &name in semantic.reference_names() {
+                names.observe_utf8(ast, interner, name);
             }
             names
         });
-        self.ast.add_utf8(names.next_name(base, start_suffix))
+        names.next_name(ast, interner, base, start_suffix)
     }
 }
 
@@ -201,15 +204,10 @@ impl<'a> TransformCtx<'_, 'a> {
         target: Option<SymbolId>,
         flags: ReferenceFlags,
     ) -> ReferenceId {
-        let reference = Reference {
-            name: reference.name(self.ast),
-            node: reference.node_id(),
-            scope,
-            symbol: target,
-            flags,
-        };
+        let name = reference.name(self.ast);
+        let reference = Reference::new(reference.node_id(), target, scope, flags);
         self.state.semantic.grow_to(self.ast.node_count());
-        self.state.semantic.register_reference(reference)
+        self.state.semantic.register_reference(reference, name)
     }
 
     /// Allocate new AST nodes and grow their identity indexes without changing existing edges.
@@ -298,7 +296,7 @@ impl<'a> TransformCtx<'_, 'a> {
         from: ScopeId,
         to: ScopeId,
     ) {
-        debug_assert!(self.semantic().scope(from).active && self.semantic().scope(to).active);
+        debug_assert!(self.semantic().is_scope_active(from) && self.semantic().is_scope_active(to));
         if from == to {
             return;
         }

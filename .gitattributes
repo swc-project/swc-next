@@ -1,5 +1,5 @@
 tasks/testsuite/snapshots/*.snap text=auto eol=lf
-tasks/benchmark/fixtures/markdown/*.md -text
+tasks/benchmark/fixtures/** -text
 
 # Generated files
 packages/protocol/ast/decode-*.js linguist-generated=true

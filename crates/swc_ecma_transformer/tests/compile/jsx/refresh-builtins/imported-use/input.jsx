@@ -1,1 +1,4 @@
-import { use } from 'react'; function App() { use(promise); }
+import { use } from "react";
+function App() {
+  use(promise);
+}

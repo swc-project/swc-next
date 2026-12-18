@@ -1515,7 +1515,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for Stmt<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BlockStatement => {
                 let it = BlockStatement(self.0);
@@ -1637,7 +1637,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for Decl<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -1690,7 +1690,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for Expr<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -1863,7 +1863,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for BindingPattern<B> 
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -1905,7 +1905,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for AssignmentTarget<B
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::MemberExpression
@@ -1935,7 +1935,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for SimpleAssignmentTa
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -1972,7 +1972,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for PropertyKey<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -2032,7 +2032,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for ModuleExportName<B
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -2053,7 +2053,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for Argument<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -2113,7 +2113,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for ObjectPropertyKind
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::ObjectProperty => {
                 let it = ObjectProperty(self.0);
@@ -2134,7 +2134,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for ForStatementInit<B
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -2194,7 +2194,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for ForStatementLeft<B
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -2222,7 +2222,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for ArrowFunctionBody<
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::FunctionBody => {
                 let it = FunctionBody(self.0);
@@ -2282,7 +2282,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for FormalParameterIte
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::FormalParameter => {
                 let it = FormalParameter(self.0);
@@ -2303,7 +2303,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for FormalParameterPat
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -2328,7 +2328,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for ClassElement<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::MethodDefinition => {
                 let it = MethodDefinition(self.0);
@@ -2361,7 +2361,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for ImportDeclarationS
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::ImportSpecifier => {
                 let it = ImportSpecifier(self.0);
@@ -2386,7 +2386,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for ExportDefaultDecla
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::Function => {
                 let concrete = Function(self.0);
@@ -3554,7 +3554,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsType<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword => {
                 let it = TsAnyKeyword(self.0);
@@ -3719,7 +3719,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsTypeName<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -3740,7 +3740,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsQualifiedNameLef
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -3773,7 +3773,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsImportTypeQualif
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -3794,7 +3794,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsTypeQueryExprNam
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 let it = TsTypeName(self.0);
@@ -3819,7 +3819,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsLiteral<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => {
                 let it = StringLiteral(self.0);
@@ -3856,7 +3856,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsTupleElement<B> 
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword
             | NodeKind::TsUnknownKeyword
@@ -3914,7 +3914,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsTypeElement<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsPropertySignature => {
                 let it = TsPropertySignature(self.0);
@@ -3947,7 +3947,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsTypePredicateNam
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -3968,7 +3968,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsEnumMemberName<B
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -3993,7 +3993,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsModuleName<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -4018,7 +4018,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsModuleBody<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsModuleBlock => {
                 let it = TsModuleBlock(self.0);
@@ -4039,7 +4039,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for TsModuleReference<
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 let it = TsTypeName(self.0);
@@ -5000,7 +5000,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for JsxElementName<B> 
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -5025,7 +5025,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for JsxMemberExpressio
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -5046,7 +5046,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for JsxAttributeName<B
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -5067,7 +5067,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for JsxAttributeItem<B
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxAttribute => {
                 let it = JsxAttribute(self.0);
@@ -5088,7 +5088,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for JsxAttributeValue<
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => {
                 let it = StringLiteral(self.0);
@@ -5117,7 +5117,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for JsxExpression<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -5177,7 +5177,7 @@ impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for JsxChild<B> {
     }
     #[inline]
     fn visit_children_with(self, visitor: &mut V) {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxText => {
                 let it = JsxText(self.0);
@@ -7827,32 +7827,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Program<B> {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .program
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Directive<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -7860,18 +7854,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Program<B> {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Stmt<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     2usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -7891,7 +7887,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Stmt<B> {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BlockStatement => {
                 let it = BlockStatement(self.0);
@@ -8040,7 +8036,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Decl<B> {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -8104,7 +8100,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Expr<B> {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -8317,7 +8313,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for BindingPatte
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -8365,7 +8361,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for AssignmentTa
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::MemberExpression
@@ -8398,7 +8394,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SimpleAssign
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -8441,7 +8437,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyKey<
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -8503,7 +8499,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ModuleExport
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -8526,7 +8522,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Argument<B> 
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -8587,7 +8583,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ObjectProper
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::ObjectProperty => {
                 let it = ObjectProperty(self.0);
@@ -8610,7 +8606,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -8672,7 +8668,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::VariableDeclaration => {
                 let it = VariableDeclaration(self.0);
@@ -8702,7 +8698,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::FunctionBody => {
                 let it = FunctionBody(self.0);
@@ -8764,7 +8760,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::FormalParameter => {
                 let it = FormalParameter(self.0);
@@ -8787,7 +8783,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -8815,7 +8811,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ClassElement
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::MethodDefinition => {
                 let it = MethodDefinition(self.0);
@@ -8853,7 +8849,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::ImportSpecifier => {
                 let it = ImportSpecifier(self.0);
@@ -8883,7 +8879,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::Function => {
                 let concrete = Function(self.0);
@@ -9050,21 +9046,16 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .template_literal
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<TemplateElement<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9073,12 +9064,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -9086,18 +9076,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Expr<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     2usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -9209,21 +9201,16 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrayPattern
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .array_pattern
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Option<BindingPattern<B>>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9232,12 +9219,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrayPattern
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -9260,21 +9246,16 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ObjectPatter
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .object_pattern
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<BindingProperty<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9283,12 +9264,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ObjectPatter
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -9377,16 +9357,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .conditional_expression
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.test(visitor.ast());
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9397,11 +9369,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                Expr(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Expr(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9410,9 +9378,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -9420,11 +9386,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                Expr(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Expr(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9433,9 +9395,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -9525,16 +9485,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .variable_declarator
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.id(visitor.ast());
         if let Some(field_value) =
             <BindingPattern<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9546,10 +9498,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9562,10 +9512,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -9574,10 +9521,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9587,10 +9532,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -9604,16 +9546,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .if_statement
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.test(visitor.ast());
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9624,11 +9558,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                Stmt(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Stmt(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Stmt<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9637,9 +9567,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -9648,10 +9576,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Stmt(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Stmt(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9661,10 +9587,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -9678,16 +9601,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchStatem
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .switch_statement
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.discriminant(visitor.ast());
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9698,7 +9613,10 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchStatem
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<SwitchCase<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9707,12 +9625,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchStatem
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -9726,16 +9643,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchCase<B
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .switch_case
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.test(visitor.ast());
         if let Some(field_value) =
             <Option<Expr<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9746,18 +9655,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchCase<B
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Stmt<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -9771,16 +9682,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .for_statement
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.init(visitor.ast());
         if let Some(field_value) =
             <Option<ForStatementInit<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9795,10 +9698,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9808,10 +9709,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -9820,10 +9718,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -9833,10 +9729,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -9844,11 +9737,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                Stmt(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Stmt(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Stmt<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9857,9 +9746,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -9873,16 +9760,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .for_in_statement
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.left(visitor.ast());
         if let Some(field_value) =
             <ForStatementLeft<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9893,11 +9772,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                Expr(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Expr(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9906,9 +9781,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -9916,11 +9789,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                Stmt(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Stmt(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Stmt<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9929,9 +9798,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -9945,16 +9812,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .for_of_statement
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.left(visitor.ast());
         if let Some(field_value) =
             <ForStatementLeft<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9965,11 +9824,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                Expr(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Expr(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9978,9 +9833,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -9988,11 +9841,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                Stmt(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Stmt(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Stmt<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10001,9 +9850,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -10017,16 +9864,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .try_statement
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.block(visitor.ast());
         if let Some(field_value) =
             <BlockStatement<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10038,10 +9877,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| CatchClause(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| CatchClause(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10051,10 +9888,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10063,10 +9897,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| BlockStatement(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| BlockStatement(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10079,10 +9911,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10096,16 +9925,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .catch_clause
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.param(visitor.ast());
         if let Some(field_value) =
             <Option<BindingPattern<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -10120,10 +9941,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10136,10 +9955,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10147,11 +9963,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                BlockStatement(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { BlockStatement(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <BlockStatement<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10160,9 +9972,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -10336,32 +10146,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .class
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -10379,10 +10183,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -10395,10 +10197,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10407,10 +10206,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10420,10 +10217,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10432,10 +10226,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(4usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -10448,10 +10240,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     4usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10459,7 +10248,10 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(5usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<TsClassImplements<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -10468,12 +10260,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     5usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -10481,11 +10272,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(7usize) });
-            unsafe {
-                ClassBody(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { ClassBody(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <ClassBody<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10494,9 +10281,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     7usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -10529,32 +10314,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .method_definition
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -10562,11 +10341,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                PropertyKey(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { PropertyKey(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <PropertyKey<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10575,9 +10350,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -10585,11 +10358,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
-            unsafe {
-                Function(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { Function(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <Function<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10598,9 +10367,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -10614,32 +10381,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .property_definition
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -10647,11 +10408,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                PropertyKey(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { PropertyKey(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <PropertyKey<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10660,9 +10417,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -10671,10 +10426,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10687,10 +10440,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10699,10 +10449,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(4usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10712,10 +10460,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     4usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10745,16 +10490,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .function
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.id(visitor.ast());
         if let Some(field_value) =
             <Option<BindingIdentifier<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -10769,10 +10506,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -10785,10 +10520,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10797,10 +10529,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10813,10 +10543,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10824,11 +10551,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                FormalParameters(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FormalParameters(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10837,9 +10560,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -10848,10 +10569,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -10864,10 +10583,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -10875,11 +10591,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(4usize) });
-            unsafe {
-                FunctionBody(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FunctionBody(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FunctionBody<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10888,9 +10600,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     4usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -10904,32 +10614,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FunctionBody
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .function_body
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Directive<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -10937,18 +10641,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FunctionBody
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Stmt<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     2usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -11044,21 +10750,16 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .formal_parameters
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<FormalParameterItem<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -11067,12 +10768,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -11095,32 +10795,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .formal_parameter
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -11138,10 +10832,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11154,10 +10846,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -11166,10 +10855,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11179,10 +10866,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -11196,32 +10880,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .formal_parameter_rest
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -11239,10 +10917,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11255,10 +10931,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -11364,16 +11037,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .arrow_function_expression
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.type_parameters(visitor.ast());
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
             'a,
@@ -11387,11 +11052,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                FormalParameters(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FormalParameters(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11400,9 +11061,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -11411,10 +11070,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11427,10 +11084,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -11438,11 +11092,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                ArrowFunctionBody(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { ArrowFunctionBody(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <ArrowFunctionBody<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11451,9 +11101,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -11505,16 +11153,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .call_expression
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.callee(visitor.ast());
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11526,10 +11166,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -11542,10 +11180,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -11553,18 +11188,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Argument<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     1usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -11594,16 +11231,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .tagged_template_expression
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.tag(visitor.ast());
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11615,10 +11244,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -11631,10 +11258,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -11642,11 +11266,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                TemplateLiteral(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TemplateLiteral(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TemplateLiteral<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11655,9 +11275,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -11671,16 +11289,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .new_expression
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.callee(visitor.ast());
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11692,10 +11302,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -11708,10 +11316,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -11719,18 +11324,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Argument<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     1usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -11798,16 +11405,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportExpres
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .import_expression
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.source(visitor.ast());
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11819,10 +11418,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportExpres
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -11832,10 +11429,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportExpres
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -11849,21 +11443,16 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .import_declaration
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) = <SubRange<ImportDeclarationSpecifier<B>> as VisitMutWith<
             'a,
@@ -11872,12 +11461,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
         >>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -11891,7 +11479,10 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<ImportAttribute<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -11900,12 +11491,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     2usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -11995,16 +11585,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .export_named_declaration
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.declaration(visitor.ast());
         if let Some(field_value) =
             <Option<Decl<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -12015,7 +11597,10 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<ExportSpecifier<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12024,12 +11609,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -12038,10 +11622,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| StringLiteral(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| StringLiteral(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -12054,10 +11636,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -12065,7 +11644,10 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<ImportAttribute<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12074,12 +11656,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     3usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -12112,16 +11693,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .export_all_declaration
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.exported(visitor.ast());
         if let Some(field_value) =
             <Option<ModuleExportName<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12135,11 +11708,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                StringLiteral(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { StringLiteral(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <StringLiteral<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -12148,9 +11717,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -12158,7 +11725,10 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<ImportAttribute<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12167,12 +11737,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     1usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -12218,7 +11787,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsType<B> {
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword => {
                 let it = TsAnyKeyword(self.0);
@@ -12421,7 +11990,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeName<B
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -12444,7 +12013,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsQualifiedN
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference => {
                 let it = IdentifierReference(self.0);
@@ -12482,7 +12051,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -12505,7 +12074,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeQueryE
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 let it = TsTypeName(self.0);
@@ -12533,7 +12102,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsLiteral<B>
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => {
                 let it = StringLiteral(self.0);
@@ -12576,7 +12145,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTupleEleme
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsAnyKeyword
             | NodeKind::TsUnknownKeyword
@@ -12636,7 +12205,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeElemen
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsPropertySignature => {
                 let it = TsPropertySignature(self.0);
@@ -12678,7 +12247,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypePredic
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -12701,7 +12270,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsEnumMember
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierName => {
                 let it = IdentifierName(self.0);
@@ -12729,7 +12298,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleName
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::BindingIdentifier => {
                 let it = BindingIdentifier(self.0);
@@ -12757,7 +12326,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBody
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::TsModuleBlock => {
                 let it = TsModuleBlock(self.0);
@@ -12780,7 +12349,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleRefe
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 let it = TsTypeName(self.0);
@@ -12805,16 +12374,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_function
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.id(visitor.ast());
         if let Some(field_value) =
             <Option<BindingIdentifier<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12829,10 +12390,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -12845,10 +12404,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -12857,10 +12413,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -12873,10 +12427,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -12884,11 +12435,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                FormalParameters(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FormalParameters(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -12897,9 +12444,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -12908,10 +12453,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -12924,10 +12467,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -12941,32 +12481,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_method_definition
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -12974,11 +12508,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                PropertyKey(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { PropertyKey(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <PropertyKey<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -12987,9 +12517,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -12997,11 +12525,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
-            unsafe {
-                TsFunction(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsFunction(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsFunction<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13010,9 +12534,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -13254,16 +12776,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_import_type
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.source(visitor.ast());
         if let Some(field_value) =
             <StringLiteral<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13275,10 +12789,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13288,10 +12800,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -13300,10 +12809,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsImportTypeQualifier(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsImportTypeQualifier(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13316,10 +12823,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -13328,10 +12832,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -13344,10 +12846,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -13361,16 +12860,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_type_parameter
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.name(visitor.ast());
         if let Some(field_value) =
             <BindingIdentifier<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13382,10 +12873,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13395,10 +12884,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -13407,10 +12893,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13420,10 +12904,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -13490,21 +12971,16 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_template_literal_type
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<TemplateElement<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -13513,12 +12989,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -13526,18 +13001,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<TsType<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     2usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -13736,16 +13213,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_conditional_type
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.check_type(visitor.ast());
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13756,11 +13225,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                TsType(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsType(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13769,9 +13234,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -13779,11 +13242,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                TsType(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsType(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13792,9 +13251,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -13802,11 +13259,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                TsType(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsType(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13815,9 +13268,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -13879,16 +13330,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_function_type
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.type_parameters(visitor.ast());
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
             'a,
@@ -13903,10 +13346,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -13919,10 +13360,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -13930,11 +13368,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                FormalParameters(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FormalParameters(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13943,9 +13377,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -13953,11 +13385,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                TsTypeAnnotation(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsTypeAnnotation(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsTypeAnnotation<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13966,9 +13394,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -13982,16 +13408,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_constructor_type
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.type_parameters(visitor.ast());
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
             'a,
@@ -14005,11 +13423,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                FormalParameters(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FormalParameters(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14018,9 +13432,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -14028,11 +13440,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                TsTypeAnnotation(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsTypeAnnotation(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsTypeAnnotation<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14041,9 +13449,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -14101,16 +13507,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_mapped_type
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.key(visitor.ast());
         if let Some(field_value) =
             <BindingIdentifier<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14121,11 +13519,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                TsType(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsType(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14134,9 +13528,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -14145,10 +13537,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14158,10 +13548,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14170,10 +13557,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14183,10 +13568,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14225,16 +13607,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_method_signature
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.key(visitor.ast());
         if let Some(field_value) =
             <PropertyKey<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14246,10 +13620,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -14262,10 +13634,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14274,10 +13643,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14290,10 +13657,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14301,11 +13665,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                FormalParameters(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FormalParameters(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14314,9 +13674,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -14325,10 +13683,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14341,10 +13697,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14358,16 +13711,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_call_signature_declaration
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.type_parameters(visitor.ast());
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
             'a,
@@ -14382,10 +13727,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14398,10 +13741,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14409,11 +13749,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                FormalParameters(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FormalParameters(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14422,9 +13758,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -14433,10 +13767,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14449,10 +13781,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14468,16 +13797,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_construct_signature_declaration
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.type_parameters(visitor.ast());
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
             'a,
@@ -14491,11 +13812,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                FormalParameters(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { FormalParameters(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14504,9 +13821,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -14515,10 +13830,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14531,10 +13844,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14548,21 +13858,16 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsIndexSigna
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_index_signature
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) = <SubRange<TsIndexSignatureParameter<B>> as VisitMutWith<
             'a,
@@ -14571,12 +13876,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsIndexSigna
         >>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -14596,16 +13900,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_type_alias_declaration
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.id(visitor.ast());
         if let Some(field_value) =
             <BindingIdentifier<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14617,10 +13913,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -14633,10 +13927,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14644,11 +13935,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                TsType(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsType(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14657,9 +13944,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -14673,16 +13958,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_interface_declaration
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.id(visitor.ast());
         if let Some(field_value) =
             <BindingIdentifier<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14694,10 +13971,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterDeclaration<B>> as VisitMutWith<
@@ -14710,10 +13985,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14721,7 +13993,10 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<TsInterfaceHeritage<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -14730,12 +14005,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     1usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -14743,11 +14017,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
-            unsafe {
-                TsInterfaceBody(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { TsInterfaceBody(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <TsInterfaceBody<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14756,9 +14026,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     3usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -14904,16 +14172,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_module_declaration
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.id(visitor.ast());
         if let Some(field_value) =
             <TsModuleName<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14925,10 +14185,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeLiteral(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeLiteral(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14941,10 +14199,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14953,10 +14208,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsModuleBody(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsModuleBody(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -14969,10 +14222,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     1usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -14986,32 +14236,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBloc
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_module_block
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Directive<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -15019,18 +14263,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBloc
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Stmt<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     2usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -15066,32 +14312,26 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsParameterP
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .ts_parameter_property
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -15331,7 +14571,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElementNa
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -15359,7 +14599,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxMemberExp
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -15382,7 +14622,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxAttribute
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxIdentifier => {
                 let it = JsxIdentifier(self.0);
@@ -15405,7 +14645,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxAttribute
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxAttribute => {
                 let it = JsxAttribute(self.0);
@@ -15428,7 +14668,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxAttribute
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::StringLiteral => {
                 let it = StringLiteral(self.0);
@@ -15461,7 +14701,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxExpressio
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -15523,7 +14763,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxChild<B> 
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+        let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
         match kind {
             NodeKind::JsxText => {
                 let it = JsxText(self.0);
@@ -15561,16 +14801,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .jsx_element
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.opening_element(visitor.ast());
         if let Some(field_value) =
             <JsxOpeningElement<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15581,18 +14813,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<JsxChild<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -15601,10 +14835,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| JsxClosingElement(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| JsxClosingElement(NodeId::new(raw)))
             }
         };
         if let Some(field_value) =
@@ -15617,10 +14849,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -15634,16 +14863,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .jsx_opening_element
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.name(visitor.ast());
         if let Some(field_value) =
             <JsxElementName<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15655,10 +14876,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
-                {
-                    let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
-                }
+                let raw = ast.read_list_slot(offset);
+                (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
             }
         };
         if let Some(field_value) = <Option<TsTypeParameterInstantiation<B>> as VisitMutWith<
@@ -15671,10 +14890,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     0usize,
-                    ExtraDataUnit {
-                        optional_node_id: (field_value)
-                            .map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    },
+                    field_value.map_or(u32::MAX, |node| node.node_id().raw()),
                 );
             }
         }
@@ -15682,7 +14898,10 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<JsxAttributeItem<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -15691,12 +14910,11 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
             )
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     1usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -15726,16 +14944,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
     }
     #[inline]
     fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-        let _extra_start = unsafe {
-            swc_next_allocator::Idx::index(
-                visitor
-                    .ast()
-                    .nodes
-                    .data_unchecked(self.0.into_raw())
-                    .jsx_fragment
-                    .extra_data_start,
-            )
-        };
+        let _extra_start =
+            unsafe { swc_next_allocator::Idx::index(visitor.ast().extra_data_start(self.0)) };
         let field_value = self.opening_fragment(visitor.ast());
         if let Some(field_value) =
             <JsxOpeningFragment<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15746,18 +14956,20 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
+            unsafe {
+                let (start, end) = ast.read_extra_pair(offset);
+                SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+            }
         };
         if let Some(field_value) =
             <SubRange<JsxChild<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
         {
             unsafe {
-                visitor.ast().write_extra_data_cold(
+                visitor.ast().write_extra_pair_cold(
                     _extra_start,
                     0usize,
-                    ExtraData {
-                        sub_range: (field_value).rebrand(),
-                    },
+                    field_value.start.raw(),
+                    field_value.end.raw(),
                 );
             }
         }
@@ -15765,11 +14977,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                JsxClosingFragment(NodeId::new(
-                    (ast.extra_data.get_unchecked(offset)).node_id.raw(),
-                ))
-            }
+            unsafe { JsxClosingFragment(NodeId::new(ast.read_list_slot(offset))) }
         };
         if let Some(field_value) =
             <JsxClosingFragment<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15778,9 +14986,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
                 visitor.ast().write_extra_unit_cold(
                     _extra_start,
                     2usize,
-                    ExtraDataUnit {
-                        node_id: (field_value).node_id().into_raw(),
-                    },
+                    field_value.node_id().raw(),
                 );
             }
         }
@@ -23443,7 +22649,7 @@ fn walk_stmt<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::BlockStatement => {
             walk_block_statement(BlockStatement(node.0), traverser, ctx);
@@ -23544,7 +22750,7 @@ fn walk_decl<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::VariableDeclaration => {
             walk_variable_declaration(VariableDeclaration(node.0), traverser, ctx);
@@ -23585,7 +22791,7 @@ fn walk_expr<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference => {
             walk_identifier_reference(IdentifierReference(node.0), traverser, ctx);
@@ -23716,7 +22922,7 @@ fn walk_binding_pattern<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::BindingIdentifier => {
             walk_binding_identifier(BindingIdentifier(node.0), traverser, ctx);
@@ -23752,7 +22958,7 @@ fn walk_assignment_target<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference
         | NodeKind::MemberExpression
@@ -23779,7 +22985,7 @@ fn walk_simple_assignment_target<'a, State, B, T: ?Sized + Traverse<'a, State, B
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference => {
             walk_identifier_reference(IdentifierReference(node.0), traverser, ctx);
@@ -23808,7 +23014,7 @@ fn walk_property_key<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -23866,7 +23072,7 @@ fn walk_module_export_name<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -23883,7 +23089,7 @@ fn walk_argument<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
@@ -23941,7 +23147,7 @@ fn walk_object_property_kind<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::ObjectProperty => {
             walk_object_property(ObjectProperty(node.0), traverser, ctx);
@@ -23958,7 +23164,7 @@ fn walk_for_statement_init<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::VariableDeclaration => {
             walk_variable_declaration(VariableDeclaration(node.0), traverser, ctx);
@@ -24016,7 +23222,7 @@ fn walk_for_statement_left<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::VariableDeclaration => {
             walk_variable_declaration(VariableDeclaration(node.0), traverser, ctx);
@@ -24042,7 +23248,7 @@ fn walk_arrow_function_body<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::FunctionBody => {
             walk_function_body(FunctionBody(node.0), traverser, ctx);
@@ -24100,7 +23306,7 @@ fn walk_formal_parameter_item<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::FormalParameter => {
             walk_formal_parameter(FormalParameter(node.0), traverser, ctx);
@@ -24117,7 +23323,7 @@ fn walk_formal_parameter_pattern<'a, State, B, T: ?Sized + Traverse<'a, State, B
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::BindingIdentifier => {
             walk_binding_identifier(BindingIdentifier(node.0), traverser, ctx);
@@ -24137,7 +23343,7 @@ fn walk_class_element<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::MethodDefinition => {
             walk_method_definition(MethodDefinition(node.0), traverser, ctx);
@@ -24163,7 +23369,7 @@ fn walk_import_declaration_specifier<'a, State, B, T: ?Sized + Traverse<'a, Stat
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::ImportSpecifier => {
             walk_import_specifier(ImportSpecifier(node.0), traverser, ctx);
@@ -24183,7 +23389,7 @@ fn walk_export_default_declaration_kind<'a, State, B, T: ?Sized + Traverse<'a, S
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::Function => {
             let concrete = Function(node.0);
@@ -26412,7 +25618,7 @@ fn walk_ts_type<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     if !T::VISIT_TS_TYPES {
         return;
     }
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::TsAnyKeyword => {
             walk_ts_any_keyword(TsAnyKeyword(node.0), traverser, ctx);
@@ -26537,7 +25743,7 @@ fn walk_ts_type_name<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference => {
             walk_identifier_reference(IdentifierReference(node.0), traverser, ctx);
@@ -26554,7 +25760,7 @@ fn walk_ts_qualified_name_left<'a, State, B, T: ?Sized + Traverse<'a, State, B>>
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference => {
             walk_identifier_reference(IdentifierReference(node.0), traverser, ctx);
@@ -26580,7 +25786,7 @@ fn walk_ts_import_type_qualifier<'a, State, B, T: ?Sized + Traverse<'a, State, B
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -26597,7 +25803,7 @@ fn walk_ts_type_query_expr_name<'a, State, B, T: ?Sized + Traverse<'a, State, B>
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
             traverser.enter_ts_type_name(TsTypeName(node.0), ctx);
@@ -26619,7 +25825,7 @@ fn walk_ts_literal<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::StringLiteral => {
             walk_string_literal(StringLiteral(node.0), traverser, ctx);
@@ -26648,7 +25854,7 @@ fn walk_ts_tuple_element<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::TsAnyKeyword
         | NodeKind::TsUnknownKeyword
@@ -26704,7 +25910,7 @@ fn walk_ts_type_element<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::TsPropertySignature => {
             walk_ts_property_signature(TsPropertySignature(node.0), traverser, ctx);
@@ -26734,7 +25940,7 @@ fn walk_ts_type_predicate_name<'a, State, B, T: ?Sized + Traverse<'a, State, B>>
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -26751,7 +25957,7 @@ fn walk_ts_enum_member_name<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierName => {
             walk_identifier_name(IdentifierName(node.0), traverser, ctx);
@@ -26771,7 +25977,7 @@ fn walk_ts_module_name<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::BindingIdentifier => {
             walk_binding_identifier(BindingIdentifier(node.0), traverser, ctx);
@@ -26791,7 +25997,7 @@ fn walk_ts_module_body<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::TsModuleBlock => {
             walk_ts_module_block(TsModuleBlock(node.0), traverser, ctx);
@@ -26808,7 +26014,7 @@ fn walk_ts_module_reference<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
             traverser.enter_ts_type_name(TsTypeName(node.0), ctx);
@@ -28582,7 +27788,7 @@ fn walk_jsx_element_name<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxIdentifier => {
             walk_jsx_identifier(JsxIdentifier(node.0), traverser, ctx);
@@ -28602,7 +27808,7 @@ fn walk_jsx_member_expression_object<'a, State, B, T: ?Sized + Traverse<'a, Stat
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxIdentifier => {
             walk_jsx_identifier(JsxIdentifier(node.0), traverser, ctx);
@@ -28619,7 +27825,7 @@ fn walk_jsx_attribute_name<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxIdentifier => {
             walk_jsx_identifier(JsxIdentifier(node.0), traverser, ctx);
@@ -28636,7 +27842,7 @@ fn walk_jsx_attribute_item<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxAttribute => {
             walk_jsx_attribute(JsxAttribute(node.0), traverser, ctx);
@@ -28653,7 +27859,7 @@ fn walk_jsx_attribute_value<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::StringLiteral => {
             walk_string_literal(StringLiteral(node.0), traverser, ctx);
@@ -28676,7 +27882,7 @@ fn walk_jsx_expression<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
@@ -28734,7 +27940,7 @@ fn walk_jsx_child<'a, State, B, T: ?Sized + Traverse<'a, State, B>>(
     traverser: &mut T,
     ctx: &mut TraverseCtx<'_, 'a, State, B>,
 ) {
-    let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+    let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
     match kind {
         NodeKind::JsxText => {
             walk_jsx_text(JsxText(node.0), traverser, ctx);
@@ -37782,7 +36988,7 @@ fn walk_mut_stmt<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::BlockStatement => {
             walk_mut_block_statement(BlockStatement(node.0), traverser, ctx)
         }
@@ -37888,7 +37094,7 @@ fn walk_mut_decl<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::VariableDeclaration => {
             walk_mut_variable_declaration(VariableDeclaration(node.0), traverser, ctx)
         }
@@ -37942,7 +37148,7 @@ fn walk_mut_expr<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference => {
             walk_mut_identifier_reference(IdentifierReference(node.0), traverser, ctx)
         }
@@ -38070,7 +37276,7 @@ fn walk_mut_binding_pattern<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::BindingIdentifier => {
             walk_mut_binding_identifier(BindingIdentifier(node.0), traverser, ctx)
         }
@@ -38119,7 +37325,7 @@ fn walk_mut_assignment_target<'a, State, B, T: ?Sized + TraverseMut<'a, State, B
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference
         | NodeKind::MemberExpression
         | NodeKind::TsAsExpression
@@ -38159,7 +37365,7 @@ fn walk_mut_simple_assignment_target<'a, State, B, T: ?Sized + TraverseMut<'a, S
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference => {
             walk_mut_identifier_reference(IdentifierReference(node.0), traverser, ctx)
         }
@@ -38207,7 +37413,7 @@ fn walk_mut_property_key<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -38280,7 +37486,7 @@ fn walk_mut_module_export_name<'a, State, B, T: ?Sized + TraverseMut<'a, State, 
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -38314,7 +37520,7 @@ fn walk_mut_argument<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
         | NodeKind::Super
@@ -38385,7 +37591,7 @@ fn walk_mut_object_property_kind<'a, State, B, T: ?Sized + TraverseMut<'a, State
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::ObjectProperty => {
             walk_mut_object_property(ObjectProperty(node.0), traverser, ctx)
         }
@@ -38419,7 +37625,7 @@ fn walk_mut_for_statement_init<'a, State, B, T: ?Sized + TraverseMut<'a, State, 
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::VariableDeclaration => {
             walk_mut_variable_declaration(VariableDeclaration(node.0), traverser, ctx)
         }
@@ -38492,7 +37698,7 @@ fn walk_mut_for_statement_left<'a, State, B, T: ?Sized + TraverseMut<'a, State, 
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::VariableDeclaration => {
             walk_mut_variable_declaration(VariableDeclaration(node.0), traverser, ctx)
         }
@@ -38535,7 +37741,7 @@ fn walk_mut_arrow_function_body<'a, State, B, T: ?Sized + TraverseMut<'a, State,
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::FunctionBody => walk_mut_function_body(FunctionBody(node.0), traverser, ctx),
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
@@ -38606,7 +37812,7 @@ fn walk_mut_formal_parameter_item<'a, State, B, T: ?Sized + TraverseMut<'a, Stat
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::FormalParameter => {
             walk_mut_formal_parameter(FormalParameter(node.0), traverser, ctx)
         }
@@ -38642,7 +37848,7 @@ fn walk_mut_formal_parameter_pattern<'a, State, B, T: ?Sized + TraverseMut<'a, S
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::BindingIdentifier => {
             walk_mut_binding_identifier(BindingIdentifier(node.0), traverser, ctx)
         }
@@ -38677,7 +37883,7 @@ fn walk_mut_class_element<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::MethodDefinition => {
             walk_mut_method_definition(MethodDefinition(node.0), traverser, ctx)
         }
@@ -38720,7 +37926,7 @@ fn walk_mut_import_declaration_specifier<'a, State, B, T: ?Sized + TraverseMut<'
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::ImportSpecifier => {
             walk_mut_import_specifier(ImportSpecifier(node.0), traverser, ctx)
         }
@@ -38759,7 +37965,7 @@ fn walk_mut_export_default_declaration_kind<'a, State, B, T: ?Sized + TraverseMu
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::Function => {
             let concrete = Function(node.0);
             if concrete.function_type(ctx.ast) == FunctionType::FunctionDeclaration {
@@ -41954,7 +41160,7 @@ fn walk_mut_ts_type<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::TsAnyKeyword => walk_mut_ts_any_keyword(TsAnyKeyword(node.0), traverser, ctx),
         NodeKind::TsUnknownKeyword => {
             walk_mut_ts_unknown_keyword(TsUnknownKeyword(node.0), traverser, ctx)
@@ -42070,7 +41276,7 @@ fn walk_mut_ts_type_name<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference => {
             walk_mut_identifier_reference(IdentifierReference(node.0), traverser, ctx)
         }
@@ -42106,7 +41312,7 @@ fn walk_mut_ts_qualified_name_left<'a, State, B, T: ?Sized + TraverseMut<'a, Sta
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference => {
             walk_mut_identifier_reference(IdentifierReference(node.0), traverser, ctx)
         }
@@ -42151,7 +41357,7 @@ fn walk_mut_ts_import_type_qualifier<'a, State, B, T: ?Sized + TraverseMut<'a, S
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -42187,7 +41393,7 @@ fn walk_mut_ts_type_query_expr_name<'a, State, B, T: ?Sized + TraverseMut<'a, St
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
             walk_mut_ts_type_name(TsTypeName(node.0), traverser, ctx)
         }
@@ -42224,7 +41430,7 @@ fn walk_mut_ts_literal<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::StringLiteral => walk_mut_string_literal(StringLiteral(node.0), traverser, ctx),
         NodeKind::NumericLiteral => {
             walk_mut_numeric_literal(NumericLiteral(node.0), traverser, ctx)
@@ -42268,7 +41474,7 @@ fn walk_mut_ts_tuple_element<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::TsAnyKeyword
         | NodeKind::TsUnknownKeyword
         | NodeKind::TsNeverKeyword
@@ -42339,7 +41545,7 @@ fn walk_mut_ts_type_element<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::TsPropertySignature => {
             walk_mut_ts_property_signature(TsPropertySignature(node.0), traverser, ctx)
         }
@@ -42388,7 +41594,7 @@ fn walk_mut_ts_type_predicate_name<'a, State, B, T: ?Sized + TraverseMut<'a, Sta
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -42422,7 +41628,7 @@ fn walk_mut_ts_enum_member_name<'a, State, B, T: ?Sized + TraverseMut<'a, State,
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierName => {
             walk_mut_identifier_name(IdentifierName(node.0), traverser, ctx)
         }
@@ -42459,7 +41665,7 @@ fn walk_mut_ts_module_name<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::BindingIdentifier => {
             walk_mut_binding_identifier(BindingIdentifier(node.0), traverser, ctx)
         }
@@ -42496,7 +41702,7 @@ fn walk_mut_ts_module_body<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::TsModuleBlock => walk_mut_ts_module_block(TsModuleBlock(node.0), traverser, ctx),
         NodeKind::TsModuleDeclaration => {
             walk_mut_ts_module_declaration(TsModuleDeclaration(node.0), traverser, ctx)
@@ -42530,7 +41736,7 @@ fn walk_mut_ts_module_reference<'a, State, B, T: ?Sized + TraverseMut<'a, State,
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
             walk_mut_ts_type_name(TsTypeName(node.0), traverser, ctx)
         }
@@ -45286,7 +44492,7 @@ fn walk_mut_jsx_element_name<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::JsxIdentifier => walk_mut_jsx_identifier(JsxIdentifier(node.0), traverser, ctx),
         NodeKind::JsxNamespacedName => {
             walk_mut_jsx_namespaced_name(JsxNamespacedName(node.0), traverser, ctx)
@@ -45323,7 +44529,7 @@ fn walk_mut_jsx_member_expression_object<'a, State, B, T: ?Sized + TraverseMut<'
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::JsxIdentifier => walk_mut_jsx_identifier(JsxIdentifier(node.0), traverser, ctx),
         NodeKind::JsxMemberExpression => {
             walk_mut_jsx_member_expression(JsxMemberExpression(node.0), traverser, ctx)
@@ -45357,7 +44563,7 @@ fn walk_mut_jsx_attribute_name<'a, State, B, T: ?Sized + TraverseMut<'a, State, 
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::JsxIdentifier => walk_mut_jsx_identifier(JsxIdentifier(node.0), traverser, ctx),
         NodeKind::JsxNamespacedName => {
             walk_mut_jsx_namespaced_name(JsxNamespacedName(node.0), traverser, ctx)
@@ -45391,7 +44597,7 @@ fn walk_mut_jsx_attribute_item<'a, State, B, T: ?Sized + TraverseMut<'a, State, 
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::JsxAttribute => walk_mut_jsx_attribute(JsxAttribute(node.0), traverser, ctx),
         NodeKind::JsxSpreadAttribute => {
             walk_mut_jsx_spread_attribute(JsxSpreadAttribute(node.0), traverser, ctx)
@@ -45425,7 +44631,7 @@ fn walk_mut_jsx_attribute_value<'a, State, B, T: ?Sized + TraverseMut<'a, State,
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::StringLiteral => walk_mut_string_literal(StringLiteral(node.0), traverser, ctx),
         NodeKind::JsxExpressionContainer => {
             walk_mut_jsx_expression_container(JsxExpressionContainer(node.0), traverser, ctx)
@@ -45461,7 +44667,7 @@ fn walk_mut_jsx_expression<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::IdentifierReference
         | NodeKind::ThisExpression
         | NodeKind::Super
@@ -45534,7 +44740,7 @@ fn walk_mut_jsx_child<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>>(
             return WalkMut::enter(action);
         }
     }
-    let children = match match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+    let children = match match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
         NodeKind::JsxText => walk_mut_jsx_text(JsxText(node.0), traverser, ctx),
         NodeKind::JsxExpressionContainer => {
             walk_mut_jsx_expression_container(JsxExpressionContainer(node.0), traverser, ctx)

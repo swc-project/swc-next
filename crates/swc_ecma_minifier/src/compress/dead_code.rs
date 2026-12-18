@@ -1,16 +1,23 @@
-//! Removal of branches that a constant condition never runs.
+//! Removes unreachable branches and statements after jumps (`dead_code`).
 //!
-//! Removed code may declare `var` bindings, which are hoisted to the enclosing
-//! function and stay observable. The compressor records `var` declarations
-//! while it traverses each branch, so removing a branch keeps those names
-//! without walking the removed code again.
-
-use std::ops::Range;
+//! Preserves hoisted `var` declarations from eliminated code so function-scoped
+//! bindings remain observable.
+//!
+//! ```js
+//! // Before
+//! if (false) { var x = 1; unused(); }
+//! return 1;
+//! unreachable();
+//!
+//! // After
+//! var x;
+//! return 1;
+//! ```
 
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BindingPattern, BindingPatternData, DeclData, Expr, ExprData, GetSpan,
-    NodeId, Span, Stmt, StmtData, VariableDeclaration, VariableDeclarator, VariableKind,
+    Ast, BindingIdentifier, BindingPattern, BindingPatternData, Expr, ExprData, GetSpan,
+    NodeKindData, Span, Stmt, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::value::skip_parentheses;
@@ -23,28 +30,6 @@ pub(super) enum Hoisted {
     /// mode and on conflicting lexical names, so branches that contain one
     /// are kept.
     Function,
-}
-
-/// An open `if`, `while`, or `for` statement.
-pub(super) struct Branch {
-    /// Index of the statement's first entry in the hoisted list.
-    pub(super) start: usize,
-    /// The `else` statement of an `if`.
-    pub(super) alternate: Option<NodeId>,
-    /// Index of the alternate's first entry, set when it is entered.
-    pub(super) middle: Option<usize>,
-}
-
-impl Branch {
-    /// Entries in the consequent of an `if`, or in the body of a loop.
-    pub(super) fn consequent(&self, end: usize) -> Range<usize> {
-        self.start..self.middle.unwrap_or(end)
-    }
-
-    /// Entries in the alternate of an `if`.
-    pub(super) fn alternate(&self, end: usize) -> Range<usize> {
-        self.middle.unwrap_or(end)..end
-    }
 }
 
 /// Returns the bindings that the `var` declarations in `entries` introduce,
@@ -140,17 +125,32 @@ pub(super) fn var_statement(
     ast.stmt_decl_variable_declaration(span, VariableKind::Var, declarators, false)
 }
 
-/// Whether `statement` declares a block-scoped name. Function declarations
-/// count: in a block they are block-scoped. So do labeled function
-/// declarations, which also cannot be the body of an `if` or a loop.
-pub(super) fn is_lexical(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::Declaration(declaration) => {
-            !matches!(ast.decl_data(declaration), DeclData::VariableDeclaration(declaration)
-                if declaration.kind(ast) == VariableKind::Var)
+/// Whether `statement` declares a block-scoped name or cannot appear in a
+/// single-statement context. Function declarations count (in a block they are
+/// block-scoped), as do labeled function declarations and module declarations.
+#[inline]
+pub(super) fn is_lexical(ast: &Ast<'_>, mut statement: Stmt) -> bool {
+    loop {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
+                return declaration.kind(ast) != VariableKind::Var;
+            }
+            NodeKindData::Function(_)
+            | NodeKindData::Class(_)
+            | NodeKindData::TsFunction(_)
+            | NodeKindData::TsTypeAliasDeclaration(_)
+            | NodeKindData::TsInterfaceDeclaration(_)
+            | NodeKindData::TsEnumDeclaration(_)
+            | NodeKindData::TsModuleDeclaration(_)
+            | NodeKindData::TsGlobalDeclaration(_)
+            | NodeKindData::TsImportEqualsDeclaration(_)
+            | NodeKindData::ImportDeclaration(_)
+            | NodeKindData::ExportNamedDeclaration(_)
+            | NodeKindData::ExportDefaultDeclaration(_)
+            | NodeKindData::ExportAllDeclaration(_) => return true,
+            NodeKindData::LabeledStatement(labeled) => statement = labeled.body(ast),
+            _ => return false,
         }
-        StmtData::LabeledStatement(statement) => is_lexical(ast, statement.body(ast)),
-        _ => false,
     }
 }
 
@@ -168,8 +168,8 @@ pub(super) fn join(
 ) -> Stmt {
     let mut statements: Vec<Stmt> = hoisted.into_iter().collect();
     if let Some(kept) = kept {
-        match ast.stmt_data(kept) {
-            StmtData::BlockStatement(block)
+        match ast.kind_data(kept.node_id()) {
+            NodeKindData::BlockStatement(block)
                 if !statements.is_empty()
                     && !block
                         .body(ast)

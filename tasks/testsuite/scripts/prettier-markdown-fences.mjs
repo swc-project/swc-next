@@ -63,15 +63,16 @@ function observeMarkdown(fences, errors) {
     const frontMatter = node.type === "frontMatter";
     if (!frontMatter && (node.type !== "code" || node.isIndented || !node.lang))
       return render;
+    const source = frontMatter
+      ? node.raw.slice(
+          node.raw.indexOf("\n") + 1,
+          node.raw.lastIndexOf("\n") + 1,
+        )
+      : node.value;
     const record = {
       language: frontMatter ? node.language : node.lang,
-      // The Markdown AST's value omits the newline before the closing delimiter.
-      source: frontMatter
-        ? node.raw.slice(
-            node.raw.indexOf("\n") + 1,
-            node.raw.lastIndexOf("\n") + 1,
-          )
-        : node.value,
+      // Use the same logical-line key for both kinds of Markdown block.
+      source: frontMatter ? source.replace(/\n$/u, "") : source,
       doc: null,
     };
     fences.push(record);
@@ -89,7 +90,7 @@ function observeMarkdown(fences, errors) {
             children = [];
             plugins.push(observeMarkdown(children, errors));
           }
-          guest = await textToDoc(frontMatter ? record.source : text, {
+          guest = await textToDoc(frontMatter ? source : text, {
             ...childOptions,
             plugins,
           });

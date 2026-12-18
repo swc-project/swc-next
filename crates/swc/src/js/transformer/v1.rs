@@ -1,4 +1,8 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, convert::Infallible};
+#[cfg(feature = "bridge")]
+use swc_next_ecma_ast::AstCtx;
+#[cfg(feature = "bridge")]
+use swc_next_ecma_semantic::{AnalyzeOptions, Semantic, analyze};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, SourceType};
@@ -21,6 +25,8 @@ use crate::{
     js::{CommentsOption, JsOutput, JsTransformApiOptions},
 };
 
+#[cfg(feature = "bridge")]
+use super::bridge::js_plugin::{JsPluginRunner, PASS_FLAG_SEMANTIC, PluginPlan};
 use super::{
     JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
     JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
@@ -362,20 +368,86 @@ impl From<JsDecoratorConfig> for DecoratorOptions {
     }
 }
 
+#[cfg(not(feature = "bridge"))]
+trait JsPluginRunner {
+    type Error;
+}
+
+struct NoJsPlugins;
+
+#[cfg(feature = "bridge")]
+impl JsPluginRunner for NoJsPlugins {
+    type Error = Infallible;
+
+    fn plan(&self) -> &PluginPlan {
+        unreachable!("NoJsPlugins does not run plugin passes")
+    }
+
+    fn run_pass<'a>(
+        &mut self,
+        _pass_index: u32,
+        _ast: &AstCtx<'a>,
+        _semantic: Option<&Semantic<'a>>,
+        _source: &'a str,
+        _allocator: &'a Allocator,
+    ) -> Result<AstCtx<'a>, Infallible> {
+        unreachable!("NoJsPlugins does not run plugin passes")
+    }
+}
+
+#[cfg(not(feature = "bridge"))]
+impl JsPluginRunner for NoJsPlugins {
+    type Error = Infallible;
+}
+
+#[cfg(feature = "bridge")]
+fn run_plugin_pass<'a, R: JsPluginRunner>(
+    runner: &mut R,
+    pass_index: u32,
+    semantic: Option<&Semantic<'a>>,
+    ast: &AstCtx<'a>,
+    source: &'a str,
+    allocator: &'a Allocator,
+) -> Result<AstCtx<'a>, R::Error> {
+    use swc_next_allocator::vec::ArenaVec;
+
+    let saved_comments = ast.comments().to_vec();
+    let mut edited = runner.run_pass(pass_index, ast, semantic, source, allocator)?;
+    if !saved_comments.is_empty() {
+        let mut comments = ArenaVec::with_capacity_in(saved_comments.len(), allocator);
+        comments.extend_from_slice_copy(&saved_comments);
+        // SAFETY: Comments come from the same original `source`.
+        unsafe { edited.ast_mut() }.set_attached_comments(comments);
+    }
+    Ok(edited)
+}
+
 /// Transform a source file using the v1 transformer pipeline.
 pub fn transform_js(source: &str, options: JsTransformApiOptions) -> JsOutput {
-    transform_js_inner::<true>(source, options)
+    transform_js_inner::<true, NoJsPlugins>(source, options, None)
+        .unwrap_or_else(|err| match err {})
+}
+
+#[cfg(feature = "bridge")]
+pub(super) fn transform_js_with_plugins<R: JsPluginRunner>(
+    source: &str,
+    options: JsTransformApiOptions,
+    runner: &mut R,
+) -> Result<JsOutput, R::Error> {
+    transform_js_inner::<true, R>(source, options, Some(runner))
 }
 
 #[doc(hidden)]
 pub fn transform_js_recovering(source: &str, options: JsTransformApiOptions) -> JsOutput {
-    transform_js_inner::<false>(source, options)
+    transform_js_inner::<false, NoJsPlugins>(source, options, None)
+        .unwrap_or_else(|err| match err {})
 }
 
-fn transform_js_inner<const STOP_ON_ERRORS: bool>(
+fn transform_js_inner<const RECOVERY: bool, R: JsPluginRunner>(
     source: &str,
     options: JsTransformApiOptions,
-) -> JsOutput {
+    #[cfg_attr(not(feature = "bridge"), allow(unused_mut))] mut plugin_runner: Option<&mut R>,
+) -> Result<JsOutput, R::Error> {
     let mut output = JsOutput::default();
 
     // ======================= Options =======================
@@ -397,6 +469,10 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
 
     // ======================= Parse =======================
     let allocator = Allocator::default();
+    #[cfg(feature = "bridge")]
+    let after_parse_allocator = Allocator::default();
+    #[cfg(feature = "bridge")]
+    let before_codegen_allocator = Allocator::default();
     let mut ast = {
         let jsx_enabled = !matches!(&transform.jsx, None | Some(BoolOr::Bool(false)));
         let typescript_enabled = !matches!(&transform.typescript, None | Some(BoolOr::Bool(false)));
@@ -425,30 +501,107 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         let parser = Parser::init(&allocator, source, parser_options, NoTokenParserConfig);
         let parsed = parser.parse();
         output.diagnostics.extend(parsed.diagnostics);
-        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
-            return output;
+        if RECOVERY && has_errors(&output.diagnostics) {
+            return Ok(output);
         }
         parsed.ast
     };
 
-    // ======================= Analyze and Transform =======================
+    // ======================= Analyze, Plugins, and Transform =======================
     let semantic_errors = parser_options.semantic_errors.unwrap_or(false);
-    if semantic_errors {
+
+    #[cfg(feature = "bridge")]
+    let reuse_initial_analysis = {
+        let first_pass_has_semantic = plugin_runner.as_deref().is_some_and(|runner| {
+            let first_pass = runner.plan().after_parse().first();
+            first_pass.is_some_and(|&flags| (flags & PASS_FLAG_SEMANTIC) != 0)
+        });
+        semantic_errors && first_pass_has_semantic
+    };
+    #[cfg(not(feature = "bridge"))]
+    let reuse_initial_analysis = false;
+
+    if semantic_errors && !reuse_initial_analysis {
         output
             .diagnostics
             .extend(check_syntax(&ast, SyntaxChecks::all()));
-        if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
-            return output;
+        if RECOVERY && has_errors(&output.diagnostics) {
+            return Ok(output);
         }
     }
+
+    #[cfg(feature = "bridge")]
+    if let Some(runner) = plugin_runner.as_deref_mut() {
+        let pass_count = runner.plan().after_parse().len();
+        for index in 0..pass_count {
+            let needs_semantic = (runner.plan().after_parse()[index] & PASS_FLAG_SEMANTIC) != 0;
+            let mut analyzed = needs_semantic.then(|| {
+                let check_syntax = if index == 0 && reuse_initial_analysis {
+                    SyntaxChecks::all()
+                } else {
+                    SyntaxChecks::empty()
+                };
+                analyze(&ast, AnalyzeOptions { check_syntax })
+            });
+            if index == 0
+                && reuse_initial_analysis
+                && let Some(analyzed) = &mut analyzed
+            {
+                output.diagnostics.append(&mut analyzed.diagnostics);
+                if RECOVERY && has_errors(&output.diagnostics) {
+                    return Ok(output);
+                }
+            }
+            let semantic = analyzed.as_ref().map(|res| res.semantic.semantic());
+            ast = run_plugin_pass(
+                runner,
+                index as u32,
+                semantic,
+                &ast,
+                source,
+                &after_parse_allocator,
+            )?;
+        }
+        if pass_count > 0 && semantic_errors {
+            output
+                .diagnostics
+                .extend(check_syntax(&ast, SyntaxChecks::all()));
+            if RECOVERY && has_errors(&output.diagnostics) {
+                return Ok(output);
+            }
+        }
+    }
+
     match to_options(transform, options.filename.clone()) {
         Ok(transform_options) => {
             let transformed = Transformer::transform(&mut ast, transform_options);
             output.diagnostics.extend(transformed.diagnostics);
+            if plugin_runner.is_some() && RECOVERY && has_errors(&output.diagnostics) {
+                return Ok(output);
+            }
         }
         Err(diagnostic) => {
             output.diagnostics.push(diagnostic);
-            return output;
+            return Ok(output);
+        }
+    }
+
+    #[cfg(feature = "bridge")]
+    if let Some(runner) = plugin_runner {
+        let base_index = runner.plan().before_codegen_base_index();
+        let pass_count = runner.plan().before_codegen().len();
+        for offset in 0..pass_count {
+            let needs_semantic = (runner.plan().before_codegen()[offset] & PASS_FLAG_SEMANTIC) != 0;
+            let analyzed = needs_semantic.then(|| analyze(&ast, AnalyzeOptions::default()));
+            let semantic = analyzed.as_ref().map(|res| res.semantic.semantic());
+            ast = run_plugin_pass(
+                runner,
+                base_index + offset as u32,
+                semantic,
+                &ast,
+                source,
+                &before_codegen_allocator,
+            )?;
         }
     }
 
@@ -468,5 +621,5 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         output.map = generated.map.map(SourceMap::into_owned);
     }
 
-    output
+    Ok(output)
 }

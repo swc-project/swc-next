@@ -1,1 +1,1 @@
-!function(u,n,e){use(u)}(1,2,3),function(u,...n){use(u)}(1),((u,n)=>use(u))(1),function e(u,n){use(u,e)}(1),function(u,n){use(arguments)}(1),function(u,n){use(()=>arguments)}(1),function(u,n){(()=>use(arguments))()}(1),function(u,n=g()){use(u)}(1),function(u,{b:n}){use(u)}(1),function(u,n){use(n)}(1);
+((u,n,e)=>{use(u)})(1),((u,...n)=>{use(u)})(1),((u,n)=>use(u))(1),function e(u,n){use(u,e)}(1),function(u,n){use(arguments)}(1),function(u,n){use(()=>arguments)}(1),function(u,n){(()=>use(arguments))()}(1),((u,n=g())=>{use(u)})(1),((u,{b:n})=>{use(u)})(1),((u,n)=>{use(n)})(1);

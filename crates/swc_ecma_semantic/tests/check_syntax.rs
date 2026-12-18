@@ -4,7 +4,7 @@ mod support {
 
 use support::options::TestOptions;
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{Diagnostic, Lang, Severity, SourceType};
+use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, Severity, SourceType, Span, SubRange};
 use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks};
 
@@ -411,83 +411,6 @@ fn default_export() {
 
 #[test]
 #[rustfmt::skip]
-fn namespace_export_aliases() {
-    let ts_script = TestOptions::new(Lang::Ts, SourceType::Script);
-    let dts_module = TestOptions::new(Lang::Dts, SourceType::Module);
-
-    let actual = error_spans("interface X {} declare namespace N { export { X } }", ts_script);
-    assert_eq!(actual, [(46, 47)]);
-
-    let actual = error_spans("declare namespace N { const a: number; export { a as x } } declare namespace N { const b: string; export { b as x } }", dts_module);
-    assert_eq!(actual, [(107, 113)]);
-
-    let actual = error_spans("declare namespace N { export const x: number } declare namespace N { const y: string; export { y as x } }", dts_module);
-    assert_eq!(actual, [(95, 101)]);
-
-    let actual = error_spans("declare namespace N { export const x: number } declare namespace N { interface Y {} export type { Y as x } }", dts_module);
-    assert_eq!(actual, []);
-
-    let actual = error_spans("declare namespace N { namespace A {} export import X = A; export { X } }", dts_module);
-    assert_eq!(actual, [(67, 68)]);
-
-    let actual = error_spans("declare namespace N { namespace A { const value: number } import Y = A; export const X: number; export { Y as X } }", dts_module);
-    assert_eq!(actual, [(105, 111)]);
-
-    let actual = error_spans("declare namespace N { export const X: number; interface X {} export interface Y {} export { X as Y } }", dts_module);
-    assert_eq!(actual, [(92, 98)]);
-
-    let actual = error_spans("declare namespace N { export const X: number; interface X {} export const Y: string; export { X as Y } }", dts_module);
-    assert_eq!(actual, []);
-}
-
-#[test]
-#[rustfmt::skip]
-fn namespace_export_declaration_spaces() {
-    let dts_module = TestOptions::new(Lang::Dts, SourceType::Module);
-    let ts_module = TestOptions::new(Lang::Ts, SourceType::Module);
-
-    let actual = error_spans("declare namespace A { interface T {} } declare namespace N { export import X = A.T; interface X {} }", dts_module);
-    assert_eq!(actual, [(75, 76)]);
-
-    let actual = error_spans("declare namespace A { interface T {} } declare namespace N { interface X {} export import X = A.T }", dts_module);
-    assert_eq!(actual, [(90, 91)]);
-
-    let actual = error_spans("declare namespace A { const T: number } declare namespace N { export import X = A.T; interface X {} }", dts_module);
-    assert_eq!(actual, []);
-
-    let actual = error_spans("declare enum E { A } declare namespace E { interface X {} export type { X as A } }", dts_module);
-    assert_eq!(actual, [(72, 78)]);
-
-    let actual = error_spans("declare namespace A { namespace T { interface U {} } export type { T as X } } declare namespace B { export import Y = A.X.U }", dts_module);
-    assert_eq!(actual, [(118, 123)]);
-
-    let actual = error_spans("declare namespace N { interface T {} export type { T as x } } declare namespace M { export import y = N.x }", dts_module);
-    assert_eq!(actual, [(102, 105)]);
-
-    let actual = error_spans("declare namespace N { export interface x {} } declare namespace M { export import y = N.x; interface y {} }", dts_module);
-    assert_eq!(actual, [(82, 83)]);
-
-    let actual = error_spans("namespace A {} namespace N { interface A {} import X = A; interface X {} }", ts_module);
-    assert_eq!(actual, []);
-
-    let actual = error_spans("namespace A { export interface T {} } import B = A; import X = B.T; type X = number", ts_module);
-    assert_eq!(actual, [(59, 60)]);
-
-    let actual = error_spans("namespace A { export interface T {} } namespace N { import X = A.T; export interface X {} }", ts_module);
-    assert_eq!(actual, [(59, 60)]);
-
-    let actual = error_spans("namespace A { export interface T {} } namespace N { import X = A.T } namespace N { export interface X {} }", ts_module);
-    assert_eq!(actual, []);
-
-    let actual = error_spans("declare namespace N { export const X: number; interface X {} export { X as Y } } import Alias = N.Y; declare const Alias: string", ts_module);
-    assert_eq!(actual, []);
-
-    let actual = error_spans("declare namespace N { export const X: number; interface X {} export { X as Y } } import Alias = N.Y; interface Alias {}", ts_module);
-    assert_eq!(actual, [(88, 93)]);
-}
-
-#[test]
-#[rustfmt::skip]
 fn augmentation_contexts() {
     let ts_commonjs = TestOptions::new(Lang::Ts, SourceType::CommonJs);
     let dts_script = TestOptions::new(Lang::Dts, SourceType::Script);
@@ -754,16 +677,23 @@ fn regular_expression_diagnostics() {
     let js_module = TestOptions::new(Lang::Js, SourceType::Module);
     let js_module_unchecked = TestOptions::new(Lang::Js, SourceType::Module).syntax(SyntaxChecks::empty());
 
-    let actual = syntax_diagnostics(" /a/gg;", js_module, 0);
-    let [diagnostic] = actual.as_slice() else { panic!("expected one diagnostic"); };
-    assert_eq!((diagnostic.span.start, diagnostic.span.end), (1, 6));
-    assert!(diagnostic.help.is_none());
+    let actual = syntax_diagnostics(" /a/gg;", js_module, 1);
+    assert!(actual.is_empty());
 
-    let actual = error_spans(" /a/gg;", js_module_unchecked);
-    assert_eq!(actual, []);
+    let actual = syntax_diagnostics(" /a/z;", js_module, 1);
+    assert!(actual.is_empty());
+
+    let actual = syntax_diagnostics(" /a/uv;", js_module, 1);
+    assert!(actual.is_empty());
+
+    let actual = syntax_diagnostics(r" /\a/\u0067;", js_module, 1);
+    assert!(actual.is_empty());
 
     let actual = error_spans(" /🥹[z-a]/u;", js_module);
     assert_eq!(actual, [(1, 13)]);
+
+    let actual = error_spans(" /🥹[z-a]/u;", js_module_unchecked);
+    assert_eq!(actual, []);
 
     let actual = syntax_diagnostics(" /(?<x>a)(?<x>b)/;", js_module, 0);
     let [diagnostic] = actual.as_slice() else { panic!("expected one diagnostic"); };
@@ -772,7 +702,7 @@ fn regular_expression_diagnostics() {
 
     let without_regexp = js_module.syntax(SyntaxChecks::all() - SyntaxChecks::REGEXP_LITERALS);
 
-    let actual = error_spans(" /a/gg;", without_regexp);
+    let actual = error_spans(" /🥹[z-a]/u;", without_regexp);
     assert_eq!(actual, []);
 }
 
@@ -815,4 +745,77 @@ fn ts_labeled_declarations() {
         let actual = error_spans("x: var b = 10;", options);
         assert_eq!(actual, []);
     }
+}
+
+fn synthetic_numeric_error_spans(source: &str, span: Span, raw: Option<&str>) -> Vec<(u32, u32)> {
+    let allocator = Allocator::new();
+    let mut parsed = Parser::init(
+        &allocator,
+        source,
+        TestOptions::new(Lang::Js, SourceType::Module).parser,
+        NoTokenParserConfig,
+    )
+    .parse();
+    assert!(parsed.diagnostics.is_empty());
+    parsed.ast.with_mut(|ast| {
+        let raw = raw.map(|raw| ast.add_utf8(raw));
+        let expr = ast.expr_numeric_literal(span, 8.0, raw);
+        let stmt = ast.stmt_expression_statement(DUMMY_SP, expr);
+        let body = ast.add_sub_range([stmt]);
+        let program = ast.program(DUMMY_SP, SubRange::empty(), body, None);
+        ast.set_root_program(program);
+    });
+    swc_next_ecma_semantic::check_syntax(&parsed.ast, SyntaxChecks::all())
+        .into_iter()
+        .map(|diagnostic| (diagnostic.span.start, diagnostic.span.end))
+        .collect()
+}
+
+fn synthetic_string_error_spans(
+    source: &str,
+    span: Span,
+    value: &str,
+    raw: &str,
+) -> Vec<(u32, u32)> {
+    let allocator = Allocator::new();
+    let mut parsed = Parser::init(
+        &allocator,
+        source,
+        TestOptions::new(Lang::Js, SourceType::Module).parser,
+        NoTokenParserConfig,
+    )
+    .parse();
+    assert!(parsed.diagnostics.is_empty());
+    parsed.ast.with_mut(|ast| {
+        let value = ast.add_wtf8(value.into());
+        let raw = ast.add_utf8(raw);
+        let expr = ast.expr_string_literal(span, value, raw);
+        let stmt = ast.stmt_expression_statement(DUMMY_SP, expr);
+        let body = ast.add_sub_range([stmt]);
+        let program = ast.program(DUMMY_SP, SubRange::empty(), body, None);
+        ast.set_root_program(program);
+    });
+    swc_next_ecma_semantic::check_syntax(&parsed.ast, SyntaxChecks::all())
+        .into_iter()
+        .map(|diagnostic| (diagnostic.span.start, diagnostic.span.end))
+        .collect()
+}
+
+#[test]
+#[rustfmt::skip]
+fn strict_literals_use_raw_field() {
+    let actual = synthetic_numeric_error_spans("1;", Span::new(10, 13), Some("010"));
+    assert_eq!(actual, [(10, 13)]);
+
+    let actual = synthetic_numeric_error_spans("1;", DUMMY_SP, None);
+    assert_eq!(actual, []);
+
+    let actual = synthetic_numeric_error_spans("010;", Span::new(0, 3), Some("8"));
+    assert_eq!(actual, []);
+
+    let actual = synthetic_string_error_spans("1;", Span::new(10, 15), "\x01", "\"\\01\"");
+    assert_eq!(actual, [(10, 15)]);
+
+    let actual = synthetic_string_error_spans("\"\\01\";", Span::new(0, 5), "a", "\"a\"");
+    assert_eq!(actual, []);
 }

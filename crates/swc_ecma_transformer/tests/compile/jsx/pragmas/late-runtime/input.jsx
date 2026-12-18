@@ -1,1 +1,2 @@
-const before = 1; /** @jsxRuntime classic */ const node = <div />;
+const before = 1;
+/** @jsxRuntime classic */ const node = <div />;

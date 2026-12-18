@@ -1,1 +1,9 @@
-{"minify":{"mangle":{"props":{"regex":"^_"}}}}
+{
+  "minify": {
+    "mangle": {
+      "props": {
+        "regex": "^_"
+      }
+    }
+  }
+}

@@ -4,7 +4,10 @@ use swc_next_allocator::{
     CloneIn,
     wtf8::{Wtf8, Wtf8Buf},
 };
-use swc_next_ecma_ast::{Ast, BinaryOperator, Expr, ExprData, TemplateLiteral, UnaryOperator};
+use swc_next_ecma_ast::{
+    Argument, ArgumentData, AssignmentOperator, Ast, BinaryExpression, BinaryOperator, Expr,
+    ExprData, Span, SubRange, TemplateLiteral, UnaryExpression, UnaryOperator,
+};
 
 /// A primitive value known without running code.
 ///
@@ -31,47 +34,218 @@ impl<'a> Value<'a> {
     /// The compressor folds children before their parents, so a foldable
     /// operand is already constant when its parent is inspected; recursive
     /// evaluation would instead make long operator chains quadratic.
+    #[inline]
     pub(super) fn of(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        let expr = skip_parentheses(ast, expr);
-        match ast.expr_data(expr) {
-            ExprData::BinaryExpression(binary) => Self::binary(
-                ast,
-                binary.operator(ast),
-                Self::operand(ast, binary.left(ast))?,
-                Self::operand(ast, binary.right(ast))?,
-            ),
-            _ => Self::operand(ast, expr),
+        Self::of_data(ast, ast.expr_data(expr))
+    }
+
+    #[inline]
+    pub(super) fn of_data(ast: &Ast<'a>, data: ExprData) -> Option<Self> {
+        match data {
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::UnaryExpression(_)
+            | ExprData::BinaryExpression(_)
+            | ExprData::TemplateLiteral(_)
+            | ExprData::ParenthesizedExpression(_) => Self::of_data_slow(ast, data),
+            _ => None,
         }
     }
 
-    fn operand(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        let expr = skip_parentheses(ast, expr);
-        match ast.expr_data(expr) {
-            ExprData::UnaryExpression(unary) => Self::unary(
-                unary.operator(ast),
-                Self::literal(ast, unary.argument(ast))?,
-            ),
-            _ => Self::literal(ast, expr),
-        }
+    #[inline(always)]
+    fn is_operand_data(data: &ExprData) -> bool {
+        matches!(
+            data,
+            ExprData::StringLiteral(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::UnaryExpression(_)
+                | ExprData::TemplateLiteral(_)
+                | ExprData::ParenthesizedExpression(_)
+        )
     }
 
-    fn literal(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        let expr = skip_parentheses(ast, expr);
-        Some(match ast.expr_data(expr) {
+    #[inline(never)]
+    fn of_data_slow(ast: &Ast<'a>, data: ExprData) -> Option<Self> {
+        Some(match data {
             ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
             ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
             ExprData::BigIntLiteral(_) => Self::BigInt,
             ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
             ExprData::NullLiteral(_) => Self::Null,
-            ExprData::TemplateLiteral(template) if template.expressions(ast).is_empty() => {
-                let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
-                if quasi.is_cooked_undefined(ast) {
-                    return None;
+            ExprData::UnaryExpression(unary) => {
+                let arg_data = ast.expr_data(unary.argument(ast));
+                let literal = match arg_data {
+                    ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+                    ExprData::StringLiteral(literal) => {
+                        Self::String(ast.get_wtf8(literal.value(ast)))
+                    }
+                    ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+                    ExprData::NullLiteral(_) => Self::Null,
+                    ExprData::BigIntLiteral(_) => Self::BigInt,
+                    ExprData::TemplateLiteral(_) | ExprData::ParenthesizedExpression(_) => {
+                        return Self::of_unary_slow(ast, unary, arg_data);
+                    }
+                    _ => return None,
+                };
+                return Self::unary(unary.operator(ast), literal);
+            }
+            ExprData::BinaryExpression(binary) => {
+                let left_data = ast.expr_data(binary.left(ast));
+                if Self::is_operand_data(&left_data) {
+                    let right_data = ast.expr_data(binary.right(ast));
+                    if Self::is_operand_data(&right_data) {
+                        return Self::of_binary(ast, binary, left_data, right_data);
+                    }
                 }
-                Self::String(ast.get_wtf8(quasi.cooked(ast)))
+                return None;
+            }
+            ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                return Self::of_paren(ast, parenthesized.expression(ast));
             }
             _ => return None,
         })
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn of_paren(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
+        Self::of_data_slow(ast, skip_parentheses_data(ast, expr).1)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn of_unary_slow(ast: &Ast<'a>, unary: UnaryExpression, arg_data: ExprData) -> Option<Self> {
+        let literal = match arg_data {
+            ExprData::TemplateLiteral(template) => Self::of_template(ast, template)?,
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                Self::literal(ast, parenthesized.expression(ast))?
+            }
+            _ => return None,
+        };
+        Self::unary(unary.operator(ast), literal)
+    }
+
+    #[inline(never)]
+    fn of_binary(
+        ast: &Ast<'a>,
+        binary: BinaryExpression,
+        left_data: ExprData,
+        right_data: ExprData,
+    ) -> Option<Self> {
+        let operator = binary.operator(ast);
+        if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
+            return None;
+        }
+        let left = Self::operand_data(ast, left_data)?;
+        let right = Self::operand_data(ast, right_data)?;
+        Self::binary(ast, operator, left, right)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn of_template(ast: &Ast<'a>, template: TemplateLiteral) -> Option<Self> {
+        Some(Self::String(static_template_cooked(ast, template)?))
+    }
+
+    /// Returns whether `Value::of(ast, expr) == Some(Value::Undefined)`.
+    ///
+    /// Only a `void <literal>` unary expression (possibly parenthesized)
+    /// evaluates to `Value::Undefined` under `Value::of`.
+    #[inline]
+    pub(super) fn is_undefined(ast: &Ast<'a>, expr: Expr) -> bool {
+        match ast.expr_data(expr) {
+            ExprData::UnaryExpression(unary) => {
+                unary.operator(ast) == UnaryOperator::Void
+                    && Self::is_literal(ast, unary.argument(ast))
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                Self::is_undefined_paren(ast, parenthesized.expression(ast))
+            }
+            _ => false,
+        }
+    }
+
+    #[inline]
+    fn is_literal(ast: &Ast<'_>, mut expr: Expr) -> bool {
+        loop {
+            return match ast.expr_data(expr) {
+                ExprData::StringLiteral(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_) => true,
+                ExprData::ParenthesizedExpression(parenthesized) => {
+                    expr = parenthesized.expression(ast);
+                    continue;
+                }
+                ExprData::TemplateLiteral(template) => {
+                    static_template_cooked(ast, template).is_some()
+                }
+                _ => false,
+            };
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn is_undefined_paren(ast: &Ast<'a>, expr: Expr) -> bool {
+        matches!(
+            ast.expr_data(skip_parentheses(ast, expr)),
+            ExprData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::Void
+                    && Self::is_literal(ast, unary.argument(ast))
+        )
+    }
+
+    #[inline]
+    fn operand_data(ast: &Ast<'a>, mut data: ExprData) -> Option<Self> {
+        loop {
+            return Some(match data {
+                ExprData::ParenthesizedExpression(parenthesized) => {
+                    data = ast.expr_data(parenthesized.expression(ast));
+                    continue;
+                }
+                ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
+                ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+                ExprData::BigIntLiteral(_) => Self::BigInt,
+                ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+                ExprData::NullLiteral(_) => Self::Null,
+                ExprData::UnaryExpression(unary) => {
+                    return Self::unary(
+                        unary.operator(ast),
+                        Self::literal(ast, unary.argument(ast))?,
+                    );
+                }
+                ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
+                _ => return None,
+            });
+        }
+    }
+
+    #[inline]
+    fn literal(ast: &Ast<'a>, mut expr: Expr) -> Option<Self> {
+        loop {
+            return Some(match ast.expr_data(expr) {
+                ExprData::ParenthesizedExpression(parenthesized) => {
+                    expr = parenthesized.expression(ast);
+                    continue;
+                }
+                ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
+                ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+                ExprData::BigIntLiteral(_) => Self::BigInt,
+                ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+                ExprData::NullLiteral(_) => Self::Null,
+                ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
+                _ => return None,
+            });
+        }
     }
 
     /// The string that a template literal with constant expressions
@@ -94,8 +268,14 @@ impl<'a> Value<'a> {
             if quasi.is_cooked_undefined(ast) {
                 return None;
             }
-            text.push_wtf8(ast.get_wtf8(quasi.cooked(ast)));
-            length += ast.get_utf8(quasi.raw(ast)).len();
+            let cooked = ast.get_wtf8(quasi.cooked(ast));
+            text.push_wtf8(cooked);
+            let raw = ast.get_utf8(quasi.raw(ast));
+            length += if raw.is_empty() && !cooked.is_empty() {
+                super::template_quasi_length(cooked)
+            } else {
+                raw.len()
+            };
             if let Some(id) = expressions.next() {
                 let value = value(ast.get_node_in_sub_range(id))?;
                 value.push_string(&mut text)?;
@@ -108,6 +288,7 @@ impl<'a> Value<'a> {
 
     /// Applies a unary operator. Returns `None` for `delete` and when the
     /// result is unknown or the operation throws.
+    #[inline]
     pub(super) fn unary(operator: UnaryOperator, value: Self) -> Option<Self> {
         Some(match operator {
             UnaryOperator::Void => Self::Undefined,
@@ -234,7 +415,7 @@ impl<'a> Value<'a> {
     }
 
     /// Appends ECMAScript `ToString`. Returns `None` for BigInt.
-    fn push_string(self, output: &mut Wtf8Buf) -> Option<()> {
+    pub(super) fn push_string(self, output: &mut Wtf8Buf) -> Option<()> {
         match self {
             Self::Undefined => output.push_str("undefined"),
             Self::Null => output.push_str("null"),
@@ -287,11 +468,68 @@ impl<'a> Value<'a> {
     }
 }
 
-pub(super) fn skip_parentheses(ast: &Ast<'_>, mut expr: Expr) -> Expr {
+#[inline]
+pub(crate) fn skip_parentheses(ast: &Ast<'_>, mut expr: Expr) -> Expr {
     while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(expr) {
         expr = parenthesized.expression(ast);
     }
     expr
+}
+
+#[inline(always)]
+pub(crate) fn skip_parentheses_data(ast: &Ast<'_>, mut expr: Expr) -> (Expr, ExprData) {
+    let mut data = ast.expr_data(expr);
+    while let ExprData::ParenthesizedExpression(parenthesized) = data {
+        expr = parenthesized.expression(ast);
+        data = ast.expr_data(expr);
+    }
+    (expr, data)
+}
+
+/// Builds a `StringLiteral` expression from a WTF-8 value with no raw text.
+#[inline]
+pub(super) fn string_literal(ast: &mut Ast<'_>, span: Span, value: &Wtf8) -> Expr {
+    let value = ast.add_wtf8(value);
+    let raw = ast.empty_utf8();
+    Expr::StringLiteral(ast.string_literal(span, value, raw))
+}
+
+/// Extracts the cooked WTF-8 string of a no-expression template literal.
+#[inline]
+pub(super) fn static_template_cooked<'a>(
+    ast: &Ast<'a>,
+    template: TemplateLiteral,
+) -> Option<&'a Wtf8> {
+    if !template.expressions(ast).is_empty() {
+        return None;
+    }
+    let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
+    if quasi.is_cooked_undefined(ast) {
+        return None;
+    }
+    Some(ast.get_wtf8(quasi.cooked(ast)))
+}
+
+/// Whether `arguments` contains any `...spread` element.
+#[inline]
+pub(super) fn has_spread(ast: &Ast<'_>, arguments: SubRange<Argument>) -> bool {
+    arguments.iter().any(|id| {
+        matches!(
+            ast.argument_data(ast.get_node_in_sub_range(id)),
+            ArgumentData::SpreadElement(_)
+        )
+    })
+}
+
+/// Whether `operator` is a short-circuiting logical assignment (`&&=`, `||=`, `??=`).
+#[inline]
+pub(super) fn is_logical_assign(operator: AssignmentOperator) -> bool {
+    matches!(
+        operator,
+        AssignmentOperator::LogicalAndAssign
+            | AssignmentOperator::LogicalOrAssign
+            | AssignmentOperator::NullishAssign
+    )
 }
 
 /// ECMAScript `Number::toString` with radix 10.
@@ -390,7 +628,7 @@ fn is_unsigned_decimal(text: &str) -> bool {
 }
 
 /// `StrWhiteSpaceChar`: `WhiteSpace` and `LineTerminator`.
-fn is_white_space(character: char) -> bool {
+pub(super) fn is_white_space(character: char) -> bool {
     matches!(
         character,
         '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
@@ -404,20 +642,20 @@ fn is_white_space(character: char) -> bool {
     )
 }
 
-fn to_uint32(value: f64) -> u32 {
+pub(super) fn to_uint32(value: f64) -> u32 {
     if !value.is_finite() {
         return 0;
     }
     value.trunc().rem_euclid(4_294_967_296.0) as u32
 }
 
-fn to_int32(value: f64) -> i32 {
+pub(super) fn to_int32(value: f64) -> i32 {
     to_uint32(value) as i32
 }
 
 /// `Number::exponentiate`, which differs from `powf` for NaN exponents and
 /// for a base of ±1 with an infinite exponent.
-fn exponentiate(base: f64, exponent: f64) -> f64 {
+pub(super) fn exponentiate(base: f64, exponent: f64) -> f64 {
     if exponent.is_nan() || (base.abs() == 1.0 && exponent.is_infinite()) {
         f64::NAN
     } else {

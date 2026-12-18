@@ -1,5 +1,5 @@
 use super::{super::ReactRefreshOptions, build::*};
-use crate::uid::UidGenerator;
+use crate::{intern::StringInterner, uid::UidGenerator};
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     Argument, Ast, AstUtf8, CallExpression, DUMMY_SP, Decl, DeclData,
@@ -21,12 +21,14 @@ pub(super) fn transform<'a>(
     ast: &mut Ast<'a>,
     semantic: &Semantic<'a>,
     options: &ReactRefreshOptions,
-    uid: &mut UidGenerator<'a>,
+    interner: &mut StringInterner<'a>,
+    uid: &mut UidGenerator,
 ) {
     let used_in_jsx = UsedInJsx::collect(program, ast, semantic);
     let mut refresh = ReactRefresh {
         ast,
         options,
+        interner,
         uid,
         registrations: Vec::new(),
         used_in_jsx,
@@ -131,7 +133,8 @@ impl<'ast> Visit<'ast> for UsedInJsx<'_, 'ast> {
 struct ReactRefresh<'visit, 'ast> {
     ast: &'visit mut Ast<'ast>,
     options: &'visit ReactRefreshOptions,
-    uid: &'visit mut UidGenerator<'ast>,
+    interner: &'visit mut StringInterner<'ast>,
+    uid: &'visit mut UidGenerator,
     registrations: Vec<Registration>,
     used_in_jsx: FxHashSet<SymbolId>,
     semantic: &'visit Semantic<'ast>,
@@ -450,7 +453,7 @@ impl<'ast> ReactRefresh<'_, 'ast> {
     }
 
     fn create_registration(&mut self, persistent_id: AstUtf8) -> AstUtf8 {
-        let binding = self.ast.add_utf8(self.uid.next_name("_c", 2));
+        let binding = self.uid.next_name(self.ast, self.interner, "_c", 2);
         self.registrations.push(Registration {
             binding,
             persistent_id,

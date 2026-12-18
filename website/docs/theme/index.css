@@ -102,12 +102,12 @@ body { letter-spacing: normal; line-height: 1.5; }
 .site-brand img { display: block; width: 72px; height: auto; }
 .rp-nav-menu { --rp-nav-menu-item-gap: 26px; }
 .rp-nav-menu__item__container { color: var(--rp-c-text-2); font-size: 14px; font-weight: 510; }
-.rp-nav-menu__item--active .rp-nav-menu__item__container { color: var(--rp-c-text-0); }
 .rp-nav__right { gap: 20px; }
 .rp-nav__others { gap: 20px; }
 .rp-search-button { min-width: 146px; height: 32px; background: var(--site-hover); }
 .rp-search-button__word, .rp-search-button__content { font-size: 13px; }
 .rp-search-button__hotkey { font-size: 12px; background: transparent; border: 1px solid var(--rp-c-divider-light); padding: 0 4px; border-radius: 3px; }
+.rp-search-panel__input:focus-visible { outline: none; }
 
 .rp-doc-layout__container { min-height: calc(100dvh - var(--rp-nav-height) - var(--rp-banner-height, 0px) - var(--rp-sidebar-menu-height, 0px)); }
 .rp-doc-layout__doc-container { display: flex; flex: 1; flex-direction: column; }

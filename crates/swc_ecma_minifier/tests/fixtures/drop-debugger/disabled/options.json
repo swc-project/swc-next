@@ -1,7 +1,8 @@
 {
+  "source_type": "script",
   "minify": {
     "compress": {
-      "drop_debugger": false
+      "dropDebugger": false
     }
   }
 }

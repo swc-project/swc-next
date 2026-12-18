@@ -1,1 +1,9 @@
-namespace N { export const h = factory; export const Frag = fragment; export const node = <><div /></>; }
+namespace N {
+  export const h = factory;
+  export const Frag = fragment;
+  export const node = (
+    <>
+      <div />
+    </>
+  );
+}

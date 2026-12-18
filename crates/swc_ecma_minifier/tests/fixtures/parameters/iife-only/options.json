@@ -4,11 +4,11 @@
     "compress": {
       "comparisons": false,
       "conditionals": false,
-      "const_to_let": false,
-      "global_defs": false,
-      "pristine_globals": false,
-      "reduce_vars": false,
-      "side_effects": false,
+      "constToLet": false,
+      "globalDefs": false,
+      "pristineGlobals": false,
+      "reduceVars": false,
+      "sideEffects": false,
       "typeofs": false,
       "unused": false
     },

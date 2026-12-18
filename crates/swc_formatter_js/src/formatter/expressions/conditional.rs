@@ -21,7 +21,7 @@ use crate::formatter::line_layout::{FlatSeparator, LineConstraint};
 use crate::formatter::source::is_source_whitespace;
 use crate::formatter::suppression::{ContentMode, SuppressionPosition};
 use crate::formatter::ternary::{TernaryBranch, TernaryLayout, parentheses_on_break};
-use crate::{FormatError, IndentStyle, document::Writer};
+use crate::{FormatError, FormatOptions, IndentStyle, document::Writer};
 
 /// Continuation responsibility follows only an operation's actual head edge.
 /// A direct root has no extra enclosure; a head borrows that root's scope.
@@ -71,6 +71,24 @@ enum ConditionalLayout {
     Alternate,
 }
 
+impl ConditionalLayout {
+    fn indent_branches<'a, T>(
+        self,
+        options: FormatOptions,
+        writer: &mut Writer<'a>,
+        write: impl FnOnce(&mut Writer<'a>) -> T,
+    ) -> T {
+        match self {
+            Self::Root | Self::Enclosed | Self::Test => writer.indent(write),
+            Self::Consequent if options.indent_style == IndentStyle::Space => {
+                let width = usize::from(options.indent_width.value()).saturating_sub(2);
+                writer.align(width, write)
+            }
+            Self::Consequent | Self::Alternate => write(writer),
+        }
+    }
+}
+
 struct ConditionalOperand {
     original: Expr,
     source_end: u32,
@@ -95,6 +113,7 @@ struct PreparedConditionalTest<'ast> {
 
 struct ConditionalBranch<'ast> {
     operand: ConditionalOperand,
+    inline_operator: bool,
     previous_end: u32,
     operand_indent: OperandIndent,
     position: ExpressionPosition,
@@ -962,6 +981,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_conditional_tail(&tail, writer)?;
         let options = self.options;
         let consequent_end = consequent.source_end;
+        // An inline consequent may span several lines before the colon.
+        // Only branches that start on the target line lose their hanging indent.
+        let target = if question.before_operator == LineConstraint::SameLine {
+            self.lint_line_at(test.source_end.saturating_sub(1))
+        } else {
+            None
+        };
+        let inline_question = target.is_some_and(|line| consequent.source_start < line.end);
+        let inline_colon = target.is_some_and(|line| alternate.source_start < line.end);
+        let indent = !chain.is_jsx() && !options.experimental_ternaries;
         let write_branches = |writer: &mut Writer<'ast>| {
             let (question_layout, colon_layout) = groups.unzip();
             if let Some(head) = question_head {
@@ -975,6 +1004,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let colon = self.format_conditional_branch(
                 ConditionalBranch {
                     operand: consequent,
+                    inline_operator: inline_question,
                     previous_end: test.source_end,
                     operand_indent,
                     position: ExpressionPosition::ConditionalConsequent,
@@ -997,48 +1027,48 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     Ok(boundary)
                 },
             )?;
-            self.format_deferred_conditional_tail(&colon.deferred_tail, writer)?;
-            self.format_conditional_branch(
-                ConditionalBranch {
-                    operand: alternate,
-                    previous_end: consequent_end,
-                    operand_indent,
-                    position: ExpressionPosition::ConditionalAlternate,
-                    boundary: colon,
-                    following_mode: ContentMode::Formatted,
-                    retain_tail: context.parentheses_owner == ParenthesesOwner::Parent
-                        || Self::conditional_tail_needs_enclosure(context)
-                        || matches!(context.position, ExpressionPosition::SequenceMember),
-                },
-                chain,
-                colon_layout,
-                writer,
-                |formatter, tail, enclosed, writer| {
-                    if enclosed {
-                        formatter.format_expression_tail(tail.pending, writer)?;
-                        Ok(ExpressionOutput {
-                            pending: None,
-                            right_edge: tail.right_edge,
-                            punctuation_tail: None,
-                        })
-                    } else {
-                        Ok(tail)
-                    }
-                },
-            )
+            let write_alternate = |writer: &mut Writer<'ast>| {
+                self.format_deferred_conditional_tail(&colon.deferred_tail, writer)?;
+                self.format_conditional_branch(
+                    ConditionalBranch {
+                        operand: alternate,
+                        inline_operator: inline_colon,
+                        previous_end: consequent_end,
+                        operand_indent,
+                        position: ExpressionPosition::ConditionalAlternate,
+                        boundary: colon,
+                        following_mode: ContentMode::Formatted,
+                        retain_tail: context.parentheses_owner == ParenthesesOwner::Parent
+                            || Self::conditional_tail_needs_enclosure(context)
+                            || matches!(context.position, ExpressionPosition::SequenceMember),
+                    },
+                    chain,
+                    colon_layout,
+                    writer,
+                    |formatter, tail, enclosed, writer| {
+                        if enclosed {
+                            formatter.format_expression_tail(tail.pending, writer)?;
+                            Ok(ExpressionOutput {
+                                pending: None,
+                                right_edge: tail.right_edge,
+                                punctuation_tail: None,
+                            })
+                        } else {
+                            Ok(tail)
+                        }
+                    },
+                )
+            };
+            if indent && inline_question && !inline_colon {
+                layout.indent_branches(options, writer, write_alternate)
+            } else {
+                write_alternate(writer)
+            }
         };
-        if chain.is_jsx() || options.experimental_ternaries {
-            return write_branches(writer);
-        }
-        match layout {
-            ConditionalLayout::Root | ConditionalLayout::Enclosed | ConditionalLayout::Test => {
-                writer.indent(write_branches)
-            }
-            ConditionalLayout::Consequent if options.indent_style == IndentStyle::Space => {
-                let width = usize::from(options.indent_width.value()).saturating_sub(2);
-                writer.align(width, write_branches)
-            }
-            ConditionalLayout::Consequent | ConditionalLayout::Alternate => write_branches(writer),
+        if indent && !inline_question {
+            layout.indent_branches(options, writer, write_branches)
+        } else {
+            write_branches(writer)
         }
     }
 
@@ -1896,6 +1926,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<T, FormatError> {
         let ConditionalBranch {
             operand,
+            inline_operator,
             previous_end,
             operand_indent,
             position,
@@ -2090,7 +2121,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.if_break(")");
             return Ok(result);
         }
-        if chain.is_jsx() {
+        if chain.is_jsx() || inline_operator {
             return write(writer);
         }
         match options.indent_style {

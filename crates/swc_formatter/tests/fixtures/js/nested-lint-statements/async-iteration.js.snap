@@ -8,9 +8,7 @@ async function visit() { for await ((holder[key] // eslint-disable-line no-undef
 {"indentStyle":"space","lineWidth":24,"semicolons":"always"}
 ---------- Output ----------
 async function visit() {
-  for await (holder[
-    key
-  ] of // eslint-disable-line no-undef
+  for await (holder[key] of // eslint-disable-line no-undef
   values)
     consume(value);
 }
@@ -19,9 +17,7 @@ async function visit() {
 {"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
 ---------- Output ----------
 async function visit() {
-  for await (holder[
-    key
-  ] of // eslint-disable-line no-undef
+  for await (holder[key] of // eslint-disable-line no-undef
   values)
     consume(value)
 }

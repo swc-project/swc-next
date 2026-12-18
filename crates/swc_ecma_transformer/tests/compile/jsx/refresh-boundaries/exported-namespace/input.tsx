@@ -1,1 +1,5 @@
-namespace Foo { export namespace Bar { export const A = () => null; } }
+namespace Foo {
+  export namespace Bar {
+    export const A = () => null;
+  }
+}

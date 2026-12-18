@@ -1,0 +1,1 @@
+function a(n){return n?1+n:0}function c(n){for(var u=0;u<n;u++)use(5,u)}function d(n){n&&use(()=>2)}function e(n){if(n){var u=2;use(u)}return u}function f(n){if(n){use(u);var u=2}}function g(n){if(n){h();var u=2;use(u);function h(){use(u)}}}function h(n){switch(n){case 1:var u=2;case 2:use(u)}}function i(n){if(n){var u=2;u++,use(u)}}

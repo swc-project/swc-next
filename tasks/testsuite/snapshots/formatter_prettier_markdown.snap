@@ -1,17 +1,17 @@
 formatter * prettier 3.10.1 * markdown
 ========================================
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
-Scope: physical Markdown files and snapshot snippets
-Embedded languages: SWC for nested Markdown, Prettier plugins for other languages
-Passed: 1474/1489 (98.99%)
-Snapshot matched: 1474/1489
-Source and AST output parity: 1489/1489
-Mismatched: 15/1489
-Known mismatches: 15/1489
-Unclassified mismatches: 0/1489
-Not idempotent: 0/1489
-Cases compared after fence alignment: 1489/1489
-Fence alignment differences: 0/1489
+Scope: physical Markdown and MDX files and snapshot snippets
+Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages
+Passed: 1496/1513 (98.88%)
+Snapshot matched: 1496/1513
+Source and AST output parity: 1513/1513
+Mismatched: 17/1513
+Known mismatches: 17/1513
+Unclassified mismatches: 0/1513
+Not idempotent: 0/1513
+Cases compared after fence alignment: 1513/1513
+Fence alignment differences: 0/1513
 Unsupported cases: 2
 
 # Suites
@@ -19,7 +19,7 @@ Unsupported cases: 2
 auto-link: 289/289 matched, 0 not idempotent, 0 unsupported
 blockquote: 30/30 matched, 0 not idempotent, 0 unsupported
 blockquote/prose-wrap-always: 5/5 matched, 0 not idempotent, 0 unsupported
-break: 2/2 matched, 0 not idempotent, 0 unsupported
+break: 1/2 matched, 0 not idempotent, 0 unsupported
 break/list-item: 2/2 matched, 0 not idempotent, 0 unsupported
 broken-plugins: 1/1 matched, 0 not idempotent, 0 unsupported
 code: 31/31 matched, 0 not idempotent, 0 unsupported
@@ -81,6 +81,9 @@ wiki-link: 48/48 matched, 0 not idempotent, 0 unsupported
 wiki-link/alias: 1/1 matched, 0 not idempotent, 0 unsupported
 word: 1/1 matched, 0 not idempotent, 0 unsupported
 yaml: 6/6 matched, 0 not idempotent, 0 unsupported
+mdx/embedded-language-formatting: 2/3 matched, 0 not idempotent, 0 unsupported
+mdx/import-export: 5/5 matched, 0 not idempotent, 0 unsupported
+mdx/mdx: 16/16 matched, 0 not idempotent, 0 unsupported
 
 # Known divergences
 
@@ -95,6 +98,10 @@ yaml: 6/6 matched, 0 not idempotent, 0 unsupported
 - markdown/commonmark-test-suite/snippet: example-470.md (Emphasis and strong emphasis) - {"proseWrap":"always"}
 - markdown/commonmark-test-suite-legacy/snippet: 0.25/example-441.md (Emphasis and strong emphasis) - {"proseWrap":"always"}
 
+## Preserve the entire MDX ignore range even when code immediately follows its marker
+
+- mdx/embedded-language-formatting/multiline-comments.mdx - {"embeddedLanguageFormatting":"off"}
+
 ## Preserve whitespace in unformatted Markdown code blocks
 
 - markdown/commonmark-test-suite/snippet: example-112.md (Indented code blocks) - {"proseWrap":"always"}
@@ -104,6 +111,10 @@ yaml: 6/6 matched, 0 not idempotent, 0 unsupported
 - markdown/commonmark-test-suite/snippet: example-130.md (Fenced code blocks) - {"proseWrap":"always"}
 - markdown/commonmark-test-suite/snippet: example-144.md (Fenced code blocks) - {"proseWrap":"always"}
 - markdown/commonmark-test-suite/snippet: example-237.md (Block quotes) - {"proseWrap":"always"}
+
+## Recompute the available width after a hard break ([Prettier #20724](https://github.com/prettier/prettier/pull/20724))
+
+- markdown/break/wrap.md - {"proseWrap":"always"}
 
 # Unsupported cases
 

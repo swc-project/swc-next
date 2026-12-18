@@ -1,1 +1,5 @@
-namespace Foo { export namespace Bar { function B() {} } }
+namespace Foo {
+  export namespace Bar {
+    function B() {}
+  }
+}

@@ -1,1 +1,4 @@
-namespace N { export interface T {} } import Alias = N.T;
+namespace N {
+  export interface T {}
+}
+import Alias = N.T;

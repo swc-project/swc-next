@@ -1,8 +1,6 @@
 import { encodeParserConfig } from "@swc-next/protocol/parser";
-import {
-  encodeFormatterConfig,
-  decodeFormatDocOutput,
-} from "@swc-next/protocol/formatter";
+import { encodeFormatterConfig } from "@swc-next/protocol/formatter";
+import { documentBuffer } from "../result.js";
 
 export function formatJsDoc(
   formatBuffer,
@@ -19,7 +17,7 @@ export function formatJsDoc(
 export function formatDocument(formatBuffer, source, parser, options, ...args) {
   if (typeof source !== "string")
     throw new TypeError("source must be a string");
-  const result = decodeFormatDocOutput(
+  return documentBuffer(
     formatBuffer(
       source,
       encodeParserConfig(parser),
@@ -28,11 +26,4 @@ export function formatDocument(formatBuffer, source, parser, options, ...args) {
     ),
     source,
   );
-  if (result.error) {
-    const error = new SyntaxError(result.error.message);
-    error.start = result.error.start;
-    error.end = result.error.end;
-    throw error;
-  }
-  return result.buffer;
 }

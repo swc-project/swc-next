@@ -1,1 +1,5 @@
-const o = { value: function() { useState(); } };
+const o = {
+  value: function () {
+    useState();
+  },
+};

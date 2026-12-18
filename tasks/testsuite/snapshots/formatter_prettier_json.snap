@@ -1,0 +1,41 @@
+formatter * prettier 3.10.1 * json
+========================================
+Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
+Scope: whole-document and range format snapshots (files and snippets)
+Passed: 189/218 (86.70%)
+Snapshot matched: 189/218
+Mismatched: 0/218
+Parse errors: 29/218
+Not idempotent: 0/184
+
+# Parse errors
+
+- json/json/array.json - {"objectWrap":"collapse"}
+- json/json/array.json - {"trailingComma":"all"}
+- json/json/array.json - {"trailingComma":"es5"}
+- json/json/json5.json - {"objectWrap":"collapse"}
+- json/json/json5.json - {"trailingComma":"all"}
+- json/json/json5.json - {"trailingComma":"es5"}
+- json/json/json6.json - {"objectWrap":"collapse"}
+- json/json/json6.json - {"trailingComma":"all"}
+- json/json/json6.json - {"trailingComma":"es5"}
+- json/json/positive-number.json - {"objectWrap":"collapse"}
+- json/json/positive-number.json - {"trailingComma":"all"}
+- json/json/positive-number.json - {"trailingComma":"es5"}
+- json/json/propertyKey.json - {"objectWrap":"collapse"}
+- json/json/propertyKey.json - {"trailingComma":"all"}
+- json/json/propertyKey.json - {"trailingComma":"es5"}
+- json/json/single-quote.json - {"objectWrap":"collapse"}
+- json/json/single-quote.json - {"trailingComma":"all"}
+- json/json/single-quote.json - {"trailingComma":"es5"}
+- json/range/cross-array.json
+- json/range/cross-array2.json
+- json/range/cross-object.json
+- json/range/cross-object-2.json
+- json/range/identifier-2.json
+- json/range/inside-array.json
+- json/range/inside-object.json
+- json/range/template-literal.json
+- json/range/template-literal-2.json
+- json/range/unary-expression.json
+- json/range/unary-expression-2.json

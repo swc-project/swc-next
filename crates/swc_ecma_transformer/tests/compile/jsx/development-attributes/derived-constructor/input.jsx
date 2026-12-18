@@ -1,1 +1,5 @@
-class D extends B { constructor() { <div />; } }
+class D extends B {
+  constructor() {
+    <div />;
+  }
+}

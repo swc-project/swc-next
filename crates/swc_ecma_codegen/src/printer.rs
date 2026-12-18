@@ -1,16 +1,19 @@
-use std::path::PathBuf;
+use std::{borrow::Cow, path::PathBuf};
 
 use arrayvec::ArrayVec;
 use memchr::{memchr, memchr3};
 use swc_next_allocator::wtf8::Wtf8;
-use swc_next_ecma_ast::*;
+use swc_next_ecma_ast::{brand::Brand, *};
 
-use crate::operator::{BinaryExprVisitor, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
-use crate::util::{next_code_point, push_code_point_escape, push_u16_escape, quote_into};
+use crate::operator::{BinaryFrame, Binaryish, BinaryishOperator, ExprContext, OperatorCode};
+use crate::util::{
+    next_code_point, push_code_point_escape, push_u16_escape, quote_into, quote_template_body_into,
+    try_push_clean_double_quoted,
+};
 
 use crate::{
     SourceMap,
-    sourcemap::{ChunkBuilder, LineOffsetTables, generate_line_offset_tables, make_chunk_builder},
+    sourcemap::{ChunkBuilder, generate_line_offset_tables, make_chunk_builder},
 };
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
@@ -60,6 +63,13 @@ pub struct GenerateResult<'a> {
 }
 
 const INFINITY_LITERAL: &str = "1e999";
+
+const DIGIT_PAIRS: &[u8; 200] = b"\
+    0001020304050607080910111213141516171819\
+    2021222324252627282930313233343536373839\
+    4041424344454647484950515253545556575859\
+    6061626364656667686970717273747576777879\
+    8081828384858687888990919293949596979899";
 
 fn radix_integer_parts(value: f64, bits_per_digit: u32) -> Option<(u64, usize)> {
     debug_assert!(value.is_finite());
@@ -114,16 +124,17 @@ fn parse_small_int(bytes: &[u8]) -> i32 {
     if was_negative { -n } else { n }
 }
 
-struct Printer<'a> {
-    ast: &'a Ast<'a>,
+struct Printer<'ast, 'a> {
+    ast: &'ast Ast<'a>,
     options: Options,
     js: Vec<u8>,
-    comments: &'a [Comment],
-    expr_visitor_stack: Vec<BinaryExprVisitor>,
-    builder: ChunkBuilder<'a>,
+    comments: &'ast [Comment],
+    binary_stack: Vec<BinaryFrame>,
+    builder: Option<Box<ChunkBuilder<'a>>>,
     next_comment: usize,
     next_comment_end: u32,
-    has_source_map: bool,
+    check_ident_ascii: bool,
+    needs_column_scan: bool,
     indent: usize,
     print_next_indent_as_space: bool,
     needs_semicolon: bool,
@@ -132,6 +143,7 @@ struct Printer<'a> {
     // syntax must be parenthesized.
     stmt_start: usize,
     export_default_start: usize,
+    heritage_start: usize,
     arrow_expr_start: usize,
     for_of_init_start: usize,
     for_init_start: usize,
@@ -190,178 +202,175 @@ impl TsTypeContext {
 /// Prints an AST without exposing its unbranded handles.
 pub fn generate<'a>(tree: &'a AstCtx<'a>, options: Options) -> GenerateResult<'a> {
     // SAFETY: The printer only reads handles obtained from this AST.
-    Printer::init(unsafe { tree.ast() }, options).generate()
+    let ast = unsafe { tree.ast() };
+    let comments = ast.comments();
+    let mut printer = Printer::init(ast, comments, ast.source().len(), options);
+    printer.print_program(ast.root_program());
+    printer.finish(comments)
 }
 
-impl BinaryExprVisitor {
-    fn prepare(&mut self, p: &mut Printer<'_>) {
-        let e = self.e;
-
-        let operator = e.operator(p.ast);
-        let precedence = operator.precedence();
-
-        self.operator = operator;
-        self.wrap = self.level > precedence
-            || (self.flags && operator == BinaryishOperator::Binary(BinaryOperator::In));
-
-        if self.wrap {
-            p.print("(");
-        }
-
-        let local_forbid_in = self.flags && !self.wrap;
-        p.forbid_in = local_forbid_in;
-
-        self.left_level = if operator.is_right_associative() {
-            precedence.next()
-        } else {
-            precedence
-        };
-        self.right_level = if operator.is_right_associative() {
-            precedence
-        } else {
-            precedence.next()
-        };
-        self.left_flags = local_forbid_in;
-        self.left_context = operator.following_context();
-        self.right_context = self.context.inside_group(self.wrap)
-            & (ExprContext::WRAP_TS_CAST | ExprContext::NO_INSTANTIATION);
-
-        match operator {
-            BinaryishOperator::Logical(LogicalOperator::NullishCoalescing) => {
-                // "??" cannot directly contain "||" or "&&" without
-                // parentheses.
-                let needs_nullish_wrap = |child| {
-                    matches!(
-                        p.ast.expr_data(child),
-                        ExprData::LogicalExpression(logical)
-                            if matches!(
-                                logical.operator(p.ast),
-                                LogicalOperator::And | LogicalOperator::Or
-                            )
-                    )
-                };
-                if needs_nullish_wrap(e.left(p.ast)) {
-                    self.left_level = Precedence::Prefix;
-                }
-                if needs_nullish_wrap(e.right(p.ast)) {
-                    self.right_level = Precedence::Prefix;
-                }
-            }
-            BinaryishOperator::Binary(BinaryOperator::Exponent) => {
-                // The left-hand side of "**" cannot be certain unary
-                // expressions without parentheses.
-                if matches!(
-                    p.ast.expr_data(e.left(p.ast)),
-                    ExprData::UnaryExpression(_)
-                        | ExprData::AwaitExpression(_)
-                        | ExprData::TsTypeAssertion(_)
-                ) {
-                    self.left_level = Precedence::Call;
-                }
-            }
-            BinaryishOperator::Binary(BinaryOperator::LeftShift) => {
-                let (mut expression, type_annotation) = match p.ast.expr_data(e.left(p.ast)) {
-                    ExprData::TsAsExpression(assertion) => (
-                        assertion.expression(p.ast),
-                        assertion.type_annotation(p.ast),
-                    ),
-                    ExprData::TsSatisfiesExpression(assertion) => (
-                        assertion.expression(p.ast),
-                        assertion.type_annotation(p.ast),
-                    ),
-                    _ => return,
-                };
-                if !p.ts_type_can_precede_left_shift(type_annotation) {
-                    return;
-                }
-                // Keep grouping if the cast's operand would absorb the shift.
-                loop {
-                    expression = match p.ast.expr_data(expression) {
-                        ExprData::TsAsExpression(assertion) => assertion.expression(p.ast),
-                        ExprData::TsSatisfiesExpression(assertion) => assertion.expression(p.ast),
-                        ExprData::BinaryExpression(binary)
-                            if binary.operator(p.ast).precedence() < Precedence::Shift =>
-                        {
-                            return;
-                        }
-                        ExprData::LogicalExpression(logical)
-                            if logical.operator(p.ast).precedence() < Precedence::Shift =>
-                        {
-                            return;
-                        }
-                        _ => break,
-                    };
-                }
-                self.left_level = Precedence::Compare;
-            }
-            _ => {}
-        }
+/// Prints one expression of an AST.
+///
+/// The code contains only `expr`, printed at the lowest precedence, so the
+/// printer adds no outer parentheses. A parenthesized expression node keeps its
+/// parentheses; parse with `preserve_parens: false` to remove them. The source
+/// map contains only the mappings of `expr`, and its generated positions start
+/// at the start of the code. To build the source map, each call scans the whole
+/// source of `ast`, as [`generate`] does.
+///
+/// Only the comments inside `expr` and the leading comments attached to it are
+/// printed and collected in [`legal_comments`](GenerateResult::legal_comments).
+/// Comments after `expr` are left out, also inside removed parentheses. The
+/// comments are selected by the span of `expr`, so a synthesized `expr` with a
+/// dummy span gets no source comments. Annotations stored on nodes, such as the
+/// pure flag of a call, are still printed. To find the leading comments, each
+/// call scans the comments before `expr`.
+///
+/// Get `ast` and `expr` from the same branded scope, for example from
+/// [`AstCtx::with`]:
+///
+/// ```
+/// use swc_next_allocator::Allocator;
+/// use swc_next_ecma_codegen::{Options, generate_expression};
+/// use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
+///
+/// let allocator = Allocator::new();
+/// let source = "x = a + b;";
+/// let parse_options = ParseOptions::default();
+/// let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+/// let options = Options {
+///     source_map_path: Some("input.js".into()),
+///     ..Options::default()
+/// };
+/// let generated = parsed.ast.with(|ast| {
+///     let statement = ast.root_program().body(ast).get_node(ast, 0).unwrap();
+///     let expression = statement.as_expression_statement(ast).unwrap().expression(ast);
+///     let right = expression.as_assignment_expression(ast).unwrap().right(ast);
+///     generate_expression(ast, right, options)
+/// });
+/// assert_eq!(generated.code, "a + b");
+/// assert_eq!(generated.map.unwrap().names, ["a", "b"]);
+/// ```
+///
+/// A handle from another AST does not compile:
+///
+/// ```compile_fail,E0521
+/// use swc_next_allocator::Allocator;
+/// use swc_next_ecma_ast::AstCtx;
+/// use swc_next_ecma_codegen::{Options, generate_expression};
+///
+/// let allocator = Allocator::new();
+/// let a = AstCtx::new("", &allocator);
+/// let b = AstCtx::new("", &allocator);
+/// a.with(|ast_a| {
+///     let expr = ast_a.root_expression();
+///     b.with(|ast_b| {
+///         generate_expression(ast_b, expr, Options::default());
+///     });
+/// });
+/// ```
+pub fn generate_expression<'a, 'id>(
+    ast: &Ast<'a, Brand<'id>>,
+    expr: Expr<Brand<'id>>,
+    options: Options,
+) -> GenerateResult<'a> {
+    // SAFETY: Both types differ from `Ast<'a>` and `Expr` only in the brand.
+    // The shared brand `'id` proves that `expr` belongs to `ast`, and the
+    // printer only reads handles obtained from this AST.
+    let (ast, expr) = unsafe {
+        (
+            &*std::ptr::from_ref(ast).cast::<Ast<'a>>(),
+            Expr::from_node_id_unchecked(expr.node_id().into_raw()),
+        )
+    };
+    let span = expr.span(ast);
+    let comments = expression_comments(ast.comments(), span);
+    let output_len = span.end.saturating_sub(span.start) as usize;
+    let mut printer = Printer::init(ast, &comments, output_len, options);
+    printer.print_expr(expr, Precedence::Lowest);
+    // Print the comments that no node printer consumed, as an expression
+    // statement does.
+    printer.print_comments_before(span.end, false, true);
+    // Nothing follows the expression, so drop the space after a block comment.
+    if printer.js.last() == Some(&b' ') {
+        printer.js.pop();
+        printer.needs_column_scan = true;
     }
-
-    fn visit_right_and_finish(self, p: &mut Printer<'_>) {
-        p.print_space();
-        if self.operator.is_keyword() {
-            p.print_space_before_identifier();
-            p.print(self.operator.as_str());
-            p.print_space();
-        } else {
-            match self.operator {
-                BinaryishOperator::Binary(operator) => {
-                    let operator_code = OperatorCode::Binary(operator);
-                    p.print_operator(operator_code, operator.as_str());
-                }
-                BinaryishOperator::Logical(_) => p.print(self.operator.as_str()),
-            }
-        }
-        if !self.operator.is_keyword() {
-            p.print_space();
-        }
-
-        p.forbid_in = self.flags && !self.wrap;
-        p.print_expr_with_context(self.e.right(p.ast), self.right_level, self.right_context);
-
-        if self.wrap {
-            p.print(")");
-        }
-        p.forbid_in = self.flags;
-    }
+    printer.finish(&comments)
 }
 
-impl<'a> Printer<'a> {
-    fn init(ast: &'a Ast<'a>, options: Options) -> Self {
+/// Returns the comments inside `span` and the leading comments before it that
+/// are attached to a token inside it.
+fn expression_comments(comments: &[Comment], span: Span) -> Cow<'_, [Comment]> {
+    let end = comments.partition_point(|comment| comment.span.end <= span.end);
+    let inner_start = comments[..end].partition_point(|comment| comment.span.end <= span.start);
+    // Select the leading comments by attachment. The parser and transforms
+    // attach a leading comment to the expression across removed parentheses
+    // and erased syntax, which can hold other comments.
+    let is_attached = |comment: &Comment| {
+        comment.position == CommentPosition::Leading
+            && (span.start..span.end).contains(&comment.attached_to)
+    };
+    let leading = &comments[..inner_start];
+    let start = leading.iter().position(is_attached).unwrap_or(inner_start);
+    if leading[start..].iter().all(is_attached) {
+        return Cow::Borrowed(&comments[start..end]);
+    }
+    leading[start..]
+        .iter()
+        .filter(|comment| is_attached(comment))
+        .chain(&comments[inner_start..end])
+        .copied()
+        .collect()
+}
+
+impl<'ast, 'a> Printer<'ast, 'a> {
+    fn init(
+        ast: &'ast Ast<'a>,
+        comments: &'ast [Comment],
+        output_len: usize,
+        options: Options,
+    ) -> Self {
         let has_source_map = options.source_map_path.is_some();
-        let (line_offset_tables, source_map_hint) = if has_source_map {
-            let source_bytes = ast.source().as_bytes();
-            (
-                generate_line_offset_tables(source_bytes),
-                source_bytes.len(),
-            )
+        let check_ident_ascii = options.ascii_only || has_source_map;
+        let builder = if has_source_map {
+            let line_offset_tables = generate_line_offset_tables(ast.source().as_bytes());
+            Some(Box::new(make_chunk_builder(line_offset_tables, output_len)))
         } else {
-            (LineOffsetTables::default(), 0)
+            None
         };
-        let comments = if options.comments {
-            ast.comments()
+        let js_capacity = if options.minify {
+            output_len
         } else {
-            &[]
+            output_len.saturating_add(output_len >> 3)
         };
+        let comments = if options.comments { comments } else { &[] };
+        debug_assert!(
+            comments
+                .windows(2)
+                .all(|pair| pair[0].span.end <= pair[1].span.end),
+            "attached comments must be ordered by span end"
+        );
         let next_comment_end = comments
             .first()
             .map_or(u32::MAX, |comment| comment.span.end);
         Self {
             ast,
             options,
-            js: Vec::with_capacity(ast.source().len()),
+            js: Vec::with_capacity(js_capacity),
             comments,
-            expr_visitor_stack: Vec::new(),
-            builder: make_chunk_builder(line_offset_tables, source_map_hint),
+            binary_stack: Vec::new(),
+            builder,
             next_comment: 0,
             next_comment_end,
-            has_source_map,
+            check_ident_ascii,
+            needs_column_scan: false,
             indent: 0,
             print_next_indent_as_space: false,
             needs_semicolon: false,
             stmt_start: usize::MAX,
             export_default_start: usize::MAX,
+            heritage_start: usize::MAX,
             arrow_expr_start: usize::MAX,
             for_of_init_start: usize::MAX,
             for_init_start: usize::MAX,
@@ -374,33 +383,35 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn generate(mut self) -> GenerateResult<'a> {
-        self.print_program(self.ast.root_program());
+    /// Returns the printed code and source map, and collects the legal
+    /// comments among `comments`.
+    fn finish(self, comments: &[Comment]) -> GenerateResult<'a> {
         let Self {
             ast,
             options,
             js,
             builder,
+            mut needs_column_scan,
             ..
         } = self;
-        let map = if let Some(path) = options.source_map_path {
+        let map = if let (Some(path), Some(builder)) = (options.source_map_path, builder) {
             let path = path
                 .into_os_string()
                 .into_string()
                 .expect("source map path must be valid UTF-8");
-            let chunk = builder.generate_chunk(js.as_slice());
+            let chunk = builder.generate_chunk(js.as_slice(), &mut needs_column_scan);
             Some(chunk.finalize(path))
         } else {
             None
         };
 
-        let code = String::from_utf8(js).expect("generated code must be valid UTF-8");
-        let legal_comments = ast
-            .comments()
-            .iter()
-            .filter(|comment| is_legal_comment(ast, **comment))
-            .copied()
-            .collect();
+        debug_assert!(std::str::from_utf8(&js).is_ok());
+        // SAFETY: Every write to `js` appends valid UTF-8 (`&str`, ASCII bytes,
+        // `quote_into` which escapes lone UTF-16 surrogates from WTF-8, or UTF-8
+        // slices split only at ASCII or U+2028/U+2029 boundaries), and every
+        // removal pops or removes an ASCII byte (`b' '` or `b'`'`).
+        let code = unsafe { String::from_utf8_unchecked(js) };
+        let legal_comments = collect_legal_comments(ast, comments);
 
         GenerateResult {
             code,
@@ -411,38 +422,74 @@ impl<'a> Printer<'a> {
 
     #[inline]
     fn add_source_mapping(&mut self, original_offset: u32) {
-        if self.has_source_map {
-            self.builder
-                .add_source_mapping(original_offset, self.js.as_slice());
-        }
-    }
-
-    #[inline]
-    fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
-        if self.has_source_map && !span.is_dummy() {
-            self.builder.add_source_mapping_for_name(
-                span.start,
-                original_name.as_bytes(),
+        if let Some(builder) = self.builder.as_deref_mut() {
+            builder.add_source_mapping(
+                original_offset,
                 self.js.as_slice(),
+                &mut self.needs_column_scan,
             );
         }
     }
 
     #[inline]
+    fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
+        if let Some(builder) = self.builder.as_deref_mut()
+            && !span.is_dummy()
+        {
+            builder.add_source_mapping_for_name(
+                span.start,
+                original_name,
+                self.js.as_slice(),
+                &mut self.needs_column_scan,
+            );
+        }
+    }
+
+    #[inline(always)]
     fn print(&mut self, text: &str) {
+        debug_assert!(
+            text.bytes().all(|b| b < 0x80 && b != b'\n' && b != b'\r'),
+            "print() called with newline or non-ASCII: {text:?}"
+        );
         self.js.extend_from_slice(text.as_bytes());
     }
 
+    #[inline(always)]
+    fn print_ascii_bytes(&mut self, text: impl AsRef<[u8]>) {
+        let bytes = text.as_ref();
+        debug_assert!(
+            bytes.iter().all(|&b| b < 0x80 && b != b'\n' && b != b'\r'),
+            "print_ascii_bytes() called with newline or non-ASCII: {:?}",
+            String::from_utf8_lossy(bytes)
+        );
+        self.js.extend_from_slice(bytes);
+    }
+
     #[inline]
-    fn print_bytes(&mut self, text: impl AsRef<[u8]>) {
+    fn print_raw_bytes(&mut self, text: impl AsRef<[u8]>) {
+        self.needs_column_scan = true;
         self.js.extend_from_slice(text.as_ref());
+    }
+
+    #[inline]
+    fn print_hard_newline(&mut self) {
+        self.js.push(b'\n');
+        self.needs_column_scan = true;
+    }
+
+    #[inline]
+    fn print_jsx_identifier(&mut self, name: &str) {
+        if self.builder.is_some() && !name.is_ascii() {
+            self.needs_column_scan = true;
+        }
+        self.js.extend_from_slice(name.as_bytes());
     }
 
     fn print_program(&mut self, program: Program) {
         if let Some(hashbang) = program.hashbang(self.ast) {
             self.print("#!");
             self.print_script_text(self.ast.get_utf8(hashbang.value(self.ast)).as_bytes());
-            self.print("\n");
+            self.print_hard_newline();
         }
         for id in program.directives(self.ast).iter() {
             let directive = self.ast.get_node_in_sub_range(id);
@@ -491,7 +538,7 @@ impl<'a> Printer<'a> {
         let has_escape = raw.as_bytes().contains(&b'\\');
         let keep_raw = !self.options.minify || has_escape;
         if keep_raw && raw_is_safe && (!self.options.ascii_only || raw.is_ascii()) {
-            self.print_bytes(raw);
+            self.print_raw_bytes(raw);
             return;
         }
         if value == "use strict" && has_escape {
@@ -552,7 +599,7 @@ impl<'a> Printer<'a> {
                     self.print(" ");
                 }
                 self.print("/* ");
-                self.print_bytes(trimmed);
+                self.print_ascii_bytes(trimmed);
                 self.print(" */ ");
                 continue;
             }
@@ -571,9 +618,13 @@ impl<'a> Printer<'a> {
             }
             match comment.kind {
                 CommentKind::Line => {
+                    // In JSX, `<//` starts a closing tag instead of a line comment.
+                    if self.js.last() == Some(&b'<') && self.ast.is_jsx() {
+                        self.print(" ");
+                    }
                     self.print("//");
                     self.print_script_text(value);
-                    self.print("\n");
+                    self.print_hard_newline();
                     if !statement {
                         self.print_indent();
                     }
@@ -613,7 +664,7 @@ impl<'a> Printer<'a> {
                 }
             };
             self.print_script_text(&value[start..end]);
-            self.print("\n");
+            self.print_hard_newline();
             self.print_indent();
             start = end + newline_width;
             let whitespace_start = start;
@@ -638,62 +689,91 @@ impl<'a> Printer<'a> {
     }
 
     fn print_script_text(&mut self, text: &[u8]) {
+        self.needs_column_scan = true;
         if !self.options.inline_script {
-            self.print_bytes(text);
+            self.js.extend_from_slice(text);
             return;
         }
 
         let mut start = 0;
-        for index in 0..text.len().saturating_sub(7) {
-            if text[index] == b'<'
-                && text[index + 1] == b'/'
-                && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
+        let mut search = 0;
+        let limit = text.len().saturating_sub(7);
+        while search < limit {
+            let Some(relative) = memchr(b'<', &text[search..limit]) else {
+                break;
+            };
+            let index = search + relative;
+            if text[index + 1] == b'/' && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
             {
-                self.print_bytes(&text[start..index + 1]);
+                self.js.extend_from_slice(&text[start..index + 1]);
                 self.print("\\");
                 start = index + 1;
+                search = index + 8;
+            } else {
+                search = index + 1;
             }
         }
-        self.print_bytes(&text[start..]);
+        self.js.extend_from_slice(&text[start..]);
     }
 
     fn print_jsx_script_text(&mut self, text: &[u8]) {
+        self.needs_column_scan = true;
         if !self.options.inline_script {
-            self.print_bytes(text);
+            self.js.extend_from_slice(text);
             return;
         }
 
         let mut start = 0;
-        for index in 0..text.len().saturating_sub(7) {
-            if text[index..index + 8].eq_ignore_ascii_case(b"</script") {
-                self.print_bytes(&text[start..index]);
+        let mut search = 0;
+        let limit = text.len().saturating_sub(7);
+        while search < limit {
+            let Some(relative) = memchr(b'<', &text[search..limit]) else {
+                break;
+            };
+            let index = search + relative;
+            if text[index + 1] == b'/' && text[index + 2..index + 8].eq_ignore_ascii_case(b"script")
+            {
+                self.js.extend_from_slice(&text[start..index]);
                 self.print("&lt;");
                 start = index + 1;
+                search = index + 8;
+            } else {
+                search = index + 1;
             }
         }
-        self.print_bytes(&text[start..]);
+        self.js.extend_from_slice(&text[start..]);
     }
 
+    #[inline]
     fn print_attached_trailing_comments(&mut self, attached_to: u32) {
+        if self.next_comment_end == u32::MAX || attached_to == 0 {
+            return;
+        }
+        self.print_attached_trailing_comments_slow(attached_to);
+    }
+
+    #[cold]
+    fn print_attached_trailing_comments_slow(&mut self, attached_to: u32) {
         let mut trim_trailing_space = false;
-        while attached_to != 0
-            && let Some(comment) = self.comments.get(self.next_comment).copied()
-        {
+        while self.next_comment_end != u32::MAX {
+            let comment = self.comments[self.next_comment];
             if comment.position != CommentPosition::Trailing || comment.attached_to != attached_to {
                 break;
             }
-            self.print_comments_before(comment.span.end, false, true);
+            self.print_comments_before_slow(comment.span.end, false, true);
             trim_trailing_space =
                 comment.kind == CommentKind::Block && !self.comment_has_line_terminator(comment);
         }
         if trim_trailing_space && self.js.last() == Some(&b' ') {
             self.js.pop();
+            self.needs_column_scan = true;
         }
     }
 
     fn discard_comments_before_trailing_comma(&mut self, close_offset: u32) {
-        while let Some(comment) = self.comments.get(self.next_comment).copied() {
-            if comment.span.end > close_offset || is_legal_comment(self.ast, comment) {
+        while self.next_comment_end <= close_offset {
+            let comment = self.comments[self.next_comment];
+            if is_legal_comment(self.ast, comment) {
                 break;
             }
             if !self.ast.source()[comment.span.end as usize..close_offset as usize].contains(',') {
@@ -703,13 +783,20 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn has_direct_argument_comments(&self, args: SubRange<Argument>, close_offset: u32) -> bool {
+    fn has_direct_argument_comments(
+        &self,
+        args: impl Iterator<Item = Argument> + Clone,
+        close_offset: u32,
+    ) -> bool {
+        if self.next_comment_end > close_offset {
+            return false;
+        }
         self.comments[self.next_comment..]
             .iter()
             .take_while(|comment| comment.span.end <= close_offset)
             .any(|comment| {
-                !args.iter().any(|id| {
-                    let span = self.ast.get_node_in_sub_range(id).span(self.ast);
+                !args.clone().any(|arg| {
+                    let span = arg.span(self.ast);
                     span.start <= comment.span.start && comment.span.end <= span.end
                 })
             })
@@ -748,14 +835,15 @@ impl<'a> Printer<'a> {
     #[inline]
     fn print_space(&mut self) {
         if !self.options.minify {
-            self.print(" ");
+            self.js.push(b' ');
         }
     }
 
     #[inline]
     fn print_newline(&mut self) {
         if !self.options.minify {
-            self.print("\n");
+            self.js.push(b'\n');
+            self.needs_column_scan = true;
         }
     }
 
@@ -841,7 +929,8 @@ impl<'a> Printer<'a> {
         if self.options.minify {
             self.needs_semicolon = true;
         } else {
-            self.print(";\n");
+            self.js.extend_from_slice(b";\n");
+            self.needs_column_scan = true;
             self.needs_semicolon = false;
         }
     }
@@ -869,10 +958,26 @@ impl<'a> Printer<'a> {
     #[inline]
     fn print_identifier(&mut self, name: &str) {
         self.print_space_before_identifier();
-        if !self.options.ascii_only || name.is_ascii() {
-            self.print_bytes(name);
+        self.print_identifier_text(name);
+    }
+
+    #[inline]
+    fn print_identifier_text(&mut self, name: &str) {
+        if !self.check_ident_ascii || name.is_ascii() {
+            self.js.extend_from_slice(name.as_bytes());
         } else {
+            self.print_identifier_non_ascii(name);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn print_identifier_non_ascii(&mut self, name: &str) {
+        if self.options.ascii_only {
             self.print_identifier_ascii_only(name);
+        } else {
+            self.needs_column_scan = true;
+            self.js.extend_from_slice(name.as_bytes());
         }
     }
 
@@ -884,6 +989,9 @@ impl<'a> Printer<'a> {
             let (cp, size) = next_code_point(name, i);
             i += size;
             if cp <= 0x7e {
+                if matches!(cp, 10 | 13) {
+                    self.needs_column_scan = true;
+                }
                 self.js.push(cp as u8);
             } else if cp <= 0xffff {
                 push_u16_escape(&mut self.js, cp as u16);
@@ -894,24 +1002,62 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
-        let allow_backtick = allow_backtick && self.options.minify;
+    fn string_quote(&self, value: &Wtf8, allow_backtick: bool) -> u8 {
         let bytes = value.as_bytes();
-        let single_cost = bytes.iter().filter(|&&byte| byte == b'\'').count();
-        let double_cost = bytes.iter().filter(|&&byte| byte == b'"').count();
-        let (mut quote, quote_cost) = if double_cost > single_cost {
-            (b'\'', single_cost)
-        } else {
-            (b'"', double_cost)
-        };
-        if allow_backtick {
-            let backtick_cost = bytes.iter().filter(|&&byte| byte == b'`').count()
-                + bytes.windows(2).filter(|pair| *pair == b"${").count();
+        if allow_backtick && self.options.minify {
+            let mut single_quotes = 0usize;
+            let mut double_quotes = 0usize;
+            let mut newlines = 0usize;
+            let mut backtick_cost = 0usize;
+            let mut prev = 0u8;
+            for &byte in bytes {
+                single_quotes += usize::from(byte == b'\'');
+                double_quotes += usize::from(byte == b'"');
+                newlines += usize::from(byte == b'\n');
+                backtick_cost += usize::from(byte == b'`' || (prev == b'$' && byte == b'{'));
+                prev = byte;
+            }
+            let (quote, quote_cost) = if double_quotes > single_quotes {
+                (b'\'', single_quotes + newlines)
+            } else {
+                (b'"', double_quotes + newlines)
+            };
             if backtick_cost < quote_cost {
-                quote = b'`';
+                b'`'
+            } else {
+                quote
+            }
+        } else {
+            let mut single_quotes = 0usize;
+            let mut double_quotes = 0usize;
+            for &byte in bytes {
+                single_quotes += usize::from(byte == b'\'');
+                double_quotes += usize::from(byte == b'"');
+            }
+            if double_quotes > single_quotes {
+                b'\''
+            } else {
+                b'"'
             }
         }
-        quote_into(
+    }
+
+    fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
+        if try_push_clean_double_quoted(&mut self.js, value.as_bytes(), self.options.inline_script)
+        {
+            return;
+        }
+        self.print_quoted_slow(value, allow_backtick);
+    }
+
+    #[inline(never)]
+    fn print_quoted_slow(&mut self, value: &Wtf8, allow_backtick: bool) {
+        let quote = self.string_quote(value, allow_backtick);
+        self.print_quoted_with(value, quote);
+    }
+
+    fn print_quoted_with(&mut self, value: &Wtf8, quote: u8) {
+        self.needs_column_scan |= quote_into(
             &mut self.js,
             value,
             quote,
@@ -1007,22 +1153,30 @@ impl<'a> Printer<'a> {
             }
             StmtData::ExpressionStatement(s) => {
                 let expression = s.expression(self.ast);
-                if self
-                    .comments
-                    .get(self.next_comment)
-                    .is_some_and(|comment| comment.span.end <= expression.span(self.ast).end)
+                if self.next_comment_end != u32::MAX
+                    && self.next_comment_end <= expression.span(self.ast).end
                 {
                     let first_token = self.expr_first_token_offset(expression);
                     self.print_comments_before(first_token, true, true);
                 }
                 self.print_indent();
                 self.stmt_start = self.js.len();
-                let wrap = prevent_directive
-                    && matches!(self.ast.expr_data(expression), ExprData::StringLiteral(_));
-                if wrap {
-                    self.print("(");
+                // A compact string may print as a template, which cannot start a directive.
+                let mut wrap = false;
+                if prevent_directive
+                    && let ExprData::StringLiteral(literal) = self.ast.expr_data(expression)
+                {
+                    let value = self.ast.get_wtf8(literal.value(self.ast));
+                    let quote = self.string_quote(value, true);
+                    wrap = quote != b'`';
+                    if wrap {
+                        self.print("(");
+                    }
+                    self.add_source_mapping(literal.span(self.ast).start);
+                    self.print_quoted_with(value, quote);
+                } else {
+                    self.print_expr(expression, Precedence::Lowest);
                 }
-                self.print_expr(expression, Precedence::Lowest);
                 self.print_comments_before(s.span(self.ast).end, false, true);
                 if wrap {
                     self.print(")");
@@ -1036,16 +1190,14 @@ impl<'a> Printer<'a> {
                 self.print_space();
                 self.print("(");
                 let left = s.left(self.ast);
-                let leading_comment_end = self.comments[self.next_comment..]
-                    .first()
-                    .filter(|comment| comment.span.end <= left.span(self.ast).end)
-                    .map(|comment| comment.span.end);
                 if !self.options.minify
-                    && let Some(comment_end) = leading_comment_end
+                    && self.next_comment_end != u32::MAX
+                    && self.next_comment_end <= left.span(self.ast).end
                 {
+                    let comment_end = self.next_comment_end;
                     self.print_newline();
                     self.indent += 1;
-                    self.print_comments_before(comment_end, true, true);
+                    self.print_comments_before_slow(comment_end, true, true);
                     self.print_indent();
                     self.for_init_start = self.js.len();
                     self.print_for_left(left);
@@ -1082,16 +1234,14 @@ impl<'a> Printer<'a> {
                 self.print_space();
                 self.print("(");
                 let left = s.left(self.ast);
-                let leading_comment_end = self.comments[self.next_comment..]
-                    .first()
-                    .filter(|comment| comment.span.end <= left.span(self.ast).end)
-                    .map(|comment| comment.span.end);
                 if !self.options.minify
-                    && let Some(comment_end) = leading_comment_end
+                    && self.next_comment_end != u32::MAX
+                    && self.next_comment_end <= left.span(self.ast).end
                 {
+                    let comment_end = self.next_comment_end;
                     self.print_newline();
                     self.indent += 1;
-                    self.print_comments_before(comment_end, true, true);
+                    self.print_comments_before_slow(comment_end, true, true);
                     self.print_indent();
                     self.for_of_init_start = self.js.len();
                     self.for_init_start = self.js.len();
@@ -1166,7 +1316,11 @@ impl<'a> Printer<'a> {
                 self.print("return");
                 if let Some(value) = s.argument(self.ast) {
                     self.print_space();
-                    self.print_expr_without_leading_line_terminator(value, Precedence::Lowest);
+                    self.print_expr_without_leading_line_terminator(
+                        value,
+                        Precedence::Lowest,
+                        ExprContext::empty(),
+                    );
                 }
                 self.print_semicolon_after_statement();
             }
@@ -1179,6 +1333,7 @@ impl<'a> Printer<'a> {
                 self.print_expr_without_leading_line_terminator(
                     s.argument(self.ast),
                     Precedence::Lowest,
+                    ExprContext::empty(),
                 );
                 self.print_semicolon_after_statement();
             }
@@ -1273,10 +1428,11 @@ impl<'a> Printer<'a> {
             self.print_block(block);
             self.print_newline();
         } else {
-            while self.next_comment < self.comments.len()
-                && self.comments[self.next_comment].span.end <= body.span(self.ast).start
-            {
-                self.advance_comment();
+            if self.next_comment_end != u32::MAX {
+                let body_start = body.span(self.ast).start;
+                while self.next_comment_end <= body_start {
+                    self.advance_comment();
+                }
             }
             self.print_next_indent_as_space = true;
             self.print_stmt(body);
@@ -1289,20 +1445,17 @@ impl<'a> Printer<'a> {
         let body = block.body(self.ast);
         if body.is_empty() {
             let close_offset = block.span(self.ast).end.saturating_sub(1);
-            if self.comments[self.next_comment..]
-                .iter()
-                .any(|comment| comment.span.end <= close_offset)
-            {
+            if self.next_comment_end <= close_offset {
                 self.print_newline();
                 self.indent += 1;
-                self.print_comments_before(close_offset, true, true);
+                self.print_comments_before_slow(close_offset, true, true);
                 self.indent -= 1;
                 self.print_indent();
             } else if !self.options.minify {
                 self.print_newline();
                 self.print_indent();
             }
-            self.add_source_mapping(block.span(self.ast).end.saturating_sub(1));
+            self.add_source_mapping(close_offset);
             self.print("}");
             return;
         }
@@ -1327,20 +1480,17 @@ impl<'a> Printer<'a> {
         let statements = body.body(self.ast);
         if directives.is_empty() && statements.is_empty() {
             let close_offset = body.span(self.ast).end.saturating_sub(1);
-            if self.comments[self.next_comment..]
-                .iter()
-                .any(|comment| comment.span.end <= close_offset)
-            {
+            if self.next_comment_end <= close_offset {
                 self.print_newline();
                 self.indent += 1;
-                self.print_comments_before(close_offset, true, true);
+                self.print_comments_before_slow(close_offset, true, true);
                 self.indent -= 1;
                 self.print_indent();
             } else if !self.options.minify {
                 self.print_newline();
                 self.print_indent();
             }
-            self.add_source_mapping(body.span(self.ast).end.saturating_sub(1));
+            self.add_source_mapping(close_offset);
             self.print("}");
             return;
         }
@@ -1629,6 +1779,8 @@ impl<'a> Printer<'a> {
     }
 
     fn print_function(&mut self, f: Function) {
+        let old_forbid_in = self.forbid_in;
+        self.forbid_in = false;
         let is_expression = matches!(f.function_type(self.ast), FunctionType::FunctionExpression);
         let offset = self.js.len();
         let wrap =
@@ -1647,7 +1799,6 @@ impl<'a> Printer<'a> {
             self.print_space();
         }
         if let Some(id) = f.id(self.ast) {
-            self.print_space_before_identifier();
             self.print_binding_identifier(id);
         }
         if let Some(params) = f.type_parameters(self.ast) {
@@ -1659,6 +1810,7 @@ impl<'a> Printer<'a> {
         }
         self.print_space();
         self.print_function_body(f.body(self.ast));
+        self.forbid_in = old_forbid_in;
         self.print_attached_trailing_comments(f.body(self.ast).span(self.ast).end);
         if wrap {
             self.print(")");
@@ -1761,7 +1913,22 @@ impl<'a> Printer<'a> {
         let name = self.ast.get_utf8(id.name(self.ast));
         self.print_space_before_identifier();
         self.add_source_mapping_for_name(id.span(self.ast), name);
-        self.print_identifier(name);
+        self.print_identifier_text(name);
+    }
+
+    #[inline(always)]
+    fn print_identifier_reference(&mut self, id: IdentifierReference) {
+        let name = self.ast.get_utf8(id.name(self.ast));
+        let wrap = self.js.len() == self.for_of_init_start && name == "let";
+        if wrap {
+            self.print("(");
+        }
+        self.print_space_before_identifier();
+        self.add_source_mapping_for_name(id.span(self.ast), name);
+        self.print_identifier_text(name);
+        if wrap {
+            self.print(")");
+        }
     }
 
     fn print_binding(&mut self, binding: BindingPattern) {
@@ -1880,16 +2047,7 @@ impl<'a> Printer<'a> {
     fn print_simple_assignment_target(&mut self, target: SimpleAssignmentTarget) {
         match self.ast.simple_assignment_target_data(target) {
             SimpleAssignmentTargetData::IdentifierReference(i) => {
-                let name = self.ast.get_utf8(i.name(self.ast));
-                let wrap = self.js.len() == self.for_of_init_start && name == "let";
-                if wrap {
-                    self.print("(");
-                }
-                self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_identifier(name);
-                if wrap {
-                    self.print(")");
-                }
+                self.print_identifier_reference(i)
             }
             SimpleAssignmentTargetData::MemberExpression(m) => self.print_member(m, false),
             SimpleAssignmentTargetData::TsAsExpression(e) => {
@@ -1909,18 +2067,40 @@ impl<'a> Printer<'a> {
         if comment.kind == CommentKind::Line {
             return true;
         }
-        self.ast
+        let value = self
+            .ast
             .get_utf8(comment.value(self.ast.source().as_bytes()))
-            .chars()
-            .any(|c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+            .as_bytes();
+        let mut search = 0;
+        while let Some(relative) = memchr3(b'\n', b'\r', 0xe2, &value[search..]) {
+            let pos = search + relative;
+            match value[pos] {
+                b'\n' | b'\r' => return true,
+                0xe2 if value.get(pos + 1) == Some(&0x80)
+                    && matches!(value.get(pos + 2), Some(0xa8 | 0xa9)) =>
+                {
+                    return true;
+                }
+                _ => search = pos + 1,
+            }
+        }
+        false
     }
 
+    #[inline]
     fn has_leading_line_terminator_before(&self, offset: u32) -> bool {
-        self.options.comments
-            && self.comments[self.next_comment..]
-                .iter()
-                .take_while(|comment| comment.span.end <= offset)
-                .any(|comment| self.comment_has_line_terminator(*comment))
+        if self.next_comment_end > offset {
+            return false;
+        }
+        self.has_leading_line_terminator_before_slow(offset)
+    }
+
+    #[cold]
+    fn has_leading_line_terminator_before_slow(&self, offset: u32) -> bool {
+        self.comments[self.next_comment..]
+            .iter()
+            .take_while(|comment| comment.span.end <= offset)
+            .any(|comment| self.comment_has_line_terminator(*comment))
     }
 
     fn simple_assignment_target_expression(&self, target: SimpleAssignmentTarget) -> Expr {
@@ -2055,6 +2235,7 @@ impl<'a> Printer<'a> {
                 ExprData::TsInstantiationExpression(expression) => expression.expression(self.ast),
                 ExprData::ParenthesizedExpression(expression) => expression.expression(self.ast),
                 ExprData::RegExpLiteral(_)
+                | ExprData::PrivateIdentifier(_)
                 | ExprData::Class(_)
                 | ExprData::Super(_)
                 | ExprData::UpdateExpression(_) => break false,
@@ -2079,19 +2260,27 @@ impl<'a> Printer<'a> {
     }
 
     fn expr_has_leading_line_terminator(&self, expr: Expr) -> bool {
+        if self.next_comment_end == u32::MAX {
+            return false;
+        }
         // Locate the first token before scanning comments. Scanning at every
         // node on the left spine would make deep expressions quadratic.
         let offset = self.expr_first_token_offset(expr);
         self.has_leading_line_terminator_before(offset)
     }
 
-    fn print_expr_without_leading_line_terminator(&mut self, expr: Expr, level: Precedence) {
+    fn print_expr_without_leading_line_terminator(
+        &mut self,
+        expr: Expr,
+        level: Precedence,
+        context: ExprContext,
+    ) {
         if self.expr_has_leading_line_terminator(expr) {
             self.print("(");
             self.print_expr(expr, Precedence::Lowest);
             self.print(")");
         } else {
-            self.print_expr(expr, level);
+            self.print_expr_with_context(expr, level, context);
         }
     }
 
@@ -2099,37 +2288,57 @@ impl<'a> Printer<'a> {
         self.print_expr_with_context(expr, level, ExprContext::empty());
     }
 
+    fn print_grouped(&mut self, group: bool, print: impl FnOnce(&mut Self)) {
+        if !group {
+            return print(self);
+        }
+        let forbid_in = self.forbid_in;
+        self.forbid_in = false;
+        self.js.push(b'(');
+        print(self);
+        self.js.push(b')');
+        self.forbid_in = forbid_in;
+    }
+
+    #[inline]
     fn print_expr_leading_comments(&mut self, expr: Expr) {
-        let is_at_stmt_start = self.js.len() == self.stmt_start;
-        let is_at_export_default_start = self.js.len() == self.export_default_start;
-        let is_at_for_init_start = self.js.len() == self.for_init_start;
-        self.print_comments_before(expr.span(self.ast).start, false, true);
-        if is_at_stmt_start {
-            self.stmt_start = self.js.len();
+        if self.next_comment_end == u32::MAX {
+            return;
         }
-        if is_at_export_default_start {
-            self.export_default_start = self.js.len();
+        let offset = expr.span(self.ast).start;
+        if self.next_comment_end <= offset {
+            self.print_expr_comments(offset);
         }
-        if is_at_for_init_start {
-            self.for_init_start = self.js.len();
+    }
+
+    #[cold]
+    fn print_expr_comments(&mut self, offset: u32) {
+        let start = self.js.len();
+        self.print_comments_before_slow(offset, false, true);
+        self.advance_expr_start(start);
+    }
+
+    // Leading comments and pure annotations leave the first token in the
+    // same syntactic position, even when it belongs to a nested expression.
+    fn advance_expr_start(&mut self, start: usize) {
+        for offset in [
+            &mut self.stmt_start,
+            &mut self.export_default_start,
+            &mut self.heritage_start,
+            &mut self.arrow_expr_start,
+            &mut self.for_init_start,
+            &mut self.for_of_init_start,
+        ] {
+            if *offset == start {
+                *offset = self.js.len();
+            }
         }
     }
 
     fn print_expr_with_context(&mut self, expr: Expr, level: Precedence, context: ExprContext) {
         self.print_expr_leading_comments(expr);
         match self.ast.expr_data(expr) {
-            ExprData::IdentifierReference(e) => {
-                let name = self.ast.get_utf8(e.name(self.ast));
-                let wrap = self.js.len() == self.for_of_init_start && name == "let";
-                if wrap {
-                    self.print("(");
-                }
-                self.add_source_mapping_for_name(expr.span(self.ast), name);
-                self.print_identifier(name);
-                if wrap {
-                    self.print(")");
-                }
-            }
+            ExprData::IdentifierReference(e) => self.print_identifier_reference(e),
             ExprData::ThisExpression(_) => {
                 self.print_space_before_identifier();
                 self.add_source_mapping(expr.span(self.ast).start);
@@ -2170,10 +2379,10 @@ impl<'a> Printer<'a> {
                 self.print("null");
             }
             ExprData::RegExpLiteral(e) => {
-                // Avoid forming a single-line comment or a "</script"
-                // sequence across the token boundary.
+                // Avoid starting a comment, JSX closing tag or "</script".
                 if let Some(&last) = self.js.last()
                     && (last == b'/'
+                        || (last == b'<' && self.ast.is_jsx())
                         || (self.options.inline_script
                             && last == b'<'
                             && self
@@ -2186,9 +2395,9 @@ impl<'a> Printer<'a> {
                 }
                 self.add_source_mapping(expr.span(self.ast).start);
                 self.print("/");
-                self.print_bytes(self.ast.get_utf8(e.pattern(self.ast)));
+                self.print_raw_bytes(self.ast.get_utf8(e.pattern(self.ast)));
                 self.print("/");
-                self.print_bytes(self.ast.get_utf8(e.flags(self.ast)));
+                self.print_raw_bytes(self.ast.get_utf8(e.flags(self.ast)));
 
                 // The next identifier needs a separator or it would become
                 // part of the regular expression flags.
@@ -2228,7 +2437,11 @@ impl<'a> Printer<'a> {
                 let operator = e.operator(self.ast);
                 self.print_operator(OperatorCode::Assignment, operator.as_str());
                 self.print_space();
-                self.print_expr(e.right(self.ast), Precedence::Assignment);
+                self.print_expr_with_context(
+                    e.right(self.ast),
+                    Precedence::Assignment,
+                    context.comparison_tail(wrap),
+                );
                 if wrap {
                     self.print(")");
                 }
@@ -2261,7 +2474,11 @@ impl<'a> Printer<'a> {
                 self.print(":");
                 self.print_space();
                 self.forbid_in = old_forbid_in && !wrap;
-                self.print_expr(e.alternate(self.ast), Precedence::Yield);
+                self.print_expr_with_context(
+                    e.alternate(self.ast),
+                    Precedence::Yield,
+                    context.comparison_tail(wrap),
+                );
                 if wrap {
                     self.print(")");
                 }
@@ -2272,7 +2489,13 @@ impl<'a> Printer<'a> {
                 if wrap {
                     self.print("(");
                 }
-                for (i, id) in e.expressions(self.ast).iter().enumerate() {
+                let expressions = e.expressions(self.ast);
+                let last_close = self.last_ts_close(
+                    expressions
+                        .iter()
+                        .map(|slot| Some(self.ast.get_node_in_sub_range(slot))),
+                );
+                for (i, id) in expressions.iter().enumerate() {
                     if i != 0 {
                         self.print(",");
                         self.print_space();
@@ -2282,7 +2505,13 @@ impl<'a> Printer<'a> {
                     } else {
                         Precedence::Assignment
                     };
-                    self.print_expr(self.ast.get_node_in_sub_range(id), member_level);
+                    let tail = if i < last_close {
+                        ExprContext::WRAP_TS_COMPARISON
+                    } else {
+                        context.comparison_tail(wrap)
+                    };
+                    let item = self.ast.get_node_in_sub_range(id);
+                    self.print_expr_with_context(item, member_level, tail);
                 }
                 if wrap {
                     self.print(")");
@@ -2333,80 +2562,40 @@ impl<'a> Printer<'a> {
                 }
                 self.print_template(e.quasi(self.ast), true);
             }
-            ExprData::ArrowFunctionExpression(e) => self.print_arrow(e, level),
+            ExprData::ArrowFunctionExpression(e) => self.print_arrow(e, level, context),
             ExprData::ArrayExpression(e) => self.print_array(e),
             ExprData::ObjectExpression(e) => self.print_object(e, level),
             ExprData::ParenthesizedExpression(e) => {
-                self.print("(");
-                self.print_expr(e.expression(self.ast), Precedence::Lowest);
-                self.print_comments_before(e.span(self.ast).end, false, true);
-                self.print(")");
+                self.print_grouped(true, |p| {
+                    p.print_expr(e.expression(p.ast), Precedence::Lowest);
+                    p.print_comments_before(e.span(p.ast).end, false, true);
+                });
             }
             ExprData::Function(e) => self.print_function(e),
             ExprData::Class(e) => self.print_class(e, false),
             ExprData::ImportExpression(e) => {
-                if context.contains(ExprContext::IN_NEW_CALLEE) {
-                    self.print("(");
-                }
-                let old_forbid_in = self.forbid_in;
-                self.forbid_in = false;
-                self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
-                if e.sync(self.ast) {
-                    self.print("import.sync(");
-                } else {
-                    match e.phase(self.ast) {
-                        Some(ImportPhase::Source) => self.print("import.source("),
-                        Some(ImportPhase::Defer) => self.print("import.defer("),
-                        None => self.print("import("),
+                self.print_grouped(context.contains(ExprContext::IN_NEW_CALLEE), |p| {
+                    p.print_space_before_identifier();
+                    p.add_source_mapping(e.span(p.ast).start);
+                    p.print(if e.sync(p.ast) {
+                        "import.sync"
+                    } else {
+                        match e.phase(p.ast) {
+                            Some(ImportPhase::Source) => "import.source",
+                            Some(ImportPhase::Defer) => "import.defer",
+                            None => "import",
+                        }
+                    });
+                    let mut args = ArrayVec::<_, 2>::new();
+                    args.push(Argument::Expr(e.source(p.ast)));
+                    if let Some(options) = e.options(p.ast) {
+                        args.push(Argument::Expr(options));
                     }
-                }
-                let close_offset = e.span(self.ast).end.saturating_sub(1);
-                let source_span = e.source(self.ast).span(self.ast);
-                let options_span = e.options(self.ast).map(|options| options.span(self.ast));
-                let multiline = !self.options.minify
-                    && self.comments[self.next_comment..]
-                        .iter()
-                        .take_while(|comment| comment.span.end <= close_offset)
-                        .any(|comment| {
-                            !(source_span.start <= comment.span.start
-                                && comment.span.end <= source_span.end
-                                || options_span.is_some_and(|span| {
-                                    span.start <= comment.span.start && comment.span.end <= span.end
-                                }))
-                        });
-                if multiline {
-                    self.indent += 1;
-                    self.print_newline();
-                    let source = e.source(self.ast);
-                    self.print_comments_before(source.span(self.ast).start, true, true);
-                    self.print_indent();
-                    self.print_expr(source, Precedence::Assignment);
-                    if let Some(options) = e.options(self.ast) {
-                        self.print(",");
-                        self.print_newline();
-                        self.print_comments_before(options.span(self.ast).start, true, true);
-                        self.print_indent();
-                        self.print_expr(options, Precedence::Assignment);
-                    }
-                    self.print_newline();
-                    self.discard_comments_before_trailing_comma(close_offset);
-                    self.print_comments_before(close_offset, true, true);
-                    self.indent -= 1;
-                    self.print_indent();
-                } else {
-                    self.print_expr(e.source(self.ast), Precedence::Assignment);
-                    if let Some(options) = e.options(self.ast) {
-                        self.print(",");
-                        self.print_space();
-                        self.print_expr(options, Precedence::Assignment);
-                    }
-                }
-                self.print(")");
-                self.forbid_in = old_forbid_in;
-                if context.contains(ExprContext::IN_NEW_CALLEE) {
-                    self.print(")");
-                }
+                    p.print_argument_list(
+                        args.iter().copied(),
+                        e.span(p.ast).end.saturating_sub(1),
+                    );
+                });
             }
             ExprData::AwaitExpression(e) => self.print_await(e, level, context),
             ExprData::YieldExpression(e) => {
@@ -2422,7 +2611,11 @@ impl<'a> Printer<'a> {
                 }
                 if let Some(value) = e.argument(self.ast) {
                     self.print_space();
-                    self.print_expr_without_leading_line_terminator(value, Precedence::Yield);
+                    self.print_expr_without_leading_line_terminator(
+                        value,
+                        Precedence::Yield,
+                        context.comparison_tail(wrap),
+                    );
                 }
                 if wrap {
                     self.print(")");
@@ -2434,32 +2627,20 @@ impl<'a> Printer<'a> {
                 self.print("#");
                 self.print_identifier(name);
             }
-            ExprData::TsAsExpression(e) => {
-                let wrap =
-                    level > Precedence::Compare || context.contains(ExprContext::WRAP_TS_CAST);
-                if wrap {
-                    self.print("(");
-                }
-                self.print_expr(e.expression(self.ast), Precedence::Compare);
-                self.print(" as ");
-                self.print_ts_type(e.type_annotation(self.ast), TsTypePrecedence::Lowest);
-                if wrap {
-                    self.print(")");
-                }
-            }
-            ExprData::TsSatisfiesExpression(e) => {
-                let wrap =
-                    level > Precedence::Compare || context.contains(ExprContext::WRAP_TS_CAST);
-                if wrap {
-                    self.print("(");
-                }
-                self.print_expr(e.expression(self.ast), Precedence::Compare);
-                self.print(" satisfies ");
-                self.print_ts_type(e.type_annotation(self.ast), TsTypePrecedence::Lowest);
-                if wrap {
-                    self.print(")");
-                }
-            }
+            ExprData::TsAsExpression(e) => self.print_ts_cast(
+                e.expression(self.ast),
+                " as ",
+                e.type_annotation(self.ast),
+                level,
+                context,
+            ),
+            ExprData::TsSatisfiesExpression(e) => self.print_ts_cast(
+                e.expression(self.ast),
+                " satisfies ",
+                e.type_annotation(self.ast),
+                level,
+                context,
+            ),
             ExprData::TsTypeAssertion(e) => self.print_ts_type_assertion(e, level, context),
             ExprData::TsNonNullExpression(e) => {
                 self.print_ts_non_null(e, context.contains(ExprContext::IN_NEW_CALLEE))
@@ -2508,6 +2689,22 @@ impl<'a> Printer<'a> {
         }
     }
 
+    fn print_ts_cast(
+        &mut self,
+        value: Expr,
+        operator: &str,
+        ty: TsType,
+        level: Precedence,
+        context: ExprContext,
+    ) {
+        let wrap = level > Precedence::Compare || context.contains(ExprContext::WRAP_TS_CAST);
+        self.print_grouped(wrap, |p| {
+            p.print_expr(value, Precedence::Compare);
+            p.print(operator);
+            p.print_ts_type(ty, TsTypePrecedence::Lowest);
+        });
+    }
+
     fn print_ts_non_null(&mut self, expression: TsNonNullExpression, in_new_callee: bool) {
         let operand = expression.expression(self.ast);
         let level = if matches!(self.ast.expr_data(operand), ExprData::ChainExpression(_)) {
@@ -2521,67 +2718,161 @@ impl<'a> Printer<'a> {
         self.print_operator(OperatorCode::TsNonNull, "!");
     }
 
-    fn print_binaryish(&mut self, e: Binaryish, level: Precedence, context: ExprContext) {
-        // Binary-expression printing is iterative instead of recursive to
-        // avoid overflowing the call stack for deeply nested ASTs.
-        let operator = e.operator(self.ast);
-        let mut visitor = BinaryExprVisitor {
-            e,
-            level,
-            flags: self.forbid_in,
-            context,
-            left_level: Precedence::Lowest,
-            left_flags: false,
-            left_context: ExprContext::empty(),
-            operator,
-            wrap: false,
-            right_level: Precedence::Lowest,
-            right_context: ExprContext::empty(),
-        };
-
-        // Use a single stack to reduce allocation overhead.
-        let stack_bottom = self.expr_visitor_stack.len();
-
+    fn print_binaryish(
+        &mut self,
+        mut e: Binaryish,
+        mut level: Precedence,
+        mut context: ExprContext,
+    ) {
+        // Follow the left spine iteratively. Only unfinished right operands
+        // need space on the stack.
+        let stack_bottom = self.binary_stack.len();
         loop {
-            visitor.prepare(self);
+            let (left, operator, right) = e.parts(self.ast);
+            let precedence = operator.precedence();
+            let forbid_in = self.forbid_in;
+            let wrap = level > precedence
+                || (forbid_in && operator == BinaryishOperator::Binary(BinaryOperator::In))
+                || (operator == BinaryishOperator::Binary(BinaryOperator::LessThan)
+                    && context.contains(ExprContext::WRAP_TS_COMPARISON)
+                    && self.ast.is_ts());
+            if wrap {
+                self.js.push(b'(');
+                self.forbid_in = false;
+            }
 
-            let left = visitor.e.left(self.ast);
-            let left_binaryish = match self.ast.expr_data(left) {
-                ExprData::BinaryExpression(e) => Some(Binaryish::Binary(e)),
-                ExprData::LogicalExpression(e) => Some(Binaryish::Logical(e)),
-                _ => None,
+            let left_data = self.ast.expr_data(left);
+            let (left_level, right_level) =
+                self.binary_operand_levels(operator, precedence, left_data, right);
+            let right_context = context.inside_group(wrap)
+                & (ExprContext::WRAP_TS_CAST
+                    | ExprContext::NO_INSTANTIATION
+                    | ExprContext::WRAP_TS_COMPARISON);
+            let frame = BinaryFrame {
+                right,
+                operator,
+                forbid_in,
+                wrap,
+                right_level,
+                right_context,
             };
-            let Some(left_binaryish) = left_binaryish else {
-                self.print_expr_with_context(left, visitor.left_level, visitor.left_context);
-                visitor.visit_right_and_finish(self);
-                break;
+            level = left_level;
+            context = operator.following_context();
+            e = match left_data {
+                ExprData::BinaryExpression(e) => Binaryish::Binary(e),
+                ExprData::LogicalExpression(e) => Binaryish::Logical(e),
+                _ => {
+                    self.print_expr_with_context(left, level, context);
+                    self.finish_binary(frame);
+                    break;
+                }
             };
-
             self.print_expr_leading_comments(left);
-
-            // Only allocate heap memory on the stack for nested binary-ish
-            // expressions.
-            self.expr_visitor_stack.push(visitor);
-            visitor = BinaryExprVisitor {
-                e: left_binaryish,
-                level: visitor.left_level,
-                flags: visitor.left_flags,
-                context: visitor.left_context,
-                left_level: Precedence::Lowest,
-                left_flags: false,
-                left_context: ExprContext::empty(),
-                operator: visitor.operator,
-                wrap: false,
-                right_level: Precedence::Lowest,
-                right_context: ExprContext::empty(),
-            };
+            self.binary_stack.push(frame);
         }
 
-        // Process all binary operations from the deepest-visited node back
-        // toward our original top-level binary operation.
-        while self.expr_visitor_stack.len() > stack_bottom {
-            let visitor = self.expr_visitor_stack.pop().unwrap();
-            visitor.visit_right_and_finish(self);
+        while self.binary_stack.len() > stack_bottom {
+            let frame = self.binary_stack.pop().unwrap();
+            self.finish_binary(frame);
+        }
+    }
+
+    fn binary_operand_levels(
+        &self,
+        operator: BinaryishOperator,
+        level: Precedence,
+        left: ExprData,
+        right: Expr,
+    ) -> (Precedence, Precedence) {
+        match operator {
+            BinaryishOperator::Logical(LogicalOperator::NullishCoalescing) => {
+                // `??` cannot directly contain `||` or `&&`.
+                let operand = |data: ExprData, normal| {
+                    if matches!(data, ExprData::LogicalExpression(e)
+                        if matches!(e.operator(self.ast), LogicalOperator::And | LogicalOperator::Or))
+                    {
+                        Precedence::Prefix
+                    } else {
+                        normal
+                    }
+                };
+                (
+                    operand(left, level),
+                    operand(self.ast.expr_data(right), level.next()),
+                )
+            }
+            BinaryishOperator::Binary(BinaryOperator::Exponent) => {
+                // Exponentiation associates to the right and disallows unary left operands.
+                let lhs = if matches!(
+                    left,
+                    ExprData::UnaryExpression(_)
+                        | ExprData::AwaitExpression(_)
+                        | ExprData::TsTypeAssertion(_)
+                ) {
+                    Precedence::Call
+                } else {
+                    level.next()
+                };
+                (lhs, level)
+            }
+            // Without a group, TypeScript can read `(a < b) > (c || d)` as a generic call.
+            BinaryishOperator::Binary(BinaryOperator::GreaterThan)
+                if matches!(left, ExprData::BinaryExpression(b) if b.operator(self.ast) == BinaryOperator::LessThan)
+                    && self.ast.is_ts()
+                    && !self.rejects_type_arguments(right) =>
+            {
+                (level.next(), level.next())
+            }
+            _ => (level, level.next()),
+        }
+    }
+
+    // A newline that moves from before `>` to after it may turn two
+    // comparisons into an instantiation followed by a new statement.
+    #[cold]
+    fn print_comments_before_gt(&mut self, right: Expr) {
+        let start = right.span(self.ast).start;
+        let before_gt = self.comments[self.next_comment..]
+            .iter()
+            .take_while(|comment| comment.span.end <= start)
+            .find(|comment| {
+                self.ast
+                    .source()
+                    .get(comment.span.end as usize..start as usize)
+                    .is_some_and(|text| text.trim_start().starts_with('>'))
+            });
+        if let Some(comment) = before_gt {
+            self.print_comments_before(comment.span.end, false, true);
+        } else {
+            self.print_space();
+        }
+    }
+
+    fn finish_binary(&mut self, frame: BinaryFrame) {
+        if frame.operator == BinaryishOperator::Binary(BinaryOperator::GreaterThan)
+            && self.next_comment_end != u32::MAX
+            && self.ast.is_ts()
+            && self.next_comment_end <= frame.right.span(self.ast).start
+        {
+            self.print_comments_before_gt(frame.right);
+        } else {
+            self.print_space();
+        }
+        match frame.operator {
+            BinaryishOperator::Binary(op @ (BinaryOperator::In | BinaryOperator::Instanceof)) => {
+                self.print_space_before_identifier();
+                self.print(op.as_str());
+            }
+            BinaryishOperator::Binary(op) => {
+                self.print_operator(OperatorCode::Binary(op), op.as_str())
+            }
+            BinaryishOperator::Logical(op) => self.print(op.as_str()),
+        }
+        self.print_space();
+        self.print_expr_with_context(frame.right, frame.right_level, frame.right_context);
+        if frame.wrap {
+            self.js.push(b')');
+            self.forbid_in = frame.forbid_in;
         }
     }
 
@@ -2750,20 +3041,7 @@ impl<'a> Printer<'a> {
             }
             let start = self.js.len();
             self.print("/* #__PURE__ */ ");
-            // An annotation does not change the callee's syntactic position.
-            // Keep expression-start checks aligned with its first token.
-            if self.stmt_start == start {
-                self.stmt_start = self.js.len();
-            }
-            if self.export_default_start == start {
-                self.export_default_start = self.js.len();
-            }
-            if self.arrow_expr_start == start {
-                self.arrow_expr_start = self.js.len();
-            }
-            if self.for_of_init_start == start {
-                self.for_of_init_start = self.js.len();
-            }
+            self.advance_expr_start(start);
         }
         let callee = e.callee(self.ast);
         let optional = e.optional(self.ast);
@@ -2782,10 +3060,18 @@ impl<'a> Printer<'a> {
         if let Some(args) = type_arguments {
             self.print_ts_type_args(args);
         }
-        self.print_arguments(
-            e.arguments(self.ast),
-            e.span(self.ast).end.saturating_sub(1),
-        );
+        // The minifier can move a function from elsewhere into the callee
+        // position. Map `(`, where stack traces report such a call, back to
+        // the call site instead of the end of the callee.
+        let span = e.span(self.ast);
+        let callee_span = callee.span(self.ast);
+        if !span.is_dummy()
+            && !callee_span.is_dummy()
+            && (callee_span.start < span.start || callee_span.end > span.end)
+        {
+            self.add_source_mapping(span.start);
+        }
+        self.print_arguments(e.arguments(self.ast), span.end.saturating_sub(1));
         if wrap {
             self.print(")");
         }
@@ -2827,18 +3113,164 @@ impl<'a> Printer<'a> {
         }
     }
 
+    // A sign rejects type arguments even after a newline. An ordinary
+    // value does so only on the same line. Be conservative with comments
+    // that have not been printed yet.
+    fn rejects_type_arguments(&self, expr: Expr) -> bool {
+        let data = self.ast.expr_data(expr);
+        if let ExprData::UnaryExpression(unary) = data {
+            return matches!(
+                unary.operator(self.ast),
+                UnaryOperator::Positive | UnaryOperator::Negate
+            );
+        }
+        if self.next_comment_end <= expr.span(self.ast).start {
+            return false;
+        }
+        match data {
+            ExprData::IdentifierReference(id) => !matches!(
+                self.ast.get_utf8(id.name(self.ast)),
+                "" | "as" | "satisfies" | "in" | "instanceof"
+            ),
+            ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_) => true,
+            // Strings may print as templates, and regexps start with `/`.
+            ExprData::RegExpLiteral(_) | ExprData::StringLiteral(_) => false,
+            _ => Self::simple_ts_operand(data),
+        }
+    }
+
+    fn simple_ts_operand(data: ExprData) -> bool {
+        matches!(
+            data,
+            ExprData::IdentifierReference(_)
+                | ExprData::NumericLiteral(_)
+                | ExprData::BigIntLiteral(_)
+                | ExprData::BooleanLiteral(_)
+                | ExprData::NullLiteral(_)
+                | ExprData::ThisExpression(_)
+                | ExprData::StringLiteral(_)
+                | ExprData::RegExpLiteral(_)
+        )
+    }
+
+    fn may_close_type_arguments(&self, expr: Expr) -> bool {
+        let data = self.ast.expr_data(expr);
+        let ExprData::BinaryExpression(binary) = data else {
+            return !Self::simple_ts_operand(data);
+        };
+        if !Self::simple_ts_operand(self.ast.expr_data(binary.left(self.ast))) {
+            return true;
+        }
+        let right = binary.right(self.ast);
+        match binary.operator(self.ast) {
+            BinaryOperator::GreaterThan
+            | BinaryOperator::RightShift
+            | BinaryOperator::UnsignedRightShift => !self.rejects_type_arguments(right),
+            _ => !Self::simple_ts_operand(self.ast.expr_data(right)),
+        }
+    }
+
+    // A list can contain `f(a < b, c > (d || e))`. Protect exposed comparisons
+    // before the last possible closing angle. Keep the scan shallow by
+    // treating complex items as potential type argument closers.
+    fn last_ts_close(
+        &self,
+        items: impl DoubleEndedIterator<Item = Option<Expr>> + ExactSizeIterator,
+    ) -> usize {
+        if !self.ast.is_ts() || items.len() < 2 {
+            return 0;
+        }
+        items
+            .enumerate()
+            .skip(1)
+            .rfind(|(_, item)| item.is_some_and(|e| self.may_close_type_arguments(e)))
+            .map_or(0, |(i, _)| i)
+    }
+
+    fn argument_expr(&self, arg: Argument) -> Expr {
+        match self.ast.argument_data(arg) {
+            ArgumentData::Expr(e) => e,
+            ArgumentData::SpreadElement(s) => s.argument(self.ast),
+        }
+    }
+
+    fn print_list_argument(&mut self, arg: Argument, more: bool) {
+        self.print_list_argument_at(arg, Precedence::Assignment, more);
+    }
+
+    fn print_list_argument_at(&mut self, arg: Argument, level: Precedence, more: bool) {
+        if arg.as_spread_element(self.ast).is_some() {
+            self.print("...");
+        }
+        let expr = self.argument_expr(arg);
+        self.print_expr_with_context(expr, level, ExprContext::before_comma(more));
+    }
+
+    // V8 also rejects the assignment as the operand of `yield`, for example
+    // `f({a: 1}, yield [b] = c)`, so look through `yield` and `yield*`.
+    fn is_destructuring_assignment(&self, mut expr: Expr) -> bool {
+        while let Some(e) = expr.as_yield_expression(self.ast) {
+            match e.argument(self.ast) {
+                Some(argument) => expr = argument,
+                None => return false,
+            }
+        }
+        expr.as_assignment_expression(self.ast).is_some_and(|e| {
+            !matches!(
+                self.ast.assignment_target_data(e.left(self.ast)),
+                AssignmentTargetData::SimpleAssignmentTarget(_)
+            )
+        })
+    }
+
+    // V8 accepts `f(x, [b] = c)`, but rejects `f({a: 1}, [b] = c)` with "Invalid
+    // destructuring assignment target", although the grammar allows both. Treat only
+    // arguments without nested literals as safe.
+    fn keeps_destructuring_unwrapped(&self, arg: Argument) -> bool {
+        match self.ast.argument_data(arg) {
+            ArgumentData::Expr(e) => matches!(
+                self.ast.expr_data(e),
+                ExprData::IdentifierReference(_)
+                    | ExprData::ThisExpression(_)
+                    | ExprData::StringLiteral(_)
+                    | ExprData::NumericLiteral(_)
+                    | ExprData::BigIntLiteral(_)
+                    | ExprData::BooleanLiteral(_)
+                    | ExprData::NullLiteral(_)
+            ),
+            ArgumentData::SpreadElement(_) => false,
+        }
+    }
+
     fn print_arguments(&mut self, args: SubRange<Argument>, close_offset: u32) {
+        let ast = self.ast;
+        self.print_argument_list(
+            args.iter().map(|id| ast.get_node_in_sub_range(id)),
+            close_offset,
+        );
+    }
+
+    // Calls, constructors and dynamic imports have the same comma and comment boundaries.
+    fn print_argument_list(
+        &mut self,
+        args: impl DoubleEndedIterator<Item = Argument> + ExactSizeIterator + Clone,
+        close_offset: u32,
+    ) {
+        let empty = args.len() == 0;
         let old_forbid_in = self.forbid_in;
         self.forbid_in = false;
         self.print("(");
         let multiline = !self.options.minify
-            && !args.is_empty()
-            && self.has_direct_argument_comments(args, close_offset);
+            && !empty
+            && self.next_comment_end <= close_offset
+            && self.has_direct_argument_comments(args.clone(), close_offset);
         if multiline {
             self.indent += 1;
             self.print_newline();
         }
-        for (i, id) in args.iter().enumerate() {
+        let last_close = self.last_ts_close(args.clone().map(|arg| Some(self.argument_expr(arg))));
+        let mut wrap_destructuring = false;
+        for (i, argument) in args.enumerate() {
             if i != 0 {
                 self.print(",");
                 if multiline {
@@ -2847,18 +3279,19 @@ impl<'a> Printer<'a> {
                     self.print_space();
                 }
             }
-            let argument = self.ast.get_node_in_sub_range(id);
             if multiline {
                 self.print_comments_before(argument.span(self.ast).start, true, true);
                 self.print_indent();
             }
-            match self.ast.argument_data(argument) {
-                ArgumentData::Expr(e) => self.print_expr(e, Precedence::Assignment),
-                ArgumentData::SpreadElement(s) => {
-                    self.print("...");
-                    self.print_expr(s.argument(self.ast), Precedence::Assignment);
-                }
-            }
+            let level = if wrap_destructuring
+                && self.is_destructuring_assignment(self.argument_expr(argument))
+            {
+                Precedence::Conditional
+            } else {
+                Precedence::Assignment
+            };
+            self.print_list_argument_at(argument, level, i < last_close);
+            wrap_destructuring |= !self.keeps_destructuring_unwrapped(argument);
         }
         if multiline {
             self.print_newline();
@@ -2866,7 +3299,7 @@ impl<'a> Printer<'a> {
             self.print_comments_before(close_offset, true, true);
             self.indent -= 1;
             self.print_indent();
-        } else if args.is_empty() || self.options.minify {
+        } else if empty || self.options.minify {
             self.print_comments_before(close_offset, false, true);
         }
         self.add_source_mapping(close_offset);
@@ -2880,19 +3313,18 @@ impl<'a> Printer<'a> {
         self.add_source_mapping(e.span(self.ast).start);
         self.print("[");
         let elements = e.elements(self.ast);
+        let last_close = self.last_ts_close(elements.iter().map(|slot| {
+            self.ast
+                .get_node_in_sub_range(slot)
+                .map(|arg| self.argument_expr(arg))
+        }));
         for (i, id) in elements.iter().enumerate() {
             if i != 0 {
                 self.print(",");
                 self.print_space();
             }
             if let Some(arg) = self.ast.get_node_in_sub_range(id) {
-                match self.ast.argument_data(arg) {
-                    ArgumentData::Expr(e) => self.print_expr(e, Precedence::Assignment),
-                    ArgumentData::SpreadElement(s) => {
-                        self.print("...");
-                        self.print_expr(s.argument(self.ast), Precedence::Assignment);
-                    }
-                }
+                self.print_list_argument(arg, i < last_close);
             }
         }
         if !elements.is_empty()
@@ -2939,10 +3371,7 @@ impl<'a> Printer<'a> {
             }
         }
         let close_offset = e.span(self.ast).end.saturating_sub(1);
-        if self
-            .comments
-            .get(self.next_comment)
-            .is_some_and(|comment| comment.span.end <= close_offset)
+        if self.next_comment_end <= close_offset
             && let Some(id) = props.last()
         {
             match self
@@ -3126,25 +3555,21 @@ impl<'a> Printer<'a> {
             let quasi = self.ast.get_node_in_sub_range(id);
             let raw = self.ast.get_utf8(quasi.raw(self.ast));
             if is_tagged {
-                self.print_bytes(raw);
+                self.print_raw_bytes(raw);
             } else if !self.options.minify && !self.options.ascii_only && !raw.is_empty() {
                 self.print_script_text(raw.as_bytes());
             } else {
                 let cooked = if quasi.is_cooked_undefined(self.ast) {
-                    Wtf8::from_str(self.ast.get_utf8(quasi.raw(self.ast)))
+                    Wtf8::from_str(raw)
                 } else {
                     self.ast.get_wtf8(quasi.cooked(self.ast))
                 };
-                let start = self.js.len();
-                quote_into(
+                self.needs_column_scan |= quote_template_body_into(
                     &mut self.js,
                     cooked,
-                    b'`',
                     self.options.ascii_only,
                     self.options.inline_script,
                 );
-                self.js.remove(start);
-                self.js.pop();
             }
             if i < exprs.len() {
                 self.print("${");
@@ -3157,7 +3582,7 @@ impl<'a> Printer<'a> {
         self.print("`");
     }
 
-    fn print_arrow(&mut self, e: ArrowFunctionExpression, level: Precedence) {
+    fn print_arrow(&mut self, e: ArrowFunctionExpression, level: Precedence, context: ExprContext) {
         let old_forbid_in = self.forbid_in;
         let wrap = level > Precedence::Assignment;
         if wrap {
@@ -3207,27 +3632,23 @@ impl<'a> Printer<'a> {
                 if old_forbid_in && !wrap {
                     self.forbid_in = true;
                 }
-                if self.options.comments {
+                if self.next_comment_end != u32::MAX {
                     let span = value.span(self.ast);
-                    if self
-                        .comments
-                        .get(self.next_comment)
-                        .is_some_and(|comment| comment.span.end <= span.start)
-                    {
-                        self.print_comments_before(span.start, false, true);
+                    if self.next_comment_end <= span.start {
+                        self.print_comments_before_slow(span.start, false, true);
                     }
-                    if self
-                        .comments
-                        .get(self.next_comment)
-                        .is_some_and(|comment| comment.span.end <= span.end)
-                    {
+                    if self.next_comment_end != u32::MAX && self.next_comment_end <= span.end {
                         let first_token_offset = self.expr_first_token_offset(value);
                         self.print_comments_before(first_token_offset, false, true);
                     }
                 }
                 let old_arrow_expr_start = self.arrow_expr_start;
                 self.arrow_expr_start = self.js.len();
-                self.print_expr(value, Precedence::Assignment);
+                self.print_expr_with_context(
+                    value,
+                    Precedence::Assignment,
+                    context.comparison_tail(wrap),
+                );
                 self.arrow_expr_start = old_arrow_expr_start;
             }
         }
@@ -3240,8 +3661,12 @@ impl<'a> Printer<'a> {
     fn print_class(&mut self, c: Class, declaration: bool) {
         let is_expression = c.class_type(self.ast) == ClassType::ClassExpression;
         let offset = self.js.len();
-        let wrap =
-            is_expression && (offset == self.stmt_start || offset == self.export_default_start);
+        // The class can also start a longer base expression, as in
+        // `extends (@dec class {}).Base`.
+        let wrap = is_expression
+            && (offset == self.stmt_start
+                || offset == self.export_default_start
+                || (offset == self.heritage_start && !c.decorators(self.ast).is_empty()));
         if wrap {
             self.print("(");
         }
@@ -3269,6 +3694,7 @@ impl<'a> Printer<'a> {
             self.print(" extends");
             self.print_space();
             let type_arguments = c.super_type_arguments(self.ast);
+            self.heritage_start = self.js.len();
             self.print_expr_with_context(s, Precedence::Postfix, ExprContext::NO_INSTANTIATION);
             if let Some(t) = type_arguments {
                 self.print_ts_type_args(t);
@@ -3590,6 +4016,10 @@ impl<'a> Printer<'a> {
 
     fn print_bigint_literal(&mut self, literal: BigIntLiteral) {
         let raw = self.ast.get_utf8(literal.raw(self.ast));
+        debug_assert!(
+            raw.bytes().all(|b| b < 0x80 && b != b'\n' && b != b'\r'),
+            "bigint raw literal contained newline or non-ASCII: {raw:?}"
+        );
         for byte in raw.bytes() {
             if byte != b'_' {
                 self.js.push(byte);
@@ -3640,36 +4070,48 @@ impl<'a> Printer<'a> {
         let raw = self.ast.get_utf8(raw);
 
         self.print_space_before_identifier();
-        self.print_bytes(raw);
+        self.print_ascii_bytes(raw);
         self.mark_raw_number_before_dot(raw);
         true
     }
 
+    #[inline]
     fn mark_raw_number_before_dot(&mut self, raw: &str) {
-        let mut bytes = raw.bytes().filter(|&byte| byte != b'_');
-        let Some(first) = bytes.next() else {
-            return;
-        };
-        if first.is_ascii_digit() && bytes.all(|byte| byte.is_ascii_digit()) {
+        let mut has_digit = false;
+        for &byte in raw.as_bytes() {
+            if byte.is_ascii_digit() {
+                has_digit = true;
+            } else if byte != b'_' {
+                return;
+            }
+        }
+        if has_digit {
             self.need_space_before_dot = self.js.len();
         }
     }
 
     #[inline(always)]
     fn print_number_value(&mut self, value: f64, level: Precedence) {
-        let abs_value = value.abs();
         if !value.is_finite() {
             self.print_non_finite_number_expr(value, level);
             return;
         }
-        if self.try_print_number_with_format(value, level) {
+        if self.options.number_format != NumberFormat::Preserve
+            && self.try_print_number_with_format(value, level)
+        {
             return;
         }
-        self.print_signed_finite_number(value, level, |printer| {
-            printer.print_non_negative_float(abs_value);
-        });
+        if !value.is_sign_negative() {
+            self.print_space_before_identifier();
+            self.print_non_negative_float(value);
+        } else {
+            self.print_signed_finite_number(value, level, |printer| {
+                printer.print_non_negative_float(value.abs());
+            });
+        }
     }
 
+    #[cold]
     fn try_print_number_with_format(&mut self, value: f64, level: Precedence) -> bool {
         let (prefix, bits_per_digit, alphabet) = match self.options.number_format {
             NumberFormat::Preserve => return false,
@@ -3710,7 +4152,7 @@ impl<'a> Printer<'a> {
         }
         self.print_signed_finite_number(value, level, |printer| {
             printer.print(prefix);
-            printer.print_bytes(&digits[start..]);
+            printer.print_ascii_bytes(&digits[start..]);
             for _ in 0..trailing_zero_digits {
                 printer.print("0");
             }
@@ -3747,12 +4189,13 @@ impl<'a> Printer<'a> {
 
         let mut buffer = zmij_ecma::Buffer::new();
         let formatted = buffer.format_finite(value);
-        self.print_bytes(formatted);
+        self.print_ascii_bytes(formatted);
         if formatted.bytes().all(|byte| byte.is_ascii_digit()) {
             self.need_space_before_dot = self.js.len();
         }
     }
 
+    #[cold]
     fn print_non_finite_number_expr(&mut self, value: f64, level: Precedence) {
         let requires_parentheses = level > Precedence::Multiply;
         if requires_parentheses && value == f64::INFINITY {
@@ -3810,7 +4253,96 @@ impl<'a> Printer<'a> {
         start
     }
 
+    #[inline]
     fn print_non_negative_float(&mut self, abs_value: f64) {
+        debug_assert!(abs_value.is_finite() && !abs_value.is_sign_negative());
+
+        // Integers below 1e12 never use hexadecimal shortening and can be
+        // formatted directly without going through `zmij_ecma` or buffer scans.
+        if abs_value < 1_000_000_000_000.0 {
+            let n = abs_value as u64;
+            if n as f64 == abs_value {
+                if n < 10 {
+                    self.js.push(b'0' + n as u8);
+                    self.need_space_before_dot = self.js.len();
+                    return;
+                }
+                if n < 100 {
+                    let idx = (n as usize) * 2;
+                    self.js.extend_from_slice(&DIGIT_PAIRS[idx..idx + 2]);
+                    self.need_space_before_dot = self.js.len();
+                    return;
+                }
+                if n < 1000 {
+                    let hi = (n / 100) as u8;
+                    let lo = ((n % 100) as usize) * 2;
+                    self.js
+                        .extend_from_slice(&[b'0' + hi, DIGIT_PAIRS[lo], DIGIT_PAIRS[lo + 1]]);
+                    self.need_space_before_dot = self.js.len();
+                    return;
+                }
+                self.print_medium_integer(n);
+                return;
+            }
+        }
+
+        self.print_non_negative_float_slow(abs_value);
+    }
+
+    #[inline(never)]
+    fn print_medium_integer(&mut self, mut n: u64) {
+        debug_assert!((1000..1_000_000_000_000).contains(&n));
+
+        let mut buf = [0u8; 16];
+        let mut pos = buf.len();
+        // For integers < 1e12, exponent form `<digits>e<zeros>` is strictly
+        // shorter than plain decimal if and only if there are at least 3
+        // trailing zeros (3..=9 -> 2 bytes `eN`; 10..=11 -> 3 bytes `eNN`).
+        let has_exponent = n.is_multiple_of(1000);
+        if has_exponent {
+            n /= 1000;
+            let mut zeros: u8 = 3;
+            while n.is_multiple_of(10) {
+                n /= 10;
+                zeros += 1;
+            }
+            if zeros >= 10 {
+                pos -= 2;
+                buf[pos] = b'1';
+                buf[pos + 1] = b'0' + (zeros - 10);
+            } else {
+                pos -= 1;
+                buf[pos] = b'0' + zeros;
+            }
+            pos -= 1;
+            buf[pos] = b'e';
+        }
+
+        while n >= 100 {
+            let rem = ((n % 100) as usize) * 2;
+            n /= 100;
+            pos -= 2;
+            buf[pos] = DIGIT_PAIRS[rem];
+            buf[pos + 1] = DIGIT_PAIRS[rem + 1];
+        }
+        if n >= 10 {
+            let idx = (n as usize) * 2;
+            pos -= 2;
+            buf[pos] = DIGIT_PAIRS[idx];
+            buf[pos + 1] = DIGIT_PAIRS[idx + 1];
+        } else {
+            pos -= 1;
+            buf[pos] = b'0' + n as u8;
+        }
+
+        self.js.extend_from_slice(&buf[pos..]);
+        if !has_exponent {
+            self.need_space_before_dot = self.js.len();
+        }
+    }
+
+    #[inline(never)]
+    fn print_non_negative_float_slow(&mut self, abs_value: f64) {
         // Format according to ECMAScript Number::toString, then copy into a
         // stack-backed mutable buffer so subsequent source-level shortening can
         // happen in place without allocating for every numeric literal. The
@@ -3824,7 +4356,8 @@ impl<'a> Printer<'a> {
             .expect("an ECMAScript f64 representation fits in 24 bytes");
 
         // The plus sign is optional in a positive JavaScript exponent.
-        if let Some(e) = result.iter().rposition(|&byte| byte == b'e')
+        let e = result.iter().rposition(|&byte| byte == b'e');
+        if let Some(e) = e
             && result.get(e + 1) == Some(&b'+')
         {
             result.remove(e + 1);
@@ -3862,7 +4395,7 @@ impl<'a> Printer<'a> {
             }
         } else if let Some(dot) = dot {
             // Try removing the decimal point and, when possible, the exponent.
-            if let Some(e) = result.iter().rposition(|&byte| byte == b'e') {
+            if let Some(e) = e {
                 let integer_len = dot;
                 let fraction_len = e - dot - 1;
                 let parsed_exponent = parse_small_int(&result[e + 1..]);
@@ -3942,7 +4475,7 @@ impl<'a> Printer<'a> {
             }
         }
 
-        self.print_bytes(&result);
+        self.print_ascii_bytes(&result);
 
         // A following "." needs a separator if it could be parsed as a decimal
         // point.
@@ -4296,112 +4829,6 @@ impl<'a> Printer<'a> {
         self.print_mapped_operator(OperatorCode::TsTypeOpen, "<", source_offset);
         self.print_ts_type(ty, TsTypePrecedence::Lowest);
         self.print_operator(OperatorCode::TsTypeClose, ">");
-    }
-
-    fn ts_type_can_precede_left_shift(&self, mut ty: TsType) -> bool {
-        let mut level = TsTypePrecedence::Lowest;
-        let mut context = TsTypeContext::Default;
-        // Follow the printed right edge. Explicit or generated parentheses,
-        // postfix operators, and other closing delimiters end the type instead.
-        loop {
-            ty = match self.ast.ts_type_data(ty) {
-                TsTypeData::TsTypeQuery(query) => {
-                    // TypeScript requires a standalone `<` token to start these
-                    // type arguments, leaving `<<` for expression parsing.
-                    // https://github.com/microsoft/TypeScript/blob/15dee00a1c6549a4953ab17ccac4c56d252ba4cc/tsc/internal/parser/parser.go#L3067-L3072
-                    // `typeof import(...)` takes the separate import-type path.
-                    // https://github.com/microsoft/TypeScript/blob/15dee00a1c6549a4953ab17ccac4c56d252ba4cc/tsc/internal/parser/parser.go#L2846-L2850
-                    return !query.expr_name(self.ast).is_ts_import_type(self.ast);
-                }
-                TsTypeData::TsUnionType(t) if level <= TsTypePrecedence::Union => {
-                    level = if self.options.minify {
-                        TsTypePrecedence::Union
-                    } else {
-                        TsTypePrecedence::Intersection
-                    };
-                    context = TsTypeContext::Default;
-                    let Some(last) = t.types(self.ast).last() else {
-                        return false;
-                    };
-                    self.ast.get_node_in_sub_range(last)
-                }
-                TsTypeData::TsIntersectionType(t) if level <= TsTypePrecedence::Intersection => {
-                    level = if self.options.minify {
-                        TsTypePrecedence::Intersection
-                    } else {
-                        TsTypePrecedence::TypeOperator
-                    };
-                    context = TsTypeContext::Default;
-                    let Some(last) = t.types(self.ast).last() else {
-                        return false;
-                    };
-                    self.ast.get_node_in_sub_range(last)
-                }
-                TsTypeData::TsConditionalType(t)
-                    if level <= TsTypePrecedence::Conditional
-                        && context != TsTypeContext::ExtendsClause =>
-                {
-                    level = TsTypePrecedence::Lowest;
-                    t.false_type(self.ast)
-                }
-                TsTypeData::TsTypeOperator(t) if level <= TsTypePrecedence::TypeOperator => {
-                    level = TsTypePrecedence::TypeOperator;
-                    t.type_annotation(self.ast)
-                }
-                TsTypeData::TsFunctionType(t) if level <= TsTypePrecedence::Function => {
-                    level = TsTypePrecedence::Function;
-                    context = context.function_return(false);
-                    t.return_type(self.ast).type_annotation(self.ast)
-                }
-                TsTypeData::TsConstructorType(t) if level <= TsTypePrecedence::Function => {
-                    level = TsTypePrecedence::Function;
-                    context = context.function_return(false);
-                    t.return_type(self.ast).type_annotation(self.ast)
-                }
-                TsTypeData::TsInferType(t) => {
-                    let Some(constraint) = t.type_parameter(self.ast).constraint(self.ast) else {
-                        return false;
-                    };
-                    let precedence = if context == TsTypeContext::ExtendsClause {
-                        TsTypePrecedence::TypeOperator
-                    } else {
-                        TsTypePrecedence::Conditional
-                    };
-                    if level > precedence || context == TsTypeContext::BeforeConditionalQuestion {
-                        return false;
-                    }
-                    level = TsTypePrecedence::Lowest;
-                    context = TsTypeContext::ExtendsClause;
-                    constraint
-                }
-                TsTypeData::TsTypePredicate(t) => {
-                    let Some(annotation) = t.type_annotation(self.ast) else {
-                        return false;
-                    };
-                    level = TsTypePrecedence::Lowest;
-                    annotation.type_annotation(self.ast)
-                }
-                TsTypeData::TsRestType(t) => {
-                    level = TsTypePrecedence::Lowest;
-                    context = TsTypeContext::Default;
-                    match self.ast.ts_tuple_element_data(t.type_annotation(self.ast)) {
-                        TsTupleElementData::TsType(t) => t,
-                        TsTupleElementData::TsNamedTupleMember(t) => t.element_type(self.ast),
-                    }
-                }
-                TsTypeData::TsJsDocNullableType(t) if !t.postfix(self.ast) => {
-                    level = TsTypePrecedence::TypeOperator;
-                    context = TsTypeContext::Default;
-                    t.type_annotation(self.ast)
-                }
-                TsTypeData::TsJsDocNonNullableType(t) if !t.postfix(self.ast) => {
-                    level = TsTypePrecedence::TypeOperator;
-                    context = TsTypeContext::Default;
-                    t.type_annotation(self.ast)
-                }
-                _ => return false,
-            };
-        }
     }
 
     fn print_ts_type(&mut self, ty: TsType, level: TsTypePrecedence) {
@@ -5313,6 +5740,7 @@ impl<'a> Printer<'a> {
 
     fn print_jsx_element(&mut self, e: JsxElement) {
         let o = e.opening_element(self.ast);
+        self.print_space_before_operator(OperatorCode::TsTypeOpen, "<");
         self.add_source_mapping(e.span(self.ast).start);
         self.print("<");
         self.print_jsx_name(o.name(self.ast));
@@ -5373,6 +5801,7 @@ impl<'a> Printer<'a> {
     }
 
     fn print_jsx_fragment(&mut self, e: JsxFragment) {
+        self.print_space_before_operator(OperatorCode::TsTypeOpen, "<");
         self.add_source_mapping(e.span(self.ast).start);
         self.print("<>");
         for id in e.children(self.ast).iter() {
@@ -5388,13 +5817,13 @@ impl<'a> Printer<'a> {
             JsxElementNameData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
                 self.add_source_mapping_for_name(n.span(self.ast), name);
-                self.print_bytes(name)
+                self.print_jsx_identifier(name)
             }
             JsxElementNameData::JsxNamespacedName(x) => {
                 self.add_source_mapping(n.span(self.ast).start);
-                self.print_bytes(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
+                self.print_jsx_identifier(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
                 self.print(":");
-                self.print_bytes(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
+                self.print_jsx_identifier(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
             }
             JsxElementNameData::JsxMemberExpression(m) => self.print_jsx_member(m),
         }
@@ -5408,7 +5837,7 @@ impl<'a> Printer<'a> {
             JsxMemberExpressionObjectData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
                 self.add_source_mapping_for_name(i.span(self.ast), name);
-                self.print_bytes(name)
+                self.print_jsx_identifier(name)
             }
             JsxMemberExpressionObjectData::JsxMemberExpression(m) => self.print_jsx_member(m),
         }
@@ -5416,7 +5845,7 @@ impl<'a> Printer<'a> {
         let property = m.property(self.ast);
         let name = self.ast.get_utf8(property.name(self.ast));
         self.add_source_mapping_for_name(property.span(self.ast), name);
-        self.print_bytes(name);
+        self.print_jsx_identifier(name);
     }
 
     fn print_jsx_attr_name(&mut self, n: JsxAttributeName) {
@@ -5424,13 +5853,13 @@ impl<'a> Printer<'a> {
             JsxAttributeNameData::JsxIdentifier(i) => {
                 let name = self.ast.get_utf8(i.name(self.ast));
                 self.add_source_mapping_for_name(n.span(self.ast), name);
-                self.print_bytes(name)
+                self.print_jsx_identifier(name)
             }
             JsxAttributeNameData::JsxNamespacedName(x) => {
                 self.add_source_mapping(n.span(self.ast).start);
-                self.print_bytes(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
+                self.print_jsx_identifier(self.ast.get_utf8(x.namespace(self.ast).name(self.ast)));
                 self.print(":");
-                self.print_bytes(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
+                self.print_jsx_identifier(self.ast.get_utf8(x.name(self.ast).name(self.ast)));
             }
         }
     }
@@ -5486,14 +5915,10 @@ impl<'a> Printer<'a> {
             }
             JsxExpressionData::JsxEmptyExpression(_) => {
                 let close_offset = c.span(self.ast).end.saturating_sub(1);
-                if !self.options.minify
-                    && self.comments[self.next_comment..]
-                        .iter()
-                        .any(|comment| comment.span.end <= close_offset)
-                {
+                if !self.options.minify && self.next_comment_end <= close_offset {
                     self.print_newline();
                     self.indent += 1;
-                    self.print_comments_before(close_offset, true, true);
+                    self.print_comments_before_slow(close_offset, true, true);
                     self.indent -= 1;
                     self.print_indent();
                 }
@@ -5511,7 +5936,7 @@ impl<'a> Printer<'a> {
             JsxChildData::JsxExpressionContainer(c) => self.print_jsx_container(c),
             JsxChildData::JsxSpreadChild(s) => {
                 self.print("{...");
-                self.print_expr(s.expression(self.ast), Precedence::Lowest);
+                self.print_expr(s.expression(self.ast), Precedence::Assignment);
                 self.print_comments_before(s.span(self.ast).end.saturating_sub(1), false, true);
                 self.print("}");
             }
@@ -5521,7 +5946,7 @@ impl<'a> Printer<'a> {
     }
 }
 
-impl Printer<'_> {
+impl Printer<'_, '_> {
     fn binding_pattern_identifier_name(&self, binding: BindingPattern) -> Option<&str> {
         match self.ast.binding_pattern_data(binding) {
             BindingPatternData::BindingIdentifier(identifier) => {
@@ -5567,18 +5992,56 @@ impl Printer<'_> {
     }
 }
 
-fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
+fn collect_legal_comments(ast: &Ast, comments: &[Comment]) -> Vec<Comment> {
+    if comments.is_empty() {
+        return Vec::new();
+    }
     let source = ast.source().as_bytes();
-    if source
-        .get(comment.span.start as usize..comment.span.start as usize + 3)
-        .is_some_and(|prefix| prefix == b"/*!" || prefix == b"//!")
-    {
+    comments
+        .iter()
+        .filter(|comment| is_legal_comment_in_source(source, **comment))
+        .copied()
+        .collect()
+}
+
+#[inline]
+fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
+    is_legal_comment_in_source(ast.source().as_bytes(), comment)
+}
+
+#[inline]
+fn is_legal_comment_in_source(source: &[u8], comment: Comment) -> bool {
+    let start = comment.span.start as usize;
+    let end = comment.span.end as usize;
+    let Some(raw) = source.get(start..end) else {
+        return false;
+    };
+    if raw.len() >= 3 && (&raw[..3] == b"/*!" || &raw[..3] == b"//!") {
         return true;
     }
 
-    let value = ast.get_utf8(comment.value(source)).as_bytes();
+    let head = match raw.first() {
+        Some(&b'<') => 4,
+        Some(&b'-') => 3,
+        _ => 2,
+    };
+    let tail = if comment.kind == CommentKind::Block {
+        2
+    } else {
+        0
+    };
+    let Some(value) = raw.get(head..raw.len().saturating_sub(tail)) else {
+        return false;
+    };
+    if value.len() < 8 {
+        return false;
+    }
     let mut offset = 0;
-    while let Some(pos) = memchr(b'@', &value[offset..]) {
+    let limit = value.len() - 7;
+    while offset < limit {
+        let Some(pos) = memchr(b'@', &value[offset..limit]) else {
+            break;
+        };
         let rest = &value[offset + pos + 1..];
         if rest.starts_with(b"license") || rest.starts_with(b"preserve") {
             return true;
@@ -5586,4 +6049,198 @@ fn is_legal_comment(ast: &Ast, comment: Comment) -> bool {
         offset += pos + 1;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+
+    use super::*;
+
+    fn leading_comment(start: u32, end: u32, attached_to: u32) -> Comment {
+        Comment {
+            span: Span::new(start, end),
+            attached_to,
+            kind: CommentKind::Block,
+            position: CommentPosition::Leading,
+        }
+    }
+
+    #[test]
+    fn expression_comments_across_erased_syntax() {
+        // `x = /*!a*/ < /*b*/ T> f();`: TypeScript erasure attaches `/*!a*/` to
+        // `f`, and `/*b*/` stays attached to the erased `T`.
+        let comments = [leading_comment(4, 10, 22), leading_comment(13, 18, 19)];
+        let selected = expression_comments(&comments, Span::new(22, 25));
+        assert_eq!(&*selected, &comments[..1]);
+    }
+
+    fn format_fast_and_slow(value: f64, minify: bool) -> ((String, bool), (String, bool)) {
+        let allocator = Allocator::new();
+        // SAFETY: Empty AST used only to satisfy `Printer::init` for isolated number formatting.
+        let ast = unsafe { Ast::new("", &allocator) };
+        let options = Options {
+            minify,
+            ..Options::default()
+        };
+
+        let mut fast = Printer::init(&ast, &[], 0, options.clone());
+        fast.print_non_negative_float(value);
+        let fast_need_dot = fast.need_space_before_dot == fast.js.len();
+        let fast_out = String::from_utf8(fast.js).unwrap();
+
+        let mut slow = Printer::init(&ast, &[], 0, options);
+        slow.print_non_negative_float_slow(value);
+        let slow_need_dot = slow.need_space_before_dot == slow.js.len();
+        let slow_out = String::from_utf8(slow.js).unwrap();
+
+        ((fast_out, fast_need_dot), (slow_out, slow_need_dot))
+    }
+
+    fn format_number_value(value: f64, level: Precedence, minify: bool) -> (String, bool) {
+        let allocator = Allocator::new();
+        // SAFETY: Empty AST used only to satisfy `Printer::init` for isolated number formatting.
+        let ast = unsafe { Ast::new("", &allocator) };
+        let mut printer = Printer::init(
+            &ast,
+            &[],
+            0,
+            Options {
+                minify,
+                ..Options::default()
+            },
+        );
+        printer.print_number_value(value, level);
+        let need_dot = printer.need_space_before_dot == printer.js.len();
+        (String::from_utf8(printer.js).unwrap(), need_dot)
+    }
+
+    #[test]
+    fn fast_number_formatting_matches_slow_path() {
+        for minify in [false, true] {
+            for n in 0..=10_000_u64 {
+                let (fast, slow) = format_fast_and_slow(n as f64, minify);
+                assert_eq!(fast, slow, "mismatch for {n} (minify={minify})");
+            }
+
+            let mut pow10 = 1_u64;
+            for _ in 0..=15 {
+                for value in [
+                    pow10 as f64,
+                    (pow10.saturating_sub(1)) as f64,
+                    (pow10 + 1) as f64,
+                    (pow10.saturating_mul(12)) as f64,
+                ] {
+                    let (fast, slow) = format_fast_and_slow(value, minify);
+                    assert_eq!(fast, slow, "mismatch for {value} (minify={minify})");
+                }
+                pow10 *= 10;
+            }
+
+            let (fast, slow) = format_fast_and_slow(0.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(0.5, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(0.001, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(0.0001, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1.5, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(123.456, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(999_999_999_000.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(999_999_999_999.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(999_999_999_999.5, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1_000_000_000_000.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1_000_000_000_001.0, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1e-7, minify);
+            assert_eq!(fast, slow);
+
+            let (fast, slow) = format_fast_and_slow(1e21, minify);
+            assert_eq!(fast, slow);
+        }
+    }
+
+    fn generate_pretty(source: &str) -> String {
+        let allocator = Allocator::new();
+        let parse_options = swc_next_ecma_parser::Options {
+            preserve_parens: false,
+            ..swc_next_ecma_parser::Options::default()
+        };
+        let parsed = swc_next_ecma_parser::Parser::init(
+            &allocator,
+            source,
+            parse_options,
+            swc_next_ecma_parser::NoTokenParserConfig,
+        )
+        .parse();
+        generate(&parsed.ast, Options::default()).code
+    }
+
+    #[test]
+    fn number_value_edge_cases_and_dot_spacing() {
+        assert_eq!(
+            format_number_value(-0.0, Precedence::Lowest, true),
+            ("-0".to_string(), true)
+        );
+
+        assert_eq!(
+            format_number_value(-100.0, Precedence::Lowest, true),
+            ("-100".to_string(), true)
+        );
+
+        assert_eq!(
+            format_number_value(-1000.0, Precedence::Lowest, true),
+            ("-1e3".to_string(), false)
+        );
+
+        assert_eq!(
+            format_number_value(100.0, Precedence::Lowest, true),
+            ("100".to_string(), true)
+        );
+
+        assert_eq!(
+            format_number_value(1000.0, Precedence::Lowest, true),
+            ("1e3".to_string(), false)
+        );
+
+        assert_eq!(
+            format_number_value(f64::NAN, Precedence::Lowest, true),
+            ("0/0".to_string(), false)
+        );
+
+        assert_eq!(
+            format_number_value(f64::INFINITY, Precedence::Lowest, true),
+            ("1/0".to_string(), false)
+        );
+
+        assert_eq!(
+            format_number_value(f64::NEG_INFINITY, Precedence::Lowest, true),
+            ("-1/0".to_string(), false)
+        );
+
+        assert_eq!(
+            generate_pretty("(1_000).toString()"),
+            "1_000 .toString();\n"
+        );
+
+        assert_eq!(generate_pretty("(0x10).toString()"), "0x10.toString();\n");
+    }
 }

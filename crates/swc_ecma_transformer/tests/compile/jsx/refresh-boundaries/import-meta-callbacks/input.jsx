@@ -1,1 +1,4 @@
-export default function App() { useContext(X); return <Foo />; }
+export default function App() {
+  useContext(X);
+  return <Foo />;
+}

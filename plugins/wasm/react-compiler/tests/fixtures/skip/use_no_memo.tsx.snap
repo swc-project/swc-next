@@ -1,0 +1,7 @@
+---
+source: plugins/wasm/react-compiler/tests/fixtures.rs
+---
+export function View() {
+  'use no memo';
+  return <div />;
+}

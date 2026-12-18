@@ -58,26 +58,29 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
     let node_kind_data_traits =
         generate_data_enum_trait_impls(&node_kind_data_name, &node_kind_variant_names, true);
 
+    let node_kind = quote! {
+        /// The concrete type stored at a node ID.
+        #[repr(u8)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum NodeKind {
+            #node_kind_variants
+        }
+
+        impl NodeKind {
+            pub const COUNT: u8 = #node_kind_count;
+
+            #node_kind_enum_checks
+        }
+    };
+
     RustOutput {
         path: output_path(AST_CRATE_PATH, "ast_node"),
         tokens: quote! {
             #![allow(unused)]
-            use crate::{Ast, GetSpan, SetSpan, ast::*, brand::Brand, node_id::*};
-            use crate::node_id::sealed::AstNode as SealedAstNode;
+            use crate::{Ast, GetSpan, SetSpan, ast::*, brand::Brand, handle::*};
+            use crate::handle::sealed::AstNode as SealedAstNode;
 
-            /// The concrete type stored at a node ID.
-            #[repr(u8)]
-            #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-            pub enum NodeKind {
-                #node_kind_variants
-            }
-
-            impl NodeKind {
-                pub const COUNT: u8 = #node_kind_count;
-
-                #node_kind_enum_checks
-            }
-
+            #node_kind
             #enum_data
 
             #[repr(C)]
@@ -296,10 +299,11 @@ fn generate_flat_data_accessor(ast: &AstEnum) -> TokenStream {
     let fn_name = format_ident!("{}_data", ast.name.to_case(Case::Snake));
     let kind_check = format_ident!("is_{}", ast.name.to_case(Case::Snake));
 
+    let kind = node_kind_access(quote!(self), quote!(node.0));
     quote! {
         #[inline]
         pub fn #fn_name(&self, node: #wrapper_ident<B>) -> #data_ident<B> {
-            let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
+            let kind = #kind;
             debug_assert!(kind.#kind_check());
             let repr = AstEnumDataRepr {
                 kind,
@@ -366,10 +370,11 @@ fn generate_nested_data_accessor(ast: &AstEnum, schema: &Schema) -> TokenStream 
         }
     }
 
+    let kind = node_kind_access(quote!(self), quote!(node.0));
     quote! {
         #[inline]
         pub fn #fn_name(&self, node: #wrapper_ident<B>) -> #data_ident<B> {
-            match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
+            match #kind {
                 #arms
                 // SAFETY: Typed wrappers can only be created by typed AST
                 // constructors, so their node kind belongs to this enum.
@@ -450,7 +455,7 @@ fn generate_node_impls(name: &proc_macro2::Ident) -> TokenStream {
         impl<B> GetSpan<B> for #name<B> {
             #[inline]
             fn span(self, ast: &Ast<'_, B>) -> crate::Span {
-                unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+                unsafe { ast.span_unchecked(self.0) }
             }
         }
 
@@ -458,9 +463,14 @@ fn generate_node_impls(name: &proc_macro2::Ident) -> TokenStream {
             #[inline]
             fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
                 unsafe {
-                    *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+                    ast.set_span_unchecked(self.0, span);
                 }
             }
         }
     }
+}
+
+/// Reads a node kind after the generated dispatch has established the handle's validity.
+pub(crate) fn node_kind_access(ast: TokenStream, node: TokenStream) -> TokenStream {
+    quote!(unsafe { #ast.node_kind_unchecked(#node) })
 }

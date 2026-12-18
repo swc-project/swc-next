@@ -1,4 +1,4 @@
-use swc_next_allocator::vec::ArenaIndexVec;
+use swc_next_allocator::IndexSlice;
 use swc_next_ecma_ast::{Ast, NodeId, ScopeId, SourceType};
 
 use crate::Scopes;
@@ -14,24 +14,38 @@ use crate::Scopes;
 /// //             ^ creates a block scope where `b` lives,
 /// //               while `a` hoists to the function scope
 /// ```
+#[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct Scope {
-    /// False when a transform has removed this scope.
-    pub active: bool,
     /// The AST node that created this scope.
     pub node: NodeId,
     /// Parent scope, or `None` for the root.
     pub parent: Option<ScopeId>,
-    /// Nearest ancestor (or self) where `var` declarations hoist to.
-    pub hoist_target: ScopeId,
-    /// Separate body environment when this function has parameter expressions.
-    /// Signature lookup can inspect it without exposing it to initializers.
-    pub function_body: Option<ScopeId>,
     pub kind: ScopeKind,
     pub flags: ScopeFlags,
+    _reserved: [u8; 2],
+}
+
+impl Scope {
+    #[inline(always)]
+    pub(crate) const fn new(
+        node: NodeId,
+        parent: Option<ScopeId>,
+        kind: ScopeKind,
+        flags: ScopeFlags,
+    ) -> Self {
+        Self {
+            node,
+            parent,
+            kind,
+            flags,
+            _reserved: [0; 2],
+        }
+    }
 }
 
 /// The lexical environment or name-lookup view represented by a scope.
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum ScopeKind {
     /// Section 16.1.7 GlobalDeclarationInstantiation.
@@ -114,23 +128,49 @@ impl ScopeKind {
     }
 }
 
-/// Scope-level flags.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct ScopeFlags {
-    /// Whether this scope is in strict mode.
-    pub strict: bool,
-    /// Stops lookup of an outer `arguments` binding: ordinary functions provide
-    /// their own implicit binding, while static blocks disallow it entirely.
-    pub arguments_barrier: bool,
+bitflags::bitflags! {
+    /// Scope-level flags.
+    #[repr(transparent)]
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+    pub struct ScopeFlags: u8 {
+        /// Whether this scope is in strict mode.
+        const STRICT = 1 << 0;
+        /// Stops lookup of an outer `arguments` binding: ordinary functions provide
+        /// their own implicit binding, while static blocks disallow it entirely.
+        const ARGUMENTS_BARRIER = 1 << 1;
+        /// Whether this scope exposes merged TypeScript container members.
+        const HAS_TS_CONTAINERS = 1 << 2;
+        /// Whether this scope or an ancestor is a TypeScript lookup view.
+        const IN_TS_LOOKUP_VIEW = 1 << 3;
+    }
 }
 
-/// All scopes of a tree, indexed by [`ScopeId`].
-#[derive(Debug)]
-pub struct ScopeTree<'a> {
-    pub(crate) list: ArenaIndexVec<'a, ScopeId, Scope>,
+const _: () = {
+    assert!(std::mem::size_of::<Scope>() == 12);
+    assert!(std::mem::align_of::<Scope>() == 4);
+    assert!(std::mem::offset_of!(Scope, node) == 0);
+    assert!(std::mem::offset_of!(Scope, parent) == 4);
+    assert!(std::mem::offset_of!(Scope, kind) == 8);
+    assert!(std::mem::offset_of!(Scope, flags) == 9);
+    assert!(std::mem::size_of::<ScopeKind>() == 1);
+    assert!(std::mem::size_of::<ScopeFlags>() == 1);
+};
+
+swc_next_allocator::multi_index_vec! {
+    /// All scopes of a tree, indexed by [`ScopeId`].
+    pub(crate) struct ScopeTable<'a, ScopeId> {
+        pub(crate) data => data_mut => data_unchecked => data_mut_unchecked: Scope,
+        pub(crate) hoist_target => hoist_target_mut => hoist_target_unchecked => hoist_target_mut_unchecked: ScopeId,
+        pub(crate) function_body => function_body_mut => function_body_unchecked => function_body_mut_unchecked: Option<ScopeId>,
+    }
 }
 
-impl<'a> ScopeTree<'a> {
+impl<'a> ScopeTable<'a> {
+    #[inline]
+    pub(crate) fn next_idx(&self) -> ScopeId {
+        ScopeId::from_usize(self.len())
+    }
+
     pub(crate) fn init(tree: &Ast<'a>) -> Self {
         let root = tree.root_program();
         let root_strict = root.directives(tree).iter().any(|directive| {
@@ -138,28 +178,24 @@ impl<'a> ScopeTree<'a> {
             tree.get_utf8(directive.value(tree)) == "use strict"
         });
         let allocator = tree.allocator();
-        let estimated_scopes = 16usize.max(tree.node_count() / 16);
-        let mut scopes = Self {
-            list: ArenaIndexVec::with_capacity_in(estimated_scopes, allocator),
-        };
+        let estimated_scopes = (tree.node_count() / 16).max(2);
+        let mut scopes = Self::with_capacity_in(estimated_scopes, allocator);
         scopes.push_root(root.node_id(), tree.source_type(), root_strict);
         scopes
     }
 
     fn push_root(&mut self, root_node: NodeId, source_type: SourceType, root_strict: bool) {
-        debug_assert!(self.list.is_empty());
-        self.list.push(Scope {
-            active: true,
-            node: root_node,
-            parent: None,
-            hoist_target: ScopeId::ROOT,
-            function_body: None,
-            kind: ScopeKind::Global,
-            flags: ScopeFlags {
-                strict: source_type == SourceType::Script && root_strict,
-                ..ScopeFlags::default()
-            },
-        });
+        debug_assert!(self.is_empty());
+        let mut root_flags = ScopeFlags::empty();
+        root_flags.set(
+            ScopeFlags::STRICT,
+            source_type == SourceType::Script && root_strict,
+        );
+        self.push(
+            Scope::new(root_node, None, ScopeKind::Global, root_flags),
+            ScopeId::ROOT,
+            None,
+        );
 
         match source_type {
             SourceType::Module => {
@@ -167,22 +203,13 @@ impl<'a> ScopeTree<'a> {
                     ScopeId::ROOT,
                     ScopeKind::Module,
                     root_node,
-                    ScopeFlags {
-                        strict: true,
-                        ..ScopeFlags::default()
-                    },
+                    ScopeFlags::STRICT,
                 );
             }
             SourceType::CommonJs => {
-                self.push_scope(
-                    ScopeId::ROOT,
-                    ScopeKind::Function,
-                    root_node,
-                    ScopeFlags {
-                        strict: root_strict,
-                        arguments_barrier: true,
-                    },
-                );
+                let mut flags = ScopeFlags::ARGUMENTS_BARRIER;
+                flags.set(ScopeFlags::STRICT, root_strict);
+                self.push_scope(ScopeId::ROOT, ScopeKind::Function, root_node, flags);
             }
             SourceType::Script => {}
             SourceType::Unambiguous => {
@@ -191,43 +218,72 @@ impl<'a> ScopeTree<'a> {
         }
     }
 
-    pub(crate) fn push_scope(
+    #[inline(always)]
+    pub(crate) fn push_scope_with_hoist(
         &mut self,
         parent: ScopeId,
         kind: ScopeKind,
         node: NodeId,
         flags: ScopeFlags,
+        hoist_target: ScopeId,
     ) -> ScopeId {
         // The current length is the about-to-be-assigned id and must fit u32.
-        debug_assert!(self.list.len() < u32::MAX as usize);
-        let id = self.list.next_idx();
-        let hoist_target = self.get(parent).hoist_target;
-        self.list.push(Scope {
-            active: true,
-            node,
-            parent: Some(parent),
-            hoist_target: if kind.is_hoist_target() {
-                id
-            } else {
-                hoist_target
-            },
-            function_body: None,
-            kind,
-            flags,
-        });
-        id
+        debug_assert!(self.len() < u32::MAX as usize);
+        self.push(
+            Scope::new(node, Some(parent), kind, flags),
+            hoist_target,
+            None,
+        )
+    }
+
+    pub(crate) fn push_scope(
+        &mut self,
+        parent: ScopeId,
+        kind: ScopeKind,
+        node: NodeId,
+        mut flags: ScopeFlags,
+    ) -> ScopeId {
+        let parent_scope = self.get(parent);
+        let hoist_target = if kind.is_hoist_target() {
+            self.next_idx()
+        } else {
+            *self.hoist_target(parent)
+        };
+        flags.set(
+            ScopeFlags::IN_TS_LOOKUP_VIEW,
+            kind.is_ts_lookup_view() || parent_scope.flags.contains(ScopeFlags::IN_TS_LOOKUP_VIEW),
+        );
+        self.push_scope_with_hoist(parent, kind, node, flags, hoist_target)
     }
 
     /// The scope with the given id.
     #[inline]
-    pub fn get(&self, id: ScopeId) -> Scope {
-        self.list[id]
+    pub(crate) fn get(&self, id: ScopeId) -> Scope {
+        *self.data(id)
+    }
+
+    /// Contiguous slice of hot scope records, indexed by [`ScopeId`].
+    #[inline]
+    pub(crate) fn data_slice(&self) -> &Scopes {
+        IndexSlice::new(self.as_slices().0)
+    }
+
+    /// Contiguous slice of var-hoist targets, indexed by [`ScopeId`].
+    #[inline]
+    pub(crate) fn hoist_target_slice(&self) -> &IndexSlice<ScopeId, [ScopeId]> {
+        IndexSlice::new(self.as_slices().1)
+    }
+
+    /// Contiguous slice of separate function-body scopes, indexed by [`ScopeId`].
+    #[inline]
+    pub(crate) fn function_body_slice(&self) -> &IndexSlice<ScopeId, [Option<ScopeId>]> {
+        IndexSlice::new(self.as_slices().2)
     }
 
     /// Walks from `start` up to the root, yielding `start` first.
-    pub fn ancestors(&self, start: Option<ScopeId>) -> AncestorIterator<'_> {
+    pub(crate) fn ancestors(&self, start: Option<ScopeId>) -> AncestorIterator<'_> {
         AncestorIterator {
-            list: &self.list,
+            list: self.data_slice(),
             current: start,
         }
     }

@@ -4,7 +4,7 @@ use super::{
     digest::sha1_base64,
     hooks::{CustomHook, HookCollector, HookSignature},
 };
-use crate::uid::UidGenerator;
+use crate::{intern::StringInterner, uid::UidGenerator};
 use swc_next_ecma_ast::{
     Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentOperator, Ast, AstUtf8,
     DUMMY_SP, Decl, Expr, ExprData, Function, FunctionBody, FunctionType, GetSpan, IfStatement,
@@ -37,7 +37,8 @@ pub(super) struct SignatureTransformer<'visit, 'ast> {
     semantic: &'visit Semantic<'ast>,
     options: &'visit ReactRefreshOptions,
     force_reset: bool,
-    uid: UidGenerator<'ast>,
+    interner: &'visit mut StringInterner<'ast>,
+    uid: UidGenerator,
     frame: SignatureFrame,
     in_statement_list: bool,
     statement_declaration: Option<VariableDeclaration>,
@@ -51,7 +52,8 @@ impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
         ast: &'visit mut Ast<'ast>,
         semantic: &'visit Semantic<'ast>,
         options: &'visit ReactRefreshOptions,
-        uid: UidGenerator<'ast>,
+        interner: &'visit mut StringInterner<'ast>,
+        uid: UidGenerator,
     ) -> Self {
         let force_reset = ast.comments().iter().any(|comment| {
             ast.get_utf8(comment.value(ast.source().as_bytes()))
@@ -62,6 +64,7 @@ impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
             semantic,
             options,
             force_reset,
+            interner,
             uid,
             frame: SignatureFrame::default(),
             in_statement_list: false,
@@ -127,7 +130,7 @@ impl<'visit, 'ast> SignatureTransformer<'visit, 'ast> {
             force_reset,
             custom_hooks,
         } = hooks;
-        let binding = self.ast.add_utf8(self.uid.next_name("_s", 2));
+        let binding = self.uid.next_name(self.ast, self.interner, "_s", 2);
         let callee = qualified_name_expression(self.ast, &self.options.refresh_sig);
         let arguments = SubRange::empty();
         let init = self

@@ -83,21 +83,19 @@ impl<'ast> CoverageLines<'ast> {
         let mut marker = Some(first);
         let mut start = source[..first.0 as usize]
             .rfind('\n')
-            .map_or(0, |end| end + 1);
+            .map_or(0, |end| end as u32 + 1);
         let mut remaining = 0u32;
         let mut lines = allocator.vec::<Span>();
         // Coverage consumers count LF-delimited physical lines, including blanks.
-        for line in source[start..].split_inclusive('\n') {
-            let end = start + line.len();
+        for line in source[start as usize..].split_inclusive('\n') {
+            let end = start + line.len() as u32;
             let mut covered = remaining > 0;
             remaining = remaining.saturating_sub(1);
             let mut earlier_marker = false;
-            while let Some((offset, command)) =
-                marker.filter(|&(offset, _)| (offset as usize) < end)
-            {
+            while let Some((offset, command)) = marker.filter(|&(offset, _)| offset < end) {
                 // Every earlier command on this line contains an ASCII word.
                 let after_word = earlier_marker
-                    || source[start..offset as usize]
+                    || source[start as usize..offset as usize]
                         .bytes()
                         .any(|b| b.is_ascii_alphanumeric() || b == b'_');
                 earlier_marker = true;
@@ -106,10 +104,10 @@ impl<'ast> CoverageLines<'ast> {
                 marker = markers.next();
             }
             if covered {
-                if let Some(previous) = lines.last_mut().filter(|last| last.end == start as u32) {
-                    previous.end = end as u32;
+                if let Some(previous) = lines.last_mut().filter(|last| last.end == start) {
+                    previous.end = end;
                 } else {
-                    lines.push(Span::new(start as u32, end as u32));
+                    lines.push(Span::new(start, end));
                 }
             }
             if marker.is_none() && remaining == 0 {

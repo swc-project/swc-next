@@ -1,1 +1,8 @@
-{"minify":{"compress":null,"mangle":{"props":true}}}
+{
+  "minify": {
+    "compress": false,
+    "mangle": {
+      "props": true
+    }
+  }
+}

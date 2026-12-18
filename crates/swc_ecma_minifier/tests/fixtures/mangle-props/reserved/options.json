@@ -1,1 +1,11 @@
-{"minify":{"mangle":{"props":{"reserved":["kept"]}}}}
+{
+  "minify": {
+    "mangle": {
+      "props": {
+        "reserved": [
+          "kept"
+        ]
+      }
+    }
+  }
+}

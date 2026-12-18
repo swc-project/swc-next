@@ -1,1 +1,1 @@
-import invariant from"invariant";export function f(n){return function(){}(n()),Math?.floor(n()),invariant?.(n()),invariant(...n),[invariant(n),Math.floor(n)]}
+import o from"invariant";export function f(r){return(()=>{})(r()),Math?.floor(r()),o?.(r()),o(...r),[o(r),Math.floor(r)]}

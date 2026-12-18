@@ -1,0 +1,54 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function check() {
+  // eslint-disable-next-line no-undef
+  return featureFlag &&
+    isAuthenticationEnabled &&
+    hasAccessToSelectedResource &&
+    hasPermissionToEditSettings;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"always"}
+---------- Output ----------
+function check() {
+  // eslint-disable-next-line no-undef
+  return featureFlag &&
+    isAuthenticationEnabled &&
+    hasAccessToSelectedResource &&
+    hasPermissionToEditSettings;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+function check() {
+  // eslint-disable-next-line no-undef
+  return featureFlag &&
+    isAuthenticationEnabled &&
+    hasAccessToSelectedResource &&
+    hasPermissionToEditSettings
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+function check() {
+  // eslint-disable-next-line no-undef
+  return featureFlag &&
+    isAuthenticationEnabled &&
+    hasAccessToSelectedResource &&
+    hasPermissionToEditSettings;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
+---------- Output ----------
+function check() {
+  // eslint-disable-next-line no-undef
+  return featureFlag &&
+    isAuthenticationEnabled &&
+    hasAccessToSelectedResource &&
+    hasPermissionToEditSettings
+}

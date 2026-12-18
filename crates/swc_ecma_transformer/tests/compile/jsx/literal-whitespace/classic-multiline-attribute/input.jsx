@@ -1,2 +1,4 @@
-<div title="a
-  b" />;
+<div
+  title="a
+  b"
+/>;

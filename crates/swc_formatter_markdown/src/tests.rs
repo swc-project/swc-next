@@ -1,14 +1,15 @@
 use std::cell::Cell;
 
+use crate::document::{
+    BlockExtension, BlockKind, Document, parse_document as parse,
+    parse_document_with_options as parse_with_options,
+};
 use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
     EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind, TextRequest,
 };
-use swc_next_markdown_parser::{
-    BlockExtension, BlockKind, Dialect, Document, Inline, InlineKind, ParseOptions, parse,
-    parse_with_options,
-};
+use swc_next_markdown_parser::{Dialect, Inline, InlineKind, ParseOptions};
 
 use crate::{MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_to_writer, plugin_document};
 
@@ -38,14 +39,14 @@ fn format_ast<'a>(
 
 #[test]
 fn blocks() {
-    fn assert_list_and_code(source: &str, start: u64, value: &str) {
+    fn assert_list_and_code(source: &str, start: u32, value: &str) {
         let document = parse(source);
         let [list, blank, code] = document.blocks.as_slice() else {
             panic!("expected a list and a sibling code block");
         };
-        assert!(matches!(&list.kind, BlockKind::List(list) if list.start == Some(start)));
+        assert!(matches!(&list.kind, BlockKind::List(list) if list.start() == Some(start)));
         assert!(matches!(blank.kind, BlockKind::Blank));
-        assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value == value));
+        assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value(source) == value));
     }
 
     let layout = PrintOptions::default();
@@ -172,6 +173,118 @@ fn list_items() {
     };
     let syntax = SyntaxOptions::default();
 
+    let source = "- <!-- prettier-ignore -->\n  > a\n  >\n  b\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > a\n  >\n  b\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- - > quote\n    >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > quote\n  >\n  # Heading\n";
+    assert_eq!(format(source, layout, syntax), "- > quote\n  # Heading\n");
+
+    let source = "- > # Heading\n  >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), "- > # Heading\n  outside\n");
+
+    let source = "- > quote\n  >\n  Heading\n  ===\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > {% include note.html %}\n  >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- para\n  - a\n\n  1. x\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- para\n\n  - a\n\n  1. x\n";
+    assert_eq!(format(source, layout, syntax), "- para\n\n  - a\n  1. x\n");
+
+    let source = "- para\n  - a\n\n  1. x\n\n  tail\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- para\n  - a\n  1. x\n\n  tail\n"
+    );
+
+    let source = "- first\n\n- para\n  - a\n\n  1. x\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- first\n\n- para\n  - a\n  1. x\n"
+    );
+
+    let source = "- para\n  - a\n\n  1. x\n- next\n";
+    let formatted = format(source, layout, syntax);
+    assert_eq!(formatted, "- para\n  - a\n  1. x\n\n- next\n");
+    assert_eq!(format(&formatted, layout, syntax), formatted);
+
+    let source = "- First\n  <!-- prettier-ignore -->\n\n  Second   paragraph\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "-\n    {% include\n  sidebar.html %}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- {% include\n  sidebar.html %}\n"
+    );
+
+    let source = "-\n   {{ site.title\n    | escape }}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- {{ site.title\n    | escape }}\n"
+    );
+
+    let source = "10)  Read this\n\n     \t{% include note.html %}\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "10. Read this\n\n    {% include note.html %}\n"
+    );
+
+    let source = "-\n   > [!NOTE]\n  > Read this.\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
+    let source = "1. - a\n2. - b\n3. done\n";
+    assert_eq!(format(source, wider, syntax), "1.  - a\n2.  - b\n3. done\n");
+
+    let aligned = PrintOptions {
+        indent_width: 5.try_into().unwrap(),
+        ..layout
+    };
+    let source = "1.  - a\n2.  - b\n3.  done\n";
+    assert_eq!(
+        format(source, aligned, syntax),
+        "1.   - a\n2.   - b\n3.   done\n"
+    );
+
+    let narrow = PrintOptions {
+        indent_width: 3.try_into().unwrap(),
+        ..layout
+    };
+    let source = "8.  a\n9. - b\n10. end\n";
+    assert_eq!(format(source, narrow, syntax), "8. a\n9. - b\n10.   end\n");
+
+    let source = "98. a\n99. b\n100. c\n";
+    assert_eq!(format(source, layout, syntax), "98. a\n99. b\n100.  c\n");
+
+    let source = "1.  - a\n2. b\n";
+    assert_eq!(format(source, layout, syntax), "1.  - a\n2.  b\n");
+
+    let source = "1. - a\n2. b\n";
+    assert_eq!(format(source, wider, syntax), "1.  - a\n2. b\n");
+
+    let source = "1.\n   1.  Setup\n";
+    assert_eq!(format(source, wider, syntax), "1.  1. Setup\n");
+
+    let source = "-\n  [ ] Install.\n-\n  [x] Configure.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- [ ] Install.\n- [x] Configure.\n"
+    );
+
+    let source = "- [ ] The page is called\n{{ site.title\n| escape }} in the navigation.";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- [ ] The page is called\n      {{ site.title\n  | escape }} in the navigation.\n"
+    );
+
     for layout in [layout, wider] {
         let source = "- [x] read `a\n    b`\n  and more\n";
         assert_eq!(
@@ -218,9 +331,62 @@ fn list_items() {
 }
 
 #[test]
+fn list_code() {
+    let layout = PrintOptions::default();
+    let syntax = SyntaxOptions::default();
+
+    let source = "1.  Build\n2.  \tmake\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "1.  Build\n2.  ```\n     make\n    ```\n");
+
+    let source = "1.  Build\n2.     make\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- 1.     make\n  2.   Install\n\n      make test\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- 001.     make\n\n      make test\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "-\n    1.     make\n\n      make test\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "-    Build\n\n  +    Install\n\n      run\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "-  Build\n\n  *    Install\n\n      run\n");
+    let document = parse(&result);
+    let [build, _, install, _, code] = document.blocks.as_slice() else {
+        panic!("expected two lists followed by code");
+    };
+    assert!(matches!(build.kind, BlockKind::List(_)));
+    assert!(matches!(install.kind, BlockKind::List(_)));
+    assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value(&result) == "  run"));
+
+    let source = "- > Build\n  >\n    \tmake\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "- > Build\n  ```\n    make\n  ```\n");
+
+    let source = "1.    Build\n\n \tmake\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "1.  Build\n\n```\nmake\n```\n");
+
+    let wider = PrintOptions {
+        indent_width: 4.try_into().unwrap(),
+        ..layout
+    };
+    let source = "- Build\n\n    \tmake\n";
+    let result = format(source, wider, syntax);
+    assert_eq!(result, "- Build\n\n    ```\n      make\n    ```\n");
+}
+
+#[test]
 fn list_markers() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
+
+    let source = "999999999. a\n2. b\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "999999999. a\n999999999. b\n");
 
     let source = "-\n  -\n    -\n";
     let result = format(source, layout, syntax);
@@ -260,7 +426,7 @@ fn list_markers() {
 
 #[test]
 fn list_html() {
-    use swc_next_markdown_parser::Block;
+    use crate::document::Block;
 
     fn quoted(blocks: &[Block]) -> &[Block] {
         let [
@@ -319,7 +485,7 @@ fn list_html() {
         panic!("expected a paragraph after the HTML");
     };
     assert!(matches!(continuation.kind, BlockKind::Paragraph(_)));
-    assert_eq!(document.text(continuation.span), "Continue");
+    assert_eq!(document.text(continuation.span()), "Continue");
 
     for layout in [layout, wider] {
         let source = "- -  Install\n\n    <div>Note</div>\n";
@@ -334,13 +500,31 @@ fn list_html() {
         assert!(matches!(paragraph.kind, BlockKind::Paragraph(_)));
         assert!(matches!(blank.kind, BlockKind::Blank));
         assert!(matches!(html.kind, BlockKind::Html));
-        assert_eq!(html.logical_text(&result, html.span), "  <div>Note</div>");
+        assert_eq!(html.logical_text(&result, html.span()), "  <div>Note</div>");
     }
 
     let source = "-  Read this\n  <span>\n     text\n     </span>\n";
     let result = format(source, layout, syntax);
     assert_eq!(result, source);
     assert!(after_html(item(&parse(&result).blocks)).is_empty());
+
+    let source = "- [docs]: /api\n <span>\n  See *this*\n  </span>\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, source);
+    let document = parse(&result);
+    let [definition, html] = item(&document.blocks) else {
+        panic!("expected a definition followed by HTML");
+    };
+    assert!(matches!(definition.kind, BlockKind::Definition(_)));
+    assert!(matches!(html.kind, BlockKind::Html));
+
+    let source = "> - [docs]: /api\n   <img src=\"logo.png\">\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "> -   [docs]: /api\n>    <img src=\"logo.png\">\n");
+
+    let source = "-  [docs]: /api\n  <br>\n\n- Next\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "- [docs]: /api\n\n    <br>\n\n- Next\n");
 
     let source = "> -\tpara\n   \t<div>Note</div>\n";
     let result = format(source, layout, syntax);
@@ -417,6 +601,12 @@ fn footnotes() {
     let source = "[^n]: first\n    2. second\n";
     assert_eq!(format(source, layout, syntax), "[^n]: first 2. second\n");
 
+    let source = "[^café]: -\tItem\n      > Quote\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^café]: - Item\n\n    > Quote\n"
+    );
+
     let narrow = PrintOptions {
         line_width: 12,
         ..layout
@@ -444,6 +634,23 @@ fn footnotes() {
     let source = "- Notes\n\n  [^n]: Read `a\n      b`.\n";
     let result = format(source, wider, preserve);
     assert_eq!(result, "- Notes\n\n    [^n]:\n      Read `a\n      b`.\n");
+
+    let source = "> [^1]: a   b\n>\n>     c    d\n>     \n>     e   f\n";
+    let result = format(source, layout, preserve);
+    assert_eq!(result, "> [^1]: a b\n>\n>     c d\n>     \n>     e f\n");
+
+    let source = "- [^n]: first   paragraph\n  \n      second   paragraph\n";
+    let result = format(source, layout, preserve);
+    assert_eq!(
+        result,
+        "- [^n]: first paragraph\n\n      second paragraph\n"
+    );
+
+    let source = "> - More[^1]\n>\n>     [^1]: first\n>\n>       second\n";
+    assert_eq!(format(source, wider, preserve), source);
+
+    let source = "> - More[^1]\n>\n>     [^1]: first\n>    \n>       second\n";
+    assert_eq!(format(source, wider, preserve), source);
 }
 
 #[test]
@@ -491,6 +698,18 @@ fn footnote_code() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let source = "Note[^x]\n\n[^x]: Example\n\n    ```text\n    one\n  \n    two\n    ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]: One\n  \n    two\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> [^note]: One\n>\n>     two\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]:\n    <pre>\n    first\n  \n    second\n    </pre>\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "[^note]:\n    ```\n      \n    ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
@@ -502,12 +721,27 @@ fn footnote_code() {
     );
 
     let source = "[^note]:\n        code\n      \n        more\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^note]:\n        code\n\n        more\n"
+    );
+
+    let source = "[^note]:\n        code\n          \n        more\n";
     assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]: Note.\n\n    <pre>\n\n    other </pre>\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^note]: Note.\n\n    <pre>\n    \n    other </pre>\n"
+    );
 
     let source = "- [^note]:\n      ```\n        \n      ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "[^note]:\n    - ```\n        \n      ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> [^note]:\n>     ```\n>     one\n>     \n>     two\n>     ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "> [^note]:\n>     ```\n>       \n>     ```\n";
@@ -665,22 +899,19 @@ fn prose() {
         assert_eq!(format(source, wide, syntax), source);
 
         let source = "[[hello\nworld\\]\n]]\n\n[hello world\\]]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "[[hello world\\] ]]\n\n[hello world\\]]: target\n"
-        );
+        let folded = "[[hello world\\] ]]\n\n[hello world\\]]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "\\[[hello\nworld]]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "\\[[hello world]]\n\n[hello world]: target\n"
-        );
+        let folded = "\\[[hello world]]\n\n[hello world]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "[ [hello\nworld]]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "[ [hello world]]\n\n[hello world]: target\n"
-        );
+        let folded = "[ [hello world]]\n\n[hello world]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "\\ [[hello\nworld]]\n\n[hello world]: target\n";
         assert_eq!(format(source, wide, syntax), source);
@@ -718,11 +949,38 @@ fn prose_wrap_boundaries() {
         result
     };
 
+    let source = "a $$b\n$$ cc $e\n";
+    assert_eq!(wrap(source), source);
+
+    let source = "a $$b\n  $$ cc $e\n";
+    assert_eq!(wrap(source), source);
+
+    let narrow = PrintOptions {
+        line_width: 10,
+        ..layout
+    };
+    let source = "- [r]: /x\n  \"Start\" the paragraph here.\n";
+    let result = format(source, narrow, syntax);
+    assert_eq!(result, "- [r]: /x\n  \"Start\" the\n  paragraph\n  here.\n");
+
+    let source = "- [r]: /x\n  (Read on) for details.\n";
+    let result = format(source, narrow, syntax);
+    assert_eq!(result, "- [r]: /x\n  (Read\n  on) for\n  details.\n");
+
     let source = "one alpha\\ beta\n";
     assert_eq!(wrap(source), "one\nalpha\\ beta\n");
 
     let source = "part #  \nvalue\n";
     assert_eq!(wrap(source), source);
+
+    let source = "lengthy\\\na b c\n";
+    assert_eq!(wrap(source), source);
+
+    let source = "a  \nword word\n";
+    assert_eq!(wrap(source), "a  \nword\nword\n");
+
+    let source = "a bcd  \nx y\n";
+    assert_eq!(wrap(source), "a\nbcd  \nx y\n");
 
     let source = "alpha\\\\ beta\n";
     assert_eq!(wrap(source), "alpha\\\\\nbeta\n");
@@ -833,6 +1091,9 @@ fn prose_wrap_boundaries() {
     let source = "hello | h\\\n|---|\n";
     assert_eq!(wrap(source), "hello\n| h\\\n\\|---|\n");
 
+    let source = "x  \n    | -- | -- |\n";
+    assert_eq!(wrap(source), "x  \n\\| -- | --\n|\n");
+
     let width_eight = PrintOptions {
         line_width: 8,
         ..layout
@@ -886,6 +1147,12 @@ fn inline_links() {
 
     let source = "[x](/path&#150;segment 'note &#xFFFE;')\n";
     assert_eq!(format(source, layout, options), source);
+
+    let source = "[**Guide**](/guide 'User &amp; API') and [*FAQ*](/faq 'FAQ')\n";
+    assert_eq!(
+        format(source, layout, options),
+        "[**Guide**](/guide 'User & API') and [_FAQ_](/faq 'FAQ')\n"
+    );
 
     let source = "[ref]: /path&#1; \"&#127;\"\n\n[ref]\n";
     assert_eq!(format(source, layout, options), source);
@@ -983,14 +1250,108 @@ fn inline_links() {
         assert_eq!(format(source, layout, syntax), source);
 
         let source = "[hello\nworld][]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, layout, syntax),
-            "[hello world][]\n\n[hello world]: target\n"
-        );
+        let folded = "[hello world][]\n\n[hello world]: target\n";
+        let expected = if prose_wrap == ProseWrap::Preserve {
+            source
+        } else {
+            folded
+        };
+        assert_eq!(format(source, layout, syntax), expected);
 
         let source = "[hello  \nworld][ref]\n\n[ref]: target\n";
         assert_eq!(format(source, layout, syntax), source);
     }
+
+    let source = "See *[Using\nderive]*.\n\n[Using derive]: https://serde.rs/derive.html\n";
+    let expected = "See _[Using\nderive]_.\n\n[Using derive]: https://serde.rs/derive.html\n";
+    assert_eq!(format(source, layout, options), expected);
+
+    let source = "- a [regular\n  expression] engine\n\n[regular expression]: target\n";
+    assert_eq!(format(source, layout, options), source);
+
+    let source = "A [regular expression \nengine].\n\n[regular expression engine]: target\n";
+    let expected = "A [regular expression\nengine].\n\n[regular expression engine]: target\n";
+    assert_eq!(format(source, layout, options), expected);
+
+    let source = "See [foo\\ \nbar].\n\n[foo\\ bar]: /x\n";
+    assert_eq!(format(source, layout, options), source);
+
+    let source = "![a\nb][]\n\n[a b]: image.png\n";
+    assert_eq!(
+        format(source, layout, options),
+        "![a b][]\n\n[a b]: image.png\n"
+    );
+}
+
+#[test]
+fn inline_code() {
+    let layout = PrintOptions::default();
+    let syntax = SyntaxOptions::default();
+
+    let source = "Run ` x ` then `a``b`.\n";
+    assert_eq!(format(source, layout, syntax), "Run `x` then `a``b`.\n");
+
+    let source = "` lead` and `trail ` and `   `\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> First `x`\r\n> [*a `one\r\n> two`*](url) and ` y `.\r\n";
+    let expected = "> First `x`\n> [_a `one\n> two`_](url) and `y`.\n";
+    assert_eq!(format(source, layout, syntax), expected);
+}
+
+#[test]
+fn multiline_code_spans() {
+    fn value(source: &str) -> String {
+        let doc = parse(source);
+        let mut blocks = doc.blocks.as_slice();
+        while let [block] = blocks {
+            match &block.kind {
+                BlockKind::List(list) => blocks = &list.items[0].blocks,
+                BlockKind::BlockQuote(inner) => blocks = inner,
+                _ => break,
+            }
+        }
+        let [block] = blocks else {
+            panic!("expected one block")
+        };
+        let BlockKind::Paragraph(group) = block.kind else {
+            panic!("expected a paragraph")
+        };
+        let [_, code, _] = doc.inlines(group) else {
+            panic!("expected text around code")
+        };
+        let InlineKind::CodeSpan(span) = code.kind else {
+            panic!("expected inline code")
+        };
+        span.value(doc.source, code.span, &block.lines).into_owned()
+    }
+
+    fn preserved(source: &str) -> String {
+        let result = format(source, PrintOptions::default(), SyntaxOptions::default());
+        assert_eq!(value(&result), value(source));
+        result
+    }
+
+    let source = "- Compare `x\n===\ny`.\n";
+    assert_eq!(preserved(source), "- Compare `x === y`.\n");
+
+    let source = "> Try `a | b\n--- | ---\nx | y`.\n";
+    assert_eq!(preserved(source), "> Try `a | b --- | --- x | y`.\n");
+
+    let source = "> Run `echo\n\t- item`.\n";
+    assert_eq!(preserved(source), "> Run `echo \t- item`.\n");
+
+    let source = "> See ```js\n\t``` for details.\n";
+    assert_eq!(preserved(source), "> See `js \t` for details.\n");
+
+    let source = "> Compare `x\n    ===\ny`.\n";
+    assert_eq!(preserved(source), "> Compare `x\n>     ===\n> y`.\n");
+
+    let source = "> > Run `first\n\t- still code`.\n";
+    assert_eq!(preserved(source), "> > Run `first\n> > \t- still code`.\n");
+
+    let source = "> Say `你好\r\nworld`.\r\n";
+    assert_eq!(preserved(source), "> Say `你好\n> world`.\n");
 }
 
 #[test]
@@ -1010,6 +1371,18 @@ fn inline_markers() {
 
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
+
+    let source = "*Tip*💡 use it\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "_Tip_💡 use it\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "💡__Tip__\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "*Tip*。Feedback\n";
+    assert_eq!(format(source, layout, syntax), "_Tip_。Feedback\n");
 
     let source = "__https://a.b__\n";
     assert_eq!(format(source, layout, syntax), source);
@@ -1141,6 +1514,12 @@ fn tables() {
         "| name | number |\n| :--- | -----: |\n| 短   |      3 |\n"
     );
 
+    let source = "| Type |\n| --- |\n| ``string \\| number`` |\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "| Type               |\n| ------------------ |\n| `string \\| number` |\n"
+    );
+
     let source = "| [x](foo\\|bar) |\n| --- |\n";
     assert_eq!(
         format(source, layout, syntax),
@@ -1176,6 +1555,18 @@ fn tables() {
         format(source, layout, syntax),
         "[a]:\n\n| name | value |\n| ---- | ----- |\n"
     );
+
+    let narrow = PrintOptions {
+        line_width: 8,
+        ..layout
+    };
+    let wrap = SyntaxOptions {
+        prose_wrap: ProseWrap::Always,
+        ..syntax
+    };
+    let source = "1. [r]: /u \"t\"\n   :---:\n";
+    let result = format(source, narrow, wrap);
+    assert_eq!(result, "1. | [r]: /u \"t\" |\n   | :---------: |\n");
 }
 
 #[test]
@@ -1313,6 +1704,60 @@ fn block_quotes() {
 
     let source = ">     [!NOTE] text in a code block\n";
     assert_eq!(format_extended(source, layout, syntax), source);
+
+    let source = "> {% assign\n> name = 'Guide' %}\nOutside.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "> {% assign\n> name = 'Guide' %}\n\nOutside.\n"
+    );
+
+    let source = "> The page is called\n{{ site.title\n| escape }} in the navigation.\n";
+    let expected = "> The page is called\n> {{ site.title\n> | escape }} in the navigation.\n";
+    assert_eq!(format(source, layout, syntax), expected);
+    assert_eq!(format_extended(source, layout, syntax), expected);
+
+    let source = "> The page is called\n\n{{ site.title\n| escape }} in the navigation.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> {{ page.title\n> | upcase\n| escape }}\n";
+    let expected = "> {{ page.title\n> | upcase\n\n| escape }}\n";
+    assert_eq!(format(source, layout, syntax), expected);
+    assert_eq!(format_extended(source, layout, syntax), expected);
+
+    let source = "> $$\n> x^2\nOutside.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "> $$\n> x^2\n> $$\n\nOutside.\n"
+    );
+
+    let source = "> $$\n> x^2\nOutside.\n> $$\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        "> $$\n> x^2\n\nOutside.\n\n> $$\n"
+    );
+
+    let source = "- > a\n  $$\n  b\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
+    for prose_wrap in [ProseWrap::Always, ProseWrap::Never] {
+        let reflow = SyntaxOptions {
+            prose_wrap,
+            ..syntax
+        };
+        assert_eq!(
+            format_extended(source, layout, reflow),
+            "- > a\n  >\n  $$ b\n"
+        );
+
+        let nested = "- - > [r]: /u\n  $$\n  b\n";
+        assert_eq!(
+            format_extended(nested, layout, reflow),
+            "- - > [r]: /u\n    >\n  $$ b\n"
+        );
+
+        let math = "- > a\n  $$\n  b\n  $$\n";
+        assert_eq!(format_extended(math, layout, reflow), math);
+    }
 }
 
 #[test]
@@ -1325,6 +1770,25 @@ fn description_lists() {
         prose_wrap: ProseWrap::Always,
         ..SyntaxOptions::default()
     };
+
+    let preserve = SyntaxOptions::default();
+    let source = "Term\n    : Definition\n";
+    assert_eq!(format_extended(source, layout, preserve), source);
+
+    let source = "> Term\n: Definition\n";
+    assert_eq!(
+        format_extended(source, layout, preserve),
+        "> Term\n>     : Definition\n"
+    );
+
+    let source = "Term\n    : Description\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        "Term :\nDescription\n"
+    );
+
+    let source = "Term  \n    : Description\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
 
     let source = "Rapport : valider.\n";
     assert_eq!(
@@ -1344,8 +1808,43 @@ fn description_lists() {
 }
 
 #[test]
+fn inline_math() {
+    let layout = PrintOptions::default();
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..Default::default()
+        };
+
+        let source = "> Compute $$a + b\n\t$$ here.\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "> Compute $$a + b\n>     $$ here.\n");
+        let document = parse(&result);
+        let BlockKind::BlockQuote(blocks) = &document.blocks[0].kind else {
+            panic!("expected a quote");
+        };
+        let [paragraph] = blocks.as_slice() else {
+            panic!("expected one paragraph");
+        };
+        let BlockKind::Paragraph(nodes) = paragraph.kind else {
+            panic!("expected a paragraph");
+        };
+        assert!(matches!(document.inlines(nodes)[1].kind, InlineKind::Raw));
+
+        let source = "> Compute $$a\n\t- b$$.\n";
+        let result = format_extended(source, layout, syntax);
+        assert_eq!(result, "> Compute $$a\n>     - b$$.\n");
+
+        let source = "> > Compute $$a\n\t- b$$.\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "> > Compute $$a\n> > \t- b$$.\n");
+    }
+}
+
+#[test]
 fn display_math() {
-    use swc_next_markdown_parser::{Block, BlockExtension, Document, SourceLine};
+    use crate::document::{Block, BlockExtension, Document};
+    use swc_next_markdown_parser::SourceLine;
 
     fn body(document: &Document<'_>) -> String {
         fn math_lines(blocks: &[Block]) -> Option<&[SourceLine]> {
@@ -1424,7 +1923,7 @@ fn display_math() {
                     })
                 ));
                 assert!(
-                    matches!(siblings.next().map(|b| &b.kind), Some(BlockKind::IndentedCode(code)) if code.value == *value)
+                    matches!(siblings.next().map(|b| &b.kind), Some(BlockKind::IndentedCode(code)) if code.value(text) == *value)
                 );
             }
             assert!(siblings.next().is_none());
@@ -1518,6 +2017,27 @@ impl EmbeddedDispatcher for TestDispatcher {
             "short" => writer.text("short"),
             "~foo" => writer.text("formatted"),
             "long" => writer.text("line\n````\nline\n"),
+            "plain" => writer.group(false, |writer| {
+                writer.text("before");
+                writer.line();
+                writer.text("after");
+            }),
+            "unbound" => {
+                let id = writer.next_group_id();
+                writer.text("~~");
+                writer.indent_if_break(id, |writer| writer.text("hidden"));
+                writer.text("~~");
+                writer.hard_line();
+                writer.text("after");
+            }
+            "conditional" => writer.group(false, |writer| {
+                writer.text("before");
+                writer.line();
+                writer.if_break("````");
+                writer.if_flat("ok");
+                writer.line();
+                writer.text("after");
+            }),
             "md" => {
                 let doc = context.produce(
                     &MarkdownDocumentProducer,
@@ -1600,6 +2120,52 @@ fn fence_dispatch() {
     let source = "[^n]:\n    > ~~~short\n    > input\n    > ~~~\n";
     let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "[^n]:\n    > ```short\n    > short\n    > ```\n");
+}
+
+#[test]
+fn embedded_fence_layout() {
+    fn print(source: &str, line_width: u16, final_width: u16) -> String {
+        let session = FormatSession::new(PrintOptions {
+            line_width,
+            ..PrintOptions::default()
+        });
+        let dispatcher = TestDispatcher {
+            calls: Cell::new(0),
+        };
+        let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
+        let doc = context
+            .produce(&MarkdownDocumentProducer, source, &SyntaxOptions::default())
+            .unwrap();
+        doc.print(PrintOptions {
+            line_width: final_width,
+            ..session.print_options()
+        })
+    }
+
+    let source = "~~~plain\ninput\n~~~\n";
+    assert_eq!(print(source, 80, 10), "```plain\nbefore\nafter\n```\n");
+
+    let source = "~~~conditional\ninput\n~~~\n";
+    assert_eq!(
+        print(source, 16, 10),
+        "```conditional\nbefore ok after\n```\n"
+    );
+    assert_eq!(
+        print(source, 10, 80),
+        "`````conditional\nbefore\n````\nafter\n`````\n"
+    );
+
+    let source = "> ~~~conditional\n> input\n> ~~~\n";
+    assert_eq!(
+        print(source, 16, 80),
+        "> `````conditional\n> before\n> ````\n> after\n> `````\n"
+    );
+
+    let source = "~~~unbound `flag`\ninput\n~~~\n";
+    assert_eq!(
+        print(source, 80, 80),
+        "~~~~~unbound `flag`\n~~~~\nafter\n~~~~~\n"
+    );
 }
 
 #[test]
@@ -1741,16 +2307,19 @@ fn fence_slots() {
     let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let source =
         "λ\n\n> ~~~short flags\n> α\n> ~~~\n\n<!-- prettier-ignore -->\n~~~short\nignored\n~~~\n";
-    let (fallback, slots) =
-        plugin_document(&parse(source), context, SyntaxOptions::default()).unwrap();
+    let document = parse(source);
+    let (fallback, slots) = plugin_document(&document, context, SyntaxOptions::default()).unwrap();
     assert_eq!(slots.len(), 1);
     let crate::EmbeddedBlock::Fence(slot) = &slots[0] else {
         panic!()
     };
-    assert_eq!(&source[slot.start..slot.end], "~~~short flags\n> α\n> ~~~");
+    assert_eq!(
+        document.text(slot.start..slot.end),
+        "~~~short flags\n> α\n> ~~~"
+    );
     assert_eq!(slot.language, "short");
     assert_eq!(slot.meta.as_deref(), Some("flags"));
-    assert_eq!(slot.body, "α");
+    assert_eq!(slot.body, "α\n");
     assert_eq!(dispatcher.calls.get(), 0);
     let formatted = fallback.print(context.print_options());
     assert_eq!(
@@ -1770,7 +2339,7 @@ fn fence_body_lines() {
         let BlockKind::Fence(fence) = &document.blocks[0].kind else {
             panic!()
         };
-        assert_eq!(fence.code.lines.len(), lines);
+        assert_eq!(fence.syntax.code.lines.len(), lines);
         let (fallback, _) = plugin_document(&document, session.context(), options).unwrap();
         assert_eq!(fallback.print(session.print_options()), result);
     }
@@ -1787,7 +2356,9 @@ fn fence_body_lines() {
     let BlockKind::Fence(fence) = &mut document.blocks[0].kind else {
         panic!("expected a fenced code block");
     };
-    fence.code.value.push_str("\nnew line");
+    fence.replacement = Some("body\nnew line".into());
+    assert_eq!(fence.value(document.source), "body\nnew line");
+    assert_eq!(fence.original().value(document.source), "body");
     let session = FormatSession::default();
     let result = format_ast(&document, session.context(), SyntaxOptions::default()).unwrap();
     assert_eq!(result, "```\nbody\nnew line\n```\n");

@@ -9,7 +9,7 @@ export default function register(cli) {
     .action(createNpmDirs);
 }
 
-async function createNpmDirs(userOptions = {}) {
+export async function createNpmDirs(userOptions = {}) {
   const context = await readContext(userOptions);
   const files = generatedFiles(context);
 

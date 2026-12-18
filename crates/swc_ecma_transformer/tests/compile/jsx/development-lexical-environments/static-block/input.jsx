@@ -1,1 +1,10 @@
-class D extends B { constructor() { class X { static { <div />; } } super(); } }
+class D extends B {
+  constructor() {
+    class X {
+      static {
+        <div />;
+      }
+    }
+    super();
+  }
+}

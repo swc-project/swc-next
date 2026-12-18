@@ -1,7 +1,8 @@
 {
+  "source_type": "script",
   "minify": {
     "compress": {
-      "if_return": false
+      "ifReturn": false
     }
   }
 }

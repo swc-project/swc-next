@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
           tool: cargo-shear
       - name: cargo-shear
@@ -88,7 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         if: matrix.target == 's390x'
         with:
           tool: cross
@@ -96,6 +96,43 @@ jobs:
         run: >-
           ${{ matrix.target == 's390x' && 'cross' || 'cargo' }} test --workspace --locked
           ${{ matrix.target == 's390x' && '--target s390x-unknown-linux-gnu' || '' }}
+
+  wasm-plugin:
+    name: Wasm plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
+        with:
+          target: wasm32-unknown-unknown
+          rustflags: "" # Use the workspace's target-specific flags.
+      - name: Verify bundled AST provider
+        run: |
+          cargo run --locked -p ast_tools
+          git diff --exit-code -- crates/swc/src/js/wasm_plugin/prebuilt
+      - name: Run Wasm plugin tests
+        run: >-
+          cargo test --locked -p swc_next -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
+          --features swc_next/wasm_plugin
+      - name: Install the PIC guest toolchain
+        run: rustup toolchain install nightly --profile minimal --component rust-src
+      - name: Build the Wasm plugin guest
+        run: >-
+          cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib
+          --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]'
+          --target wasm32-unknown-unknown --target-dir target --profile wasm-release --
+          -Clink-arg=--shared -Clink-arg=-Bsymbolic
+          -Clink-arg=--export-if-defined=__wasm_call_ctors
+
+      - name: Build and test the React Compiler Wasm plugin
+        run: |
+          cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p swc_next_ecma_react_compiler --lib --crate-type cdylib \
+            --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+            --target wasm32-unknown-unknown --target-dir target --profile wasm-release -- \
+            -Clink-arg=--shared -Clink-arg=-Bsymbolic \
+            -Clink-arg=--export-if-defined=__wasm_call_ctors
+          REACT_COMPILER_WASM="$PWD/target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm" \
+            cargo test --release --locked -p swc_next_ecma_react_compiler
 
   wasm-build:
     name: Build WebAssembly bindings
@@ -111,14 +148,16 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.23.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Install Node.js dependencies
         run: pnpm install --frozen-lockfile
       - name: Build WebAssembly bindings
         run: pnpm build:wasm --profile wasm-release
-      - name: Prepare browser package
-        run: pnpm prepare:browser --source-dir ../core/dist
+      - name: Build JavaScript APIs
+        run: pnpm build:js
+      - name: Prepare WebAssembly packages
+        run: pnpm prepare:wasm
       - name: Run Node.js WebAssembly tests
         run: pnpm test:wasm
       - name: Check formatter conformance report
@@ -137,7 +176,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.23.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Install Node.js dependencies
         run: pnpm install --frozen-lockfile
@@ -166,7 +205,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.23.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Install Node.js dependencies
         run: pnpm install --frozen-lockfile

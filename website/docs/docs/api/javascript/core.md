@@ -12,7 +12,7 @@ The core packages provide synchronous parsing, code generation, and source trans
 | Package | Runtime | Initialization |
 | --- | --- | --- |
 | `@swc-next/core` | Node.js | Ready after import |
-| `@swc-next/core-browser` | Browser WebAssembly | Await the default `init()` export |
+| `@swc-next/core-wasm` | Browser & Node.js WebAssembly | Await the default `init()` export in browsers (synchronous in Node.js) |
 
 ## Exports
 
@@ -21,11 +21,11 @@ The core packages provide synchronous parsing, code generation, and source trans
 | `parseSync(source, options?)` | Parse source text into a program, comments, and diagnostics | [Parser](/api/javascript/parser) |
 | `generateSync(program, options?)` | Generate a `{ code }` result from a program | [Generator](/api/javascript/generator) |
 | `transformSync(source, options?)` | Parse, transform, and print JavaScript or TypeScript source | [Transformer](/api/javascript/transformer) |
-| `walk(root, hooks, state?)` | Traverse and edit an AST synchronously; exported by the Node.js package | [Walk](/api/javascript/walk) |
+| `walk(root, hooks, state?)` | Traverse and edit an AST synchronously | [Walk](/api/javascript/walk) |
 | `langFromPath(path)` | Infer the parser language from a file path | [Parser helpers](/api/javascript/parser#path-helpers) |
 | `sourceTypeFromPath(path)` | Infer the source type from a file path | [Parser helpers](/api/javascript/parser#path-helpers) |
 
-For browser traversal, import `walk` from `@swc-next/walker`. That package is pure JavaScript and requires no initialization. `createWalker` and `visitorKeys` are also available from the walker package directly.
+`walk`, `createWalker`, and `visitorKeys` are re-exported by both `@swc-next/core` and `@swc-next/core-wasm`, or can be imported directly from `@swc-next/walker` without initializing WebAssembly.
 
 ## Browser WebAssembly
 
@@ -54,4 +54,4 @@ const options = {
 const result = parseSync("const answer: number = 42;", options);
 ```
 
-`satisfies` checks option names and values while preserving their inferred types. The browser package exports the same types from `@swc-next/core-browser`. Both packages also re-export [AST node types](/api/javascript/types), such as `Program` and `Node`.
+`satisfies` checks option names and values while preserving their inferred types. The WebAssembly package exports the same types from `@swc-next/core-wasm`. Both packages also re-export [AST node types](/api/javascript/types), such as `Program` and `Node`.

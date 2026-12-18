@@ -8,14 +8,10 @@ use crate::{
     AST_CRATE_PATH,
     output::{RawOutput, RustOutput, output_path},
     schema::{AstType, FieldLocation, Schema, TypeId},
-    util::{
-        extra_data_unit_count, generate_extra_data_to_field, generate_field_to_extra_data,
-        safe_ident,
-    },
+    util::safe_ident,
 };
 
-use super::ast_node::concrete_node_kinds;
-use super::ast_payload::payload_member;
+use super::ast_node::{concrete_node_kinds, node_kind_access};
 
 fn is_ts_type_root(name: &str) -> bool {
     matches!(
@@ -35,6 +31,7 @@ fn is_ts_type_root(name: &str) -> bool {
 }
 
 pub fn ast_visitor(schema: &Schema) -> RawOutput {
+    let node_kind = node_kind_access(quote!(visitor.ast()), quote!(self.0));
     let mut visit_functions = TokenStream::new();
     let mut visit_with_impls = TokenStream::new();
     let mut visit_mut_functions = TokenStream::new();
@@ -118,12 +115,11 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                         should_visit_type(field.type_id, schema)
                             && matches!(ast.layout.fields[field_index], FieldLocation::Extra { .. })
                     });
-                let member = payload_member(ast);
                 if has_visited_extra {
                     visit_mut_children.extend(quote! {
                         let _extra_start = unsafe {
                             swc_next_allocator::Idx::index(
-                                visitor.ast().nodes.data_unchecked(self.0.into_raw()).#member.extra_data_start
+                                visitor.ast().extra_data_start(self.0)
                             )
                         };
                     });
@@ -146,29 +142,9 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                         <#field_ty_ident as VisitWith<'a, V, B>>::visit_with(#field_value, visitor);
                     });
                     if let FieldLocation::Extra { index } = ast.layout.fields[field_index] {
-                        let unit_count = extra_data_unit_count(field_ty, schema);
-                        let data = if unit_count == 2 {
-                            quote!(ast.read_extra_data(offset))
-                        } else {
-                            quote!(ast.extra_data.get_unchecked(offset))
-                        };
-                        let read_expr = generate_extra_data_to_field(field_ty, data, schema);
+                        let read_expr = generate_extra_read(field_ty, schema);
                         let write_back = if field.attrs.invalidates.is_empty() {
-                            let val_expr =
-                                generate_field_to_extra_data(field_ty, quote!(field_value), schema);
-                            if unit_count == 2 {
-                                quote! {
-                                    unsafe {
-                                        visitor.ast().write_extra_data_cold(_extra_start, #index, #val_expr);
-                                    }
-                                }
-                            } else {
-                                quote! {
-                                    unsafe {
-                                        visitor.ast().write_extra_unit_cold(_extra_start, #index, #val_expr);
-                                    }
-                                }
-                            }
+                            generate_extra_write(field_ty, index, schema)
                         } else {
                             quote! {
                                 self.#setter_name(visitor.ast(), field_value);
@@ -377,7 +353,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
                         #[inline]
                         fn visit_children_with(self, visitor: &mut V) {
-                            let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+                            let kind = #node_kind;
                             match kind {
                                 #visit_children_arms
                                 _ => unsafe { std::hint::unreachable_unchecked() },
@@ -394,7 +370,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
                         #[inline]
                         fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-                            let kind = unsafe { *visitor.ast().nodes.kind_unchecked(self.0.into_raw()) };
+                            let kind = #node_kind;
                             match kind {
                                 #visit_mut_children_arms
                                 _ => unsafe { std::hint::unreachable_unchecked() },
@@ -567,7 +543,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
     let traverse = generate_traverse(schema);
     let traverse_mut = generate_traverse_mut(schema);
 
-    let output = quote! {
+    let visitors = quote! {
             #![allow(unused, clippy::useless_conversion, clippy::single_match)]
             use crate::*;
             use crate::brand::Brand;
@@ -608,12 +584,13 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
     RustOutput {
         path: output_path(AST_CRATE_PATH, "ast_visitor"),
-        tokens: output,
+        tokens: visitors,
     }
     .into()
 }
 
 fn generate_traverse(schema: &Schema) -> TokenStream {
+    let node_kind = node_kind_access(quote!(ctx.ast), quote!(node.0));
     let trait_name = format_ident!("Traverse");
     let with_trait = format_ident!("TraverseWith");
     let with_fn = format_ident!("traverse_with");
@@ -766,7 +743,7 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         ctx: &mut #ctx_ty<'_, 'a, State, B>,
                     ) {
                         #guard
-                        let kind = unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) };
+                        let kind = #node_kind;
                         match kind {
                             #arms
                             _ => unsafe { std::hint::unreachable_unchecked() },
@@ -1116,6 +1093,7 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
 }
 
 fn generate_mut_enum_dispatch(node: &crate::schema::AstEnum, schema: &Schema) -> TokenStream {
+    let node_kind = node_kind_access(quote!(ctx.ast), quote!(node.0));
     let mut arms = TokenStream::new();
     let mut seen = HashSet::new();
     for variant in &node.variants {
@@ -1168,9 +1146,84 @@ fn generate_mut_enum_dispatch(node: &crate::schema::AstEnum, schema: &Schema) ->
     // this AST, so their node ID indexes initialized node data and its kind
     // belongs to this union. This matches the `Traverse` and `VisitMut` dispatch.
     quote! {
-        match unsafe { *ctx.ast.nodes.kind_unchecked(node.0.into_raw()) } {
+        match #node_kind {
             #arms
             _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+
+fn generate_extra_read(field_ty: &AstType, schema: &Schema) -> TokenStream {
+    match field_ty {
+        AstType::Struct(_) | AstType::Enum(_) => {
+            let ty = field_ty.repr_ident(schema);
+            quote!(#ty(NodeId::new(ast.read_list_slot(offset))))
+        }
+        AstType::SubRange(_) => quote! {
+            let (start, end) = ast.read_extra_pair(offset);
+            SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end))
+        },
+        AstType::Option(option) => match &schema.types[option.inner_type_id] {
+            AstType::Struct(_) | AstType::Enum(_) => {
+                let ty = schema.types[option.inner_type_id].repr_ident(schema);
+                quote! {
+                    let raw = ast.read_list_slot(offset);
+                    (raw != u32::MAX).then(|| #ty(NodeId::new(raw)))
+                }
+            }
+            AstType::SubRange(_) => quote! {
+                let (start, end) = ast.read_extra_pair(offset);
+                (start != u32::MAX || end != u32::MAX)
+                    .then(|| SubRange::new(ExtraDataId::from_raw(start), ExtraDataId::from_raw(end)))
+            },
+            other => unreachable!("unexpected visited extra-data option: {}", other.name()),
+        },
+        AstType::Primitive(p) => {
+            unreachable!("unexpected visited extra-data primitive: {}", p.name)
+        }
+    }
+}
+
+fn generate_extra_write(field_ty: &AstType, index: usize, schema: &Schema) -> TokenStream {
+    match field_ty {
+        AstType::Struct(_) | AstType::Enum(_) => quote! {
+            unsafe {
+                visitor.ast().write_extra_unit_cold(_extra_start, #index, field_value.node_id().raw());
+            }
+        },
+        AstType::SubRange(_) => quote! {
+            unsafe {
+                visitor.ast().write_extra_pair_cold(
+                    _extra_start,
+                    #index,
+                    field_value.start.raw(),
+                    field_value.end.raw(),
+                );
+            }
+        },
+        AstType::Option(option) => match &schema.types[option.inner_type_id] {
+            AstType::Struct(_) | AstType::Enum(_) => quote! {
+                unsafe {
+                    visitor.ast().write_extra_unit_cold(
+                        _extra_start,
+                        #index,
+                        field_value.map_or(u32::MAX, |node| node.node_id().raw()),
+                    );
+                }
+            },
+            AstType::SubRange(_) => quote! {
+                let (start, end) = field_value.map_or(
+                    (u32::MAX, u32::MAX),
+                    |range| (range.start.raw(), range.end.raw()),
+                );
+                unsafe {
+                    visitor.ast().write_extra_pair_cold(_extra_start, #index, start, end);
+                }
+            },
+            other => unreachable!("unexpected visited extra-data option: {}", other.name()),
+        },
+        AstType::Primitive(p) => {
+            unreachable!("unexpected visited extra-data primitive: {}", p.name)
         }
     }
 }

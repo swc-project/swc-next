@@ -8,10 +8,15 @@ import * as markdownGuest from "prettier/plugins/markdown";
 import * as postcss from "prettier/plugins/postcss";
 import { printDocBufferSync } from "@swc-next/formatter";
 import * as plugin from "@swc-next/formatter-prettier-plugin/javascript";
+import * as jsonPlugin from "@swc-next/formatter-prettier-plugin/json";
 import { encodeDoc, readDocument } from "@swc-next/protocol/document";
-import { formatJsDocBufferSync } from "../dist/binding.js";
+import {
+  formatJsDocBufferSync,
+  formatJsonDocBufferSync,
+} from "../dist/binding.js";
 import { formatJsDoc } from "../src-js/javascript/format.js";
 import { toFormatterConfig } from "../src-js/javascript/options.js";
+import { formatJsonDoc, inferJsonParser } from "../src-js/json/format.js";
 
 const guestPlugins = [postcss, graphql, html, markdownGuest];
 
@@ -46,7 +51,10 @@ async function fixtureCases() {
     .filter(
       (entry) =>
         entry.isFile() &&
-        /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/u.test(entry.name),
+        entry.name !== "options.json" &&
+        /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts|jsonc?|importmap)$/u.test(
+          entry.name,
+        ),
     )
     .map((entry) => join(entry.parentPath, entry.name))
     .sort();
@@ -147,9 +155,24 @@ function prettierOptions(options) {
   };
 }
 
-async function formatSwcWithSwcFormatter(source, filepath, options) {
+async function formatSwcWithSwcFormatter(
+  source,
+  filepath,
+  options,
+  jsonParser,
+) {
   const normalized = normalizeInput(source, options);
   const config = toFormatterConfig(normalized.options);
+  const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
+  if (jsonParser) {
+    const buffer = formatJsonDoc(
+      { formatJsonDocBufferSync },
+      normalized.source,
+      jsonParser,
+      { ...config, filepath },
+    );
+    return bom + printDocBufferSync(buffer, config);
+  }
   let buffer = formatJsDoc(
     formatJsDocBufferSync,
     normalized.source,
@@ -166,7 +189,6 @@ async function formatSwcWithSwcFormatter(source, filepath, options) {
     });
     buffer = encodeDoc(doc).buffer;
   }
-  const bom = source.startsWith("\uFEFF") ? "\uFEFF" : "";
   return bom + printDocBufferSync(buffer, config);
 }
 
@@ -200,19 +222,22 @@ const printerComparison = {};
 const pluginComparison = {};
 for (const { relative, filepath, source, options } of await fixtureCases()) {
   const prettierConfig = prettierOptions(options);
+  const jsonParser = inferJsonParser(filepath);
   const swcWithSwcFormatter = await format(() =>
-    formatSwcWithSwcFormatter(source, filepath, prettierConfig),
+    formatSwcWithSwcFormatter(source, filepath, prettierConfig, jsonParser),
   );
   const swcWithPrettierFormatter = await format(() =>
     prettier.format(source, {
       ...prettierConfig,
       filepath,
-      plugins: [plugin, ...guestPlugins],
+      ...(jsonParser
+        ? { parser: `swc-${jsonParser}`, plugins: [jsonPlugin] }
+        : { plugins: [plugin, ...guestPlugins] }),
     }),
   );
-  const parser = /\.(?:ts|tsx|mts|cts)$/iu.test(filepath)
-    ? "typescript"
-    : "babel";
+  const parser =
+    jsonParser ??
+    (/\.(?:ts|tsx|mts|cts)$/iu.test(filepath) ? "typescript" : "babel");
   const prettierWithPrettierFormatter = await format(() =>
     prettier.format(source, {
       ...prettierConfig,

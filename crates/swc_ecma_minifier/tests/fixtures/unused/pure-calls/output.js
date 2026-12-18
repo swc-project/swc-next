@@ -1,0 +1,1 @@
+function f(n){}function g(n){a(()=>n());var a=n=>()=>n()}function h(n){n();var v=n=>[n];v(n()),v(...n)}function i(n){let r=n=>()=>n();(r=n)(()=>n())}function j(n){var r=n=>()=>n();return function(){r(()=>n())}}function k(n){!function(){return this}(),function*(){}(),(async()=>()=>{})()}

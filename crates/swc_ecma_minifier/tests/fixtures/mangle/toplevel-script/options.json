@@ -1,1 +1,8 @@
-{"source_type":"script","minify":{"mangle":{"toplevel":true}}}
+{
+  "source_type": "script",
+  "minify": {
+    "mangle": {
+      "topLevel": true
+    }
+  }
+}

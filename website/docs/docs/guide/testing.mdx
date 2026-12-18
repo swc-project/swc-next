@@ -24,8 +24,8 @@ import { ConformanceTable } from "../../theme/Conformance";
 
 ### Formatting
 
-- **Passed** means the output matches the pinned Prettier snapshot and the source and AST entry points agree. Whole-file cases must also produce the same output on a second formatting pass.
-- JavaScript/JSX and TypeScript/TSX counts cover physical fixtures. Markdown counts also include inline examples. Each report lists the cases its formatter supports.
+- **Passed** means the output matches the pinned Prettier snapshot. When a formatter accepts both source and AST input, the two entry points must agree. Whole-file cases must also produce the same output on a second formatting pass.
+- JavaScript/JSX and TypeScript/TSX counts cover physical fixtures. JSON, JSONC, JSON.stringify, GraphQL, Markdown/MDX, and YAML counts also include inline examples. Each report lists the cases its formatter supports.
 
 <ConformanceTable kind="formatter" />
 
@@ -42,7 +42,9 @@ import { ConformanceTable } from "../../theme/Conformance";
 - **Negative passed**: the reference output equals the input, and the minifier keeps the code unchanged.
 - **Skipped**: fixtures without a reference output, fixtures with `mangle.json`, or inputs and reference outputs that cannot be parsed. Included in the positive total, but not passes.
 
-<ConformanceTable kind="minifier" />
+<ConformanceTable kind="minifier_snapshot" />
+
+<ConformanceTable kind="minifier_exec" />
 
 ### ESTree
 

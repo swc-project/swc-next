@@ -1,4 +1,4 @@
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, range::Range};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Lang, SourceType};
@@ -114,13 +114,17 @@ fn formatting_results(
     [source_result, ast_result, document_result]
 }
 
-fn range_edit(source: &str, requested: Range<usize>, options: FormatOptions) -> Option<FormatEdit> {
+fn range_edit(
+    source: &str,
+    requested: impl Into<Range<u32>>,
+    options: FormatOptions,
+) -> Option<FormatEdit> {
     range_edit_in(source, requested, options, Lang::Js)
 }
 
 fn range_edit_in(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
     lang: Lang,
 ) -> Option<FormatEdit> {
@@ -133,7 +137,8 @@ fn range_edit_in(
     let allocator = Allocator::default();
     let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
     assert!(parsed.diagnostics.is_empty());
-    let edit = format_range(source, requested.clone(), parser, options).unwrap();
+    let requested = requested.into();
+    let edit = format_range(source, requested, parser, options).unwrap();
     assert_eq!(
         edit,
         format_ast_range(&parsed.ast, requested, options).unwrap()
@@ -141,9 +146,14 @@ fn range_edit_in(
     edit
 }
 
+fn text_range(source: &str, selected: &str) -> Range<u32> {
+    let start = source.find(selected).unwrap() as u32;
+    (start..start + selected.len() as u32).into()
+}
+
 fn apply_edit(source: &str, edit: FormatEdit) -> String {
     let mut result = source.to_owned();
-    result.replace_range(edit.source_range, &edit.replacement);
+    edit.apply_to(&mut result);
     result
 }
 
@@ -167,35 +177,35 @@ fn range_formatting() {
     let options = FormatOptions::prettier();
     let source = "const first=1;\nconst second=2;";
     let edit = range_edit(source, 0..14, options).unwrap();
-    assert_eq!(edit.source_range, 0..14);
+    assert_eq!(edit.source_range, (0..14).into());
     assert_eq!(
         apply_edit(source, edit),
         "const first = 1;\nconst second=2;"
     );
 
     let edit = range_edit(source, 6..11, options).unwrap();
-    assert_eq!(edit.source_range, 0..14);
+    assert_eq!(edit.source_range, (0..14).into());
     assert_eq!(edit.replacement, "const first = 1;");
 
     let source = "function f( ){\r\n    const first=1;\r\n    const second=2;\r\n}";
-    let start = source.find("second").unwrap();
-    let edit = range_edit(source, start..start + 6, options).unwrap();
+    let edit = range_edit(source, text_range(source, "second"), options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         "function f( ){\r\n    const first=1;\r\n    const second = 2;\r\n}"
     );
 
     let source = "function f( ){ before();\n// keep\nafter(); }";
-    let start = source.find("// keep").unwrap();
-    assert_eq!(range_edit(source, start..start + 7, options), None);
+    assert_eq!(
+        range_edit(source, text_range(source, "// keep"), options),
+        None
+    );
 
     let narrow = FormatOptions {
         line_width: 21,
         ..options
     };
     let source = "function f( ){\n    call(first,second);\n}";
-    let start = source.find("first").unwrap();
-    let edit = range_edit(source, start..start + 5, narrow).unwrap();
+    let edit = range_edit(source, text_range(source, "first"), narrow).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         "function f( ){\n    call(\n      first,\n      second,\n    );\n}"
@@ -209,22 +219,19 @@ fn range_formatting() {
     );
 
     let source = "// prettier-ignore\nconst x={  a:1 };\nconst y=2;";
-    let start = source.find("a:1").unwrap();
-    assert_eq!(range_edit(source, start..start + 3, options), None);
+    assert_eq!(range_edit(source, text_range(source, "a:1"), options), None);
 
     let source = "const x=/* prettier-ignore */ {   a:1 };\nconst y=2;";
-    let start = source.find("a:1").unwrap();
-    assert_eq!(range_edit(source, start..start + 3, options), None);
+    assert_eq!(range_edit(source, text_range(source, "a:1"), options), None);
 
     let source = "type T=/* prettier-ignore */ {   value:string };";
-    let start = source.find("value").unwrap();
     assert_eq!(
-        range_edit_in(source, start..start + 5, options, Lang::Ts),
+        range_edit_in(source, text_range(source, "value"), options, Lang::Ts),
         None
     );
 
     let source = "const π=1;\r\nconst x=2; // comment\r\nconst y=3;";
-    let start = source.find("x=2").unwrap();
+    let start = source.find("x=2").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
@@ -236,14 +243,14 @@ fn range_formatting() {
 fn range_blocks() {
     let options = FormatOptions::prettier();
     let source = "const f = (x) => // keep\n{\n  work( x );\n}";
-    let start = source.find('{').unwrap();
+    let start = source.find('{').unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
-    assert_eq!(edit.source_range, start..source.len());
+    assert_eq!(edit.source_range, (start..source.len() as u32).into());
     assert_eq!(
         apply_edit(source, edit),
         "const f = (x) => // keep\n{\n  work(x);\n}"
     );
-    let start = source.find("work").unwrap();
+    let start = source.find("work").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(edit.source_range.start, start);
     assert_eq!(
@@ -252,7 +259,7 @@ fn range_blocks() {
     );
 
     let source = "switch(x){ case 1: // keep\n {\n  work( x );\n } }";
-    let start = source.find("work").unwrap();
+    let start = source.find("work").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
@@ -260,21 +267,24 @@ fn range_blocks() {
     );
 
     let source = "function f() { // note\n    // about a\n    a( );\n    b( );\n}";
-    let start = source.find("a(").unwrap();
+    let start = source.find("a(").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
-    assert_eq!(edit.source_range.start, source.find("// about").unwrap());
+    assert_eq!(
+        edit.source_range.start,
+        source.find("// about").unwrap() as u32
+    );
     assert_eq!(apply_edit(source, edit), source.replace("a( )", "a()"));
 
     let source = "function outer(){ class C {  method(){call( );} } }";
-    let start = source.find("  method").unwrap();
+    let start = source.find("  method").unwrap() as u32;
     assert_eq!(range_edit(source, start..start + 2, options), None);
 
     let source = "function f(){ /* two  words */ call( ); }";
-    let start = source.find("  words").unwrap();
+    let start = source.find("  words").unwrap() as u32;
     assert_eq!(range_edit(source, start..start + 2, options), None);
 
     let source = "// prettier-ignore\nfunction f(){ a( );  b( ); }";
-    let start = source.find("  b").unwrap();
+    let start = source.find("  b").unwrap() as u32;
     assert_eq!(range_edit(source, start..start + 2, options), None);
 }
 
@@ -282,12 +292,12 @@ fn range_blocks() {
 fn range_static_blocks() {
     let options = FormatOptions::prettier();
     let source = "class C{\n  static {\n    let x=1;\n    use( x );\n  }\n  foo( ){return 2}\n}";
-    let open = source.find("static {").unwrap() + "static ".len();
-    let close = source.find("\n  }").unwrap() + "\n  ".len();
+    let open = (source.find("static {").unwrap() + "static ".len()) as u32;
+    let close = (source.find("\n  }").unwrap() + "\n  ".len()) as u32;
 
-    let start = source.find("    use").unwrap();
+    let start = source.find("    use").unwrap() as u32;
     let edit = range_edit(source, start..start + 2, options).unwrap();
-    assert_eq!(edit.source_range, open..close + 1);
+    assert_eq!(edit.source_range, (open..close + 1).into());
     assert_eq!(
         apply_edit(source, edit),
         "class C{\n  static {\n    let x = 1;\n    use(x);\n  }\n  foo( ){return 2}\n}"
@@ -295,11 +305,10 @@ fn range_static_blocks() {
 
     for brace in [open, close] {
         let edit = range_edit(source, brace..brace + 1, options).unwrap();
-        assert_eq!(edit.source_range, 0..source.len());
+        assert_eq!(edit.source_range, (0..source.len() as u32).into());
     }
 
-    let start = source.find("use").unwrap();
-    let edit = range_edit(source, start..start + 3, options).unwrap();
+    let edit = range_edit(source, text_range(source, "use"), options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         source.replace("use( x )", "use(x)")
@@ -318,7 +327,7 @@ fn range_indentation() {
         ..narrow
     };
     let source = "function f( ){\n \tcall(first,second);\n}";
-    let start = source.find("first").unwrap();
+    let start = source.find("first").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, narrow).unwrap();
     assert_eq!(
         apply_edit(source, edit),
@@ -339,25 +348,25 @@ fn range_statement_boundaries() {
         ..FormatOptions::prettier()
     };
     let source = "const x=1;\nconst y=2;";
-    let end = source.find('\n').unwrap();
+    let end = source.find('\n').unwrap() as u32;
     let edit = range_edit(source, 0..end, options).unwrap();
     assert_eq!(apply_edit(source, edit), "const x = 1\nconst y=2;");
 
     let source = "const a=1\n;[1].map(f)\nconst b=2";
     let edit = range_edit(source, 0..9, options).unwrap();
-    assert_eq!(edit.source_range, 0..9);
+    assert_eq!(edit.source_range, (0..9).into());
     let result = apply_edit(source, edit);
     assert_eq!(result, "const a = 1\n;[1].map(f)\nconst b=2");
     assert_eq!(statement_count(&result), 3);
 
     let edit = range_edit(source, 0..11, options).unwrap();
-    assert_eq!(edit.source_range, 0..11);
+    assert_eq!(edit.source_range, (0..11).into());
     let result = apply_edit(source, edit);
     assert_eq!(result, "const a = 1;[1].map(f)\nconst b=2");
     assert_eq!(statement_count(&result), 3);
 
     let source = "const xs=get();\n[0].forEach(log);";
-    let end = source.find('\n').unwrap();
+    let end = source.find('\n').unwrap() as u32;
     let edit = range_edit(source, 0..end, options).unwrap();
     let result = apply_edit(source, edit);
     assert_eq!(result, "const xs = get();\n[0].forEach(log);");
@@ -372,21 +381,26 @@ fn range_statement_boundaries() {
     }
 
     let source = "const x=get();\n[ 0 ].forEach(log);";
-    let start = source.find('[').unwrap();
-    let edit = range_edit(source, start..source.len(), options).unwrap();
+    let start = source.find('[').unwrap() as u32;
+    let edit = range_edit(source, start..source.len() as u32, options).unwrap();
     let result = apply_edit(source, edit);
     assert_eq!(result, "const x=get();\n[0].forEach(log)");
     assert_eq!(statement_count(&result), 2);
 
     let source = "foo()\nx=>x";
-    let start = source.find('x').unwrap();
-    let edit = range_edit(source, start..source.len(), FormatOptions::prettier()).unwrap();
+    let start = source.find('x').unwrap() as u32;
+    let edit = range_edit(
+        source,
+        start..source.len() as u32,
+        FormatOptions::prettier(),
+    )
+    .unwrap();
     let result = apply_edit(source, edit);
     assert_eq!(result, "foo()\n;(x) => x;");
     assert_eq!(statement_count(&result), 2);
 
     let source = "switch(x){case 0: f( 1 ); default: g();}";
-    let start = source.find("f(").unwrap();
+    let start = source.find("f(").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
@@ -401,7 +415,7 @@ fn range_statement_boundaries() {
     );
 
     let source = "function f(){ 'use strict'; ; 'ordinary string'; }";
-    let start = source.find("; ;").unwrap() + 2;
+    let start = source.find("; ;").unwrap() as u32 + 2;
     assert_eq!(range_edit(source, start..start + 1, options), None);
 }
 
@@ -415,9 +429,9 @@ fn range_statement_start() {
 
     for (options, terminator) in [(always, ";"), (as_needed, "")] {
         let select = |source: &str, marker: &str| {
-            let start = source.rfind(marker).unwrap();
-            let edit = range_edit(source, start..source.len(), options).unwrap();
-            assert_eq!(edit.source_range, start..source.len());
+            let start = source.rfind(marker).unwrap() as u32;
+            let edit = range_edit(source, start..source.len() as u32, options).unwrap();
+            assert_eq!(edit.source_range, (start..source.len() as u32).into());
             let result = apply_edit(source, edit);
             assert_eq!(statement_count(&result), statement_count(source));
             result
@@ -457,7 +471,7 @@ fn range_offsets() {
     let options = FormatOptions::prettier();
     let parser = ParserOptions::default();
     let source = "\u{feff}const π=1;\r\n";
-    let edit = range_edit(source, 0..source.len(), options).unwrap();
+    let edit = range_edit(source, 0..source.len() as u32, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         format(source, parser, options).unwrap()
@@ -475,7 +489,15 @@ fn range_offsets() {
         Err(FormatRangeError::InvalidRange { .. })
     ));
 
-    let invalid = format_range(source, 0..source.len() + 1, parser, options);
+    let reversed = Range { start: 3, end: 0 };
+    let invalid = format_range(source, reversed, parser, options);
+    assert!(matches!(
+        invalid,
+        Err(FormatRangeError::InvalidRange { requested, source_len })
+            if requested == reversed && source_len == source.len()
+    ));
+
+    let invalid = format_range(source, 0..u32::MAX, parser, options);
     assert!(matches!(
         invalid,
         Err(FormatRangeError::InvalidRange { .. })
@@ -516,7 +538,7 @@ fn edited_numeric_literal() {
     let edit = format_ast_range(&parsed.ast, 1..3, options)
         .unwrap()
         .unwrap();
-    assert_eq!(edit.source_range, 0..5);
+    assert_eq!(edit.source_range, (0..5).into());
     assert_eq!(edit.replacement, "2.5;");
 }
 
@@ -834,14 +856,14 @@ fn javascript_template_dispatch() {
     assert_eq!(output, format!("{source};\n"));
 
     let source = "const a=md`* before`;\nfunction f(){\n  return md`\n    * after\n  `;\n}\n";
-    let start = source.find("after").unwrap();
+    let start = source.find("after").unwrap() as u32;
     let edit = range_edit(source, start..start + 1, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         source.replace("* after", "- after")
     );
 
-    let edit = range_edit(source, 0..source.len(), options).unwrap();
+    let edit = range_edit(source, 0..source.len() as u32, options).unwrap();
     assert_eq!(
         apply_edit(source, edit),
         format(source, parser, options).unwrap()
@@ -854,12 +876,82 @@ fn javascript_template_dispatch() {
     let source = "md`\n  [link](https://example.com \"title\")\n`";
     let output = format_checked(source, parser, single);
     assert_eq!(output, "md`\n  [link](https://example.com 'title')\n`;\n");
-    let edit = range_edit(source, 0..source.len(), single).unwrap();
+    let edit = range_edit(source, 0..source.len() as u32, single).unwrap();
     assert_eq!(apply_edit(source, edit), output);
 
     let source = "css`color:${a+b};`";
     let output = format_checked(source, parser, options);
     assert_eq!(output, "css`color:${a + b};`;\n");
+}
+
+#[test]
+fn graphql_templates() {
+    let parser = ParserOptions::default();
+    let options = FormatOptions::prettier();
+
+    let output = format_checked("gql`query{a} ${fragment}`", parser, options);
+    assert_eq!(output, "gql`\n  query {\n    a\n  }\n  ${fragment}\n`;\n");
+
+    let output = format_checked("graphql(schema, `query{one two}`)", parser, options);
+    assert_eq!(
+        output,
+        "graphql(\n  schema,\n  `\n    query {\n      one\n      two\n    }\n  `,\n);\n"
+    );
+
+    let compact = FormatOptions {
+        bracket_spacing: false,
+        ..options
+    };
+    let output = format_checked("gql`{ f(x:{a:1 b:2}) }`", parser, compact);
+    assert_eq!(output, "gql`\n  {\n    f(x: {a: 1, b: 2})\n  }\n`;\n");
+
+    let output = format_checked(r#"gql`{ f(x:"\\n") }`"#, parser, options);
+    assert_eq!(output, "gql`\n  {\n    f(x: \"\\\\n\")\n  }\n`;\n");
+
+    let output = format_checked("gql`{ f(x:${user}) }`", parser, options);
+    assert_eq!(output, "gql`{ f(x:${user}) }`;\n");
+
+    let output = format_checked("gql`# ${user}`", parser, options);
+    assert_eq!(output, "gql`# ${user}`;\n");
+}
+
+#[test]
+fn markdown_template_layout() {
+    let parser = ParserOptions {
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..Default::default()
+    };
+    let options = FormatOptions::prettier();
+
+    let source = "md`\n  # Title\n`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "md`\n  # Title\n`;\n");
+
+    let source = "markdown`\n  Hello world\n`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "markdown`\n  Hello world\n`;\n");
+
+    let source = "md`---\ntitle: Example\n---\n\n# Heading\n`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, format!("{source}\n"));
+
+    let source = "const doc = md`  ---\n  title: A\n  ---\n  # Title\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
+    let source = "const doc = md`\u{feff}---\ntitle: A\n---\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
+    let source = "md`+++\ntitle = \"Home\"\n+++\n\n# Welcome`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, format!("{source}\n"));
+
+    let source = "const doc = md`\n    \tnpm install\n        npm test\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
+    let source = "md`\n\tconst input = read();\n    const output = parse(input);\n`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, format!("{source}\n"));
 }
 
 #[test]
@@ -896,7 +988,7 @@ fn javascript_template_host_errors() {
         format_with_dispatcher(source, parser, options, &FailingGuest, embedded).unwrap_err();
     assert_provider_error(error);
 
-    let start = source.find("query").unwrap();
+    let start = source.find("query").unwrap() as u32;
     let error = format_range_with_dispatcher(
         source,
         start..start + 1,
@@ -938,7 +1030,7 @@ fn native_template_fallback() {
     let options = FormatOptions::prettier();
     let syntax = SyntaxOptions::from(options);
     let select = |source: &'static str, needle: &str| {
-        let offset = source.find(needle).unwrap();
+        let offset = source.find(needle).unwrap() as u32;
         context
             .produce_range(&producer, source, offset..offset + 1, &syntax)
             .unwrap()
@@ -1899,6 +1991,1020 @@ fn ambient_module_attribute_recovery() {
     }
 }
 
+fn format_json(
+    source: &str,
+    kind: swc_next_formatter::json::SourceKind,
+    layout: PrintOptions,
+) -> String {
+    let options = swc_next_formatter::json::FormatOptions {
+        layout,
+        ..Default::default()
+    };
+    format_json_with_options(source, kind, options)
+}
+
+fn format_json_with_options(
+    source: &str,
+    kind: swc_next_formatter::json::SourceKind,
+    options: swc_next_formatter::json::FormatOptions,
+) -> String {
+    use swc_next_formatter::json::{JsonDocumentProducer, format};
+
+    let layout = options.layout;
+    let output = format(source, kind, options).unwrap();
+    assert_eq!(format(&output, kind, options).unwrap(), output);
+    let producer = JsonDocumentProducer::new(kind);
+    let encode = |layout| {
+        FormatSession::new(layout)
+            .produce(&producer, source, &options.syntax)
+            .unwrap()
+            .encode()
+    };
+    let narrow = PrintOptions {
+        line_width: 1,
+        ..layout
+    };
+    let bytes = encode(narrow);
+    assert_eq!(bytes, encode(layout));
+    let session = FormatSession::new(layout);
+    let printed = session.decode(&bytes).unwrap().print(layout);
+    assert_eq!(printed, output.trim_start_matches('\u{feff}'));
+    output
+}
+
+#[test]
+fn json_source_kinds() {
+    use swc_next_formatter::json::SourceKind;
+
+    assert_eq!(
+        SourceKind::from_path("app/PACKAGE.json"),
+        Some(SourceKind::PackageJson)
+    );
+    assert_eq!(
+        SourceKind::from_path("package-lock.json"),
+        Some(SourceKind::JsonStringify)
+    );
+    assert_eq!(
+        SourceKind::from_path("composer.json"),
+        Some(SourceKind::JsonStringify)
+    );
+    assert_eq!(
+        SourceKind::from_path("app.importmap"),
+        Some(SourceKind::JsonStringify)
+    );
+    assert_eq!(
+        SourceKind::from_path("my-package.json"),
+        Some(SourceKind::Json)
+    );
+    assert_eq!(
+        SourceKind::from_path("package.jsonc"),
+        Some(SourceKind::Jsonc)
+    );
+    assert_eq!(SourceKind::from_path("package.json.bak"), None);
+}
+
+#[test]
+fn json_stringify() {
+    use swc_next_formatter::json::{SourceKind, format};
+    use swc_next_formatter_core::IndentStyle;
+
+    let kind = SourceKind::JsonStringify;
+    let layout = PrintOptions {
+        indent_style: IndentStyle::Tab,
+        line_ending: LineEnding::CrLf,
+        ..Default::default()
+    };
+    let output = format_json("\u{feff}{\"x\":[-0,1.00e+02,{},[]]}", kind, layout);
+    assert_eq!(
+        output,
+        "\u{feff}{\r\n\t\"x\": [\r\n\t\t-0,\r\n\t\t1.00e+02,\r\n\t\t{},\r\n\t\t[]\r\n\t]\r\n}\r\n"
+    );
+
+    assert!(format("[1,]", kind, Default::default()).is_err());
+    assert!(
+        format(
+            "/* comment */ {}",
+            SourceKind::PackageJson,
+            Default::default()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn package_json_sorting() {
+    use swc_next_formatter::json::{FormatOptions, SourceKind, SyntaxOptions};
+
+    let package = SourceKind::PackageJson;
+    let options = FormatOptions {
+        syntax: SyntaxOptions {
+            sort_package_json: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let sorted = |source| format_json_with_options(source, package, options);
+    let source = r#"{"version":1,"name":"pkg"}"#;
+    let unsorted = "{\n  \"version\": 1,\n  \"name\": \"pkg\"\n}\n";
+    assert_eq!(
+        format_json_with_options(source, package, Default::default()),
+        unsorted
+    );
+    assert_eq!(
+        format_json_with_options(source, SourceKind::JsonStringify, options),
+        unsorted
+    );
+
+    for kind in [SourceKind::Json, SourceKind::Jsonc] {
+        let output = format_json_with_options(source, kind, options);
+        assert_eq!(output, "{ \"version\": 1, \"name\": \"pkg\" }\n");
+    }
+
+    let output = sorted(r#"{"dependencies":{"z":"2","a":"1"},"name":"pkg"}"#);
+    assert_eq!(
+        output,
+        "{\n  \"name\": \"pkg\",\n  \"dependencies\": {\n    \"a\": \"1\",\n    \"z\": \"2\"\n  }\n}\n"
+    );
+
+    let output =
+        sorted(r#"{"_a":1,"z":1.00,"name":"first","na\u006de":"last","a":9007199254740993}"#);
+    assert_eq!(
+        output,
+        "{\n  \"name\": \"first\",\n  \"na\\u006de\": \"last\",\n  \"a\": 9007199254740993,\n  \"z\": 1.00,\n  \"_a\": 1\n}\n"
+    );
+
+    let output = sorted(r#"{"\ud800":1,"\uD800":2}"#);
+    assert_eq!(output, "{\n  \"\\ud800\": 1,\n  \"\\uD800\": 2\n}\n");
+
+    let check = |source, expected| {
+        let output = sorted(source);
+        let expected =
+            swc_next_formatter::json::format(expected, package, Default::default()).unwrap();
+        assert_eq!(output, expected);
+    };
+
+    let source = r#"{"\ue000":1,"😀":2,"\ud83d\ude00":3}"#;
+    check(source, r#"{"😀":2,"\ud83d\ude00":3,"\ue000":1}"#);
+
+    let source = r#"{"files":["z","a","z"],"main":"./m","exports":"./x","type":"module"}"#;
+    check(
+        source,
+        r#"{"type":"module","exports":"./x","main":"./m","files":["z","a","z"]}"#,
+    );
+
+    let source = r#"{"engines":{},"dependencies":{},"allowScripts":{},"packageManager":"npm@11"}"#;
+    check(
+        source,
+        r#"{"allowScripts":{},"dependencies":{},"packageManager":"npm@11","engines":{}}"#,
+    );
+
+    let source =
+        r#"{"scripts":{"build:generate":"x","build:bundle":"y","build":"npm-run-all build:*"}}"#;
+    check(source, source);
+
+    let source = r#"{"scripts":{"z":"z","pretest":"p","te\u0073t":"a","test":"b"}}"#;
+    check(source, source);
+
+    let source = r#"{"betterScripts":{"z":"z","a":"a"},"name":"pkg","scripts":{"b":"b","a":"a"}}"#;
+    check(
+        source,
+        r#"{"name":"pkg","scripts":{"b":"b","a":"a"},"betterScripts":{"z":"z","a":"a"}}"#,
+    );
+
+    let source = r#"{"exports":{".":{"default":"d","node":"n","import":"i","def\u0061ult":"e"}}}"#;
+    check(
+        source,
+        r#"{"exports":{".":{"node":"n","import":"i","default":"d","def\u0061ult":"e"}}}"#,
+    );
+
+    let source = r##"{"imports":{"#x":{"default":"d","node":"n"}}}"##;
+    check(source, source);
+}
+
+#[test]
+fn json_stringify_ranges() {
+    use swc_next_formatter::json::{FormatOptions, SourceKind};
+
+    let source = r#"{"version":1,"name":"pkg"}"#;
+    let mut options = FormatOptions::default();
+    options.syntax.sort_package_json = true;
+    let edit = json_edit(source, "1", SourceKind::PackageJson, options).unwrap();
+    assert_eq!(edit.source_range, (0..source.len() as u32).into());
+    assert_eq!(
+        edit.replacement,
+        "{\n  \"name\": \"pkg\",\n  \"version\": 1\n}\n"
+    );
+
+    let edit = json_edit(source, "pkg", SourceKind::JsonStringify, options).unwrap();
+    assert_eq!(edit.source_range, (0..source.len() as u32).into());
+    assert_eq!(
+        edit.replacement,
+        "{\n  \"version\": 1,\n  \"name\": \"pkg\"\n}\n"
+    );
+    assert_eq!(
+        json_edit(source, "", SourceKind::PackageJson, options),
+        None
+    );
+}
+
+#[test]
+fn json_documents() {
+    use swc_next_formatter::json::{SourceKind, format};
+
+    let json = SourceKind::Json;
+    let layout = PrintOptions::default();
+    let output = format_json("\u{feff}{\"n\":-0.50E+2,\"n\":\"\\u0061\"}", json, layout);
+    assert_eq!(output, "\u{feff}{ \"n\": -0.5e2, \"n\": \"\\u0061\" }\n");
+
+    let output = format_json("[{}, [],true,null]", json, layout);
+    assert_eq!(output, "[{}, [], true, null]\n");
+
+    let narrow = PrintOptions {
+        line_width: 16,
+        line_ending: LineEnding::CrLf,
+        ..layout
+    };
+    let output = format_json("{\"a\":[1,2],\"b\":{}}", json, narrow);
+    assert_eq!(output, "{\r\n  \"a\": [1, 2],\r\n  \"b\": {}\r\n}\r\n");
+
+    let output = format_json("{\"name\": \"abcdefghij\", \"ok\": true}", json, narrow);
+    assert_eq!(
+        output,
+        "{\r\n  \"name\": \"abcdefghij\",\r\n  \"ok\": true\r\n}\r\n"
+    );
+
+    let output = format_json("// header\n{\n\"a\":1, /* end */\n}", json, layout);
+    assert_eq!(output, "// header\n{\n  \"a\": 1 /* end */\n}\n");
+
+    assert!(format("// header\n{unquoted:1}", json, Default::default()).is_err());
+    assert!(format("{\"a\":", SourceKind::Jsonc, Default::default()).is_err());
+}
+
+#[test]
+fn json_empty_documents() {
+    use swc_next_formatter::json::{SourceKind, format};
+
+    let json = SourceKind::Json;
+    let jsonc = SourceKind::Jsonc;
+    let layout = PrintOptions::default();
+    for kind in [json, jsonc] {
+        let output = format_json("", kind, layout);
+        assert_eq!(output, "");
+
+        let output = format_json(" \t\r\n", kind, layout);
+        assert_eq!(output, "");
+
+        let output = format_json("\u{feff}\n", kind, layout);
+        assert_eq!(output, "\u{feff}");
+    }
+
+    let output = format_json("/* a */ // b", jsonc, layout);
+    assert_eq!(output, "/* a */\n// b\n");
+
+    assert!(format("// only\n", json, Default::default()).is_err());
+    assert!(format("[// unfinished\n", jsonc, Default::default()).is_err());
+    assert!(format("/* unfinished", jsonc, Default::default()).is_err());
+}
+
+#[test]
+fn json_line_breaks() {
+    let json = swc_next_formatter::json::SourceKind::Json;
+    let layout = PrintOptions::default();
+    let output = format_json("{\n\"a\":1}", json, layout);
+    assert_eq!(output, "{\n  \"a\": 1\n}\n");
+
+    let output = format_json("{\"a\":1,\n\"b\":2}", json, layout);
+    assert_eq!(output, "{ \"a\": 1, \"b\": 2 }\n");
+
+    let output = format_json("{\"a\":1\n\n,\"b\":2}", json, layout);
+    assert_eq!(output, "{\n  \"a\": 1,\n\n  \"b\": 2\n}\n");
+
+    let output = format_json("{\"a\":1\n,\n\"b\":2}", json, layout);
+    assert_eq!(output, "{ \"a\": 1, \"b\": 2 }\n");
+
+    let output = format_json("[\n1,\n2\n]", json, layout);
+    assert_eq!(output, "[1, 2]\n");
+
+    let output = format_json("[1,\r\n\r\n\r\n2]", json, layout);
+    assert_eq!(output, "[\n  1,\n\n  2\n]\n");
+}
+
+#[test]
+fn json_numeric_arrays() {
+    use swc_next_formatter::json::SourceKind;
+
+    let json = SourceKind::Json;
+    let jsonc = SourceKind::Jsonc;
+    let layout = PrintOptions {
+        line_width: 12,
+        ..Default::default()
+    };
+    let source = "[1,2,3,4,5,6,7]";
+    let output = format_json(source, json, layout);
+    assert_eq!(output, "[\n  1, 2, 3,\n  4, 5, 6, 7\n]\n");
+
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(output, "[\n  1, 2, 3,\n  4, 5, 6,\n  7,\n]\n");
+
+    let output = format_json("[1,2,-3.00,4.500E+2,6]", json, layout);
+    assert_eq!(output, "[\n  1, 2,\n  -3.0,\n  4.5e2, 6\n]\n");
+
+    let output = format_json("[1\n,\n2,3]", json, layout);
+    assert_eq!(output, "[1, 2, 3]\n");
+
+    let output = format_json("[1,2,3,true,4]", json, layout);
+    assert_eq!(output, "[\n  1,\n  2,\n  3,\n  true,\n  4\n]\n");
+
+    let wide = PrintOptions::default();
+    let output = format_json("[1,2,\n\n3,false]", json, wide);
+    assert_eq!(output, "[1, 2, 3, false]\n");
+
+    let output = format_json("[[1,2],[3,4]]", jsonc, wide);
+    assert_eq!(output, "[\n  [1, 2],\n  [3, 4],\n]\n");
+
+    let output = format_json("[[1,2],[3]]", jsonc, wide);
+    assert_eq!(output, "[[1, 2], [3]]\n");
+
+    let output = format_json("[1,2,\n// next\n3,4,5,]", jsonc, layout);
+    assert_eq!(output, "[\n  1, 2,\n  // next\n  3, 4, 5,\n]\n");
+
+    let output = format_json("[1,2, // note\n3,4]", jsonc, layout);
+    assert_eq!(output, "[\n  1,\n  2, // note\n  3,\n  4,\n]\n");
+
+    let output = format_json("[1,2,\n/* next */\n3,4]", jsonc, wide);
+    assert_eq!(output, "[\n  1, 2,\n  /* next */\n  3, 4,\n]\n");
+
+    let output = format_json("[1,2,3,4, /* units */]", jsonc, layout);
+    assert_eq!(output, "[\n  1, 2, 3,\n  4 /* units */,\n]\n");
+}
+
+#[test]
+fn json_trailing_commas() {
+    use swc_next_formatter::json::{SourceKind, format};
+
+    let jsonc = SourceKind::Jsonc;
+    let layout = PrintOptions {
+        line_width: 14,
+        ..Default::default()
+    };
+    let source = "[true,[0,1,],]";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(output, "[true, [0, 1]]\n");
+
+    let narrow = PrintOptions {
+        line_width: 13,
+        ..layout
+    };
+    let output = format_json(source, SourceKind::Json, narrow);
+    assert_eq!(output, "[\n  true,\n  [0, 1]\n]\n");
+
+    let output = format_json(source, jsonc, narrow);
+    assert_eq!(output, "[\n  true,\n  [0, 1],\n]\n");
+
+    let output = format_json("[[true,] // last\n]", jsonc, narrow);
+    assert_eq!(output, "[\n  [true], // last\n]\n");
+
+    let output = format_json("[1 // last\n]", SourceKind::Json, layout);
+    assert_eq!(output, "[\n  1 // last\n]\n");
+
+    let mut options = swc_next_formatter::json::FormatOptions::default();
+    options.syntax.trailing_commas = false;
+    let output = format("{\n\"key\":1,}", jsonc, options).unwrap();
+    assert_eq!(output, "{\n  \"key\": 1\n}\n");
+}
+
+#[test]
+fn json_comments() {
+    let jsonc = swc_next_formatter::json::SourceKind::Jsonc;
+    let layout = PrintOptions::default();
+    let output = format_json("{\"url\":\"https://example.com\"}", jsonc, layout);
+    assert_eq!(output, "{ \"url\": \"https://example.com\" }\n");
+
+    let source = "// file\n{\"n\":/* units */1,// n\n\"a\":[true,],}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "// file\n{\n  \"n\": /* units */ 1, // n\n  \"a\": [true],\n}\n"
+    );
+
+    let output = format_json("[// empty\n]", jsonc, layout);
+    assert_eq!(output, "[\n  // empty\n]\n");
+
+    let output = format_json("{\"k\"/* name */:\"//\",/* end */} // done", jsonc, layout);
+    assert_eq!(output, "{ \"k\" /* name */: \"//\" /* end */ } // done\n");
+
+    let output = format_json("{\"a\":[1,2],\"b\":/* note */true}", jsonc, layout);
+    assert_eq!(output, "{ \"a\": [1, 2], \"b\": /* note */ true }\n");
+
+    let output = format_json("{\"a\": // note\ntrue}", jsonc, layout);
+    assert_eq!(output, "{\n  // note\n  \"a\": true,\n}\n");
+
+    let output = format_json("{\"a\":\n// note\ntrue}", jsonc, layout);
+    assert_eq!(output, "{\n  \"a\":\n    // note\n    true,\n}\n");
+
+    let output = format_json("{\"a\":\n// note\n{\n\"b\":1},\"c\":2}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"a\":\n    // note\n    {\n      \"b\": 1,\n    },\n  \"c\": 2,\n}\n"
+    );
+
+    let output = format_json("{\n/**\r\n\t* note  \r\n*/\n\"a\":1}", jsonc, layout);
+    assert_eq!(output, "{\n  /**\n   * note  \n   */\n  \"a\": 1,\n}\n");
+
+    let output = format_json("{\n/*\n  note\n*/\n\"a\":1}", jsonc, layout);
+    assert_eq!(output, "{\n  /*\n  note\n*/\n  \"a\": 1,\n}\n");
+
+    let output = format_json("{\"a\":1,/*\n* note\n*/\n\"b\":2}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"a\": 1 /*\n   * note\n   */,\n  \"b\": 2,\n}\n"
+    );
+
+    let output = format_json("{\"a\":1 // last\n}", jsonc, layout);
+    assert_eq!(output, "{\n  \"a\": 1, // last\n}\n");
+
+    let output = format_json("[1, /* units */ // last\n]", jsonc, layout);
+    assert_eq!(output, "[\n  1 /* units */, // last\n]\n");
+
+    let output = format_json("[1, /* units */\n]", jsonc, layout);
+    assert_eq!(output, "[1 /* units */]\n");
+
+    let output = format_json("[1,\n\n/* end */\n]", jsonc, layout);
+    assert_eq!(output, "[\n  1,\n\n  /* end */\n]\n");
+
+    let output = format_json("{\"files\":[\n  /* main */ \"index.ts\"\n]}", jsonc, layout);
+    assert_eq!(output, "{ \"files\": [/* main */ \"index.ts\"] }\n");
+
+    let output = format_json("{\"a\":1 /* c */\n,\"b\":2}", jsonc, layout);
+    assert_eq!(output, "{ \"a\": 1 /* c */, \"b\": 2 }\n");
+
+    let output = format_json("[1 // lc\r\n,\r\n2]", jsonc, layout);
+    assert_eq!(output, "[\n  1, // lc\n  2,\n]\n");
+
+    let output = format_json("{ /* none */ }", jsonc, layout);
+    assert_eq!(output, "{/* none */}\n");
+
+    let output = format_json("{ /* key */ \"a\":1 }", jsonc, layout);
+    assert_eq!(output, "{ /* key */ \"a\": 1 }\n");
+}
+
+#[test]
+fn json_ignore() {
+    use swc_next_formatter::json::{SourceKind, format};
+
+    let json = SourceKind::Json;
+    let jsonc = SourceKind::Jsonc;
+    let layout = PrintOptions::default();
+    let source = "{\n// prettier-ignore\n\"ports\"  :[80,443],\"x\":[1,2]}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  // prettier-ignore\n  \"ports\"  :[80,443],\n  \"x\": [1, 2],\n}\n"
+    );
+
+    let output = format_json("// prettier-ignore\n{\"x\": [1,2,]}", json, layout);
+    assert_eq!(output, "// prettier-ignore\n{\"x\": [1,2,]}\n");
+
+    let output = format_json(
+        "[1, /* prettier-ignore */ {\"n\":[1,2]}, 3.00]",
+        json,
+        layout,
+    );
+    assert_eq!(output, "[1, /* prettier-ignore */ {\"n\":[1,2]}, 3.0]\n");
+
+    let output = format_json("[1, /* prettier-ignore */ 2.00, 3.00]", jsonc, layout);
+    assert_eq!(output, "[1, /* prettier-ignore */ 2.00, 3.0]\n");
+
+    let output = format_json("[// prettier-ignore\n1.00,2.00,3.00]", jsonc, layout);
+    assert_eq!(output, "[\n  // prettier-ignore\n  1.00, 2.0, 3.0,\n]\n");
+
+    let output = format_json("[// prettier-ignore\n[1,2],[3,4]]", jsonc, layout);
+    assert_eq!(output, "[\n  // prettier-ignore\n  [1,2],\n  [3, 4],\n]\n");
+
+    let output = format_json("[1, // prettier-ignore\n [1,2]]", jsonc, layout);
+    assert_eq!(output, "[\n  1, // prettier-ignore\n  [1, 2],\n]\n");
+
+    let output = format_json("[1, /* prettier-ignore */\n [1,2]]", jsonc, layout);
+    assert_eq!(output, "[1 /* prettier-ignore */, [1, 2]]\n");
+
+    let output = format_json("{\"x\": // prettier-ignore\n [1,2]}", jsonc, layout);
+    assert_eq!(output, "{ \"x\": // prettier-ignore\n [1,2] }\n");
+
+    let output = format_json("{\"x\":\n// prettier-ignore\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    // prettier-ignore\n    [1,2],\n}\n"
+    );
+
+    let output = format_json("{\"x\": // prettier-ignore\n// note\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    // prettier-ignore\n    // note\n    [1,2],\n}\n"
+    );
+
+    let source = "{\"x\": /* prettier-ignore */ // note\n[1,2]}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    /* prettier-ignore */ // note\n    [1,2],\n}\n"
+    );
+
+    let output = format_json("{\"x\": // note\n// prettier-ignore\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  // note\n  \"x\":\n    // prettier-ignore\n    [1,2],\n}\n"
+    );
+
+    assert!(format("// prettier-ignore\n[", jsonc, Default::default()).is_err());
+    assert!(format("// prettier-ignore\n[1,,2]", jsonc, Default::default()).is_err());
+}
+
+fn json_edit(
+    source: &str,
+    selected: &str,
+    kind: swc_next_formatter::json::SourceKind,
+    options: swc_next_formatter::json::FormatOptions,
+) -> Option<FormatEdit> {
+    use swc_next_formatter::json::{JsonDocumentProducer, format_range};
+
+    let range = text_range(source, selected);
+    let edit = format_range(source, range, kind, options).unwrap();
+    let session = FormatSession::new(options.layout);
+    let producer = JsonDocumentProducer::new(kind);
+    let printed = session
+        .produce_range(&producer, source, range, &options.syntax)
+        .unwrap()
+        .map(|doc| FormatEdit {
+            source_range: doc.source_range(),
+            replacement: doc.print(options.layout),
+        })
+        .filter(|edit| edit.original_text(source) != edit.replacement);
+    assert_eq!(edit, printed);
+    edit
+}
+
+#[test]
+fn json_range_values() {
+    use swc_next_formatter::json::{FormatOptions, SourceKind};
+
+    let json = SourceKind::Json;
+    let options = FormatOptions::default();
+    let source = "{\"a\": [1,2]  ,\"b\":[3,4]}";
+    let edit = json_edit(source, " [1,2]  ", json, options).unwrap();
+    assert_eq!(edit.original_text(source), "[1,2]");
+    assert_eq!(apply_edit(source, edit), "{\"a\": [1, 2]  ,\"b\":[3,4]}");
+
+    let source = "// config\n{\"a\":[1,2,],}";
+    let edit = json_edit(source, "[1,2,]", json, options).unwrap();
+    assert_eq!(apply_edit(source, edit), "// config\n{\"a\":[1, 2],}");
+
+    let source = "[{\"a\":1,\"b\":2},{\"c\":3}]";
+    let edit = json_edit(source, "1,\"b\"", json, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "[{ \"a\": 1, \"b\": 2 },{\"c\":3}]"
+    );
+
+    let source = "[[1,  2],[3,4]]";
+    let edit = json_edit(source, "  ", json, options).unwrap();
+    assert_eq!(apply_edit(source, edit), "[[1, 2],[3,4]]");
+
+    let source = "[1,  -0.500E+3,4]";
+    let edit = json_edit(source, "500", json, options).unwrap();
+    assert_eq!(apply_edit(source, edit), "[1,  -0.5e3,4]");
+
+    let source = "{\"a\":[1, 2],\"b\":3}";
+    assert_eq!(json_edit(source, "[1, 2]", json, options), None);
+
+    let source = "{\n// prettier-ignore\n\"a\":[1,2],\"b\":[3,4]}";
+    assert_eq!(json_edit(source, "1,2", json, options), None);
+
+    let edit = json_edit(source, "3,4", json, options).unwrap();
+    assert_eq!(edit.replacement, "[3, 4]");
+
+    let edit = json_edit("\u{feff} \t\n", "\t", json, options).unwrap();
+    assert_eq!(edit.replacement, "\u{feff}");
+}
+
+#[test]
+fn json_range_layout() {
+    use swc_next_formatter::json::{FormatOptions, SourceKind, format};
+
+    let jsonc = SourceKind::Jsonc;
+    let options = FormatOptions {
+        layout: PrintOptions {
+            line_width: 16,
+            line_ending: LineEnding::CrLf,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let source = "{\r\n  \"longKey\": [1,2], // keep\r\n\"b\":2,\r\n}\r\n";
+    let edit = json_edit(source, "[1,2]", jsonc, options).unwrap();
+    assert_eq!(edit.original_text(source), "[1,2]");
+    assert_eq!(edit.replacement, "[\r\n    1, 2,\r\n  ]");
+
+    let source = "{\"a\":[1, // note\n2,],\"b\":3}";
+    let edit = json_edit(source, "note", jsonc, options).unwrap();
+    assert_eq!(edit.original_text(source), "[1, // note\n2,]");
+    assert_eq!(edit.replacement, "[\r\n  1, // note\r\n  2,\r\n]");
+
+    let source = "\u{feff}// info\n{\"x\":1}  \n\n";
+    let edit = json_edit(source, "info", jsonc, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        "\u{feff}// info\r\n{ \"x\": 1 }  \n\n"
+    );
+
+    let edit = json_edit(source, source, jsonc, options).unwrap();
+    assert_eq!(edit.source_range, (0..source.len() as u32).into());
+    assert_eq!(edit.replacement, format(source, jsonc, options).unwrap());
+}
+
+#[test]
+fn json_range_validation() {
+    use swc_next_formatter::json::{FormatOptions, FormatRangeError, SourceKind, format_range};
+
+    let json = SourceKind::Json;
+    let options = FormatOptions::default();
+    let source = "[\"😀\",1]";
+    assert_eq!(format_range(source, 1..1, json, options).unwrap(), None);
+
+    let split = format_range(source, 2..3, json, options);
+    assert!(matches!(split, Err(FormatRangeError::InvalidRange { .. })));
+
+    let beyond = format_range(source, 0..source.len() as u32 + 1, json, options);
+    assert!(matches!(beyond, Err(FormatRangeError::InvalidRange { .. })));
+
+    let invalid = format_range("[[1,2],,]", 1..6, json, options);
+    assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
+
+    let source = "[/* prettier-ignore */[1,2],,";
+    let start = source.find('1').unwrap() as u32;
+    let invalid = format_range(source, start..start + 1, SourceKind::Jsonc, options);
+    assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
+}
+
+#[test]
+fn graphql_documents() {
+    use swc_next_formatter::graphql::{FormatOptions, format};
+
+    let mut options = FormatOptions::default();
+    options.layout.line_ending = LineEnding::CrLf;
+    options.insert_pragma = true;
+    let output = format("\u{feff}{a}", options).unwrap();
+    assert_eq!(output, "\u{feff}# @format\r\n\r\n{\r\n  a\r\n}\r\n");
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.require_pragma = true;
+    let output = format("query{a}", options).unwrap();
+    assert_eq!(output, "query{a}");
+
+    let output = format("# @prettier\nquery{a}", options).unwrap();
+    assert_eq!(output, "# @prettier\r\nquery {\r\n  a\r\n}\r\n");
+
+    let source = "query { f(x: \"😀\") ? }";
+    let error = format(source, FormatOptions::default()).unwrap_err();
+    assert_eq!(error.span, text_range(source, "?"));
+}
+
+#[test]
+fn graphql_ranges() {
+    use swc_next_formatter::graphql::{FormatOptions, format_range};
+
+    let options = FormatOptions::default();
+    let source = "# 😀\nquery A{a}\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "b"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.source_range, text_range(source, "query B{b}"));
+    assert_eq!(
+        apply_edit(source, edit),
+        "# 😀\nquery A{a}\nquery B {\n  b\n}\n"
+    );
+
+    let result = format_range(source, 3..4, options);
+    assert!(result.is_err());
+
+    let source = "# prettier-ignore\nquery A{a}\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "a"), options).unwrap();
+    assert!(edit.is_none());
+
+    let source = "query A{a} # prettier-ignore\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "a"), options).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "b"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.source_range, text_range(source, "query B{b}"));
+    assert_eq!(
+        apply_edit(source, edit),
+        "query A{a} # prettier-ignore\nquery B {\n  b\n}\n"
+    );
+
+    let source = "query A{a} # prettier-ignore\n# prettier-ignore\nquery B{b}\n";
+    let edit = format_range(source, 0..source.len() as u32 - 1, options).unwrap();
+    assert!(edit.is_none());
+}
+
+#[test]
+fn markdown_graphql() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```gql\nquery{a}\n```\n", options).unwrap();
+    assert_eq!(output, "```gql\nquery {\n  a\n}\n```\n");
+
+    let source = "```graphql\nquery{  a\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+}
+
+fn format_yaml(source: &str, options: swc_next_formatter::yaml::FormatOptions) -> String {
+    use swc_next_formatter::yaml::format;
+
+    let output = format(source, options).unwrap();
+    assert_eq!(format(&output, options).unwrap(), output);
+    output
+}
+
+#[test]
+fn yaml_flow_collections() {
+    let mut options = swc_next_formatter::yaml::FormatOptions::default();
+    let output = format_yaml("{? : default, named: override}\n", options);
+    assert_eq!(output, "{ ? : default, named: override }\n");
+
+    let output = format_yaml("[!!str , other, !!str ]\n", options);
+    assert_eq!(output, "[!!str , other, !!str ]\n");
+
+    options.syntax.bracket_spacing = false;
+    let output = format_yaml("{ !!str : }\n", options);
+    assert_eq!(output, "{!!str }\n");
+
+    options.layout.line_width = 10;
+    let output = format_yaml("[item, !!str ]\n", options);
+    assert_eq!(output, "[\n  item,\n  !!str ,\n]\n");
+}
+
+#[test]
+fn yaml_ignore() {
+    let mut options = swc_next_formatter::yaml::FormatOptions::default();
+    let source = "a:\n    # prettier-ignore\n    - x:   1\n      y: 2\n";
+    let output = format_yaml(source, options);
+    assert_eq!(output, "a:\n  # prettier-ignore\n  - x:   1\n    y: 2\n");
+
+    options.layout.indent_width = 4.try_into().unwrap();
+    let source = "a:\n  # prettier-ignore\n  x: |\n    a\n\n    b\n";
+    let output = format_yaml(source, options);
+    assert_eq!(
+        output,
+        "a:\n    # prettier-ignore\n    x: |\n      a\n\n      b\n"
+    );
+}
+
+#[test]
+fn yaml_scalars() {
+    use swc_next_formatter::yaml::{FormatOptions, ProseWrap};
+
+    let mut options = FormatOptions::default();
+    let output = format_yaml("? |\n  hello  \n: value\n", options);
+    assert_eq!(output, "? |\n  hello  \n: value\n");
+
+    let output = format_yaml("? |-\n  hello  \n# note\n: value\n", options);
+    assert_eq!(output, "? |-\n  hello  \n# note\n: value\n");
+
+    let output = format_yaml("x: \"hello\\   \n  world\"\n", options);
+    assert_eq!(output, "x: \"hello\\ \n  world\"\n");
+
+    let output = format_yaml("x: \"hello\\\\ \n  world\"\n", options);
+    assert_eq!(output, "x: \"hello\\\\\n  world\"\n");
+
+    options.syntax.prose_wrap = ProseWrap::Always;
+    options.layout.line_width = 15;
+    let output = format_yaml("x: \"hello\\ wonderful world\"\n", options);
+    assert_eq!(output, "x:\n  \"hello\\ wonderful\n  world\"\n");
+
+    let source = "x: >-\n  first\n    more indented long content\n  last\n";
+    let output = format_yaml(source, options);
+    assert_eq!(output, source);
+
+    options.layout.line_width = 12;
+    let output = format_yaml("x: \"hello \t world\"\n", options);
+    assert_eq!(output, "x:\n  \"hello \t world\"\n");
+
+    let output = format_yaml("x: >-\n  hello \t world\n", options);
+    assert_eq!(output, "x: >-\n  hello \t world\n");
+}
+
+#[test]
+fn markdown_json_fences() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```json\n{\"a\":[1,2]}\n```\n", options).unwrap();
+    assert_eq!(output, "```json\n{ \"a\": [1, 2] }\n```\n");
+
+    let output = format("```jsonc\n{\"a\":1,}\n```\n", options).unwrap();
+    assert_eq!(output, "```jsonc\n{ \"a\": 1 }\n```\n");
+
+    let output = format("```json\n{\"a\":1,}\n```\n", options).unwrap();
+    assert_eq!(output, "```json\n{ \"a\": 1 }\n```\n");
+
+    let output = format("```json.stringify\n[1,2]\n```\n", options).unwrap();
+    assert_eq!(output, "```json.stringify\n[\n  1,\n  2\n]\n```\n");
+
+    let source = "```json-stringify\n[1,2]\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+
+    let source = "```json\n{\"a\":}\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+}
+
+#[test]
+fn markdown_yaml() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```yaml\nmessage:   |+\n  value\n\n```\n", options).unwrap();
+    assert_eq!(output, "```yaml\nmessage: |+\n  value\n\n```\n");
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    let output = format("> ```yaml\n> m:   |+\n>   value  \n> ```\n", options).unwrap();
+    assert_eq!(output, "> ```yaml\n> m: |+\n>   value  \n> ```\n");
+
+    let source = "> ```yaml\n> |-\n>   hello\n> ```\n";
+    let output = format(source, options).unwrap();
+    assert_eq!(output, source);
+
+    let source = "- ```yaml\n  >-\n    hello\n  ```\n";
+    let output = format(source, options).unwrap();
+    assert_eq!(output, source);
+
+    let output = format("---\nmessage:   |+\n  value\n\n---\n", options).unwrap();
+    assert_eq!(output, "---\nmessage: |+\n  value\n\n---\n");
+}
+
+fn mdx_options() -> swc_next_formatter::markdown::FormatOptions {
+    use swc_next_formatter::markdown::{Dialect, FormatOptions};
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = Dialect::Mdx;
+    options
+}
+
+fn check_mdx(source: &str, expected: &str) {
+    use swc_next_formatter::markdown::{format, format_ast};
+    let options = mdx_options();
+    let doc = options.syntax.parse(source);
+    assert_eq!(format(source, options).unwrap(), expected);
+    assert_eq!(format_ast(&doc, options).unwrap(), expected);
+    assert_eq!(format(expected, options).unwrap(), expected);
+}
+
+#[test]
+fn mdx_expressions() {
+    check_mdx(
+        "Total: {price * quantity * tax}",
+        "Total: {price * quantity * tax}\n",
+    );
+
+    check_mdx("Hello   {name ?? 'a  b'}!", "Hello {name ?? 'a  b'}!\n");
+
+    check_mdx(
+        "A {/}/.test(s) ? `}` : 'a   b'}",
+        "A {/}/.test(s) ? `}` : 'a   b'}\n",
+    );
+
+    check_mdx(
+        "Start {ok &&\n <Tag n={1+2}/>} end",
+        "Start {ok &&\n <Tag n={1+2}/>} end\n",
+    );
+}
+
+#[test]
+fn mdx_modules() {
+    check_mdx(
+        "export const s = `a\n\nb  c`\n\n#  title",
+        "export const s = `a\n\nb  c`;\n\n# title\n",
+    );
+
+    check_mdx(
+        "export const count = 2\n \n- first\n- second",
+        "export const count = 2;\n\n- first\n- second\n",
+    );
+
+    check_mdx(
+        "export const code = `start\n{/* prettier-ignore */}\nend`",
+        "export const code = `start\n{/* prettier-ignore */}\nend`;\n",
+    );
+
+    check_mdx(
+        "export const x = ;\n\n#   Next",
+        "export const x = ;\n\n# Next\n",
+    );
+
+    check_mdx("import x from 'x'\nrun()", "import x from 'x'\nrun()\n");
+
+    let body = "A paragraph.\n\n".repeat(30);
+    let source = format!("export const copy = `{body}End.`\n\n#   Next\n");
+    let expected = format!("export const copy = `{body}End.`;\n\n# Next\n");
+    check_mdx(&source.replace('\n', "\r\n"), &expected);
+
+    let items = "  1,\n\n".repeat(80);
+    let source = format!("export const items = [\n{items}]\n\n- first\n- second\n");
+    check_mdx(&source, &source);
+}
+
+#[test]
+fn mdx_components() {
+    check_mdx(
+        "<Card>**title**</Card>\nmore",
+        "<Card>**title**</Card>\nmore\n",
+    );
+
+    check_mdx(
+        "A <X {...props} />  **end**",
+        "A <X {...props} /> **end**\n",
+    );
+
+    check_mdx(
+        "Try <Demo markdown=\"Note[^1]\n[^1]: Details\" />.",
+        "Try <Demo markdown=\"Note[^1]\n[^1]: Details\" />.\n",
+    );
+
+    check_mdx(
+        "Use <Demo source=\"Name\n| --- |\nAlice\" />.",
+        "Use <Demo source=\"Name\n| --- |\nAlice\" />.\n",
+    );
+
+    check_mdx(
+        "Text <Badge\n  active={a > b}\n  label=\"one\n#   two\"\n/>.\n#   Next",
+        "Text <Badge\n  active={a > b}\n  label=\"one\n#   two\"\n/>.\n\n# Next\n",
+    );
+
+    check_mdx(
+        "Before\n<Demo\n  text=\"Note\n[^a]: hi\"\n/> after.",
+        "Before\n<Demo\n  text=\"Note\n[^a]: hi\"\n/> after.\n",
+    );
+
+    check_mdx(
+        "<Card>\n<Demo\n title=\"One\nTwo\" /> after.\n</Card>",
+        "<Card>\n<Demo\n title=\"One\nTwo\" /> after.\n</Card>\n",
+    );
+
+    check_mdx(
+        "Text <Badge title=\"oops\n#   Real",
+        "Text <Badge title=\"oops\n\n# Real\n",
+    );
+
+    check_mdx(
+        "Example `code\n<Tag title='`\n# Title\n`'/>`",
+        "Example `code\n<Tag title='`\n\n# Title\n\n`'/>`\n",
+    );
+
+    check_mdx(
+        "Example \\<Tag title='\n# Title\n'/>",
+        "Example \\<Tag title='\n\n# Title\n\n'/>\n",
+    );
+
+    check_mdx("<A/><B>text</B>", "<A/><B>text</B>\n");
+
+    check_mdx("<Card>\n#   Title\n</Card>", "<Card>\n# Title\n</Card>\n");
+
+    check_mdx("<Note>\n-   one\n</Note>", "<Note>\n- one\n</Note>\n");
+
+    check_mdx("> <UI.Card n={a+b}/>", "> <UI.Card n={a + b} />\n");
+
+    check_mdx("> <X\r\n>   n={a+b}\r\n> />", "> <X n={a + b} />\n");
+
+    check_mdx("<A/><B/>", "<A />\n<B />\n");
+
+    check_mdx("<A v={1+} />", "<A v={1+} />\n");
+
+    check_mdx(
+        "{/* prettier-ignore */}\n<A n={a+b}/>",
+        "{/* prettier-ignore */}\n<A n={a+b}/>\n",
+    );
+
+    check_mdx(
+        "```mdx\n<A n={1+2}/>\n```",
+        "```mdx\n<A n={1 + 2} />\n```\n",
+    );
+
+    let mut options = mdx_options();
+    options.syntax.prose_wrap = swc_next_formatter::markdown::ProseWrap::Always;
+    options.layout.line_width = 10;
+    let text = swc_next_formatter::markdown::format("{ok && <X/>} next", options).unwrap();
+    assert_eq!(text, "{ok && <X/>} next\n");
+
+    let text =
+        swc_next_formatter::markdown::format("<A>\n<B>hello world</B>\n</A>", options).unwrap();
+    assert_eq!(text, "<A>\n  <B>hello world</B>\n</A>\n");
+
+    options.embedded.enabled = false;
+    let text = swc_next_formatter::markdown::format("<A n={1+2}/>", options).unwrap();
+    assert_eq!(text, "<A n={1+2}/>\n");
+}
+
 #[test]
 fn markdown_source_and_ast() {
     use swc_next_formatter::markdown::{FormatOptions, format, format_ast};
@@ -1910,7 +3016,11 @@ fn markdown_source_and_ast() {
     let output = format(input, options).unwrap();
     assert_eq!(output, expected);
     assert_eq!(
-        format_ast(&swc_next_markdown_parser::parse(input), options).unwrap(),
+        format_ast(
+            &swc_next_formatter::markdown::parse_document(input),
+            options
+        )
+        .unwrap(),
         expected
     );
     assert_eq!(format(&output, options).unwrap(), output);
@@ -1922,12 +3032,30 @@ fn markdown_edit(
     options: swc_next_formatter::markdown::FormatOptions,
 ) -> Option<FormatEdit> {
     use swc_next_formatter::markdown::{format_ast_range, format_range};
-    let start = source.find(selected).unwrap();
-    let requested = start..start + selected.len();
-    let edit = format_range(source, requested.clone(), options).unwrap();
-    let ast = swc_next_markdown_parser::parse(source);
+    let requested = text_range(source, selected);
+    let edit = format_range(source, requested, options).unwrap();
+    let ast = options.syntax.parse(source);
     assert_eq!(format_ast_range(&ast, requested, options).unwrap(), edit);
     edit
+}
+
+#[test]
+fn mdx_range() {
+    let source = "😀\n\n<X n={1+2}/>\n\n#   Title\n";
+    let edit = markdown_edit(source, "1+2", mdx_options()).unwrap();
+    assert_eq!(edit.original_text(source), "<X n={1+2}/>");
+    assert_eq!(
+        apply_edit(source, edit),
+        "😀\n\n<X n={1 + 2} />\n\n#   Title\n"
+    );
+
+    let source = "😀\n\nexport const count = 2\r\n \t\r\n- first\r\n- second\r\n";
+    let edit = markdown_edit(source, "count", mdx_options()).unwrap();
+    assert_eq!(edit.original_text(source), "export const count = 2");
+    assert_eq!(
+        apply_edit(source, edit),
+        "😀\n\nexport const count = 2;\r\n \t\r\n- first\r\n- second\r\n"
+    );
 }
 
 #[test]
@@ -1935,7 +3063,7 @@ fn markdown_range_blocks() {
     let options = swc_next_formatter::markdown::FormatOptions::default();
     let source = "#   first\n#   second\n#   third\n";
     let edit = markdown_edit(source, "eco", options).unwrap();
-    assert_eq!(&source[edit.source_range.clone()], "#   second");
+    assert_eq!(edit.original_text(source), "#   second");
     assert_eq!(apply_edit(source, edit), "#   first\n# second\n#   third\n");
 
     let edit = markdown_edit(source, "first\n#   sec", options).unwrap();
@@ -1978,6 +3106,44 @@ fn markdown_range_blocks() {
 fn markdown_range_boundaries() {
     use swc_next_formatter::markdown::{self, FormatRangeError};
     let mut options = markdown::FormatOptions::default();
+    let source = "> one   two\n>\nbaz\n";
+    let edit = markdown_edit(source, "one", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "> one two\n>\nbaz\n");
+
+    let source = "- > quoted   words\n  >\noutside\n";
+    let edit = markdown_edit(source, "quoted", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "- > quoted words\n  >\noutside\n");
+
+    let source = "> before   text\n> <!-- prettier-ignore -->\n> ##   ignored   heading\n";
+    let edit = markdown_edit(source, "prettier-ignore -->\n> ##   ignored", options);
+    assert!(edit.is_none());
+
+    let edit = markdown_edit(
+        source,
+        "> <!-- prettier-ignore -->\n> ##   ignored",
+        options,
+    );
+    assert!(edit.is_none());
+
+    let edit = markdown_edit(source, "before   text", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("before   text", "before text")
+    );
+
+    let source = "> - foo   bar\n> - <!-- prettier-ignore -->\n>   #   Title\n";
+    let selected = "> - <!-- prettier-ignore -->\n>   #   Title";
+    assert_eq!(markdown_edit(source, selected, options), None);
+
+    let selected = "- <!-- prettier-ignore -->\n>   #   Title";
+    assert_eq!(markdown_edit(source, selected, options), None);
+
+    let edit = markdown_edit(source, "foo   bar\n> - <!-- prettier-ignore -->", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("foo   bar", "foo bar")
+    );
+
     let source = "+  one  word\n\n  # Heading";
     let edit = markdown_edit(source, "one", options).unwrap();
     assert_eq!(apply_edit(source, edit), "-  one word\n\n  # Heading");
@@ -2004,12 +3170,12 @@ fn markdown_range_boundaries() {
 
     assert_eq!(markdown_edit(source, "", options), None);
     assert_eq!(markdown_edit(source, "\r\n\r\n", options), None);
-    let split = source.find('é').unwrap() + 1;
+    let split = source.find('é').unwrap() as u32 + 1;
     assert!(matches!(
         markdown::format_range(source, split..split, options),
         Err(FormatRangeError::InvalidRange { .. })
     ));
-    assert!(markdown::format_range(source, 0..source.len() + 1, options).is_err());
+    assert!(markdown::format_range(source, 0..source.len() as u32 + 1, options).is_err());
 
     let source = "#   selected\n\n<!-- prettier-ignore -->\n#   keep\n";
     assert_eq!(markdown_edit(source, "keep", options), None);
@@ -2023,7 +3189,7 @@ fn markdown_range_boundaries() {
         options,
     )
     .unwrap();
-    assert_eq!(&source[edit.source_range], "#   after");
+    assert_eq!(edit.original_text(source), "#   after");
 
     let source = "> <!-- prettier-ignore -->\n> #   keep\n>\n> #   other";
     assert_eq!(markdown_edit(source, "keep", options), None);
@@ -2048,11 +3214,11 @@ fn markdown_range_embeds() {
     limited.embedded.max_depth = 0;
     let edit = markdown_edit(source, "title", limited).unwrap();
     assert_eq!(edit.replacement, "# title");
-    let start = source.find("number").unwrap();
+    let start = source.find("number").unwrap() as u32;
     assert!(markdown::format_range(source, start..start + 1, limited).is_err());
 
-    let mut ast = swc_next_markdown_parser::parse(source);
-    let swc_next_markdown_parser::BlockKind::Heading(heading) = &mut ast.blocks[0].kind else {
+    let mut ast = swc_next_formatter::markdown::parse_document(source);
+    let swc_next_formatter_markdown::BlockKind::Heading(heading) = &mut ast.blocks[0].kind else {
         unreachable!()
     };
     heading.level = 2;
@@ -2073,7 +3239,7 @@ fn markdown_range_dispatcher() {
             context: FormatContext<'a, '_>,
             request: TextRequest<'a, '_>,
         ) -> DispatchResult<Doc<'a>> {
-            assert_eq!(request.source, "selected");
+            assert_eq!(request.source, "selected\n");
             let mut writer = Writer::new(context.allocator());
             writer.cursor();
             writer.text("formatted");
@@ -2082,7 +3248,7 @@ fn markdown_range_dispatcher() {
     }
 
     let source = "```guest\nother\n```\n\n```guest\nselected\n```";
-    let start = source.find("selected").unwrap();
+    let start = source.find("selected").unwrap() as u32;
     let options = markdown::FormatOptions::default();
     let edit = markdown::format_range_with_dispatcher(source, start..start + 1, options, &Guest)
         .unwrap()
@@ -2092,9 +3258,33 @@ fn markdown_range_dispatcher() {
 
 #[test]
 fn markdown_fence_dispatch() {
-    use swc_next_formatter::markdown::{FormatOptions, format};
+    use swc_next_formatter::markdown::{FormatOptions, ProseWrap, format};
 
     let mut options = FormatOptions::default();
+    let source = "[^demo]:\n    ```js\n    const t=`one\n\n    two`;\n    ```\n";
+    let result = format(source, options).unwrap();
+    assert_eq!(
+        result,
+        "[^demo]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n"
+    );
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "> [^x]:\n>     ```js\n>     const a=1\n>     \n>     const b=2\n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert_eq!(
+        result,
+        "> [^x]:\n>     ```js\n>     const a = 1;\n>     \n>     const b = 2;\n>     ```\n"
+    );
+    assert_eq!(format(&result, options).unwrap(), result);
+
+    let source = "> [^x]: first\n>\n>     ```js\n>     const a=1\n>     ```\n";
+    let result = format(source, options).unwrap();
+    assert_eq!(
+        result,
+        "> [^x]: first\n>\n>     ```js\n>     const a = 1;\n>     ```\n"
+    );
+    assert_eq!(format(&result, options).unwrap(), result);
+
     let unknown = "```example extra\n  x    =1\n```\n";
     assert_eq!(format(unknown, options).unwrap(), unknown);
 
@@ -2121,6 +3311,23 @@ fn markdown_fence_dispatch() {
         format(nested, options).unwrap(),
         "````md\n```ts\nconst x = 1;\n```\n````\n"
     );
+
+    let mut wrapped = options;
+    wrapped.syntax.prose_wrap = ProseWrap::Always;
+    let source = "~~~md\n``a`b`` ``c`d``\n~~~\n";
+    let result = format(source, wrapped).unwrap();
+    assert_eq!(result, "```md\n``a`b`` ``c`d``\n```\n");
+    assert_eq!(format(&result, wrapped).unwrap(), result);
+
+    let mut narrow = options;
+    narrow.layout.line_width = 1;
+    let source = "> ```js\n> const a=1\n>\n> const t=`one\n>\n> two`\n> ```\n";
+    let result = format(source, narrow).unwrap();
+    assert_eq!(
+        result,
+        "> ```js\n> const a = 1;\n>\n> const t = `one\n> \n> two`;\n> ```\n"
+    );
+    assert_eq!(format(&result, narrow).unwrap(), result);
 
     options.embedded.max_depth = 1;
     let error = format(nested, options).unwrap_err();
@@ -2158,7 +3365,7 @@ fn markdown_embedded_host() {
         producer: EcmaDocumentProducer::default(),
         syntax: formatters.js,
     };
-    let ast = swc_next_markdown_parser::parse(input);
+    let ast = swc_next_formatter::markdown::parse_document(input);
     let output = markdown::format_ast_with_dispatcher(&ast, options, &dispatcher).unwrap();
     assert_eq!(output, input);
 }
@@ -2166,7 +3373,7 @@ fn markdown_embedded_host() {
 #[test]
 fn markdown_front_matter_dispatch() {
     use swc_next_formatter::markdown;
-    use swc_next_markdown_parser::{BlockKind, parse};
+    use swc_next_formatter_markdown::{BlockKind, parse_document};
 
     struct Guest<'a>(&'a str);
 
@@ -2187,7 +3394,7 @@ fn markdown_front_matter_dispatch() {
         let options = markdown::FormatOptions::default();
         let dispatcher = Guest(guest);
         let formatted = markdown::format_with_dispatcher(source, options, &dispatcher).unwrap();
-        let parsed = parse(&formatted);
+        let parsed = parse_document(&formatted);
         let [block] = parsed.blocks.as_slice() else {
             panic!("expected one front matter block");
         };
@@ -2214,6 +3421,12 @@ fn markdown_front_matter_dispatch() {
 
     let body = "key: |\n  ---\n  ...\n";
     assert_eq!(body_after_formatting(source, body), body);
+
+    let body = "message: |+\r  value\r\r";
+    assert_eq!(
+        body_after_formatting(source, body),
+        "message: |+\n  value\n\n"
+    );
 
     assert_eq!(body_after_formatting(source, "key: value"), "key: value\n");
 

@@ -84,6 +84,10 @@ export const sidebar = {
           "link": "/api/javascript/transformer"
         },
         {
+          "text": "Minifier",
+          "link": "/api/javascript/minifier"
+        },
+        {
           "text": "AST types",
           "link": "/api/javascript/types"
         }
@@ -126,6 +130,10 @@ export const sidebar = {
         {
           "text": "FFI",
           "link": "/architecture/ffi"
+        },
+        {
+          "text": "Wasm Plugin",
+          "link": "/architecture/wasm-plugin"
         }
       ]
     }

@@ -20,7 +20,10 @@ register(
   defaults,
   (request) =>
     // eslint-disable-next-line comma-dangle
-    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),
+    request
+      .getApplicationContext()
+      .getCurrentConfiguration()
+      .getEffectiveAccountSettings(),
 );
 
 test("reads settings", () =>
@@ -35,7 +38,10 @@ register(
   defaults,
   (request) =>
     // eslint-disable-next-line comma-dangle
-    request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),
+    request
+      .getApplicationContext()
+      .getCurrentConfiguration()
+      .getEffectiveAccountSettings(),
 )
 
 test("reads settings", () =>
@@ -48,7 +54,10 @@ test("reads settings", () =>
 ---------- Output ----------
 register(defaults, (request) =>
   // eslint-disable-next-line comma-dangle
-  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),
+  request
+    .getApplicationContext()
+    .getCurrentConfiguration()
+    .getEffectiveAccountSettings(),
 );
 
 test("reads settings", () =>
@@ -61,7 +70,10 @@ test("reads settings", () =>
 ---------- Output ----------
 register(defaults, (request) =>
   // eslint-disable-next-line comma-dangle
-  request.getApplicationContext().getCurrentConfiguration().getEffectiveAccountSettings(),
+  request
+    .getApplicationContext()
+    .getCurrentConfiguration()
+    .getEffectiveAccountSettings(),
 )
 
 test("reads settings", () =>

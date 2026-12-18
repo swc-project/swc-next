@@ -1,1 +1,8 @@
-<Comp {...{ get value() { sideEffect(); return 1; } }} />;
+<Comp
+  {...{
+    get value() {
+      sideEffect();
+      return 1;
+    },
+  }}
+/>;

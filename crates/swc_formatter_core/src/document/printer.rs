@@ -1,6 +1,6 @@
 //! Interpretation of flat formatting instructions and bounded fit probes.
 
-use std::{fmt, ops::Range};
+use std::{fmt, range::Range};
 
 use super::{
     AlignText, ConditionTarget, Doc, FlatSummary, Fragment, Group, GroupRequest, Instruction,
@@ -550,9 +550,10 @@ impl OutputView {
     }
 
     fn invalidate_line(&mut self, mode: Mode) {
-        // A physical break in flat mode invalidates the next group's fit on
-        // this line. A later break in broken mode starts a fresh line.
-        self.remeasure_group = mode == Mode::Flat;
+        // A separator can break before the next group consumes this request.
+        if mode == Mode::Flat {
+            self.remeasure_group = true;
+        }
     }
 }
 
@@ -984,11 +985,8 @@ fn print_impl<
             | Instruction::NormalLiteralLine
                 if mode == Mode::Flat =>
             {
-                if matches!(
-                    element,
-                    Instruction::NormalLine | Instruction::NormalLiteralLine
-                ) {
-                    output.write(Text::new(" "), options);
+                if let Some(space) = flat_line_space(element) {
+                    output.write(space, options);
                 }
             }
             Instruction::SoftLine
@@ -1141,9 +1139,14 @@ fn print_impl<
                             group_modes,
                         )
                     };
-                let group_mode = if flat { Mode::Flat } else { Mode::Break };
+                if flat {
+                    let (group, rest) = cursor.current.remaining.split_at(end_offset as usize);
+                    cursor.current.remaining = rest;
+                    output.write_flat_group(group, options);
+                    continue;
+                }
                 modes.push(GroupState { restore_mode: mode });
-                mode = group_mode;
+                mode = Mode::Break;
             }
             Instruction::EndGroup(_) => {
                 mode = modes
@@ -1227,7 +1230,12 @@ fn print_impl<
                     .pop()
                     .expect("indent scopes must close after opening");
             }
-            Instruction::StartFill => fills.start(mode),
+            Instruction::StartFill => {
+                if suffixes.is_empty() && !output.view.remeasure_group {
+                    output.write_fill_prefix(&mut cursor.current, indent, options, line_width);
+                }
+                fills.start(mode);
+            }
             Instruction::EndFill => fills.end(),
             Instruction::StartFillPart { .. } => {
                 let entry_mode = fills.entry(
@@ -1269,11 +1277,88 @@ fn print_impl<
     let [start, end] = output.cursors;
     Ok(PrintResult {
         text: output.text,
-        cursor_range: start.zip(end).map(|(start, end)| start..end),
+        cursor_range: start.zip(end).map(|(start, end)| Range { start, end }),
     })
 }
 
+fn flat_line_space(line: &Instruction<'_>) -> Option<Text<'static>> {
+    matches!(
+        line,
+        Instruction::NormalLine | Instruction::NormalLiteralLine
+    )
+    .then(|| Text::new(" "))
+}
+
+fn fill_leaf<'a>(
+    elements: &'a [Instruction<'a>],
+) -> Option<(Instruction<'a>, &'a [Instruction<'a>])> {
+    let [
+        Instruction::StartFillPart { end_offset: 2 },
+        leaf,
+        Instruction::EndFillPart,
+        rest @ ..,
+    ] = elements
+    else {
+        return None;
+    };
+    Some((*leaf, rest))
+}
+
 impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLOTS> {
+    // flat_summary admits only anonymous measured groups and balanced layout
+    // scopes. Once flat, none of their nested scopes can change the output.
+    #[inline(never)]
+    fn write_flat_group(&mut self, group: &[Instruction<'_>], options: PrintOptions) {
+        for element in group {
+            let text = match *element {
+                Instruction::Text { source, width } | Instruction::TextIfFlat { source, width } => {
+                    Text::from_parts(source, width)
+                }
+                Instruction::NormalLine => Text::new(" "),
+                _ => continue,
+            };
+            self.write(text, options);
+        }
+    }
+
+    // A text entry prints identically in either mode. Its separator can be
+    // decided from the resulting column and the next text's cached width.
+    // Consume only complete pairs, leaving the last word and any nontrivial
+    // continuation to the usual fill probe.
+    #[inline(never)]
+    fn write_fill_prefix(
+        &mut self,
+        frame: &mut Frame<'a>,
+        indent: M::State,
+        options: PrintOptions,
+        line_width: usize,
+    ) {
+        let Some((Instruction::Text { source, width }, mut rest)) = fill_leaf(frame.remaining)
+        else {
+            return;
+        };
+        let mut word = Text::from_parts(source, width);
+        while let Some((line @ (Instruction::NormalLine | Instruction::SoftLine), tail)) =
+            fill_leaf(rest)
+            && let Some((Instruction::Text { source, width }, after)) = fill_leaf(tail)
+        {
+            let next = Text::from_parts(source, width);
+            if next.source().is_empty() {
+                break;
+            }
+            self.write(word, options);
+            let space = flat_line_space(&line);
+            if next.advance_column(self.view.column + usize::from(space.is_some())) > line_width {
+                self.line(indent, options, Mode::Break);
+            } else if let Some(space) = space {
+                self.write(space, options);
+            }
+            frame.remaining = tail;
+            word = next;
+            rest = after;
+        }
+    }
+
     #[inline]
     fn write_indent(&mut self, options: PrintOptions) {
         if !self.model.is_empty(self.pending_indent) {
@@ -1317,7 +1402,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
         let mut lines = source.split('\n');
         self.text.push_str(lines.next().unwrap_or_default());
         for line in lines {
-            self.text.push_str(ending.as_str());
+            ending.write_to(&mut self.text);
             self.text.push_str(line);
         }
     }
@@ -1366,7 +1451,7 @@ impl<'a, M: IndentModel<'a>, const INDENT_SLOTS: usize> Output<'a, M, INDENT_SLO
     fn literal_line(&mut self, indent: M::State, options: PrintOptions, mode: Mode) {
         self.write_indent(options);
         self.view.invalidate_line(mode);
-        self.text.push_str(options.line_ending.as_str());
+        options.line_ending.write_to(&mut self.text);
         self.view.column = self.model.width(indent, options);
         self.pending_indent = indent;
     }
@@ -1592,10 +1677,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 | Instruction::NormalLiteralLine
                     if mode == Mode::Flat =>
                 {
-                    if matches!(
-                        element,
-                        Instruction::NormalLine | Instruction::NormalLiteralLine
-                    ) {
+                    if flat_line_space(element).is_some() {
                         if kind.line(pending_line_space) {
                             return true;
                         }

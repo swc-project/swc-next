@@ -1,1 +1,3 @@
-export function f(x?: number) { return x!; }
+export function f(x?: number) {
+  return x!;
+}

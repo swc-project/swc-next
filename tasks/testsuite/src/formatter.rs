@@ -1,4 +1,5 @@
-//! Prettier conformance for JavaScript, JSX, TypeScript and Markdown formatting.
+//! Prettier conformance for JavaScript, JSX, TypeScript, JSON, JSONC, GraphQL,
+//! Markdown (including MDX) and YAML formatting.
 //!
 //! The runner reads Prettier's own `runFormatTest` specifications and committed
 //! Jest snapshots. This keeps the oracle independent from both our formatter
@@ -10,9 +11,9 @@ use std::{
     env,
     fmt::Write,
     fs,
-    ops::Range,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
+    range::Range,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -21,12 +22,19 @@ use std::{
 
 mod divergences;
 mod embedded;
+mod graphql;
+mod json;
 mod markdown;
 mod options;
 mod prettier;
 mod range;
+mod snapshot;
+mod yaml;
 
+pub use graphql::run_graphql_conformance;
+pub use json::run_json_conformance;
 pub use markdown::run_markdown_conformance;
+pub use yaml::run_yaml_conformance;
 
 use divergences::KNOWN_DIVERGENCES;
 use embedded::EmbedHost;
@@ -194,7 +202,7 @@ struct FormatCase {
     expected_parser_error: bool,
     options: OptionSet,
     options_label: String,
-    range: Option<Range<usize>>,
+    range: Option<Range<u32>>,
 }
 
 struct Discovery {
@@ -1545,7 +1553,7 @@ mod tests {
 
         let mut end_only = [("rangeEnd".into(), 1.into())].into();
         let requested = FixtureRange::take(&mut end_only).unwrap();
-        assert_eq!(requested.byte_range("😀x").unwrap(), Some(0..4));
+        assert_eq!(requested.byte_range("😀x").unwrap(), Some((0..4).into()));
 
         let mut invalid = [("rangeStart".into(), "1".into())].into();
         assert!(FixtureRange::take(&mut invalid).is_err());

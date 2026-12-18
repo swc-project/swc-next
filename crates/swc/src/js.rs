@@ -31,6 +31,15 @@ pub mod minifier;
 pub mod parser;
 #[cfg(feature = "js_transformer")]
 pub mod transformer;
+#[cfg(feature = "wasm_plugin")]
+cfg_select! {
+    all(not(target_family = "wasm"), target_endian = "little") => {
+        pub mod wasm_plugin;
+    }
+    _ => {
+        compile_error!("`wasm_plugin` requires a non-wasm little-endian target");
+    }
+}
 
 /// Options for transforming JavaScript and TypeScript source.
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
@@ -75,8 +84,9 @@ pub struct JsMinifyApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
-    // Override the shared target for all JavaScript stages.
-    // pub target: Option<Target>,
+    /// Newest syntax compression can introduce. Defaults to ES2019.
+    #[cfg(feature = "js_minifier")]
+    pub target: Option<minifier::JsMinifyTarget>,
     /// Comment policy.
     pub comments: Option<CommentsOption>,
     /// Minifier configuration.
@@ -166,6 +176,14 @@ pub mod bridge {
     use swc_next_bridge::bridge;
     #[cfg(not(target_family = "wasm"))]
     use swc_next_bridge::napi;
+
+    #[cfg(feature = "js_generator")]
+    mod output;
+    #[cfg(any(feature = "js_minifier", feature = "js_transformer_v1"))]
+    pub(crate) mod reader;
+
+    #[cfg(feature = "js_generator")]
+    pub use output::*;
 
     #[bridge(object)]
     pub struct DiagnosticLabel {

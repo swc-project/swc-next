@@ -1,23 +1,29 @@
-//! Rewrites of loops.
+//! Shortens `while`, `do-while`, and `for` loops (`loops`).
 //!
-//! A loop is rewritten when the traversal exits it. Its body is compressed
-//! by then, so a leading or trailing `if (a) break;` is final, and the list
-//! that holds the loop compresses the rewritten loop with its neighbors.
+//! Removes constant-true loop tests, folds leading or trailing `if (a) break;`
+//! into the loop condition, and unwraps `do ... while (false)`. Keeps
+//! `while (a)` rather than `for (; a;)` for better gzip compression.
 //!
-//! `while (a)` is not turned into `for (; a;)`: both print with the same
-//! length, and `while` compresses better with gzip, even when a preceding
-//! statement could move into the initializer of the `for` loop.
+//! ```js
+//! // Before
+//! while (true) { if (done) break; step(); }
+//! do { work(); } while (false);
+//!
+//! // After
+//! for (; !done; ) step();
+//! work();
+//! ```
 
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BlockStatement, BreakStatement, Class, ContinueStatement, DeclData,
-    DoWhileStatement, Expr, ForInStatement, ForOfStatement, ForStatement, Function, GetSpan,
-    IdentifierReference, LogicalOperator, Stmt, StmtData, SwitchStatement, VariableDeclaration,
-    VariableKind, Visit, VisitWith, WhileStatement,
+    Ast, BindingIdentifier, BlockStatement, BreakStatement, CallExpression, Class,
+    ContinueStatement, DoWhileStatement, Expr, ForInStatement, ForOfStatement, ForStatement,
+    Function, GetSpan, IdentifierReference, LogicalOperator, NodeKindData, Stmt, SwitchStatement,
+    VariableDeclaration, VariableKind, Visit, VisitWith, WhileStatement,
 };
 
 use super::{
     Compressor, booleans::negate, conditionals::chain, dead_code::is_lexical, statements,
-    value::Value,
+    tails::is_unlabeled_break, value::Value,
 };
 
 impl Compressor {
@@ -28,8 +34,8 @@ impl Compressor {
     /// loop test, a `for (;;)` loop that ends in `if (a) break;` becomes a
     /// `do` loop, and `do a; while (false)` becomes `a`.
     pub(super) fn compress_loop(&mut self, ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
-        match ast.stmt_data(node) {
-            StmtData::WhileStatement(statement) => {
+        match ast.kind_data(node.node_id()) {
+            NodeKindData::WhileStatement(statement) => {
                 let body = statement.body(ast);
                 let test = statement.test(ast);
                 if is_true(ast, test) {
@@ -44,11 +50,11 @@ impl Compressor {
                 }
                 None
             }
-            StmtData::ForStatement(statement) => {
+            NodeKindData::ForStatement(statement) => {
                 let replacement = self.compress_for(ast, statement);
                 (replacement != node).then_some(replacement)
             }
-            StmtData::DoWhileStatement(statement) => self.compress_do_while(ast, statement),
+            NodeKindData::DoWhileStatement(statement) => self.compress_do_while(ast, statement),
             _ => None,
         }
     }
@@ -75,17 +81,17 @@ impl Compressor {
     ///
     /// The loop test runs right before the body, in the same iteration
     /// environment, so only the names that the body block declares could
-    /// resolve differently. A test that mentions one of them, or `eval`, is
-    /// kept in the body.
+    /// resolve differently. A test that mentions one of them or calls
+    /// `eval` directly stays in the body.
     fn move_leading_breaks(
         &mut self,
         ast: &mut Ast<'_>,
         test: Option<Expr>,
         body: Stmt,
     ) -> Option<(Option<Expr>, Stmt)> {
-        let block = match ast.stmt_data(body) {
-            StmtData::BlockStatement(block) => Some(block),
-            StmtData::IfStatement(_) => None,
+        let block = match ast.kind_data(body.node_id()) {
+            NodeKindData::BlockStatement(block) => Some(block),
+            NodeKindData::IfStatement(_) => None,
             _ => return None,
         };
         let first = match block {
@@ -119,7 +125,7 @@ impl Compressor {
                 continue;
             };
             inserted = true;
-            match ast.stmt_data(rest) {
+            match ast.kind_data(rest.node_id()) {
                 // A function declaration in a branch is scoped like one in a
                 // block.
                 _ if is_lexical(ast, rest) => {
@@ -127,7 +133,7 @@ impl Compressor {
                     let list = ast.add_sub_range([rest]);
                     statements.insert(0, ast.stmt_block_statement(span, list));
                 }
-                StmtData::BlockStatement(inner)
+                NodeKindData::BlockStatement(inner)
                     if self.options.blocks && !statements::declares_lexical(ast, inner) =>
                 {
                     let inner: Vec<_> = inner
@@ -212,13 +218,13 @@ struct Exit {
 /// break;` into the test that ends the loop and the statement that runs
 /// otherwise.
 fn leading_break(ast: &Ast<'_>, statement: Stmt) -> Option<Exit> {
-    let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
+    let NodeKindData::IfStatement(branch) = ast.kind_data(statement.node_id()) else {
         return None;
     };
     let test = branch.test(ast);
     let consequent = branch.consequent(ast);
     let alternate = branch.alternate(ast);
-    if is_break(ast, consequent) {
+    if is_unlabeled_break(ast, consequent) {
         return Some(Exit {
             test,
             when: true,
@@ -226,7 +232,7 @@ fn leading_break(ast: &Ast<'_>, statement: Stmt) -> Option<Exit> {
         });
     }
     alternate
-        .is_some_and(|alternate| is_break(ast, alternate))
+        .is_some_and(|alternate| is_unlabeled_break(ast, alternate))
         .then_some(Exit {
             test,
             when: false,
@@ -245,7 +251,7 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
     {
         return None;
     }
-    let StmtData::BlockStatement(block) = ast.stmt_data(statement.body(ast)) else {
+    let NodeKindData::BlockStatement(block) = ast.kind_data(statement.body(ast).node_id()) else {
         return None;
     };
     let list = block.body(ast);
@@ -253,15 +259,11 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
     if count < 2 {
         return None;
     }
-    let mut statements: Vec<Stmt> = list
-        .iter()
-        .map(|id| ast.get_node_in_sub_range(id))
-        .collect();
-    let last = statements.pop()?;
-    let StmtData::IfStatement(branch) = ast.stmt_data(last) else {
+    let last = list.get_node(ast, count - 1)?;
+    let NodeKindData::IfStatement(branch) = ast.kind_data(last.node_id()) else {
         return None;
     };
-    if branch.alternate(ast).is_some() || !is_break(ast, branch.consequent(ast)) {
+    if branch.alternate(ast).is_some() || !is_unlabeled_break(ast, branch.consequent(ast)) {
         return None;
     }
     let test = branch.test(ast);
@@ -270,23 +272,23 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
     {
         return None;
     }
-    if statements
+    if list
         .iter()
-        .any(|statement| jumps_out(ast, *statement, false))
+        .take(count - 1)
+        .any(|id| jumps_out(ast, ast.get_node_in_sub_range(id), false))
     {
         return None;
     }
     let test = negate(ast, test, true);
-    let list = ast.add_sub_range(statements.iter().copied());
+    let statements: Vec<Stmt> = list
+        .iter()
+        .take(count - 1)
+        .map(|id| ast.get_node_in_sub_range(id))
+        .collect();
+    let list = ast.add_sub_range(statements);
     block.set_body(ast, list);
     let span = statement.span(ast);
     Some(ast.stmt_do_while_statement(span, Stmt::BlockStatement(block), test))
-}
-
-/// Whether `statement` is an unlabeled `break`.
-fn is_break(ast: &Ast<'_>, statement: Stmt) -> bool {
-    matches!(ast.stmt_data(statement), StmtData::BreakStatement(statement)
-        if statement.label(ast).is_none())
 }
 
 /// The names that the lexical declarations of `block` bind, or `None` if a
@@ -298,11 +300,8 @@ fn lexical_names<'a>(ast: &Ast<'a>, block: BlockStatement) -> Option<Vec<&'a str
         if !is_lexical(ast, statement) {
             continue;
         }
-        let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
-            return None;
-        };
-        match ast.decl_data(declaration) {
-            DeclData::VariableDeclaration(declaration) => {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
                 if !matches!(
                     declaration.kind(ast),
                     VariableKind::Let | VariableKind::Const
@@ -311,8 +310,10 @@ fn lexical_names<'a>(ast: &Ast<'a>, block: BlockStatement) -> Option<Vec<&'a str
                 }
                 names.extend(bound_names(ast, declaration));
             }
-            DeclData::Function(function) => names.push(ast.get_utf8(function.id(ast)?.name(ast))),
-            DeclData::Class(class) => names.push(ast.get_utf8(class.id(ast)?.name(ast))),
+            NodeKindData::Function(function) => {
+                names.push(ast.get_utf8(function.id(ast)?.name(ast)));
+            }
+            NodeKindData::Class(class) => names.push(ast.get_utf8(class.id(ast)?.name(ast))),
             _ => return None,
         }
     }
@@ -355,7 +356,7 @@ impl<'a> Visit<'a> for BindingNames<'a, '_> {
     }
 }
 
-/// Whether `expressions` reference one of `names`, or `eval`, which can
+/// Whether `expressions` reference one of `names` or call `eval` directly, which can
 /// reference any name. Nested functions are searched too, because they
 /// resolve names where they are written.
 pub(super) fn mentions(ast: &Ast<'_>, expressions: &[Expr], names: &[&str]) -> bool {
@@ -389,9 +390,14 @@ impl<'a> Visit<'a> for Mentions<'a, '_> {
         self.ast
     }
 
+    fn visit_call_expression(&mut self, node: CallExpression) {
+        self.found |= crate::dynamic::direct_eval(self.ast, node).is_some();
+        node.visit_children_with(self);
+    }
+
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
         let name = self.ast.get_utf8(node.name(self.ast));
-        if name == "eval" || self.names.contains(&name) {
+        if self.names.contains(&name) {
             self.found = true;
         }
     }

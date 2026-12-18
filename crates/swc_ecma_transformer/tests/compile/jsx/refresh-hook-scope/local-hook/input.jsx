@@ -1,1 +1,4 @@
-function App() { const useLocal = () => {}; useLocal(); }
+function App() {
+  const useLocal = () => {};
+  useLocal();
+}

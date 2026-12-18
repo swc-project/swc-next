@@ -1,1 +1,4 @@
-import { suffix } from 'dep'; enum E { A=(suffix as any) + 1 }
+import { suffix } from "dep";
+enum E {
+  A = (suffix as any) + 1,
+}

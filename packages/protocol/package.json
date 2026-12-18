@@ -1,6 +1,6 @@
 {
   "name": "@swc-next/protocol",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "Shared source for SWC Next internal JavaScript transport protocols",
   "repository": {
     "type": "git",
@@ -12,39 +12,62 @@
   "exports": {
     "./ast/encode": {
       "types": "./ast/encode.d.ts",
-      "import": "./ast/encode.js"
+      "module-sync": "./ast/encode.js",
+      "default": "./ast/encode.js"
     },
     "./ast/decode": {
       "types": "./ast/decode.d.ts",
-      "import": "./ast/decode.js"
+      "module-sync": "./ast/decode.js",
+      "default": "./ast/decode.js"
     },
     "./parser": {
       "types": "./parser.d.ts",
-      "import": "./parser.js"
+      "module-sync": "./parser.js",
+      "default": "./parser.js"
     },
     "./generator": {
       "types": "./generator.d.ts",
-      "import": "./generator.js"
+      "module-sync": "./generator.js",
+      "default": "./generator.js"
+    },
+    "./minify": {
+      "types": "./minify.d.ts",
+      "module-sync": "./minify.js",
+      "default": "./minify.js"
     },
     "./transform": {
       "types": "./transform.d.ts",
-      "import": "./transform.js"
+      "module-sync": "./transform.js",
+      "default": "./transform.js"
     },
     "./source": {
       "types": "./source.d.ts",
-      "import": "./source.js"
+      "module-sync": "./source.js",
+      "default": "./source.js"
     },
     "./output": {
       "types": "./output.d.ts",
-      "import": "./output.js"
+      "module-sync": "./output.js",
+      "default": "./output.js"
     },
     "./formatter": {
       "types": "./formatter.d.ts",
-      "import": "./formatter.js"
+      "module-sync": "./formatter.js",
+      "default": "./formatter.js"
     },
     "./document": {
       "types": "./document.d.ts",
-      "import": "./document.js"
+      "module-sync": "./document.js",
+      "default": "./document.js"
+    },
+    "./semantic": {
+      "types": "./semantic/index.d.ts",
+      "module-sync": "./semantic/index.js",
+      "default": "./semantic/index.js"
+    },
+    "./js-plugins": {
+      "module-sync": "./js-plugins/index.js",
+      "default": "./js-plugins/index.js"
     }
   },
   "files": [
@@ -56,14 +79,18 @@
     "formatter.js",
     "generator.d.ts",
     "generator.js",
+    "minify.d.ts",
+    "minify.js",
     "output.d.ts",
     "output.js",
     "parser.d.ts",
     "parser.js",
+    "semantic",
     "source.d.ts",
     "source.js",
     "transform.d.ts",
     "transform.js",
+    "js-plugins",
     "README.md"
   ],
   "publishConfig": {
@@ -72,6 +99,7 @@
   },
   "license": "Apache-2.0",
   "dependencies": {
-    "@swc-next/types": "workspace:*"
+    "@swc-next/types": "workspace:*",
+    "@swc-next/walker": "workspace:*"
   }
 }

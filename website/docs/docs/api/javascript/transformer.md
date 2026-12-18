@@ -5,7 +5,7 @@ description: transformSync inputs, transform options, source maps, and diagnosti
 
 # Transformer
 
-`transformSync` parses, transforms, and prints JavaScript and TypeScript source in a single call. It is exported by `@swc-next/core`, `@swc-next/transformer`, and the initialized `@swc-next/core-browser` package.
+`transformSync` parses, transforms, and prints JavaScript and TypeScript source in a single call. It is exported by `@swc-next/core`, `@swc-next/transformer`, and their WebAssembly packages `@swc-next/core-wasm` and `@swc-next/transformer-wasm`.
 
 ## Signature
 
@@ -32,6 +32,7 @@ Options encoding is not reentrant. Option getters and `Proxy` traps must not cal
 | [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser language, source type, comments, parentheses, or semantic checks. |
 | [`transformer`](#transformer) | [`TransformerConfig`](#transformerconfig) | `{}` | Configure syntax lowering, TypeScript, JSX, decorators, modules, features, assumptions, and polyfills. |
 | [`generator`](#generator) | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting (`asciiOnly`, `inlineScript`, `minify`). |
+| [`plugins`](#plugins) | `readonly JsPlugin[]` | `undefined` | Run synchronous JavaScript AST plugins. |
 
 ### filename
 
@@ -97,6 +98,49 @@ Configures syntax transforms. When omitted, TypeScript and JSX transforms are st
 Type: [`GeneratorConfig`](/api/javascript/generator#generateapioptions)
 
 Accepts `asciiOnly`, `inlineScript`, and `minify`.
+
+### plugins
+
+Type: `readonly JsPlugin[]`
+
+Runs synchronous AST visitors before or after SWC's built-in transforms.
+
+```ts
+interface JsPlugin {
+  name: string;
+  stage?: "afterParse" | "beforeCodegen";
+  visitor: WalkHooks<unknown, Node>;
+}
+```
+
+| Field | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| `name` | `string` | Required | Identifier for the plugin. |
+| `stage` | `"afterParse" \| "beforeCodegen"` | `"afterParse"` | `"afterParse"` runs before built-in transforms (such as TypeScript erasure and JSX lowering); `"beforeCodegen"` runs after them, just before printing. |
+| `visitor` | [`WalkHooks<unknown, Node>`](/api/javascript/walk#hooks) | Required | Synchronous AST visitor hooks. |
+
+```js
+import { transformSync } from "@swc-next/core";
+
+transformSync("const answer: number = 42; debugger;", {
+  filename: "input.ts",
+  plugins: [
+    {
+      name: "remove-debugger",
+      visitor: {
+        DebuggerStatement(_node, ctx) {
+          if (ctx.index !== null) ctx.remove();
+          else ctx.replace({ type: "EmptyStatement" });
+        },
+      },
+    },
+  ],
+});
+```
+
+- **Traversal**: Each plugin in the same stage runs its own traversal in array order, so later plugins see earlier edits without sharing traversal controls. Hook signatures and traversal controls (`skip`, `replace`, `remove`, `stop`) follow [`walk`](/api/javascript/walk). To run multiple non-semantic plugins from the same stage in one shared walk, combine them with `mergePlugins([a, b])`.
+- **Errors**: When plugins are active, syntax, semantic (checked before and after `afterParse` when `parser.semanticErrors` is enabled), and built-in transform errors throw a `SyntaxError` instead of being returned in `output.diagnostics`.
+- **Source maps and comments**: Moved nodes map back to their original source locations when `sourceMap: true`. Existing comments stay at their original source positions and do not move with edited nodes.
 
 ## TransformerConfig
 

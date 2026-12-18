@@ -1,1 +1,8 @@
-{ "source_type": "script" }
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "inline": false
+    }
+  }
+}

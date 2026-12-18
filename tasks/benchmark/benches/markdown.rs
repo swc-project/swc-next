@@ -1,0 +1,52 @@
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+use std::{env::consts::ARCH, hint::black_box};
+
+use criterion::{Criterion, criterion_group, criterion_main};
+use swc_next_formatter::markdown::{self, Dialect, FormatOptions, ParseOptions, ProseWrap};
+
+const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
+const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
+const NIX_CHANGELOG: &str = include_str!("../fixtures/markdown/nix-changelog.md");
+
+const DOCUMENTS: [(&str, &str); 3] = [
+    ("biome-readme", BIOME_README),
+    ("prettier-options", PRETTIER_OPTIONS),
+    ("nix-changelog", NIX_CHANGELOG),
+];
+
+fn bench_format(c: &mut Criterion) {
+    let parse_options = ParseOptions {
+        dialect: Dialect::Extended,
+        ..ParseOptions::default()
+    };
+    let default_options = FormatOptions::default();
+    let wrap_options = FormatOptions {
+        syntax: markdown::SyntaxOptions {
+            prose_wrap: ProseWrap::Always,
+            ..default_options.syntax
+        },
+        ..default_options
+    };
+    for (name, source) in DOCUMENTS {
+        c.bench_function(&format!("{name}/markdown/format/{ARCH}"), |b| {
+            b.iter_with_large_drop(|| {
+                let ast = markdown::parse_document_with_options(black_box(source), parse_options);
+                markdown::format_ast(&ast, default_options).unwrap()
+            })
+        });
+        if name == "nix-changelog" {
+            c.bench_function(&format!("{name}/markdown/format/prose-wrap/{ARCH}"), |b| {
+                b.iter_with_large_drop(|| {
+                    let ast =
+                        markdown::parse_document_with_options(black_box(source), parse_options);
+                    markdown::format_ast(&ast, wrap_options).unwrap()
+                })
+            });
+        }
+    }
+}
+
+criterion_group!(benches, bench_format);
+criterion_main!(benches);

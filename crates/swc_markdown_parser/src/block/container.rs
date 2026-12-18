@@ -1,27 +1,29 @@
 //! Project physical lines into quotes, list items and footnotes, sharing the
 //! open-container and leaf state needed to recognize unmarked paragraph continuations.
 
-use crate::ItemBlocks;
-use std::ops::Range;
+use std::{collections::HashMap, iter, range::Range};
+
+use smallvec::SmallVec;
 
 use super::{
     BlockScope, FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label,
-    can_continue, complete_html_tag, extent, fence_close, fence_open, html_mode, lazy_candidate,
-    list_marker, paragraph_continuation, quote, table, thematic, visible,
+    can_continue, complete_html_tag,
+    delimited::{DelimitedBlock, DelimitedBlocks, MathFence},
+    extent, fence_close, fence_open, html_mode, interrupts, lazy_candidate, liquid_block_delimiter,
+    list_marker, paragraph_continuation, quote, table, visible,
 };
 use crate::{
-    Block, BlockExtension, BlockKind, Dialect, List, ListItem, MAX_DEPTH, SourceLine, SourceLines,
-    Span, Task,
+    Block, BlockEvent, Dialect, MAX_DEPTH, SourceLine, SourceLines, Span, Task, source::span_bytes,
 };
 
 impl Parser<'_> {
     pub(super) fn quote(
         &mut self,
-        lines: &[SourceLine],
+        input: ContainerInput<'_>,
         depth: usize,
         first: SourceLine,
         parent: Option<ContainerCursor<'_>>,
-    ) -> (usize, BlockKind) {
+    ) -> (usize, BlockEvent) {
         let label = if self.options.dialect == Dialect::Extended {
             alert_label_span(self.source, first)
         } else {
@@ -29,180 +31,252 @@ impl Parser<'_> {
         };
         // An alert removes its label before determining whether its body has an open paragraph.
         let (first, parent) = match label {
-            Some(label) => (first.marker(label.len() + 3), None),
+            Some(label) => (first.marker((label.end - label.start) as usize + 3), None),
             None => (first, parent),
         };
-        let body = self.container_body(lines, depth, ContainerPrefix::Quote, first, parent);
+        self.reserve_container();
+        let body = self.container_body(input, depth, ContainerPrefix::Quote, first, parent);
         let kind = match label {
-            Some(label) => BlockKind::Extension(BlockExtension::Alert {
+            Some(label) => BlockEvent::Alert {
                 label,
-                blocks: body.blocks.into_vec(),
-            }),
-            None => BlockKind::BlockQuote(body.blocks.into_vec()),
+                children: body.children,
+            },
+            None => BlockEvent::Quote(body.children),
         };
         (body.consumed, kind)
     }
 
     pub(super) fn list(
         &mut self,
-        lines: &[SourceLine],
+        mut input: ContainerInput<'_>,
         depth: usize,
         first: Marker,
         mut parent: Option<ContainerCursor<'_>>,
-    ) -> (usize, BlockKind) {
+    ) -> (usize, BlockEvent) {
         let source = self.source;
-        let mut items = Vec::new();
+        let lines = input.lines;
+        self.reserve_container();
+        let mut items = 0;
         let mut p = 0;
         let mut mark = first;
         let mut consumed;
         loop {
+            let slot = self.reserve_container();
             let body = self.container_body(
-                &lines[p..],
+                input.at(p),
                 depth,
                 ContainerPrefix::ListItem(mark.width),
                 mark.body,
                 parent.as_mut().map(|scan| scan.at(p)),
             );
             consumed = p + body.consumed;
-            items.push(ListItem {
+            self.records[slot].kind = BlockEvent::Item {
                 span: extent(&lines[p..consumed]),
                 marker: mark.token,
                 task: body.task,
-                blocks: body.blocks,
-            });
-            p += body.scanned;
-            let Some(&line) = lines.get(p) else { break };
-            if thematic(source, line) {
-                break;
-            }
-            let Some(next) = list_marker(source, line) else {
-                break;
+                children: body.children,
             };
-            if next.delimiter != first.delimiter {
+            items += 1;
+            p += body.scanned;
+            let Some(next) = body.next_item else { break };
+            if next.delimiter != first.delimiter || next.is_thematic(source) {
                 break;
             }
             mark = next;
         }
         (
             consumed,
-            BlockKind::List(List {
-                ordered: first.number.is_some(),
+            BlockEvent::List {
                 start: first.number,
                 items,
-            }),
+            },
         )
     }
 
     #[inline(always)]
     fn container_body(
         &mut self,
-        lines: &[SourceLine],
+        mut input: ContainerInput<'_>,
         depth: usize,
         prefix: ContainerPrefix,
         first: SourceLine,
         parent: Option<ContainerCursor<'_>>,
     ) -> ContainerBody {
         let source = self.source;
-        let mut scan = ContainerScan::new(depth, prefix, first);
-        let mut local = ContainerCursor {
-            scan: &mut scan,
-            lines,
-            row: 0,
-        };
-        let mut parent = parent;
-        if parent.as_mut().is_some_and(|cursor| !cursor.opened(depth)) {
-            parent = None;
-        }
+        let lines = input.lines;
+        let mut local = None;
+        let mut parent = parent.filter(|cursor| cursor.opened(depth));
         let body = &mut self.projected_lines;
         body.clear();
         body.push(first);
+        let mut next_item = None;
         let mut empty_item = matches!(prefix, ContainerPrefix::ListItem(_)) && first.blank(source);
         for (i, &line) in lines.iter().enumerate().skip(1) {
             if empty_item && i > 1 && !line.blank(source) {
+                next_item = list_marker(source, line);
                 break;
             }
             let child = if let Some(child) = prefix.strip(source, line) {
                 child
-            } else if lazy_candidate(source, line) && local.accepts(source, i, &mut parent) {
-                SourceLine { lazy: true, ..line }
             } else {
-                break;
+                // Even an empty item or a new ordered sequence closes the
+                // current item. Keep its marker for the enclosing list.
+                let Some(byte) = line.first_content_byte(source) else {
+                    break;
+                };
+                if matches!(byte, b'-' | b'+' | b'*' | b'0'..=b'9')
+                    && let Some(marker) = list_marker(source, line)
+                {
+                    next_item = Some(marker);
+                    break;
+                }
+                // A blank row closes any open paragraph, so no local scan
+                // is needed to rule out a lazy continuation after it.
+                if parent.is_none() && body[i - 1].blank(source) {
+                    break;
+                }
+                if byte != b'{' && interrupts(source, line, self.options.dialect) {
+                    break;
+                }
+                let shared = parent.as_mut().and_then(|cursor| {
+                    let accepted = cursor.lazy_at(source, i, depth);
+                    (!cursor.scan.reached_limit).then_some(accepted)
+                });
+                if shared.is_none() {
+                    parent = None;
+                }
+                // A local scan is needed for a potentially lazy row when no
+                // ancestor scan reaches far enough to classify it.
+                let accepted = shared.unwrap_or_else(|| {
+                    local
+                        .get_or_insert_with(|| {
+                            ContainerScan::new(depth, prefix, first, self.options.dialect)
+                        })
+                        .cursor(input.at(0))
+                        .lazy_at(source, i, depth)
+                });
+                if !accepted {
+                    break;
+                }
+                SourceLine { lazy: true, ..line }
             };
             empty_item = empty_item && child.blank(source);
             body.push(child);
         }
         let scanned = body.len();
-        let cursor = parent.unwrap_or(local);
-        let shared =
-            (!cursor.scan.records.is_empty() && !cursor.scan.reached_limit).then_some(cursor);
+        // Blank rows can separate items. Keep them available to an open
+        // fence, but exclude them from ordinary block lookahead.
+        let end = match prefix {
+            ContainerPrefix::Quote => scanned,
+            ContainerPrefix::ListItem(_) | ContainerPrefix::Footnote => body
+                .iter()
+                .rposition(|line| !line.blank(source))
+                .map_or(1, |i| i + 1),
+        };
+        // With no following content, unindented text cannot become a
+        // heading, table or description list. Inline parsing still waits
+        // for definitions. MDX has additional block openers such as import.
+        if end == 1
+            && depth + 1 < self.options.max_nesting
+            && matches!(self.options.dialect, Dialect::Markdown | Dialect::Extended)
+            && first.virtual_spaces == 0
+            && matches!(
+                first.content_bytes(source).first(),
+                Some(b'a'..=b'z' | b'A'..=b'Z' | 0x80..)
+            )
+        {
+            self.records.push(Block {
+                lines: first.into(),
+                kind: BlockEvent::Paragraph,
+            });
+            return ContainerBody {
+                scanned,
+                next_item,
+                consumed: 1,
+                children: 1,
+                task: None,
+            };
+        }
+        let shared = parent
+            .or_else(|| local.as_mut().map(|scan| scan.cursor(input)))
+            .filter(|cursor| !cursor.scan.records.is_empty() && !cursor.scan.reached_limit);
         let body = SourceLines::from(body.as_slice());
         let mut task = None;
-        let (consumed, blocks) = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
+        let (consumed, children) = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
             (scanned, self.quoted_body(body, depth + 1))
         } else {
             let scope = match prefix {
                 ContainerPrefix::Quote => BlockScope::Nested,
-                ContainerPrefix::ListItem(_) => BlockScope::ListItem(&mut task),
-                ContainerPrefix::Footnote => BlockScope::Footnote,
+                ContainerPrefix::ListItem(_) => BlockScope::ListItem {
+                    end,
+                    task: &mut task,
+                },
+                ContainerPrefix::Footnote => BlockScope::Footnote { end },
             };
             self.blocks_in(body, depth + 1, scope, shared)
         };
         ContainerBody {
             scanned,
+            next_item,
             consumed,
-            blocks,
+            children,
             task,
         }
     }
 
     /// Explicit quote markers shared by every row form a chain of single-child
     /// blocks. Materialize each level's source lines without rescanning its body.
-    fn quoted_body(&mut self, mut lines: SourceLines, depth: usize) -> ItemBlocks {
+    fn quoted_body(&mut self, lines: SourceLines, depth: usize) -> usize {
         let ends = self.shared_quote_markers(&lines, depth);
-        let mut layers = Vec::with_capacity(ends.len());
-        let mut previous = 0;
-        for &end in &ends {
-            let inside = lines
-                .iter()
-                .map(|line| line.marker(end - previous))
-                .collect();
-            layers.push(lines);
-            lines = inside;
-            previous = end;
+        if ends.is_empty() {
+            return self.blocks_in(lines, depth, BlockScope::Nested, None).1;
         }
-        let (_, mut blocks) = self.blocks_in(lines, depth + ends.len(), BlockScope::Nested, None);
-        for lines in layers.into_iter().rev() {
-            blocks = smallvec::smallvec![Block {
-                span: extent(&lines),
-                lines,
-                kind: BlockKind::BlockQuote(blocks.into_vec()),
-            }];
-        }
-        blocks
+
+        // Project every level directly from the same input. Each projected row
+        // accounts for at least one distinct marker byte in the source.
+        let rows = lines.len();
+        let count = ends.len();
+        let projected: SourceLines = (0..rows * count)
+            .map(|i| lines[i % rows].marker(ends[i / rows]))
+            .collect();
+        let layer = |i: usize| projected.slice(i * rows..(i + 1) * rows);
+        self.records.push(Block {
+            lines,
+            kind: BlockEvent::Quote(1),
+        });
+        self.records.extend((0..count - 1).map(|i| Block {
+            lines: layer(i),
+            kind: BlockEvent::Quote(1),
+        }));
+        let last = self.records.len() - 1;
+        let (_, children) =
+            self.blocks_in(layer(count - 1), depth + count, BlockScope::Nested, None);
+        self.records[last].kind = BlockEvent::Quote(children);
+        1
     }
 
-    fn shared_quote_markers(&self, lines: &[SourceLine], depth: usize) -> Vec<usize> {
+    fn shared_quote_markers(&self, lines: &[SourceLine], depth: usize) -> SmallVec<[usize; 4]> {
         let source = self.source;
         let first = lines[0];
-        let mut ends = Vec::new();
+        let mut ends = SmallVec::new();
         if first.lazy || first.virtual_spaces != 0 || first.first_content_byte(source) != Some(b'>')
         {
             return ends;
         }
-        let spelling = first.content.bytes(source);
+        let spelling = first.content_bytes(source);
         let mut line = first;
         while depth + ends.len() < self.options.max_nesting {
             let Some(inner) = quote(source, line) else {
                 break;
             };
             // A tab's width depends on the original column. An alert consumes its label.
-            if source.as_bytes()[line.content.start..inner.content.start].contains(&b'\t')
+            if span_bytes(source, line.content.start..inner.content.start).contains(&b'\t')
                 || self.options.dialect == Dialect::Extended
                     && alert_label_span(source, inner).is_some()
             {
                 break;
             }
-            ends.push(inner.content.start - first.content.start);
+            ends.push((inner.content.start - first.content.start) as usize);
             line = inner;
         }
         for &row in &lines[1..] {
@@ -211,7 +285,7 @@ impl Parser<'_> {
                 ends.clear();
                 break;
             }
-            let text = row.content.bytes(source);
+            let text = row.content_bytes(source);
             if !text.starts_with(&spelling[..end]) {
                 let common = text
                     .iter()
@@ -233,11 +307,11 @@ impl Parser<'_> {
 
     pub(super) fn footnote(
         &mut self,
-        lines: &[SourceLine],
+        input: ContainerInput<'_>,
         after: SourceLine,
         label: Span,
         depth: usize,
-    ) -> (usize, BlockKind) {
+    ) -> (usize, BlockEvent) {
         let indent = after.indent(self.source);
         let first_body = after.strip(
             self.source,
@@ -247,13 +321,14 @@ impl Parser<'_> {
                 indent
             },
         );
-        let body = self.container_body(lines, depth, ContainerPrefix::Footnote, first_body, None);
+        self.reserve_container();
+        let body = self.container_body(input, depth, ContainerPrefix::Footnote, first_body, None);
         (
             body.consumed,
-            BlockKind::Extension(BlockExtension::Footnote {
+            BlockEvent::Footnote {
                 label,
-                blocks: body.blocks.into_vec(),
-            }),
+                children: body.children,
+            },
         )
     }
 }
@@ -262,9 +337,9 @@ fn alert_label_span(source: &str, line: SourceLine) -> Option<Span> {
     if line.virtual_spaces != 0 {
         return None;
     }
-    let label = alert_label(line.content.text(source))?;
+    let label = alert_label(line.content_text(source))?;
     let start = line.content.start + 2;
-    Some(Span::new(start, start + label.len()))
+    Some(Span::from(start..start + label.len() as u32))
 }
 
 impl Marker {
@@ -279,7 +354,7 @@ pub(super) fn strip_task(source: &str, lines: &mut SourceLines) -> Option<Task> 
         return None;
     }
     line = line.strip(source, line.indent(source));
-    let bytes = line.content.text(source).as_bytes();
+    let bytes = line.content_bytes(source);
     let checked = match bytes.get(..3)? {
         b"[ ]" => false,
         b"[x]" | b"[X]" => true,
@@ -288,7 +363,7 @@ pub(super) fn strip_task(source: &str, lines: &mut SourceLines) -> Option<Task> 
     if bytes.get(3).is_some_and(|b| !matches!(b, b' ' | b'\t')) {
         return None;
     }
-    let marker = Span::new(line.content.start, line.content.start + 3);
+    let marker = line.content_prefix(3);
     let remainder = line.marker(3);
     let remainder = remainder.strip(source, remainder.indent(source));
     if remainder.blank(source) {
@@ -302,7 +377,7 @@ pub(super) fn strip_task(source: &str, lines: &mut SourceLines) -> Option<Task> 
     Some(Task { marker, checked })
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ContainerPrefix {
     Quote,
     ListItem(usize),
@@ -315,15 +390,22 @@ impl ContainerPrefix {
         if line.lazy {
             return None;
         }
-        match self {
-            Self::Quote => quote(source, line),
-            Self::Footnote if line.blank(source) => Some(line),
-            Self::Footnote => (line.indent(source) >= 4).then(|| line.strip(source, 4)),
-            Self::ListItem(width) => {
-                let body = line.strip(source, width);
-                (body.column - line.column == width || body.content.is_empty()).then_some(body)
-            }
+        let width = match self {
+            Self::Quote => return quote(source, line),
+            Self::Footnote => 4,
+            Self::ListItem(width) => width,
+        };
+        // A short blank line can continue either container. In a footnote
+        // strip only a complete prefix, so any literal whitespace on a line
+        // without one remains part of the body.
+        let (body, consumed) = line.strip_with_width(source, width);
+        if consumed == width {
+            return Some(body);
         }
+        body.content.is_empty().then_some(match self {
+            Self::Footnote => line,
+            _ => body,
+        })
     }
 }
 
@@ -334,19 +416,66 @@ enum OpenLeaf {
     Table,
     Fence(FenceMark),
     Html(HtmlEnd),
+    Math(MathFence),
+    Delimited {
+        end: usize,
+    },
 }
 
 struct ContainerBody {
     /// Trailing blanks can separate sibling list items without belonging to the last item.
     scanned: usize,
+    next_item: Option<Marker>,
     consumed: usize,
-    blocks: ItemBlocks,
+    children: usize,
     task: Option<Task>,
+}
+
+/// Liquid lookahead is reusable across siblings with the same prefix projection.
+/// The owning block pass gives all entries a single source-line coordinate space.
+#[derive(Default)]
+pub(super) struct ProjectedDelimiters {
+    liquid: Option<HashMap<SmallVec<[ContainerPrefix; 2]>, DelimitedBlocks>>,
+}
+
+impl ProjectedDelimiters {
+    fn liquid(&mut self, root: ContainerPrefix, stack: &[ContainerPrefix]) -> &mut DelimitedBlocks {
+        let prefixes = iter::once(root).chain(stack.iter().copied());
+        self.liquid
+            .get_or_insert_with(HashMap::new)
+            .entry(prefixes.collect())
+            .or_default()
+    }
+}
+
+/// A suffix of the block pass's lines and its shared delimiter lookahead.
+pub(super) struct ContainerInput<'a> {
+    pub(super) lines: &'a [SourceLine],
+    start: usize,
+    delimiters: &'a mut ProjectedDelimiters,
+}
+
+impl<'a> ContainerInput<'a> {
+    pub(super) fn new(
+        lines: &'a [SourceLine],
+        start: usize,
+        delimiters: &'a mut ProjectedDelimiters,
+    ) -> Self {
+        Self {
+            lines,
+            start,
+            delimiters,
+        }
+    }
+
+    fn at(&mut self, offset: usize) -> ContainerInput<'_> {
+        ContainerInput::new(&self.lines[offset..], self.start + offset, self.delimiters)
+    }
 }
 
 pub(super) struct ContainerCursor<'a> {
     scan: &'a mut ContainerScan,
-    lines: &'a [SourceLine],
+    input: ContainerInput<'a>,
     row: usize,
 }
 
@@ -354,28 +483,9 @@ impl ContainerCursor<'_> {
     pub(super) fn at(&mut self, offset: usize) -> ContainerCursor<'_> {
         ContainerCursor {
             scan: self.scan,
-            lines: self.lines,
+            input: self.input.at(0),
             row: self.row + offset,
         }
-    }
-
-    fn accepts(
-        &mut self,
-        source: &str,
-        offset: usize,
-        parent: &mut Option<ContainerCursor<'_>>,
-    ) -> bool {
-        let depth = self.scan.depth;
-        if let Some(shared) = parent {
-            let accepted = shared.lazy_at(source, offset, depth);
-            if !shared.scan.reached_limit {
-                return accepted;
-            }
-            // The child can see farther from its own root when its ancestor's
-            // lookahead stops at the nesting limit.
-            *parent = None;
-        }
-        self.lazy_at(source, offset, depth)
     }
 
     fn lazy_at(&mut self, source: &str, offset: usize, depth: usize) -> bool {
@@ -396,14 +506,15 @@ impl ContainerCursor<'_> {
         let scan = &mut self.scan;
         while scan.records.len() <= row {
             let i = scan.records.len();
-            let line = self.lines[i];
+            let mut input = self.input.at(i);
+            let line = input.lines[0];
             let record = if i == 0 {
-                scan.observe(source, scan.first);
-                ContainerLine::Opened(0..(1 + scan.stack.len()) as u8)
-            } else if let Some(child) = scan.prefix.strip(source, line) {
-                scan.observe(source, child)
-            } else if lazy_candidate(source, line) && scan.continue_paragraph(source, line) {
-                ContainerLine::Lazy(0..(1 + scan.stack.len()) as u8)
+                scan.observe(source, scan.first, &mut input);
+                ContainerLine::Opened(scan.levels_from(0))
+            } else if let Some(child) = scan.root.strip(source, line) {
+                scan.observe(source, child, &mut input)
+            } else if scan.continue_paragraph(source, line, &mut input) {
+                ContainerLine::Lazy(scan.levels_from(0))
             } else {
                 ContainerLine::None
             };
@@ -423,8 +534,9 @@ enum ContainerLine {
 /// AST builder can revisit earlier rows at another depth without replaying their prefixes.
 struct ContainerScan {
     depth: usize,
-    prefix: ContainerPrefix,
+    root: ContainerPrefix,
     first: SourceLine,
+    dialect: Dialect,
     stack: Vec<ContainerPrefix>,
     leaf: OpenLeaf,
     records: Vec<ContainerLine>,
@@ -432,11 +544,12 @@ struct ContainerScan {
 }
 
 impl ContainerScan {
-    fn new(depth: usize, prefix: ContainerPrefix, first: SourceLine) -> Self {
+    fn new(depth: usize, prefix: ContainerPrefix, first: SourceLine, dialect: Dialect) -> Self {
         Self {
             depth,
-            prefix,
+            root: prefix,
             first,
+            dialect,
             stack: Vec::new(),
             leaf: OpenLeaf::None,
             records: Vec::new(),
@@ -444,8 +557,30 @@ impl ContainerScan {
         }
     }
 
-    fn continue_paragraph(&mut self, source: &str, line: SourceLine) -> bool {
-        if !matches!(self.leaf, OpenLeaf::Paragraph(_)) {
+    fn levels_from(&self, start: usize) -> Range<u8> {
+        // Level zero is the root. The stack contains only its descendants.
+        (start as u8..(1 + self.stack.len()) as u8).into()
+    }
+
+    fn cursor<'a>(&'a mut self, input: ContainerInput<'a>) -> ContainerCursor<'a> {
+        ContainerCursor {
+            scan: self,
+            input,
+            row: 0,
+        }
+    }
+
+    fn continue_paragraph(
+        &mut self,
+        source: &str,
+        line: SourceLine,
+        input: &mut ContainerInput<'_>,
+    ) -> bool {
+        if !matches!(self.leaf, OpenLeaf::Paragraph(_))
+            || !(lazy_candidate(source, line, self.dialect)
+                || line.first_content_byte(source) == Some(b'{')
+                    && self.lazy_liquid(source, line, input))
+        {
             return false;
         }
         self.leaf = if complete_html_tag(source, line) {
@@ -456,11 +591,36 @@ impl ContainerScan {
         true
     }
 
-    fn observe(&mut self, source: &str, mut line: SourceLine) -> ContainerLine {
+    #[cold]
+    fn lazy_liquid(&self, source: &str, line: SourceLine, input: &mut ContainerInput<'_>) -> bool {
+        let Some(line) = visible(source, line) else {
+            return false;
+        };
+        let Some(delimiter) = liquid_block_delimiter(line.content_text(source)) else {
+            return false;
+        };
+        input
+            .delimiters
+            .liquid(self.root, &self.stack)
+            .liquid_closes_inline(
+                source,
+                delimiter,
+                line,
+                input.start,
+                self.delimited_lines(source, &input.lines[1..]),
+            )
+    }
+
+    fn observe(
+        &mut self,
+        source: &str,
+        mut line: SourceLine,
+        input: &mut ContainerInput<'_>,
+    ) -> ContainerLine {
         for i in 0..self.stack.len() {
             let Some(child) = self.stack[i].strip(source, line) else {
-                if lazy_candidate(source, line) && self.continue_paragraph(source, line) {
-                    return ContainerLine::Lazy((1 + i) as u8..(1 + self.stack.len()) as u8);
+                if self.continue_paragraph(source, line, input) {
+                    return ContainerLine::Lazy(self.levels_from(1 + i));
                 }
                 self.stack.truncate(i);
                 self.leaf = OpenLeaf::None;
@@ -478,7 +638,19 @@ impl ContainerScan {
                 return ContainerLine::None;
             }
             OpenLeaf::Fence(mark) => {
-                if fence_close(source, line, mark.byte, mark.run.len()).is_some() {
+                if fence_close(source, line, mark).is_some() {
+                    self.leaf = OpenLeaf::None;
+                }
+                return ContainerLine::None;
+            }
+            OpenLeaf::Math(fence) => {
+                if fence.closing(source, line).is_some() {
+                    self.leaf = OpenLeaf::None;
+                }
+                return ContainerLine::None;
+            }
+            OpenLeaf::Delimited { end } => {
+                if input.start == end {
                     self.leaf = OpenLeaf::None;
                 }
                 return ContainerLine::None;
@@ -506,7 +678,7 @@ impl ContainerScan {
             let (prefix, child) = if let Some(child) = quote(source, line) {
                 (ContainerPrefix::Quote, child)
             } else if let Some(mark) = list_marker(source, line)
-                && !thematic(source, line)
+                && !mark.is_thematic(source)
             {
                 (ContainerPrefix::ListItem(mark.width), mark.body)
             } else {
@@ -515,26 +687,104 @@ impl ContainerScan {
             self.stack.push(prefix);
             line = child;
         }
-        self.leaf = if let Some(mark) = fence_open(source, line) {
-            OpenLeaf::Fence(mark)
-        } else if let Some(mode) =
-            visible(source, line).and_then(|line| html_mode(line.content.text(source)))
-        {
-            if mode.closes_on(source, line) {
-                OpenLeaf::None
-            } else {
-                OpenLeaf::Html(mode)
-            }
-        } else if line.indent(source) < 4 && can_continue(source, line) {
-            OpenLeaf::Paragraph(line)
-        } else {
-            OpenLeaf::None
-        };
+        self.leaf = self.open_leaf(source, line, input);
         if self.stack.len() > matched {
             self.reached_limit |= self.stack.len() == MAX_DEPTH;
-            ContainerLine::Opened((1 + matched) as u8..(1 + self.stack.len()) as u8)
+            ContainerLine::Opened(self.levels_from(1 + matched))
         } else {
             ContainerLine::None
         }
+    }
+
+    fn open_leaf(
+        &mut self,
+        source: &str,
+        line: SourceLine,
+        input: &mut ContainerInput<'_>,
+    ) -> OpenLeaf {
+        if let Some(mark) = fence_open(source, line) {
+            return OpenLeaf::Fence(mark);
+        }
+        let Some(visible) = visible(source, line) else {
+            return OpenLeaf::None;
+        };
+        let text = visible.content_text(source);
+        if let Some(mode) = html_mode(text) {
+            if mode.closes_on(source, line) {
+                return OpenLeaf::None;
+            }
+            return OpenLeaf::Html(mode);
+        }
+        if matches!(text.as_bytes().first(), Some(b'{' | b'$')) {
+            let Some(block) = self.delimited_block(source, visible, input) else {
+                return OpenLeaf::Paragraph(line);
+            };
+            let end = match block {
+                DelimitedBlock::Math {
+                    fence,
+                    closing: None,
+                } => return OpenLeaf::Math(fence),
+                DelimitedBlock::Liquid { end, .. }
+                | DelimitedBlock::Math {
+                    closing: Some((end, _)),
+                    ..
+                } => end,
+                // Keep the first unprefixed row outside the container even
+                // when the interrupted opener falls back to a paragraph.
+                DelimitedBlock::Interrupted { first_lazy } => first_lazy - 1,
+            };
+            return if end == input.start {
+                OpenLeaf::None
+            } else {
+                OpenLeaf::Delimited { end }
+            };
+        }
+        if can_continue(source, line) {
+            OpenLeaf::Paragraph(line)
+        } else {
+            OpenLeaf::None
+        }
+    }
+
+    fn delimited_block(
+        &self,
+        source: &str,
+        first: SourceLine,
+        input: &mut ContainerInput<'_>,
+    ) -> Option<DelimitedBlock> {
+        if first.lazy {
+            return None;
+        }
+        let text = first.content_text(source);
+        let following = self.delimited_lines(source, &input.lines[1..]);
+        if text.starts_with('$') {
+            return DelimitedBlock::math(source, first, input.start, following, self.dialect);
+        }
+        let delimiter = liquid_block_delimiter(text)?;
+        input.delimiters.liquid(self.root, &self.stack).liquid(
+            source,
+            delimiter,
+            first,
+            input.start,
+            following,
+        )
+    }
+
+    fn delimited_lines<'a>(
+        &'a self,
+        source: &'a str,
+        following: &'a [SourceLine],
+    ) -> impl Iterator<Item = SourceLine> + 'a {
+        let prefixes = iter::once(self.root).chain(self.stack.iter().copied());
+        following.iter().copied().map_while(move |mut line| {
+            for prefix in prefixes.clone() {
+                let Some(child) = prefix.strip(source, line) else {
+                    return lazy_candidate(source, line, self.dialect)
+                        .then_some(SourceLine { lazy: true, ..line });
+                };
+                line = child;
+            }
+            Some(line)
+        })
     }
 }

@@ -1,7 +1,8 @@
 # Benchmarks
 
-Performance benchmarks for SWC Next's parser, AST traversal, semantic analysis,
-type stripping, minification, and compiler pipelines. Run commands from the workspace root.
+Performance benchmarks for SWC Next's parsers and formatters, AST traversal,
+semantic analysis, type stripping, minification, code generation, and compiler
+pipelines. Run commands from the workspace root.
 
 ## Wall time
 
@@ -9,20 +10,70 @@ type stripping, minification, and compiler pipelines. Run commands from the work
 cargo bench -p benchmark --bench parser
 ```
 
-Select `visit`, `semantic`, `type_strip`, or `minifier` instead of `parser` for those
-components.
+Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `graphql`,
+`json`, `markdown`, or `yaml` instead of `parser` for those components.
+The `codegen` benchmark measures the default,
+`minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
+parsed JS/TS programs with the Prettier options.
+
+The `graphql` target measures time and throughput separately for parsing and formatting three
+[documents](fixtures/graphql) using [Lumink's size ranges](https://github.com/swc-project/lumink/blob/24727afd3527d90b93ae2147320165c03ced5a2a/tools/benchmarks/README.md#inputs).
+The parsing benchmark consumes each event without storing it.
+
+| Size | Input | Content |
+| --- | --- | --- |
+| Small (2.63 KiB) | `base-introspection.graphql` | Apollo Kotlin's schema introspection query and three fragments |
+| Medium (7.32 KiB) | `supergraph.graphql` | Apollo supergraph schema |
+| Large (29.32 KiB) | `vscode-pull-requests.graphql` | Queries, mutations and fragments from the GitHub Pull Requests extension for VS Code |
+
+```sh
+cargo bench --locked -p benchmark --bench graphql
+```
+
+The `json` target measures parsing and formatting separately for three JSON and
+three JSONC [documents](fixtures/json). The parser emits events without storing
+them. The formatter consumes events directly, so its measurement includes parsing.
+
+The `markdown` target parses and formats three [documents](fixtures/markdown)
+with the Extended dialect. It also measures wrapped prose on the Nix changelog.
+
+The `yaml` target measures time and throughput separately for parsing and
+formatting three [documents](fixtures/yaml) from
+[Lumink's benchmark corpus](https://github.com/swc-project/lumink/blob/465ba1909e6ba0cb776f5128ad48678919053d65/tools/benchmarks/corpus.tsv#L26-L28).
+The parser benchmark consumes events without storing them. The formatter
+benchmark includes parsing, layout and printing with the default options.
+The small and large inputs are GitHub Actions workflows from Biome and VS Code.
+The medium input is a Kubernetes CSI hostpath manifest. All three are embedded
+at compile time.
+
+```sh
+cargo bench --locked -p benchmark --bench yaml
+```
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
-`parser`, `visit`, and `semantic` benchmarks on CodSpeed Macro Runners for every
-push to `main`. It runs on an AMD Ryzen 9950X (x86_64) runner and on an Arm
-Cortex-A72 (arm64) runner. A manual dispatch measures the selected branch. Pull
-requests run only when they have the `Codspeed`
-label, including when the label is added. CodSpeed must be enabled for the
-repository, and the organization's runner group must allow this public
-repository to use Macro Runners.
+`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `graphql`, `json`,
+`markdown`, and `yaml` benchmarks on CodSpeed Macro Runners. Pushes to `main` run on arm64. Manual
+dispatches and pull requests with the `Codspeed` label run on x86_64 and arm64.
+CodSpeed must be enabled for the repository, and the organization's runner
+group must allow this public repository to use Macro Runners.
 
 The CodSpeed benchmark IDs end with the target architecture, such as
 `jquery/parser/new/x86_64`, so the two runners report separate benchmarks.
+
+The [Paired Wall Time workflow](../../.github/workflows/paired-walltime.yml) compares a
+`base` and a `head` revision without CodSpeed. It runs only by manual dispatch, for the
+`optimize-performance` skill. Each architecture builds both revisions on one
+GitHub-hosted runner (`ubuntu-24.04` for x86_64, `ubuntu-24.04-arm` for arm64) and
+runs them in alternating rounds, so both see the same runner noise. By default it
+measures only the targets that depend on a changed file:
+
+```sh
+gh workflow run paired-walltime.yml -f base=<base-sha> -f head=<head-sha>
+```
+
+The job summary and the `paired-walltime-<arch>` artifact contain the results. Add
+`-f targets=all` or `-f rounds=<even number>` to change the targets or the number of
+rounds. The workflow must exist on the default branch before it can be dispatched.
 
 ## Instructions and profiles
 
@@ -47,11 +98,82 @@ cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 
 For the JavaScript N-API boundary, use [JavaScript API Gungraun](js/README.md).
 
+The `parser` and `formatter` groups measure the same three inputs as the `graphql` wall-time target.
+
+```sh
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_graphql::*'
+```
+
+The `parser` and `formatter` groups use the same six [documents](fixtures/json)
+as the `json` wall-time target. The filter below selects both JSON and JSONC.
+
+```sh
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_json*::*'
+```
+
+The `parser` and `formatter` groups measure the same three YAML inputs as the
+`yaml` wall-time target.
+
+```sh
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_yaml::*'
+```
+
+## Plugin transforms
+
+The comparison runs the same fixture selection through both JS plugin APIs,
+a Rust Wasm plugin and the same Rust visitor compiled natively.
+It reports parse, plugin, print and total times, plus Wasmtime module loading
+and instantiation. The Wasm plugin time includes the AST transfers between
+the native host and the Wasm AST provider.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @swc-next/core build:js
+pnpm --filter @swc-next/core build --release
+pnpm --filter @swc-next/core-ffi2 build:ffi2 --release
+cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
+  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+  --target wasm32-unknown-unknown --profile wasm-release -- \
+  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
+  -Clink-arg=--export-if-defined=__wasm_call_ctors
+cargo build --locked -p benchmark-wasm-plugin --features compare --release
+node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
+  ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
+```
+
+Building PIC guests from source requires `rustup toolchain install nightly --profile minimal --component rust-src`.
+The AST provider is bundled into `swc_next`. Regenerate it with
+`cargo run --locked -p ast_tools` in a separate invocation from the guest
+build. The generator builds the provider with the default native AST backend.
+
+The Wasm worker reuses the provider AST allocator across inputs. The native path
+creates a fresh allocator for each input.
+
+For `react-remove-properties`, rebuild the guest with its matching feature and
+pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
+
+```sh
+cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
+  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+  --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- \
+  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
+  -Clink-arg=--export-if-defined=__wasm_call_ctors
+node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
+  ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm react-remove-properties
+```
+
+Use `JS_PLUGIN_FILES`, `JS_PLUGIN_WARMUP` and `JS_PLUGIN_SAMPLES` to select the
+corpus and sample counts. Custom corpora can report differences in raw output,
+such as the order of regular expression flags. Set `WASM_PLUGIN_CACHE_DIR`
+to the directory where SWC should store compiled modules. Use an empty directory
+to measure cold loading or reuse a populated directory to measure cache hits.
+
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
+The parser benchmark consumes each event without storing it.
 The formatter receives a parsed document and preserves fenced code as plain text.
 
 ```sh
-cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markdown_*'
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_markdown::*'
 ```
 
 ## Pipeline simulator

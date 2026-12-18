@@ -544,6 +544,13 @@ impl<'a> Doc<'a> {
         self.root.will_break()
     }
 
+    /// Whether any stored text or alignment prefix matches the predicate.
+    /// Visits all layout alternatives, including inactive ones. Each string
+    /// is checked separately, before layout, trimming or concatenation.
+    pub fn any_text(&self, predicate: impl Fn(&str) -> bool) -> bool {
+        query::any_text(self.root, predicate)
+    }
+
     /// Whether every layout contains exactly these interpolation slots in source order.
     pub fn has_interpolation_slots(&self, count: usize) -> bool {
         labels::in_order(self.root, count)

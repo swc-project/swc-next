@@ -42,6 +42,77 @@ async function checkAgainstPrettier(source, expected, options) {
   await check(source, reference, options);
 }
 
+test("requirePragma checks the first docblock after an optional shebang", async () => {
+  const options = { requirePragma: true };
+  await checkAgainstPrettier(
+    "#!/usr/bin/env node\n/** @format */\nconst x=1",
+    "#!/usr/bin/env node\n/** @format */\nconst x = 1;\n",
+    options,
+  );
+  await checkAgainstPrettier(
+    "/* @prettier */\nconst x:number=1",
+    "/* @prettier */\nconst x: number = 1;\n",
+    { ...options, parser: "swc-ts", insertPragma: true },
+  );
+
+  const late = "/* License */\n/** @format */\nconst x=1";
+  await checkAgainstPrettier(late, late, options);
+
+  const unmarked = "const x=1";
+  await checkAgainstPrettier(unmarked, unmarked, {
+    ...options,
+    insertPragma: true,
+  });
+});
+
+test("requirePragma preserves unmarked input and cursor before parsing", async () => {
+  const source = "\uFEFF// @format\r\nconst = 1";
+  const cursorOffset = source.indexOf("=");
+  const result = await prettier.formatWithCursor(source, {
+    plugins: [javascript],
+    parser: "swc-tsx",
+    requirePragma: true,
+    cursorOffset,
+  });
+  assert.equal(result.formatted, source);
+  assert.equal(result.cursorOffset, cursorOffset);
+});
+
+test("insertPragma adds @format once and preserves existing tags", async () => {
+  const options = { insertPragma: true };
+  await checkAgainstPrettier(
+    "#!/usr/bin/env node\nconst x=1",
+    "#!/usr/bin/env node\n/** @format */\n\nconst x = 1;\n",
+    options,
+  );
+  await checkAgainstPrettier(
+    "/** @license MIT */\nconst x:number=1",
+    "/**\n * @format\n * @license MIT\n */\n\nconst x: number = 1;\n",
+    { ...options, parser: "swc-ts" },
+  );
+  await checkAgainstPrettier(
+    "/** @prettier */\nconst x=1",
+    "/** @prettier */\nconst x = 1;\n",
+    options,
+  );
+});
+
+test("checkIgnorePragma skips marked files even when requirePragma matches", async () => {
+  const options = { checkIgnorePragma: true };
+  const ignored = "/* @noformat */\nconst x=1";
+  await checkAgainstPrettier(ignored, ignored, options);
+  await checkAgainstPrettier(ignored, ignored, {
+    ...options,
+    insertPragma: true,
+  });
+  await checkAgainstPrettier(ignored, "/* @noformat */\nconst x = 1;\n");
+
+  const both = "/**\n * @format\n * @noprettier -- generated\n */\nconst x=1";
+  await checkAgainstPrettier(both, both, { ...options, requirePragma: true });
+
+  await checkAgainstPrettier("const x=1", "const x = 1;\n", options);
+});
+
 test("Rust exports complete interpolation Docs with byte-accurate raw quasis", () => {
   const source =
     "// 😀\r\nstyled.button`/* λ */\r\ncolor: ${\r\n choose(theme.primary,other.color)\r\n};`";
@@ -298,11 +369,30 @@ test("Markdown guests preserve template quoting and delegate nested code fences"
   await checkAgainstPrettier("md`*  item ${a+b}`", "md`*  item ${a + b}`;\n");
 });
 
+const formatNative = (source) =>
+  printDocBufferSync(
+    formatRange(source, { start: 0, end: source.length }).docBuffer,
+  );
+
+test("Markdown template margins and front matter agree across hosts", async () => {
+  async function checkTemplate(source) {
+    const expected = source + "\n";
+    assert.equal(formatNative(source), expected);
+    assert.equal(formatNative(expected), expected);
+    await check(source, expected);
+  }
+
+  await checkTemplate("const doc = md`\n  # Title\n`;");
+  await checkTemplate("const doc = markdown`\n  Hello world\n`;");
+  await checkTemplate(
+    "const doc = md`---\ntitle: Example\n---\n\n# Heading\n`;",
+  );
+  await checkTemplate('const doc = md`+++\ntitle = "Home"\n+++\n\n# Welcome`;');
+  await checkTemplate("const doc = md`\n\tread();\n    parse();\n`;");
+  await check("md`---\n\n# Heading`", "md`\n***\n\n# Heading\n`;\n");
+});
+
 test("both Markdown hosts preserve the values passed to the tag", async () => {
-  const native = (source) =>
-    printDocBufferSync(
-      formatRange(source, { start: 0, end: source.length }).docBuffer,
-    );
   const content = (s) => s.replace(/^\n|\n$/gu, "");
   const values = (source) =>
     runInNewContext(source, {
@@ -316,9 +406,16 @@ test("both Markdown hosts preserve the values passed to the tag", async () => {
     "md`[manual](C:\\\\users\\\\notes.md)`",
     "md`Unicode escape: \\u1234`",
     "md`\n    console.log(42)\n\nA paragraph.\n`",
+    "md`---\ntitle: Guide\n---\n\n# Title\n`",
+    "md`+++\ntitle = 'Guide'\n+++\n`",
+    "md`\n\tread();\n    write();\n`",
+    "md`\n    \tnpm install\n        npm test\n`",
+    "md`  ---\n  title: A\n  ---\n  # Title\n`",
+    "md`\uFEFF---\ntitle: A\n---\n`",
+    "md`    npm install\n    npm test`",
   ]) {
     const original = values(source);
-    for (const render of [format, native]) {
+    for (const render of [format, formatNative]) {
       const output = await render(source);
       assert.deepEqual(values(output), original);
       assert.equal(await render(output), output);

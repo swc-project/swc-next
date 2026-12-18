@@ -1,4 +1,6 @@
 import { builders, utils } from "prettier/doc";
+import { requestedRange } from "../range.js";
+import { frontMatterCloser } from "../markdown/front-matter.js";
 import { interpolationSlot } from "./templates.js";
 
 const {
@@ -134,7 +136,10 @@ function graphqlComments(lines) {
   if (parts.length) return join(hardline, parts);
 }
 
-function graphql({ quasis }) {
+function graphql({ quasis }, options) {
+  const parser = options.plugins.some((plugin) => plugin.parsers?.["swc-graphql"])
+    ? "swc-graphql"
+    : "graphql";
   return async (textToDoc) => {
     const parts = [];
     for (const [index, { cooked }] of quasis.entries()) {
@@ -143,7 +148,7 @@ function graphql({ quasis }) {
       if (!last && /#[^\n\r]*$/u.test(lines.at(-1))) return;
       const doc = lines.every((s) => /^\s*(?:#[^\n\r]*)?$/u.test(s))
         ? graphqlComments(lines)
-        : await textToDoc(cooked, { parser: "graphql" });
+        : await textToDoc(cooked, { parser, [requestedRange]: undefined });
       const leading = lines.length > 2 && !lines[0].trim() && !lines[1].trim();
       const trailing =
         lines.length > 2 && !lines.at(-1).trim() && !lines.at(-2).trim();
@@ -181,27 +186,41 @@ function markdown({ quasis }) {
     return;
   const lines = cooked.split("\n");
   const indentation = commonIndent(lines);
-  const source = indentation
-    ? lines
-        .map((line) =>
-          line.startsWith(indentation) ? line.slice(indentation.length) : line,
-        )
-        .join("\n")
-    : cooked;
+  // Check both sides of the margin. A second pass could strip residual
+  // code indentation as a new template margin.
+  const codeIndent = /^(?: {4}| {0,3}\t)/u;
+  const indentedCode = (rows) =>
+    rows.every((line) => !line.trim() || codeIndent.test(line));
+  const sharedMargin = cooked.startsWith("\n") && codeIndent.test(indentation);
+  if (indentation && !sharedMargin && indentedCode(lines)) return;
+  const contentLines = indentation
+    ? lines.map((line) =>
+        line.startsWith(indentation) ? line.slice(indentation.length) : line,
+      )
+    : lines;
+  if (indentedCode(contentLines)) return;
+  const closer = frontMatterCloser(contentLines[0]);
+  const frontMatter =
+    closer &&
+    contentLines.some((line, index) => index > 0 && closer.test(line));
+  if ((indentation && frontMatter) || contentLines[0].startsWith("\uFEFF"))
+    return;
+  const source = indentation ? contentLines.join("\n") : cooked;
   return async (textToDoc) => {
     const doc = await textToDoc(source, {
       parser: "markdown",
       __inJsTemplate: true,
     });
     const content = mapStrings(doc, escapeCooked);
-    return [
-      "`",
-      indentation
-        ? indent([softline, content])
-        : [literalline, dedentToRoot(content)],
-      softline,
-      "`",
-    ];
+    if (frontMatter)
+      return [
+        "`",
+        dedentToRoot(content),
+        source.endsWith("\n") ? literalline : "",
+        "`",
+      ];
+    if (indentation) return ["`", indent([hardline, content]), hardline, "`"];
+    return ["`", literalline, dedentToRoot(content), softline, "`"];
   };
 }
 
@@ -214,7 +233,7 @@ export function embedTemplate(site, options) {
     case "angular":
       return html(site, options);
     case "graphql":
-      return graphql(site);
+      return graphql(site, options);
     case "markdown":
       return markdown(site);
   }

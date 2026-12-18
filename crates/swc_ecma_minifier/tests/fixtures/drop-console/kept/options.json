@@ -1,1 +1,8 @@
-{"source_type":"script","minify":{"compress":{"drop_console":true}}}
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "dropConsole": true
+    }
+  }
+}

@@ -1,6 +1,11 @@
 use super::{TypeScriptOptions, analysis::TypeScriptAnalysis};
-use crate::{context::CommentState, uid::UidGenerator};
+use crate::{
+    context::CommentState,
+    intern::{StringId, StringInterner},
+    uid::UidGenerator,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_allocator::IndexVec;
 use swc_next_ecma_ast::{Ast, Program, SourceType, SymbolId, VisitMut};
 use swc_next_ecma_semantic::Semantic;
 
@@ -16,6 +21,7 @@ mod runtime;
 mod statements;
 mod visit;
 
+use names::SourceNameOwner;
 use namespaces::NamespaceState;
 use statements::StatementExpansion;
 
@@ -25,14 +31,15 @@ pub(super) struct TypeScriptLowerer<'visit, 'ast> {
     jsx_automatic: bool,
     analysis: TypeScriptAnalysis<'ast>,
     semantic: &'visit Semantic<'ast>,
+    interner: &'visit mut StringInterner<'ast>,
     semantic_node_count: usize,
     comments: CommentState,
     runtime_binding_scopes: Vec<FxHashSet<SymbolId>>,
     enum_member_symbols: FxHashMap<SymbolId, FxHashSet<SymbolId>>,
     namespaces: NamespaceState,
-    // Lazy index; None as a map value means unresolved or conflicting owners.
-    source_name_owners: Option<FxHashMap<&'ast [u8], Option<SymbolId>>>,
-    uid_generator: Option<UidGenerator<'ast>>,
+    // Lazy dense index keyed by StringId.
+    source_name_owners: Option<IndexVec<StringId, SourceNameOwner>>,
+    uid_generator: Option<UidGenerator>,
 }
 
 impl<'visit, 'ast> TypeScriptLowerer<'visit, 'ast> {
@@ -42,6 +49,7 @@ impl<'visit, 'ast> TypeScriptLowerer<'visit, 'ast> {
         analysis: TypeScriptAnalysis<'ast>,
         ast: &'visit mut Ast<'ast>,
         semantic: &'visit Semantic<'ast>,
+        interner: &'visit mut StringInterner<'ast>,
     ) -> Self {
         let semantic_node_count = ast.node_count();
         Self {
@@ -50,6 +58,7 @@ impl<'visit, 'ast> TypeScriptLowerer<'visit, 'ast> {
             jsx_automatic,
             analysis,
             semantic,
+            interner,
             semantic_node_count,
             comments: CommentState::default(),
             runtime_binding_scopes: Vec::new(),

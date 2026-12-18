@@ -1,9 +1,4 @@
-import { generateSync as __generateSync } from "./binding.js";
-import { encode } from "@swc-next/protocol/ast/encode";
-import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
+import * as binding from "./binding.js";
+import { createApi } from "./api.js";
 
-export function generateSync(program, options) {
-  const generatorConfig = encodeGeneratorConfig(options);
-  const code = __generateSync(...encode(program), generatorConfig);
-  return { code };
-}
+export const { generateSync } = createApi(binding);

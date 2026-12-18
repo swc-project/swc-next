@@ -111,7 +111,14 @@ impl<'ast> Transformer<'_, 'ast> {
                     return None;
                 }
                 let ambient = context.ambient || ts_enum.declare(ast);
-                transform_enum(ts_enum, ambient, &mut self.diagnostics, self.semantic, ast);
+                transform_enum(
+                    ts_enum,
+                    ambient,
+                    &mut self.diagnostics,
+                    self.semantic,
+                    &self.surface,
+                    ast,
+                );
                 ts_enum.set_declare(ast, context.declare);
                 Some(declaration)
             }
@@ -382,12 +389,14 @@ impl<'ast> Transformer<'_, 'ast> {
         let names = self.reserved_names.get_or_insert_with(|| {
             let symbols = self
                 .semantic
-                .iter_symbols()
-                .map(|entry| ast.get_wtf8(entry.symbol.name).as_bytes());
+                .symbol_names()
+                .iter()
+                .map(|&name| ast.get_wtf8(name).as_bytes());
             let references = self
                 .semantic
-                .iter_references()
-                .map(|entry| ast.get_utf8(entry.reference.name).as_bytes());
+                .reference_names()
+                .iter()
+                .map(|&name| ast.get_utf8(name).as_bytes());
             symbols
                 .chain(references)
                 .filter(|name| name.starts_with(b"_default"))

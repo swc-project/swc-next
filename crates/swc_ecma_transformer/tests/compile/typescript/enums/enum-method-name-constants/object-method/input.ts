@@ -1,1 +1,10 @@
-const obj={ [(()=>{ enum E { A=x,B } return E.B; })()](){} }; const x=42;
+const obj = {
+  [(() => {
+    enum E {
+      A = x,
+      B,
+    }
+    return E.B;
+  })()]() {},
+};
+const x = 42;

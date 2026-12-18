@@ -1,1 +1,4 @@
-enum E { A = 1, B = ++(A as number) }
+enum E {
+  A = 1,
+  B = ++(A as number),
+}

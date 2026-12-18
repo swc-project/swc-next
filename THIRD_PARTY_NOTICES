@@ -157,6 +157,40 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## Ladybird
+
+The transformer's string interner adapts the inline short-key interning design
+from [Ladybird's LibJS Rust parser interner](https://github.com/LadybirdBrowser/ladybird/blob/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibJS/Parser/Rust/src/intern.rs).
+
+```text
+BSD 2-Clause License
+
+Copyright (c) 2018-present, the Ladybird developers.
+Copyright (c) 2026-present, the Ladybird developers.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Unicode Character Database
 
 Source: [Unicode 17.0.0 PropertyValueAliases.txt](https://www.unicode.org/Public/17.0.0/ucd/PropertyValueAliases.txt).
@@ -207,15 +241,101 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-## Markdown benchmark fixtures
+## GraphQL benchmark fixtures
 
-The Markdown benchmark fixtures include documents from Biome, Prettier, and nix.
+The fixtures in `tasks/benchmark/fixtures/graphql` include the following files.
+
+- `base-introspection.graphql` comes from
+  [Apollo Kotlin](https://github.com/apollographql/apollo-kotlin/blob/ce7030fd385fda06d9f74d9f914ffbc728d89668/libraries/apollo-tooling/src/main/resources/base-introspection.graphql).
+- `supergraph.graphql` comes from
+  [Apollo Parser](https://github.com/apollographql/apollo-rs/blob/c87a6fa2a99aa993b288a3366742d9523f47a209/crates/apollo-parser/test_data/parser/ok/0032_supergraph.graphql).
+  Copyright 2021 Apollo Graph, Inc. Licensed under [Apache-2.0](LICENSE).
+- `vscode-pull-requests.graphql` comes from
+  [GitHub Pull Requests for Visual Studio Code](https://github.com/microsoft/vscode-pull-request-github/blob/38c0085fb59e2fb3d4d7aa3c7bf150043853a239/src/github/queriesShared.gql).
+
+## JSON benchmark fixtures
+
+The fixtures in `tasks/benchmark/fixtures/json` include the following files.
+
+- `biome-tsconfig.jsonc` comes from [Biome](https://github.com/biomejs/biome)
+  (`packages/@biomejs/js-api/tsconfig.json`).
+- `vscode-emmet.json` and `vscode-launch.jsonc` come from
+  [Visual Studio Code](https://github.com/microsoft/vscode)
+  (`extensions/emmet/package.json` and `.vscode/launch.json`).
+- `typescript-diagnostics.json` comes from
+  [TypeScript](https://github.com/microsoft/TypeScript)
+  (`tsc/internal/diagnostics/diagnosticMessages.json`).
+  Copyright (c) Microsoft Corporation. Licensed under [Apache-2.0](LICENSE).
+- `chromium-flag-metadata.jsonc` comes from
+  [Chromium](https://chromium.googlesource.com/chromium/src/)
+  (`chrome/browser/flag-metadata.json`).
+
+Chromium distributes its file under the following BSD license.
+
+```text
+Copyright 2015 The Chromium Authors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## YAML benchmark fixtures
+
+The fixtures in `tasks/benchmark/fixtures/yaml` include the following files.
+
+- `biome-pull-request-js.yml` comes from [Biome](https://github.com/biomejs/biome/blob/522d2c6b2754ca231033724e250a231de2c1bd87/.github/workflows/pull_request_js.yml).
+- `csi-hostpath-plugin.yaml` comes from [Kubernetes](https://github.com/kubernetes/kubernetes/blob/f1f5c455cad34a306c94bf844cc68f5feb1ee861/test/e2e/testing-manifests/storage-csi/hostpath/hostpath/csi-hostpath-plugin.yaml).
+  Copyright The Kubernetes Authors. Licensed under [Apache-2.0](LICENSE).
+- `vscode-pr.yml` comes from [Visual Studio Code](https://github.com/microsoft/vscode/blob/21c0903dad8b20a8617300fe95acf7177f085658/.github/workflows/pr.yml).
+
+## Prettier formatting rules and MIT-licensed benchmark fixtures
+
+The formatters in `crates/swc_formatter_graphql` and `crates/swc_formatter_yaml`
+adapt Prettier's printing rules for
+[GraphQL](https://github.com/prettier/prettier/tree/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-graphql)
+and [YAML](https://github.com/prettier/prettier/tree/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-yaml).
+
+The MDX support in `npm/formatter-prettier-plugin` adapts Prettier's
+[embedding of module declarations and JSX](https://github.com/prettier/prettier/blob/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-markdown/embed.js).
+`crates/swc_formatter_js` adapts Prettier's
+[JSX whitespace handling for MDX](https://github.com/prettier/prettier/blob/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-js/print/jsx.js).
+
+The following license covers these Prettier rules, the GraphQL fixtures
+from Apollo Kotlin and GitHub Pull Requests for Visual Studio Code, the JSON
+and YAML fixtures from Biome and Visual Studio Code, and the Markdown fixtures
+from Biome, Prettier, and nix.
 
 ```text
 MIT License
 
+Copyright (c) 2016-2024 Apollo Graph, Inc. (Formerly Meteor Development Group, Inc.)
 Copyright (c) 2023-present Biome Developers and Contributors.
 Copyright (c) 2020-2023 Rome Tools is Rome Tools, Inc. and its affiliates.
+Copyright (c) 2015 - present Microsoft Corporation
+Copyright (c) Microsoft Corporation. All rights reserved.
 Copyright © James Long and contributors
 Copyright (c) 2015 Carl Lerche + nix-rust Authors
 
@@ -272,4 +392,62 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
 TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
+```
+
+## sort-package-json
+
+The package manifest field order follows
+[sort-package-json](https://github.com/keithamus/sort-package-json).
+
+```text
+MIT License
+
+Copyright (c) 2015 Keith Cirkel
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## React Compiler
+
+`plugins/wasm/react-compiler` adapts the SWC React Compiler frontend and
+includes its diagnostic conversion code.
+
+```text
+MIT License
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```

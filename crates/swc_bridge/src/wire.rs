@@ -179,6 +179,43 @@ pub fn create_buffer(env: &napi::Env, length: usize) -> napi::Result<Buffer> {
     unsafe { Buffer::from_napi_value(env.raw(), value) }
 }
 
+/// A call-scoped N-API Buffer handle returned directly in the active handle scope
+/// without creating and deleting a persistent `napi_ref`.
+#[cfg(not(target_family = "wasm"))]
+#[doc(hidden)]
+pub struct RawBuffer(sys::napi_value);
+
+#[cfg(not(target_family = "wasm"))]
+impl ToNapiValue for RawBuffer {
+    unsafe fn to_napi_value(_env: sys::napi_env, value: Self) -> napi::Result<sys::napi_value> {
+        Ok(value.0)
+    }
+}
+
+/// Allocate uninitialized bytes owned by Node and initialize them via `fill`
+/// before returning the handle directly to JavaScript.
+///
+/// # Safety
+///
+/// `fill` must initialize all `length` bytes starting at the provided pointer
+/// before returning (when `length != 0`).
+#[cfg(not(target_family = "wasm"))]
+pub unsafe fn create_buffer_uninit(
+    env: &napi::Env,
+    length: usize,
+    fill: impl FnOnce(*mut u8),
+) -> napi::Result<RawBuffer> {
+    let mut data = std::ptr::null_mut();
+    let mut value = std::ptr::null_mut();
+    napi::check_status!(unsafe {
+        sys::napi_create_buffer(env.raw(), length, &mut data, &mut value)
+    })?;
+    if length != 0 {
+        fill(data.cast::<u8>());
+    }
+    Ok(RawBuffer(value))
+}
+
 /// An owned string with a bounded short-input conversion at the N-API boundary.
 #[cfg(not(target_family = "wasm"))]
 #[doc(hidden)]

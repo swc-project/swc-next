@@ -107,6 +107,96 @@ fn group_line_observations() {
     writer.end_group(group);
 }
 
+fn rollback_document(allocator: &Allocator) -> (Doc<'_>, Result<(), &'static str>, bool, bool) {
+    let mut writer = Writer::new(allocator);
+    let word = record(&mut writer, |w| w.text("x"));
+    let narrow = PrintOptions {
+        line_width: 3,
+        ..PrintOptions::default()
+    };
+    let discard = |w: &mut Writer<'_>| {
+        let _indent = w.begin_indent();
+        w.named_group(true, |w| w.hard_line());
+        Err("discard")
+    };
+
+    let group = writer.begin_group(GroupRequest::Auto, None);
+    writer.text("left");
+    writer.line();
+    let (result, observed) = writer
+        .write_with_intrinsic_lines(|w| Ok::<_, ()>(w.try_write(discard)))
+        .unwrap();
+    let fits = writer.flat_fits_on_continuation(word.try_flat().unwrap(), narrow);
+    writer.text("right");
+    writer.end_group(group);
+    (writer.finish(), result, observed, fits)
+}
+
+fn nested_write_document(allocator: &Allocator) -> (Doc<'_>, i32, Result<(), ()>) {
+    let mut writer = Writer::new(allocator);
+    let (value, nested) = writer
+        .try_write(|w| {
+            w.text("before");
+            let nested = w.try_write(|w| {
+                w.text("discard");
+                Err(())
+            });
+            w.hard_line();
+            w.text("after");
+            Ok::<_, ()>((42, nested))
+        })
+        .unwrap();
+    (writer.finish(), value, nested)
+}
+
+#[test]
+fn speculative_writes() {
+    let allocator = Allocator::new();
+    let options = PrintOptions::default();
+    let (doc, result, observed, fits) = rollback_document(&allocator);
+    assert_eq!(result, Err("discard"));
+    assert!(!observed);
+    assert!(fits);
+    assert_eq!(doc.group_count, 0);
+    assert!(matches!(
+        doc.root.elements()[0],
+        Instruction::StartGroupWithFlatWidth { .. }
+    ));
+    assert_eq!(doc.print(options), "left right");
+
+    let (doc, value, nested) = nested_write_document(&allocator);
+    assert_eq!(value, 42);
+    assert!(nested.is_err());
+    assert_eq!(doc.print(options), "before\nafter");
+}
+
+#[test]
+fn speculative_sequences() {
+    let allocator = Allocator::new();
+    // Check capacity before writing, midway through the sequence, or never.
+    for reserve in [0, 4, 16] {
+        let mut writer = Writer::new(&allocator);
+        writer.reserve_instructions(reserve);
+        let start = |w: &mut Writer<'_>| w.text("values");
+        let item = |w: &mut Writer<'_>, n| {
+            w.space();
+            w.text(if n { "yes" } else { "no" });
+        };
+
+        assert!(!writer.try_write_sequence(std::iter::empty(), 2, start, item));
+
+        let invalid = [Some(true), Some(false), None];
+        assert!(!writer.try_write_sequence(invalid.into_iter(), 2, start, item));
+
+        let valid = [Some(false), Some(true)];
+        assert!(writer.try_write_sequence(valid.into_iter(), 2, start, item));
+        assert_eq!(
+            writer.finish().print(PrintOptions::default()),
+            "values no yes"
+        );
+    }
+}
+
 fn line_request_document<'a>(
     allocator: &'a Allocator,
     line: impl FnOnce(&mut Writer<'a>),
@@ -2510,6 +2600,21 @@ fn fill_entry_document(width: u16, write: impl FnOnce(&mut Writer<'_>)) -> Strin
 
 #[test]
 fn fill_separator_layouts() {
+    let words = |width| {
+        fill_entry_document(width, |writer| {
+            writer.fill_entry(|writer| writer.text("界"));
+            writer.fill_entry(Writer::line);
+            writer.fill_entry(|writer| writer.text("e\u{301}"));
+            writer.fill_entry(Writer::soft_line);
+            writer.fill_entry(|writer| writer.text("yz"));
+        })
+    };
+    assert_eq!(words(6), "界 e\u{301}yz");
+
+    assert_eq!(words(4), "界 e\u{301}\nyz");
+
+    assert_eq!(words(3), "界\ne\u{301}yz");
+
     let separator_lines = fill_entry_document(5, |writer| {
         writer.fill_entry(|writer| writer.text("a"));
         writer.fill_entry(|writer| {
@@ -2997,6 +3102,31 @@ fn record<'a>(writer: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) -> s
         })
         .unwrap()
         .0
+}
+
+#[test]
+fn text_queries() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let primary = record(&mut writer, |writer| writer.text("primary"));
+    let fallback = record(&mut writer, |writer| {
+        writer.if_break("broken");
+        writer.if_flat("flat");
+    });
+    writer.write_group_with_states(GroupRequest::Auto, None, primary, fallback, &[]);
+    let doc = writer.finish();
+    assert!(doc.any_text(|s| s == "primary"));
+    assert!(doc.any_text(|s| s == "broken"));
+    assert!(doc.any_text(|s| s == "flat"));
+    assert!(!doc.any_text(|s| s == "missing"));
+
+    let mut writer = Writer::new(&allocator);
+    let shared = record(&mut writer, |w| w.line_suffix(|w| w.text("// suffix")));
+    writer.align_text("> ", |w| w.write_fragment(shared));
+    writer.write_fragment(shared);
+    let doc = writer.finish();
+    assert!(doc.any_text(|s| s.starts_with('>')));
+    assert!(doc.any_text(|s| s.contains("suffix")));
 }
 
 #[test]
@@ -4566,7 +4696,16 @@ fn fill_after_separator_break() {
     };
     let soft = print(false);
     let hard = print(true);
-    assert_eq!(soft, hard);
+    // A hard line in flat mode invalidates the fit of the following group
+    // even if an intervening separator also breaks.
+    assert_eq!(
+        soft,
+        "\n    {aaaaa}\n    Done.{\" \"}\n    <b>bold</b>{\" \"}\n    x"
+    );
+    assert_eq!(
+        hard,
+        "\n    {aaaaa}\n    Done.{\" \"}\n    <b>\n      bold\n    </b>{\" \"}\n    x"
+    );
 }
 
 #[test]
@@ -5895,7 +6034,7 @@ fn document_composition_metadata() {
     let decoded = Doc::decode(&allocator, &bytes).unwrap();
     let printed = decoded.print_with_cursor(options).unwrap();
     assert_eq!(printed.text, "pa\n> b");
-    assert_eq!(printed.cursor_range, Some(1..2));
+    assert_eq!(printed.cursor_range, Some((1..2).into()));
 }
 
 fn imported_shared_group(allocator: &Allocator) -> Doc<'_> {
@@ -6031,7 +6170,7 @@ fn trim_and_cursor_output() {
         .print_with_cursor(options)
         .unwrap();
     assert_eq!(result.text, "😀\r\n中");
-    assert_eq!(result.cursor_range, Some(4..9));
+    assert_eq!(result.cursor_range, Some((4..9).into()));
 
     let result = doc(&allocator, |writer| writer.cursor())
         .print_with_cursor(options)
@@ -6048,7 +6187,7 @@ fn trim_and_cursor_output() {
     let decoded = Doc::decode(&allocator, &bytes).unwrap();
     let result = decoded.print_with_cursor(options).unwrap();
     assert_eq!(result, document.print_with_cursor(options).unwrap());
-    assert_eq!(result.cursor_range, Some(0..1));
+    assert_eq!(result.cursor_range, Some((0..1).into()));
 
     let result = doc(&allocator, |writer| {
         writer.cursor();
@@ -6148,7 +6287,7 @@ fn trimmed_indentation_columns() {
     let bytes = Doc { ..emitted }.encode();
     let result = emitted.print_with_cursor(tabs).unwrap();
     assert_eq!(result.text, expected);
-    assert_eq!(result.cursor_range, Some(2..19));
+    assert_eq!(result.cursor_range, Some((2..19).into()));
     assert_eq!(
         Doc::decode(&allocator, &bytes)
             .unwrap()

@@ -1,0 +1,1 @@
+{ "source_type": "script", "minify": { "target": "es2021", "mangle": false } }

@@ -1,1 +1,10 @@
-{"minify":{"mangle":{"reserved":["keep","a"]}}}
+{
+  "minify": {
+    "mangle": {
+      "reserved": [
+        "keep",
+        "a"
+      ]
+    }
+  }
+}

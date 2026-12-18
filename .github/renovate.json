@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "enabledManagers": ["cargo", "npm", "github-actions"],
+  "enabledManagers": ["cargo", "npm", "github-actions", "nodenv"],
   "ignoreDeps": ["allocator-api2", "tracy-client", "@napi-rs/cli", "browserslist", "napi", "prettier"],
   "timezone": "Asia/Shanghai",
   "schedule": ["* * * * 1"],
@@ -30,7 +30,7 @@
       "groupSlug": "github-actions-minor-patch"
     },
     {
-      "matchManagers": ["github-actions"],
+      "matchManagers": ["github-actions", "nodenv"],
       "matchPackageNames": ["ubuntu", "node"],
       "matchUpdateTypes": ["major"],
       "enabled": false

@@ -2,7 +2,8 @@
 
 use std::borrow::Cow;
 
-use swc_next_markdown_parser::{BlockKind, character_reference};
+use crate::document::BlockKind;
+use swc_next_markdown_parser::character_reference;
 use swc_next_simd::memchr::AsciiByteSet;
 
 pub(super) struct Decoded<'a> {
@@ -151,14 +152,27 @@ pub(super) fn destination<'a>(raw: &'a str, block: &BlockKind) -> Cow<'a, str> {
     Cow::Owned(output)
 }
 
-pub(super) fn title(raw: &str, prefer_single: bool, block: &BlockKind) -> Option<String> {
+pub(super) fn title<'a>(
+    raw: Cow<'a, str>,
+    prefer_single: bool,
+    block: &BlockKind,
+) -> Option<Cow<'a, str>> {
     let content = raw.get(1..raw.len().checked_sub(1)?)?;
     if content.is_empty() {
         return None;
     }
+    // With no escapes or entities, a preferred quote absent from the body
+    // always wins the quote count. Keep the delimiters and the source slice.
+    let quote = if prefer_single { b'\'' } else { b'"' };
+    if raw.as_bytes()[0] == quote
+        && raw.as_bytes().last() == Some(&quote)
+        && memchr::memchr3(b'\\', b'&', quote, content.as_bytes()).is_none()
+    {
+        return Some(raw);
+    }
     let decoded = decoded(content);
     if decoded.keep_source_spelling(block) {
-        return Some(raw.to_owned());
+        return Some(raw);
     }
     let value = decoded.value;
     let singles = value.bytes().filter(|&b| b == b'\'').count();
@@ -179,5 +193,5 @@ pub(super) fn title(raw: &str, prefer_single: bool, block: &BlockKind) -> Option
         output.push(ch);
     }
     output.push(close);
-    Some(output)
+    Some(Cow::Owned(output))
 }

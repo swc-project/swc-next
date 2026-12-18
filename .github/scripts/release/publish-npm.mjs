@@ -94,7 +94,13 @@ function collectPackages(releaseRoot) {
     throw new Error("NPM package versions are not synchronized");
   }
 
-  return [...bindings, ...javascript, ...apiPackages];
+  const apiNames = new Set(apiPackages.map(({ manifest }) => manifest.name));
+  const dependsOnApi = ({ manifest }) =>
+    Object.keys(manifest.dependencies ?? {}).some((name) => apiNames.has(name));
+  const baseJavascript = javascript.filter((pkg) => !dependsOnApi(pkg));
+  const dependentJavascript = javascript.filter(dependsOnApi);
+
+  return [...baseJavascript, ...bindings, ...apiPackages, ...dependentJavascript];
 }
 
 function packageExists({ name, version }) {

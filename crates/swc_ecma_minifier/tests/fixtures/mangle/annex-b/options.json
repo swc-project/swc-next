@@ -1,6 +1,6 @@
 {
   "source_type": "script",
   "minify": {
-    "compress": null
+    "compress": false
   }
 }

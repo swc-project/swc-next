@@ -1,1 +1,1 @@
-import x from"x";use("u"<typeof x);
+import e from"x";use("u"<typeof e);

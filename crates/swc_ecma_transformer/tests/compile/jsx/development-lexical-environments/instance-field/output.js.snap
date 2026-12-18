@@ -5,7 +5,7 @@ var _jsxFileName = "";
 class D extends B {
   constructor() {
     class X {
-      x = () => /* #__PURE__ */ React.createElement("div", { __self: this, __source: { fileName: _jsxFileName, lineNumber: 1, columnNumber: 57 } });
+      x = () => /* #__PURE__ */ React.createElement("div", { __self: this, __source: { fileName: _jsxFileName, lineNumber: 4, columnNumber: 17 } });
     }
     super();
   }

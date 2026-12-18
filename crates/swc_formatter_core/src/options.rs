@@ -78,11 +78,23 @@ pub enum LineEnding {
 }
 
 impl LineEnding {
-    pub(crate) const fn as_str(self) -> &'static str {
+    pub(crate) fn write_to(self, output: &mut String) {
         match self {
-            Self::Lf => "\n",
-            Self::CrLf => "\r\n",
-            Self::Cr => "\r",
+            Self::Lf => output.push('\n'),
+            Self::CrLf => output.push_str("\r\n"),
+            Self::Cr => output.push('\r'),
         }
     }
+}
+
+/// Layout of soft breaks within prose.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProseWrap {
+    /// Keep the existing line breaks within paragraphs.
+    #[default]
+    Preserve,
+    /// Wrap paragraphs to the document printer's line width.
+    Always,
+    /// Avoid wrapping prose while retaining meaningful source breaks.
+    Never,
 }

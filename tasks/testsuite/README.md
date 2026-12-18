@@ -1,7 +1,7 @@
 # Test suite
 
-The suite checks SWC Next against Test262, TypeScript, Babel, SWC, Prettier, and
-terser fixtures.
+The suite checks SWC Next against Test262, TypeScript, Babel, SWC, and Prettier
+fixtures.
 
 ## Rust conformance
 
@@ -29,12 +29,19 @@ Run `pnpm install` before running the formatter or JavaScript suites.
 cargo run --locked -p testsuite --bin formatter --profile conformance
 ```
 
-The runner compares JavaScript, TypeScript, and Markdown output against the
-pinned Prettier snapshots. Range fixtures exercise the source and AST range
-APIs and compare the complete file after applying the edit. The runner checks
-source and AST output parity, JS/TS parsing and comment retention, and whole-file
-idempotency. Verified differences are tracked in the
-[divergence list](src/formatter/divergences.rs).
+The runner compares JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown
+(including MDX), and YAML output against the pinned Prettier snapshots. Range
+fixtures exercise the source and available AST range APIs and compare the complete
+file after applying the edit. The runner checks source and AST output parity,
+JS/TS parsing and comment retention, and whole-file idempotency. The
+[divergence list](src/formatter/divergences.rs) tracks verified differences.
+
+Append `-- --json` for the [JSON](snapshots/formatter_prettier_json.snap),
+[JSONC](snapshots/formatter_prettier_jsonc.snap) and
+[JSON.stringify](snapshots/formatter_prettier_json-stringify.snap) reports. Each whole-document
+or range snapshot counts once for its primary parser. Whole documents must
+also remain unchanged on a second pass. Input rejections count as failures.
+The reports exclude diagnostics without formatted output.
 
 For CSS in JS, GraphQL, HTML, Angular templates, and Markdown, the runner
 registers the pinned Prettier JavaScript printer’s `embed` hook and guest plugins
@@ -42,8 +49,18 @@ with the native JS formatter. Node returns guest Docs with numbered slots. Rust
 inserts its `${…}` Docs, selects the enclosing JS layout, and prints the result
 at the fixture’s line width. The package tests exercise the Prettier host.
 
-Append `-- --markdown` to run only Markdown. Set `PRETTIER_FILTER` to a fixture
-path substring to inspect detailed diffs without rewriting reports.
+Append `-- --graphql` for the [GraphQL report](snapshots/formatter_prettier_graphql.snap).
+It checks whole documents and selections, including inline snippets, and
+verifies that formatting a whole document twice produces the same output.
+
+Append `-- --yaml` for the [YAML report](snapshots/formatter_prettier_yaml.snap).
+It checks whole-stream formatting and idempotence against Prettier's file and
+snippet snapshots, excluding diagnostics without formatted output.
+
+Append `-- --markdown` for the [Markdown report](snapshots/formatter_prettier_markdown.snap).
+It includes MDX fixtures and uses the built-in formatters for MDX imports, exports,
+JSX blocks and code fences. Set `PRETTIER_FILTER` to a fixture path substring
+such as `mdx/` to inspect diffs without rewriting the report.
 
 ## Debug one case
 

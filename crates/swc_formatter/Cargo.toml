@@ -6,7 +6,7 @@ keywords              = ["formatting", "pretty-printing"]
 license.workspace     = true
 name                  = "swc_next_formatter"
 repository.workspace  = true
-version               = "0.10.1"
+version               = "0.11.0"
 
 [features]
 bridge = ["dep:swc_next_bridge"]
@@ -18,10 +18,12 @@ swc_next_bridge             = { workspace = true, optional = true }
 swc_next_ecma_ast           = { workspace = true }
 swc_next_ecma_parser        = { workspace = true }
 swc_next_formatter_core     = { workspace = true }
+swc_next_formatter_graphql  = { workspace = true }
 swc_next_formatter_host     = { workspace = true }
 swc_next_formatter_js       = { workspace = true }
+swc_next_formatter_json     = { workspace = true }
 swc_next_formatter_markdown = { workspace = true }
-swc_next_markdown_parser    = { workspace = true }
+swc_next_formatter_yaml     = { workspace = true }
 
 [dev-dependencies]
 anyhow             = { workspace = true }

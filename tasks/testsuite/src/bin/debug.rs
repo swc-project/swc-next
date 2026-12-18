@@ -2,20 +2,17 @@ use clap::{Parser, ValueEnum};
 use testsuite::{
     cases::{
         Case,
-        babel::BabelTransformCase,
-        babel_parser::BabelParserCase,
-        minifier::{SwcMinifierCase, TerserMinifierCase},
-        swc_transform::SwcTransformCase,
+        babel::{BabelParserCase, BabelTransformCase},
+        swc::{SwcMinifierCase, SwcTransformCase},
+        terser::TerserMinifierCase,
         test262::Test262Case,
-        typescript::{
-            parser::TypeScriptParserCase,
-            transform::{TypeScriptTransformCase, TypeScriptTransformMode},
-        },
+        typescript::{TypeScriptParserCase, TypeScriptTransformCase, TypeScriptTransformMode},
     },
     runner::{
         Runner,
         codegen::CodegenRunner,
-        minifier::MinifierRunner,
+        minifier_exec::MinifierExecRunner,
+        minifier_snapshot::MinifierSnapshotRunner,
         parser::ParserRunner,
         transform::{TransformerV1Runner, TransformerV2Runner},
     },
@@ -28,7 +25,8 @@ enum RunnerName {
     Transform,
     TransformV1,
     TransformV2,
-    Minifier,
+    MinifierSnapshot,
+    MinifierExec,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -105,10 +103,18 @@ fn main() {
                     .into(),
             ),
         },
-        RunnerName::Minifier => match args.case {
-            CaseSet::Terser => run_filtered::<MinifierRunner, TerserMinifierCase>(&args.filter),
-            CaseSet::Swc => run_filtered::<MinifierRunner, SwcMinifierCase>(&args.filter),
-            _ => Err("`minifier` runner requires `--case terser` or `--case swc`".into()),
+        RunnerName::MinifierSnapshot => match args.case {
+            CaseSet::Swc => run_filtered::<MinifierSnapshotRunner, SwcMinifierCase>(&args.filter),
+            _ => Err("`minifier-snapshot` runner requires `--case swc`".into()),
+        },
+        RunnerName::MinifierExec => match args.case {
+            CaseSet::Swc => run_filtered::<MinifierExecRunner, SwcMinifierCase>(&args.filter),
+            CaseSet::Terser => run_filtered::<MinifierExecRunner, TerserMinifierCase>(&args.filter),
+            CaseSet::Test262 => run_filtered::<MinifierExecRunner, Test262Case>(&args.filter),
+            _ => Err(
+                "`minifier-exec` runner requires `--case swc`, `--case terser` or `--case test262`"
+                    .into(),
+            ),
         },
     };
     println!("{:?}", res);

@@ -9,10 +9,10 @@ Type stripping replaces erasable TypeScript syntax with spaces, preserving UTF-1
 
 ## Example
 
-```ts title="Input"
+```ts filename="input.ts"
 let value: number = 1;
 ```
 
-```js title="Output"
+```js filename="output.js"
 let value         = 1;
 ```

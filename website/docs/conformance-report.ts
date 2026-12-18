@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync, readdirSync } from "node:fs";
 
-export type ConformanceKind = "parser" | "codegen" | "transform_v1" | "transform_v2" | "minifier" | "estree" | "codec" | "formatter";
+export type ConformanceKind = "parser" | "codegen" | "transform_v1" | "transform_v2" | "minifier_snapshot" | "minifier_exec" | "estree" | "codec" | "formatter";
 export interface Count {
   passed: number;
   total: number;
@@ -19,10 +19,10 @@ export interface ConformanceResult {
   panicked?: number;
 }
 
-const kinds = new Set<ConformanceKind>(["parser", "codegen", "transform_v1", "transform_v2", "minifier", "estree", "codec", "formatter"]);
+const kinds = new Set<ConformanceKind>(["parser", "codegen", "transform_v1", "transform_v2", "minifier_snapshot", "minifier_exec", "estree", "codec", "formatter"]);
 
 export function parseConformanceHeader(snapshot: string, header: string): ConformanceResult {
-  const name = snapshot.match(/^(transform_v[12]|[a-z]+)_(.+)\.snap$/);
+  const name = snapshot.match(/^(transform_v[12]|minifier_(?:snapshot|exec)|[a-z]+)_(.+)\.snap$/);
   const kind = (name?.[1] === "prettier" ? "formatter" : name?.[1]) as ConformanceKind;
   if (!name || !kinds.has(kind)) throw new Error(`Unknown conformance snapshot: ${snapshot}`);
   const suite = kind === "formatter" ? name[2].replace(/^prettier_/, "") : name[2];
@@ -30,7 +30,7 @@ export function parseConformanceHeader(snapshot: string, header: string): Confor
   const fields = new Map<string, { value: number; total?: number }>();
   let start = 0;
   if (kind === "formatter") {
-    const reference = lines[0].match(/^formatter \* prettier \d+\.\d+\.\d+ \* (js|typescript|markdown)$/);
+    const reference = lines[0].match(/^formatter \* prettier \d+\.\d+\.\d+ \* (js|typescript|json|jsonc|json-stringify|graphql|markdown|yaml)$/);
     start = lines.findIndex((line) => line.startsWith("Passed:"));
     if (!reference || reference[1] !== suite || !/^=+$/.test(lines[1]) || start < 2) throw new Error(`Invalid conformance header: ${snapshot}`);
   } else if (!["estree", "codec"].includes(kind)) {
@@ -58,7 +58,8 @@ export function parseConformanceHeader(snapshot: string, header: string): Confor
   if (kind === "formatter") {
     const passed = count("Passed");
     const outcomes = ["Snapshot matched", "Mismatched"].map(count);
-    if (suite !== "markdown") outcomes.push(...["Format errors", "Panicked", "Parse errors"].map(count));
+    if (suite !== "markdown") outcomes.push(count("Parse errors"));
+    if (suite === "js" || suite === "typescript") outcomes.push(count("Format errors"), count("Panicked"));
     if (fields.has("Unparsable output")) outcomes.push(count("Unparsable output"));
     const notIdempotent = count("Not idempotent");
     const rangeCases = fields.has("Range snapshots matched") ? count("Range snapshots matched").total : 0;

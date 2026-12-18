@@ -1,8 +1,9 @@
 {
+  "source_type": "script",
   "minify": {
     "compress": {
       "sequences": false,
-      "join_vars": false
+      "joinVars": false
     }
   }
 }

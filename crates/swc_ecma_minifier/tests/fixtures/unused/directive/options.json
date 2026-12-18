@@ -1,7 +1,8 @@
 {
+  "source_type": "script",
   "minify": {
     "compress": {
-      "side_effects": false
+      "sideEffects": false
     }
   }
 }

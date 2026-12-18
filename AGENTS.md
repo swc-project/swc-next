@@ -71,6 +71,10 @@
   - `Low`: rare or contrived input, or a problem that users are unlikely to notice.
 - Choose `Effort` by the estimated size of the fix: `Low` for a local change, `Medium` for a change
   across several functions or modules, and `High` for a design change or a large rewrite.
+- Add a component label to each issue in swc-next-issues, for example `ECMA Minifier` for a bug in
+  `swc_ecma_minifier`. Add more than one component label only when the fix must change each of those
+  components. The description of each component label names the crates or packages that it covers.
+  List the labels with `gh label list -R swc-project/swc-next-issues`.
 
 ## Code Review
 
@@ -82,4 +86,5 @@ Read the relevant crate-level `AGENTS.md` before working in these crates:
 
 - [crates/swc/AGENTS.md](crates/swc/AGENTS.md): configuration philosophy, naming, option precedence, and JS/Rust config boundaries.
 - [crates/swc_ecma_ast/AGENTS.md](crates/swc_ecma_ast/AGENTS.md): branding architecture and soundness boundaries for the AST crate.
+- [crates/swc_ecma_minifier/AGENTS.md](crates/swc_ecma_minifier/AGENTS.md): documentation organization for the minifier crate.
 - [crates/swc_ecma_transformer_v1/AGENTS.md](crates/swc_ecma_transformer_v1/AGENTS.md): guidelines for porting legacy SWC transformer passes, divergence ADRs, and visitor/traversal selection.

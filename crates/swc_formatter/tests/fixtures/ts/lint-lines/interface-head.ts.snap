@@ -1,0 +1,47 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export interface AbstractClass<T, Arguments extends unknown[] = any[]> extends AbstractConstructor<T, Arguments> {
+  prototype: Pick<T, keyof T>;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export interface AbstractClass<
+  T,
+  Arguments extends
+    unknown[] = any[],
+> extends AbstractConstructor<
+  T,
+  Arguments
+> {
+  prototype: Pick<
+    T,
+    keyof T
+  >
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export interface AbstractClass<
+  T,
+  Arguments extends unknown[] = any[],
+> extends AbstractConstructor<T, Arguments> {
+  prototype: Pick<T, keyof T>;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"always"}
+---------- Output ----------
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export interface AbstractClass<T, Arguments extends unknown[] = any[]> extends AbstractConstructor<
+  T,
+  Arguments
+> {
+  prototype: Pick<T, keyof T>;
+}

@@ -17,7 +17,7 @@ mod context;
 mod embedded;
 mod range;
 
-use std::{fmt, ops::Range};
+use std::{fmt, range::Range};
 
 use swc_next_allocator::Allocator;
 use swc_next_formatter_core::{Doc, DocumentBufferError, PrintOptions};
@@ -28,7 +28,9 @@ pub use embedded::{
     EmbeddedOptions, FallbackReason, InputKind, TemplateDocument, TemplateLayout, TemplateQuasi,
     TemplateRequest, TextRequest,
 };
-pub use range::{RangeDocument, RangeDocumentProducer};
+pub use range::{
+    FormatEdit, FormatRangeError, RangeDocument, RangeDocumentProducer, selected_text,
+};
 
 /// A language-specific source-to-document implementation.
 ///
@@ -124,7 +126,7 @@ impl FormatSession {
         &'a self,
         producer: &P,
         source: &'a str,
-        requested: Range<usize>,
+        requested: impl Into<Range<u32>>,
         options: &P::Options,
     ) -> Result<Option<RangeDocument<'a>>, P::RangeError> {
         self.context()

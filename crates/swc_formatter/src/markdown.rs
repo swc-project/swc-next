@@ -1,17 +1,19 @@
-//! Source and AST formatting for Markdown.
+//! Source and AST formatting for Markdown and MDX.
 //!
-//! The native host supplies [`BuiltinFormatters`] by default. Pass an
-//! [`EmbeddedDispatcher`] to choose how to format fenced content.
+//! Set [`SyntaxOptions::dialect`] to [`Dialect::Mdx`] for MDX source. For AST input,
+//! parse with [`SyntaxOptions::parse`] to apply the same dialect.
+//! The native host uses [`BuiltinFormatters`] for embedded code by default.
+//! Pass an [`EmbeddedDispatcher`] to customize how embedded code is formatted.
 
-use std::ops::Range;
+use std::range::Range;
 
 use swc_next_formatter_core::{Doc, PrintOptions};
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatSession};
 use swc_next_formatter_markdown::ast_to_writer;
 pub use swc_next_formatter_markdown::{
-    FormatRangeError, MarkdownDocumentProducer, ProseWrap, SyntaxOptions,
+    BlockKind, Dialect, Document, FormatRangeError, MarkdownDocumentProducer, ParseOptions,
+    ProseWrap, SyntaxOptions, parse_document, parse_document_with_options,
 };
-use swc_next_markdown_parser::Document;
 
 pub use crate::FormatEdit;
 use crate::{BuiltinFormatters, print_source_document_with_capacity, printed_edit};
@@ -23,27 +25,26 @@ pub struct FormatOptions {
     pub layout: PrintOptions,
     /// Markdown prose and punctuation.
     pub syntax: SyntaxOptions,
-    /// Whether to format code fences and how deeply they may nest.
+    /// Whether to format embedded code and how deeply it may nest.
     pub embedded: EmbeddedOptions,
-}
-
-impl FormatOptions {
-    fn builtin_formatters(self) -> BuiltinFormatters {
-        BuiltinFormatters {
-            markdown: self.syntax,
-            ..Default::default()
-        }
-    }
 }
 
 /// Parse and format a Markdown document.
 pub fn format(source: &str, options: FormatOptions) -> Result<String, EmbeddedError> {
-    format_with_dispatcher(source, options, &options.builtin_formatters())
+    format_with_dispatcher(
+        source,
+        options,
+        &BuiltinFormatters::for_markdown(options.syntax),
+    )
 }
 
 /// Format a previously parsed document, preserving its file-leading BOM.
 pub fn format_ast(ast: &Document<'_>, options: FormatOptions) -> Result<String, EmbeddedError> {
-    format_ast_with_dispatcher(ast, options, &options.builtin_formatters())
+    format_ast_with_dispatcher(
+        ast,
+        options,
+        &BuiltinFormatters::for_markdown(options.syntax),
+    )
 }
 
 /// Format the top-level blocks intersecting one half-open UTF-8 byte range.
@@ -53,25 +54,35 @@ pub fn format_ast(ast: &Document<'_>, options: FormatOptions) -> Result<String, 
 /// entire file uses the whole-document layout, including its final line ending.
 pub fn format_range(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
-    format_range_with_dispatcher(source, requested, options, &options.builtin_formatters())
+    format_range_with_dispatcher(
+        source,
+        requested,
+        options,
+        &BuiltinFormatters::for_markdown(options.syntax),
+    )
 }
 
 /// Format a range using the original source and definitions in a parsed document.
 pub fn format_ast_range(
     ast: &Document<'_>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
-    format_ast_range_with_dispatcher(ast, requested, options, &options.builtin_formatters())
+    format_ast_range_with_dispatcher(
+        ast,
+        requested,
+        options,
+        &BuiltinFormatters::for_markdown(options.syntax),
+    )
 }
 
 /// Format a source selection with the supplied host for selected embedded blocks.
 pub fn format_range_with_dispatcher(
     source: &str,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
     dispatcher: &dyn EmbeddedDispatcher,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
@@ -89,7 +100,7 @@ pub fn format_range_with_dispatcher(
 /// Format a parsed selection with the supplied host for selected embedded blocks.
 pub fn format_ast_range_with_dispatcher(
     ast: &Document<'_>,
-    requested: Range<usize>,
+    requested: impl Into<Range<u32>>,
     options: FormatOptions,
     dispatcher: &dyn EmbeddedDispatcher,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {

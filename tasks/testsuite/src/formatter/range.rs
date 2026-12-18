@@ -1,4 +1,4 @@
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, range::Range};
 
 use serde_json::Value;
 use swc_next_formatter::{FormatEdit, bridge::utf8_range};
@@ -8,17 +8,13 @@ use super::{OptionSet, SnapshotOptions};
 /// UTF-16 selection metadata from a Prettier fixture, before its source is available.
 #[derive(Clone, Copy, Default)]
 pub(super) struct FixtureRange {
-    start: Option<usize>,
-    end: Option<usize>,
+    start: Option<u32>,
+    end: Option<u32>,
 }
 
 impl FixtureRange {
     pub(super) fn take(options: &mut OptionSet) -> Result<Self, String> {
-        fn offset(
-            value: Option<Value>,
-            name: &str,
-            default: usize,
-        ) -> Result<Option<usize>, String> {
+        fn offset(value: Option<Value>, name: &str, default: u32) -> Result<Option<u32>, String> {
             let Some(value) = value else { return Ok(None) };
             if value.is_null() {
                 return Ok(Some(default));
@@ -26,13 +22,13 @@ impl FixtureRange {
             let Some(index) = value.as_f64().filter(|index| index.fract() == 0.0) else {
                 return Err(format!("invalid Prettier range offset {name}={value}"));
             };
-            Ok(Some(if index < 0.0 { default } else { index as usize }))
+            Ok(Some(if index < 0.0 { default } else { index as u32 }))
         }
         let start = options.remove("rangeStart");
         let end = options.remove("rangeEnd");
         Ok(Self {
             start: offset(start, "rangeStart", 0)?,
-            end: offset(end, "rangeEnd", usize::MAX)?,
+            end: offset(end, "rangeEnd", u32::MAX)?,
         })
     }
 
@@ -49,15 +45,13 @@ impl FixtureRange {
         self
     }
 
-    pub(super) fn byte_range(self, source: &str) -> Result<Option<Range<usize>>, String> {
+    pub(super) fn byte_range(self, source: &str) -> Result<Option<Range<u32>>, String> {
         if self.start.is_none() && self.end.is_none() {
             return Ok(None);
         }
-        let len = u32::try_from(source.encode_utf16().count())
-            .map_err(|_| "fixture exceeds the UTF-16 offset limit")?;
-        let in_bounds = |offset| u32::try_from(offset).ok().filter(|&offset| offset <= len);
-        let start = self.start.and_then(in_bounds).unwrap_or(0);
-        let end = self.end.and_then(in_bounds).unwrap_or(len);
+        let len = source.encode_utf16().count() as u32;
+        let start = self.start.filter(|&offset| offset <= len).unwrap_or(0);
+        let end = self.end.filter(|&offset| offset <= len).unwrap_or(len);
         // Prettier treats a reversed selection as empty.
         utf8_range(source, start..end.max(start)).map(Some)
     }
@@ -88,7 +82,7 @@ pub(super) fn extract_markers(source: &mut String) -> FixtureRange {
     for (at, marker, bound) in markers {
         let Some(at) = at else { continue };
         let at = at - removed;
-        *bound = Some(source[..at].encode_utf16().count());
+        *bound = Some(source[..at].encode_utf16().count() as u32);
         source.replace_range(at..at + marker.len(), "");
         removed += marker.len();
     }
@@ -98,9 +92,9 @@ pub(super) fn extract_markers(source: &mut String) -> FixtureRange {
 /// Compare a complete file for both entry points, including the text outside an edit.
 pub(super) fn format_selection<E, R: From<E>>(
     source: &str,
-    range: Option<Range<usize>>,
+    range: Option<Range<u32>>,
     whole: impl FnOnce() -> Result<String, E>,
-    selected: impl FnOnce(Range<usize>) -> Result<Option<FormatEdit>, R>,
+    selected: impl FnOnce(Range<u32>) -> Result<Option<FormatEdit>, R>,
 ) -> Result<String, R> {
     let Some(range) = range else {
         return whole().map_err(R::from);
@@ -108,7 +102,7 @@ pub(super) fn format_selection<E, R: From<E>>(
     let edit = selected(range)?;
     let mut output = source.to_owned();
     if let Some(edit) = edit {
-        output.replace_range(edit.source_range, &edit.replacement);
+        edit.apply_to(&mut output);
     }
     Ok(output)
 }

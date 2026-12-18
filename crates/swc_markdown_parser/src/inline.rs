@@ -4,17 +4,19 @@ use std::{
     borrow::Cow,
     cell::{Cell, OnceCell},
     collections::HashMap,
+    range::Range,
 };
 
 use smallvec::SmallVec;
 use swc_next_simd::memchr::AsciiByteSet;
+use swc_next_simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x16};
 use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use crate::inline_store::{Checkpoint, InlineStore};
 use crate::link;
 use crate::{
-    Dialect, Inline, InlineExtension, InlineKind, InlineNodes, Link, LinkTarget, ParseOptions,
-    RecoveryReason, ReferenceKind, SourceLine, Span,
+    DefinitionIndex, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget, ParseOptions,
+    RecoveryReason, ReferenceKind, SourceLine, Span, span_text,
 };
 
 // A page contains at most this many line starts, even in a paragraph of empty lines.
@@ -70,13 +72,13 @@ impl EarlierLines {
 /// One normalized paragraph and the original byte ranges contributing to it.
 pub(crate) struct Input<'a> {
     pub(crate) text: Cow<'a, str>,
-    base: usize,
+    base: u32,
     lines: Vec<(usize, SourceLine)>,
     last_line: Cell<usize>,
     earlier: OnceCell<Box<EarlierLines>>,
 }
 impl<'a> Input<'a> {
-    fn direct(text: &'a str, base: usize) -> Self {
+    fn direct(text: &'a str, base: u32) -> Self {
         Self {
             text: Cow::Borrowed(text),
             base,
@@ -86,20 +88,42 @@ impl<'a> Input<'a> {
         }
     }
 
-    pub(crate) fn for_inlines(source: &'a str, lines: &[SourceLine]) -> Self {
+    pub(crate) fn for_inlines(
+        source: &'a str,
+        lines: &[SourceLine],
+        scratch: &mut Projection,
+    ) -> Self {
         if let Some(span) = crate::source::contiguous_content(source, lines) {
-            return Self::direct(span.text(source), span.start);
+            return Self::direct(span_text(source, span), span.start);
         }
-        Self::new(source, lines)
+        // The paragraph is known to be discontinuous. Fill the scratch buffers
+        // directly. Only a growing definition can switch from borrowed to owned.
+        let Projection {
+            mut text,
+            lines: mut offsets,
+        } = std::mem::take(scratch);
+        offsets.reserve(lines.len());
+        for &line in lines {
+            if !offsets.is_empty() {
+                text.push('\n');
+            }
+            offsets.push((text.len(), line));
+            line.append(source, &mut text);
+        }
+        Self {
+            text: Cow::Owned(text),
+            lines: offsets,
+            ..Self::direct("", 0)
+        }
     }
 
-    fn new(source: &'a str, lines: &[SourceLine]) -> Self {
-        let mut input = Self::direct("", lines.first().map_or(0, |line| line.content.start));
-        input.lines.reserve_exact(lines.len());
-        for &line in lines {
-            input.append_line(source, line);
+    fn recycle(self, scratch: &mut Projection) {
+        if let Cow::Owned(mut text) = self.text {
+            text.clear();
+            scratch.text = text;
+            scratch.lines = self.lines;
+            scratch.lines.clear();
         }
-        input
     }
 
     pub(crate) fn push_line(&mut self, source: &'a str, first: SourceLine, line: SourceLine) {
@@ -108,33 +132,27 @@ impl<'a> Input<'a> {
         if self.lines.is_empty() {
             self.lines.push((0, first));
         }
-        self.append_line(source, line);
+        let offset = self.text.len() + 1;
+        if line.virtual_spaces == 0
+            && matches!(self.text, Cow::Borrowed(_))
+            && self.lines.last().is_some_and(|(_, previous)| {
+                previous.content.end + 1 == line.content.start
+                    && source.as_bytes().get(previous.content.end as usize) == Some(&b'\n')
+            })
+        {
+            self.text = Cow::Borrowed(span_text(source, self.base..line.content.end));
+        } else {
+            let text = self.text.to_mut();
+            text.push('\n');
+            line.append(source, text);
+        }
+        self.lines.push((offset, line));
         // New page boundaries fall in the appended line, including an empty line at EOF.
         if let Some(earlier) = self.earlier.get_mut() {
             earlier
                 .pages
                 .resize(self.text.len() / PAGE_BYTES + 1, self.lines.len() - 1);
         }
-    }
-
-    fn append_line(&mut self, source: &'a str, line: SourceLine) {
-        let offset = self.text.len() + usize::from(!self.lines.is_empty());
-        if line.virtual_spaces == 0
-            && matches!(self.text, Cow::Borrowed(_))
-            && self.lines.last().is_none_or(|(_, previous)| {
-                previous.content.end + 1 == line.content.start
-                    && source.as_bytes().get(previous.content.end) == Some(&b'\n')
-            })
-        {
-            self.text = Cow::Borrowed(&source[line.content.start - offset..line.content.end]);
-        } else {
-            let text = self.text.to_mut();
-            if !self.lines.is_empty() {
-                text.push('\n');
-            }
-            line.append(source, text);
-        }
-        self.lines.push((offset, line));
     }
 
     fn line_index(&self, offset: usize) -> usize {
@@ -171,21 +189,21 @@ impl<'a> Input<'a> {
         let within = offset - start;
         let spaces = usize::from(line.virtual_spaces);
         if within < spaces {
-            Span::new(line.content.start - 1, line.content.start)
-        } else if within - spaces < line.content.len() {
-            let physical = line.content.start + within - spaces;
-            Span::new(physical, physical + 1)
+            Span::from(line.content.start - 1..line.content.start)
+        } else if within - spaces < line.content_len() {
+            let physical = line.content.start + (within - spaces) as u32;
+            Span::from(physical..physical + 1)
         } else if offset < self.text.len() {
-            line.ending
+            line.ending()
         } else {
-            Span::new(line.content.end, line.content.end)
+            Span::from(line.content.end..line.content.end)
         }
     }
 
     #[inline]
     pub(crate) fn span(&self, start: usize, end: usize) -> Span {
         if matches!(self.text, Cow::Borrowed(_)) {
-            Span::new(self.base + start, self.base + end)
+            Span::from(self.base + start as u32..self.base + end as u32)
         } else {
             self.projected_span(start, end)
         }
@@ -193,187 +211,267 @@ impl<'a> Input<'a> {
 
     #[inline(never)]
     fn projected_span(&self, start: usize, end: usize) -> Span {
-        let index = self.line_index(start);
-        let (base, line) = self.lines[index];
+        // Most spans stay on the current line. Its contents alone prove that
+        // both offsets belong to it, without a search for the next line.
+        let (base, line) = self.lines[self.last_line.get()];
         let content = base + usize::from(line.virtual_spaces);
-        // Within a physical run both endpoints have the same displacement.
-        // An empty span at its end can instead start on the original line ending.
-        if start < end && start >= content && end <= content + line.content.len() {
-            let begin = line.content.start + (start - content);
-            return Span::new(begin, begin + (end - start));
+        if start < end && start >= content && end <= content + line.content_len() {
+            let begin = line.content.start + (start - content) as u32;
+            return Span::from(begin..begin + (end - start) as u32);
         }
-        let begin = self.byte_on_line(start, index).start;
-        Span::new(
-            begin,
-            if start == end {
-                begin
-            } else {
-                self.byte_on_line(end - 1, self.line_index(end - 1)).end
-            },
-        )
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum References<'a> {
-    Pending(&'a Cell<bool>),
-    Indexed(&'a HashMap<String, usize>),
-}
-
-impl References<'_> {
-    fn may_resolve(self, identifier: &str) -> bool {
-        match self {
-            Self::Pending(needs_lookup) => {
-                needs_lookup.set(true);
-                true
+        let first = self.byte_on_line(start, self.line_index(start));
+        match end - start {
+            0 => Span::from(first.start..first.start),
+            // One logical newline can cover both bytes of a CRLF.
+            1 => first,
+            _ => {
+                let last = self.byte_on_line(end - 1, self.line_index(end - 1));
+                Span::from(first.start..last.end)
             }
-            Self::Indexed(definitions) => definitions.contains_key(identifier),
         }
     }
 }
 
-pub(super) type PendingNodes = SmallVec<[Inline; 1]>;
+impl DefinitionIndex {
+    fn resolves_footnote(&self, label: &str) -> bool {
+        !self.footnotes.is_empty() && self.footnotes.contains(link::lookup_key(label).as_ref())
+    }
+}
 
-pub(crate) struct Options<'a> {
+// Keep the text, opener and body of a label like [see *here*] inline
+// until the closing delimiter folds the last two nodes into one.
+type PendingNodes = SmallVec<[Inline; 3]>;
+
+#[derive(Default)]
+pub(super) struct Scratch {
+    nodes: PendingNodes,
+    projection: Projection,
+}
+
+// Only storage survives across paragraphs. Offsets, lookup cursors and
+// lookbehind indexes belong to the current input.
+#[derive(Default)]
+pub(super) struct Projection {
+    text: String,
+    lines: Vec<(usize, SourceLine)>,
+}
+
+pub(crate) struct Options<'a, 'scratch> {
     pub parse: ParseOptions,
     pub store: &'a mut InlineStore,
-    pub scratch: &'a mut PendingNodes,
-    pub references: References<'a>,
+    pub scratch: &'scratch mut Scratch,
+    pub table_cell: bool,
+    pub references: &'a DefinitionIndex,
 }
 
-pub(crate) fn parse(source: &str, lines: &[SourceLine], options: Options<'_>) -> InlineNodes {
-    parse_with_original_lines(source, lines, lines, options)
-}
-
-pub(crate) fn parse_with_original_lines(
+/// Emit fully scanned lines and return their length in the projected paragraph.
+fn push_plain_lines(
     source: &str,
     lines: &[SourceLine],
-    original_lines: &[SourceLine],
-    options: Options<'_>,
-) -> InlineNodes {
+    count: usize,
+    nodes: &mut PendingNodes,
+) -> usize {
+    let mut bytes = 0;
+    nodes.reserve(count * 2 - usize::from(count == lines.len()));
+    for (index, line) in lines[..count].iter().enumerate() {
+        let text = line.content_text(source);
+        let last = index + 1 == lines.len();
+        // The projection uses one logical newline even for CRLF.
+        bytes += text.len() + usize::from(!last);
+        let hard = !last && text.ends_with("  ");
+        let end = if hard {
+            line.content.start + text.trim_end_matches(' ').len() as u32
+        } else {
+            line.content.end
+        };
+        if end > line.content.start {
+            nodes.push(Inline {
+                span: Span::from(line.content.start..end),
+                kind: InlineKind::Text,
+            });
+        }
+        if !last {
+            let (span, kind) = if hard {
+                (Span::from(end..line.ending().end), InlineKind::HardBreak)
+            } else {
+                (line.ending(), InlineKind::SoftBreak)
+            };
+            nodes.push(Inline { span, kind });
+        }
+    }
+    bytes
+}
+
+/// Check for non-ASCII bytes and email candidates together on short inputs.
+/// The last vector can overlap the previous one because both flags use OR.
+fn ascii_and_at(bytes: &[u8]) -> (bool, bool) {
+    // On long inputs the unrolled library scans can also stop independently.
+    if bytes.len() >= 512 {
+        return (bytes.is_ascii(), memchr::memchr(b'@', bytes).is_some());
+    }
+    let Some((rest, last)) = bytes.split_last_chunk::<16>() else {
+        return (bytes.is_ascii(), bytes.contains(&b'@'));
+    };
+    let mut high = u8x16::from_array(*last);
+    let at = u8x16::splat(b'@');
+    let mut matches = high.simd_eq(at);
+    for offset in (0..rest.len()).step_by(16) {
+        let chunk = u8x16::from_slice(&bytes[offset..]);
+        high = high | chunk;
+        matches = matches | chunk.simd_eq(at);
+    }
+    (!high.simd_ge(u8x16::splat(128)).any(), matches.any())
+}
+
+pub(crate) fn parse<'s>(
+    source: &str,
+    lines: &[SourceLine],
+    options: Options<'_, 's>,
+) -> &'s [Inline] {
+    let nodes = &mut options.scratch.nodes;
+    nodes.clear();
+    let mut complete = 0;
+    let mut prefix = 0;
     if let [line] = lines
         && line.virtual_spaces == 0
         && options.parse.max_nesting > 0
         && options
             .parse
             .max_inline_steps
-            .is_none_or(|limit| limit >= line.content.len())
+            .is_none_or(|limit| limit >= line.content_len())
     {
-        let text = line.content.text(source);
-        if text.is_empty() {
-            return InlineNodes::default();
+        let bytes = line.content_bytes(source);
+        if bytes.is_empty() {
+            return &[];
         }
-        if INLINE_MARKERS_OR_AUTOLINK.find(text.as_bytes()).is_none() {
-            return options.store.append(&[Inline {
+        if let Some(pos) = marker_or_url(bytes) {
+            prefix = pos;
+        } else {
+            nodes.push(Inline {
                 span: line.content,
                 kind: InlineKind::Text,
-            }]);
+            });
+            return nodes;
         }
-    }
-    if lines.len() > 1
+    } else if lines.len() > 1
         && options.parse.max_nesting > 0
         && options.parse.max_inline_steps.is_none()
-        && lines.iter().all(|line| {
-            line.virtual_spaces == 0
-                && INLINE_MARKERS_OR_AUTOLINK
-                    .find(line.content.bytes(source))
-                    .is_none()
-        })
     {
-        // These physical spans already contain every token. A synthetic paragraph
-        // and its index would only be used to translate them back to source offsets.
-        let nodes = options.scratch;
-        nodes.clear();
-        nodes.reserve(lines.len() * 2 - 1);
-        for (index, line) in lines.iter().enumerate() {
-            let text = line.content.text(source);
-            let last = index + 1 == lines.len();
-            let hard = !last && text.ends_with("  ");
-            let end = if hard {
-                line.content.start + text.trim_end_matches(' ').len()
-            } else {
-                line.content.end
-            };
-            if end > line.content.start {
-                nodes.push(Inline {
-                    span: Span::new(line.content.start, end),
-                    kind: InlineKind::Text,
-                });
+        for line in lines {
+            if line.virtual_spaces != 0 {
+                break;
             }
-            if !last {
-                let (span, kind) = if hard {
-                    (Span::new(end, line.ending.end), InlineKind::HardBreak)
-                } else {
-                    (line.ending, InlineKind::SoftBreak)
-                };
-                nodes.push(Inline { span, kind });
+            if let Some(pos) = marker_or_url(line.content_bytes(source)) {
+                prefix = pos;
+                break;
             }
+            complete += 1;
         }
-        return options.store.append(nodes);
+        if complete == lines.len() {
+            push_plain_lines(source, lines, complete, nodes);
+            return nodes;
+        }
     }
-    let input = Input::for_inlines(source, lines);
+    let input = Input::for_inlines(source, lines, &mut options.scratch.projection);
     if input.text.is_empty() {
-        return InlineNodes::default();
+        return &[];
     }
     let bytes = input.text.as_bytes();
-    let emails = memchr::memchr(b'@', bytes).is_some();
-    let autolinks = LiteralAutolinks {
-        urls: emails || memchr::memchr2(b':', b'.', bytes).is_some(),
-        emails,
-    };
+    let (ascii, emails) = ascii_and_at(bytes);
+    let autolinks = LiteralAutolinks { urls: true, emails };
     let budget = bytes
         .len()
         .saturating_mul(24)
         .saturating_add(128)
         .min(options.parse.max_inline_steps.unwrap_or(usize::MAX));
+    // An email can begin before the first '@'. Its lookahead also consumes work.
+    if autolinks.emails {
+        complete = 0;
+        prefix = 0;
+    }
+    let start = if complete == 0 {
+        0
+    } else {
+        push_plain_lines(source, lines, complete, nodes)
+    };
+    // The precheck only runs when the budget covers the entire plain prefix.
+    let scanned = start + prefix;
+    let cost = if ascii {
+        scanned
+    } else {
+        input.text[..scanned].chars().count()
+    };
+    let work = budget - cost;
     let mut parser = Parser {
         input: &input,
         store: options.store,
         source,
-        original_lines,
         ticks: TickClosers::default(),
-        ascii: input.text.is_ascii(),
+        needs_text_merge: false,
+        ascii,
         label_angles: HashMap::new(),
         link_openers: SmallVec::new(),
         inactive_links: HashMap::new(),
         options: options.parse,
+        table_cell: options.table_cell,
         references: options.references,
-        work: budget,
+        work,
         reference_emphasis: ReferenceEmphasis::default(),
     };
-    let nodes = options.scratch;
+    // Resume at the candidate, keeping preceding text on that line pending.
+    let remaining = (start..bytes.len()).into();
     let checkpoint = parser.store.checkpoint();
-    parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
+    let retained = nodes.len();
+    parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
     if !parser.reference_emphasis.closers.is_empty() {
         // Replay only ambiguous paragraphs, now that actual delimiter pairs are known.
         parser.store.rewind(checkpoint);
         parser.inactive_links.clear();
         parser.label_angles.clear();
-        parser.work = budget;
+        parser.work = work;
+        nodes.truncate(retained);
         parser.reference_emphasis.replay = true;
-        parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
+        parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
     }
-    parser.store.append(merged_text(nodes))
+    let group = if parser.needs_text_merge {
+        merged_text(nodes)
+    } else {
+        nodes
+    };
+    input.recycle(&mut options.scratch.projection);
+    group
 }
 
-/// Consecutive equal-width runs pair directly. Index the whole inline input once
-/// if different widths intervene or a link lookahead revisits an earlier run.
+/// Consecutive equal-width runs pair directly. A link label often revisits
+/// exactly the pair found by lookahead. Only index older or mixed-width runs.
 #[derive(Default)]
-struct TickClosers {
-    scanned_to: usize,
+pub(super) struct TickClosers {
+    /// Opener and closer offsets, or an empty range at the end of a failed scan.
+    last: Range<usize>,
     pairs: Option<HashMap<usize, usize>>,
 }
 
 impl TickClosers {
-    fn closing(&mut self, bytes: &[u8], start: usize, width: usize, end: usize) -> Option<usize> {
-        if self.pairs.is_none() && start >= self.scanned_to {
+    pub(super) fn closing(
+        &mut self,
+        bytes: &[u8],
+        start: usize,
+        width: usize,
+        end: usize,
+    ) -> Option<usize> {
+        if self.pairs.is_none() && start >= self.last.end {
             let after = start + width;
-            let next = memchr::memchr(b'\x60', &bytes[after..end]).map(|offset| after + offset);
-            self.scanned_to = next.unwrap_or(end);
-            let next = next?;
+            let Some(offset) = memchr::memchr(b'\x60', &bytes[after..end]) else {
+                self.last = (end..end).into();
+                return None;
+            };
+            let next = after + offset;
             if run(bytes, next, bytes.len()) == width {
+                self.last = (start..next).into();
                 return (next + width <= end).then_some(next);
             }
+        } else if self.pairs.is_none() && start == self.last.start {
+            return (self.last.end + width <= end).then_some(self.last.end);
         }
         self.pairs
             .get_or_insert_with(|| Self::index(bytes))
@@ -441,12 +539,77 @@ enum InactiveLink {
     Shortcut,
 }
 
+struct LinkCandidate<'a> {
+    label_end: usize,
+    next: usize,
+    target: CandidateTarget<'a>,
+}
+
+enum CandidateTarget<'a> {
+    Inline {
+        destination: Range<usize>,
+        title: Option<Range<usize>>,
+    },
+    Reference {
+        raw: &'a str,
+        kind: ReferenceKind,
+    },
+}
+
+impl CandidateTarget<'_> {
+    fn may_resolve(&self, references: &DefinitionIndex) -> bool {
+        match self {
+            Self::Inline { .. } => true,
+            Self::Reference { raw, .. } => references.links.lookup(raw).is_some(),
+        }
+    }
+}
+
+struct InlineRange<'a> {
+    end: usize,
+    single_math: &'a mut Option<SingleMathLookahead>,
+}
+
+struct SingleMathLookahead {
+    /// No single-dollar closer starts at or after this boundary.
+    limit: usize,
+    /// From the first checked body offset to the next matching closer.
+    matched: Range<usize>,
+    /// First possible label marker after the cached closer.
+    next_label_marker: Option<usize>,
+}
+
+impl InlineRange<'_> {
+    fn reborrow(&mut self) -> InlineRange<'_> {
+        InlineRange {
+            end: self.end,
+            single_math: self.single_math,
+        }
+    }
+}
+
+struct LabelLookahead<'a> {
+    emphasis_closers: SmallVec<[Span; 2]>,
+    crossed_closes: SmallVec<[usize; 1]>,
+    range: InlineRange<'a>,
+}
+
+struct LinkContext {
+    start: usize,
+    end: usize,
+    depth: usize,
+    image: bool,
+    plain_label: bool,
+    autolinks: LiteralAutolinks,
+}
+
 struct Parser<'a> {
     store: &'a mut InlineStore,
     input: &'a Input<'a>,
     source: &'a str,
-    original_lines: &'a [SourceLine],
     ticks: TickClosers,
+    /// Only the outer group can skip merging. Nested groups are folded as they close.
+    needs_text_merge: bool,
     ascii: bool,
     /// Complete tokens found during label lookahead are reused when parsing its children.
     label_angles: HashMap<usize, (usize, AngleKind)>,
@@ -457,17 +620,39 @@ struct Parser<'a> {
     reference_emphasis: ReferenceEmphasis,
     work: usize,
     options: ParseOptions,
-    references: References<'a>,
+    table_cell: bool,
+    references: &'a DefinitionIndex,
 }
 const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~&[$!<{";
 const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);
-// A scheme needs a colon, while a www link or an email needs a dot.
-const INLINE_MARKERS_OR_AUTOLINK: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
-
-// Bare URL schemes start with H, W or F.
-const INLINE_STARTS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"HhWwFf");
+const PLAIN_LABEL_MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"@]");
+const LABEL_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\x60<[]");
+const LABEL_AND_EXTENSIONS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"{$");
+const LABEL_WITH_ALL: AsciiByteSet = LABEL_AND_EXTENSIONS.with_bytes(b"*_~");
 const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
     autolink::EMAIL_LOCAL_BYTES.with_bytes(INLINE_MARKER_BYTES);
+
+// Scan for punctuation, so ordinary words containing H, W or F don't
+// interrupt the vectorized text scan. A URL prefix cannot cross a marker.
+#[inline]
+fn marker_or_url(bytes: &[u8]) -> Option<usize> {
+    const MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
+    const CANDIDATES: AsciiByteSet = MARKERS.with_bytes(b"@");
+    let mut pos = CANDIDATES.find(bytes)?;
+    // Only the plain-line check can encounter '@'. An email
+    // requires a dot, so an isolated mention still counts as text.
+    if bytes[pos] == b'@' {
+        return MARKERS.find(&bytes[pos + 1..]).map(|_| pos);
+    }
+    while matches!(bytes[pos], b'.' | b':') {
+        if let Some(begin) = autolink::url_start(bytes, pos) {
+            return Some(begin);
+        }
+        let next = pos + 1;
+        pos = next + CANDIDATES.find(&bytes[next..])?;
+    }
+    Some(pos)
+}
 
 #[derive(Clone, Copy)]
 struct LiteralAutolinks {
@@ -479,25 +664,38 @@ impl LiteralAutolinks {
     fn starts(self) -> &'static AsciiByteSet {
         if self.emails {
             &INLINE_STARTS_WITH_EMAIL
-        } else if self.urls {
-            &INLINE_STARTS
         } else {
             &INLINE_MARKERS
         }
+    }
+
+    #[inline]
+    fn plain_len(self, bytes: &[u8], limit: usize) -> usize {
+        if !self.urls || self.emails {
+            return self.starts().find(&bytes[..limit]).unwrap_or(limit);
+        }
+        // The last byte within budget can start a URL. Look ahead through
+        // its prefix, but only charge text within the original limit.
+        let scan_end = bytes
+            .len()
+            .min(limit.saturating_add(autolink::MAX_PREFIX - 1));
+        marker_or_url(&bytes[..scan_end])
+            .unwrap_or(limit)
+            .min(limit)
     }
 }
 
 impl<'a> Parser<'a> {
     fn nodes(
         &mut self,
-        start: usize,
-        end: usize,
+        span: Range<usize>,
+        prefix: usize,
         depth: usize,
         link_opener: Option<usize>,
         autolinks: LiteralAutolinks,
         nodes: &mut PendingNodes,
     ) -> SmallVec<[Opening; 2]> {
-        nodes.clear();
+        let Range { start, end } = span;
         if start == end {
             return SmallVec::new();
         }
@@ -515,9 +713,13 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let starts = autolinks.starts();
         let mut openings = SmallVec::new();
-        let mut no_single_math_closer = false;
+        let mut single_math = None;
+        let mut range = InlineRange {
+            end,
+            single_math: &mut single_math,
+        };
         let mut text_start = start;
-        let mut p = start;
+        let mut p = start + prefix;
         while p < end {
             if link_opener.is_some() && self.link_openers.last().copied() != link_opener {
                 nodes.clear();
@@ -544,15 +746,18 @@ impl<'a> Parser<'a> {
                 } else {
                     self.input.text.ceil_char_boundary(limit)
                 };
-                let plain = &bytes[p..limit];
-                let len = starts.find(plain).unwrap_or(plain.len());
+                let len = autolinks.plain_len(&bytes[p..end], limit - p);
                 self.work -= if self.ascii {
                     len
                 } else {
                     self.input.text[p..p + len].chars().count()
                 };
                 p += len;
-                continue;
+                // A match before the scan limit has at least one step left.
+                // Dispatch it directly, including a possible URL prefix.
+                if p == limit {
+                    continue;
+                }
             }
             self.work -= 1;
             let value = match bytes[p] {
@@ -576,17 +781,11 @@ impl<'a> Parser<'a> {
                 b'\x60' => {
                     let size = run(bytes, p, end);
                     if let Some(close) = self.ticks.closing(bytes, p, size, end) {
-                        let raw = self.code_span_content(p + size, close);
-                        let value = if raw.starts_with(' ')
-                            && raw.ends_with(' ')
-                            && raw.bytes().any(|b| b != b' ')
-                        {
-                            &raw[1..raw.len() - 1]
-                        } else {
-                            &raw
+                        let code = crate::CodeSpan {
+                            width: size as u32,
+                            table_cell: self.table_cell,
                         };
-                        let value = self.store.push_text(value);
-                        Some((p, close + size, InlineKind::CodeSpan { width: size, value }))
+                        Some((p, close + size, InlineKind::CodeSpan(code)))
                     } else {
                         p += size;
                         continue;
@@ -611,52 +810,47 @@ impl<'a> Parser<'a> {
                     crate::reference::length(&self.input.text[p..end])
                         .map(|n| (p, p + n, InlineKind::Extension(InlineExtension::Entity)))
                 }
-                b'$' if self.options.dialect == Dialect::Extended => {
-                    let width = run(bytes, p, end);
-                    let matched = self.math(p, end, width, &mut no_single_math_closer);
-                    if matched.is_none() {
-                        p += width;
+                b'{' | b'$' => {
+                    let (next, kind) = self.delimited_inline(p, range.reborrow());
+                    let Some(kind) = kind else {
+                        p = next;
                         continue;
-                    }
-                    matched
+                    };
+                    Some((p, next, kind))
                 }
                 b'!' if p + 1 < end && bytes[p + 1] == b'[' => {
-                    self.link(p, end, depth, true, &openings, autolinks)
+                    self.link(p, range.reborrow(), depth, true, &openings, autolinks)
                 }
-                b'[' => self
-                    .bracket_extension(p, end)
-                    .or_else(|| self.link(p, end, depth, false, &openings, autolinks)),
+                b'[' => match bytes[..end].get(p + 1) {
+                    Some(b'^') if self.options.dialect == Dialect::Extended => {
+                        self.footnote_or_link(p, range.reborrow(), depth, &openings, autolinks)
+                    }
+                    Some(b'[') if let Some(wiki) = self.wiki_link(p, end) => Some(wiki),
+                    _ => self.link(p, range.reborrow(), depth, false, &openings, autolinks),
+                },
                 b'<' => self.angle(p, end).map(|(next, kind)| {
                     let kind = match kind {
+                        #[cfg(feature = "mdx")]
+                        AngleKind::Jsx => InlineKind::Extension(InlineExtension::MdxJsx),
                         AngleKind::Html => InlineKind::Html,
                         AngleKind::Autolink => InlineKind::Autolink,
                     };
                     (p, next, kind)
                 }),
-                b'{' if matches!(bytes.get(p + 1), Some(b'{' | b'%')) => {
-                    let close = if bytes[p + 1] == b'{' { "}}" } else { "%}" };
-                    self.delimited(
-                        p,
-                        end,
-                        close,
-                        InlineKind::Extension(InlineExtension::Liquid),
-                    )
-                }
-                b'$' if bytes.get(p + 1) == Some(&b'$') => {
-                    self.delimited(p, end, "$$", InlineKind::Raw)
-                }
-                b if autolink::EMAIL_LOCAL_BYTES.contains(b)
-                    && (b != b'+' || self.options.dialect == Dialect::Extended) =>
-                {
-                    autolink::literal(
-                        &self.input.text[p..end],
-                        (p > start).then(|| bytes[p - 1]),
-                        self.options.dialect,
-                        autolinks,
-                        &mut self.work,
-                    )
-                    .map(|size| (p, p + size, InlineKind::Autolink))
-                }
+                b if autolink::EMAIL_LOCAL_BYTES.contains(b) => autolink::literal(
+                    &self.input.text[p..end],
+                    (p > start).then(|| bytes[p - 1]),
+                    self.options.dialect,
+                    autolinks,
+                    || {
+                        nodes.last().and_then(|node| {
+                            (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
+                                .then(|| span_text(self.source, node.span))
+                        })
+                    },
+                    &mut self.work,
+                )
+                .map(|size| (p, p + size, InlineKind::Autolink)),
                 _ => None,
             };
             if let Some((begin, next, kind)) = value {
@@ -675,6 +869,17 @@ impl<'a> Parser<'a> {
             } else {
                 // Only ASCII start bytes reach the token dispatch above.
                 p += 1;
+                // literal() rejects every start preceded by an ASCII letter.
+                // Charge the rest of this word without probing each letter.
+                if bytes[p - 1].is_ascii_alphabetic() {
+                    let limit = end.min(p.saturating_add(self.work));
+                    let letters = bytes[p..limit]
+                        .iter()
+                        .take_while(|b| b.is_ascii_alphabetic())
+                        .count();
+                    self.work -= letters;
+                    p += letters;
+                }
             }
         }
         if text_start < end {
@@ -684,32 +889,6 @@ impl<'a> Parser<'a> {
             });
         }
         openings
-    }
-
-    fn code_span_content(&self, start: usize, end: usize) -> Cow<'a, str> {
-        let text = &self.input.text[start..end];
-        if !text.as_bytes().contains(&b'\n') {
-            return Cow::Borrowed(text);
-        }
-        if matches!(self.input.text, Cow::Borrowed(_)) {
-            return Cow::Owned(text.replace('\n', " "));
-        }
-        let mut fragments = text.split('\n');
-        let mut result = fragments.next().unwrap_or_default().to_owned();
-
-        // Paragraphs remove line prefixes for prose. Code spans retain that
-        // indentation after each normalized line ending.
-        let next_line = self.input.line_index(start) + 1;
-        for (index, fragment) in (next_line..).zip(fragments) {
-            let original = self.original_lines[index];
-            let (_, trimmed) = self.input.lines[index];
-            result.push(' ');
-            let virtual_spaces = original.virtual_spaces - trimmed.virtual_spaces;
-            result.extend(std::iter::repeat_n(' ', usize::from(virtual_spaces)));
-            result.push_str(&self.source[original.content.start..trimmed.content.start]);
-            result.push_str(fragment);
-        }
-        Cow::Owned(result)
     }
 
     fn find(&mut self, start: usize, end: usize, needle: &str) -> Option<usize> {
@@ -722,32 +901,55 @@ impl<'a> Parser<'a> {
         hit.map(|n| start + n)
     }
 
-    fn bracket_extension(
+    #[cold]
+    fn footnote_or_link(
         &mut self,
         start: usize,
-        end: usize,
+        range: InlineRange<'_>,
+        depth: usize,
+        openings: &SmallVec<[Opening; 2]>,
+        autolinks: LiteralAutolinks,
     ) -> Option<(usize, usize, InlineKind)> {
         let bytes = self.input.text.as_bytes();
-        match &bytes[start..end] {
-            [b'[', b'[', ..] => self.wiki_link(start, end),
-            [b'[', b'^', ..] if self.options.dialect == Dialect::Extended => {
-                let body = start + 2;
-                let limit = end.min(body.saturating_add(self.work));
-                let scanned = crate::footnote::scan_label(&bytes[body..limit]);
-                self.work -= match scanned {
-                    Ok(length) | Err(length) => length,
-                };
-                let next = body + scanned.ok()?;
-                Some((
-                    start,
-                    next,
-                    InlineKind::Extension(InlineExtension::Footnote {
-                        label: self.input.span(body, next - 1),
-                    }),
-                ))
+        let end = range.end;
+        let body = start + 2;
+        let limit = end.min(body.saturating_add(self.work));
+        let length = match crate::footnote::scan_label(&bytes[body..limit]) {
+            Ok(length) => length,
+            Err(length) => {
+                self.work -= length;
+                return self.link(start, range, depth, false, openings, autolinks);
             }
-            _ => None,
+        };
+        self.work -= length;
+        let next = body + length;
+        let label = self.input.span(body, next - 1);
+        if next < end
+            && bytes[next] == b'('
+            && !matches!(self.inactive_links.get(&start), Some(InactiveLink::All))
+            && !self
+                .references
+                .resolves_footnote(span_text(self.source, label))
+            && let Some(link) = self.explicit_link_at(next - 1, end)
+        {
+            return self.finish_link(
+                LinkContext {
+                    start,
+                    end,
+                    depth,
+                    image: false,
+                    plain_label: false,
+                    autolinks,
+                },
+                link,
+                &[],
+            );
         }
+        Some((
+            start,
+            next,
+            InlineKind::Extension(InlineExtension::Footnote { label }),
+        ))
     }
 
     fn wiki_link(&mut self, start: usize, end: usize) -> Option<(usize, usize, InlineKind)> {
@@ -776,36 +978,75 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn delimited(
+    fn delimited_inline(
         &mut self,
         p: usize,
-        end: usize,
-        close: &str,
-        kind: InlineKind,
-    ) -> Option<(usize, usize, InlineKind)> {
-        if p + 2 > end {
-            return None;
+        range: InlineRange<'_>,
+    ) -> (usize, Option<InlineKind>) {
+        let end = range.end;
+        let bytes = self.input.text.as_bytes();
+        #[cfg(feature = "mdx")]
+        if bytes[p] == b'{' && self.options.dialect == Dialect::Mdx {
+            let (size, kind) = crate::mdx::expression(&self.input.text[p..end]);
+            self.work = self.work.saturating_sub(size);
+            return (p + size, Some(InlineKind::Extension(kind)));
         }
-        let next = self.find(p + 2, end, close)? + close.len();
-        Some((p, next, kind))
+        if bytes[p] == b'$' && self.options.dialect == Dialect::Extended {
+            let width = run(bytes, p, end);
+            return match self.math(p, width, range) {
+                Some(next) => (
+                    next,
+                    Some(InlineKind::Extension(InlineExtension::Math {
+                        display: width == 2,
+                    })),
+                ),
+                None => (p + width, None),
+            };
+        }
+        if p + 2 > end {
+            return (p + 1, None);
+        }
+        let liquid = InlineKind::Extension(InlineExtension::Liquid);
+        let (close, kind) = match &bytes[p..p + 2] {
+            b"{{" => ("}}", liquid),
+            b"{%" => ("%}", liquid),
+            b"$$" => ("$$", InlineKind::Raw),
+            _ => return (p + 1, None),
+        };
+        match self.find(p + 2, end, close) {
+            Some(next) => (next + close.len(), Some(kind)),
+            None => (p + 1, None),
+        }
     }
-    fn math(
-        &mut self,
-        p: usize,
-        end: usize,
-        width: usize,
-        no_single_closer: &mut bool,
-    ) -> Option<(usize, usize, InlineKind)> {
+    fn math(&mut self, p: usize, width: usize, range: InlineRange<'_>) -> Option<usize> {
+        let end = range.end;
         let bytes = self.input.text.as_bytes();
         let body = p + width;
-        if width > 2
-            || body >= end
-            || width == 1 && (*no_single_closer || bytes[body].is_ascii_whitespace())
-        {
+        if width > 2 || body >= end || width == 1 && bytes[body].is_ascii_whitespace() {
+            return None;
+        }
+        let mut single = (width == 1).then(|| {
+            range.single_math.get_or_insert(SingleMathLookahead {
+                limit: end,
+                matched: Range::default(),
+                next_label_marker: None,
+            })
+        });
+        let limit = if let Some(scan) = &single {
+            // A later single-dollar opener inside the checked interval was
+            // already consumed as a run, an escape or a rejected closer.
+            if scan.matched.contains(&body) {
+                return Some(scan.matched.end + 1);
+            }
+            scan.limit
+        } else {
+            end
+        };
+        if body >= limit {
             return None;
         }
         let mut i = body;
-        while i < end && self.work > 0 {
+        while i < limit && self.work > 0 {
             self.work -= 1;
             match bytes[i] {
                 b'\\' => i = (i + 2).min(end),
@@ -818,24 +1059,24 @@ impl<'a> Parser<'a> {
                             || !bytes[i - 1].is_ascii_whitespace()
                                 && !bytes.get(after).is_some_and(u8::is_ascii_digit))
                     {
-                        return Some((
-                            p,
-                            after,
-                            InlineKind::Extension(InlineExtension::Math {
-                                display: width == 2,
-                            }),
-                        ));
+                        if let Some(scan) = &mut single {
+                            scan.matched = (body..i).into();
+                            scan.next_label_marker = None;
+                        }
+                        return Some(after);
                     }
                     i = after;
                 }
                 _ => i += 1,
             }
         }
-        // After each single-dollar run the scan resumes at its next byte,
-        // including when an escape consumed that dollar. A later opener in
-        // this same inline range therefore sees a suffix we already checked.
-        if width == 1 && i == end && self.work != 0 {
-            *no_single_closer = true;
+        // A search from an earlier opener resumes at this body after consuming
+        // the dollar as the end of a run or as an escaped byte.
+        if let Some(scan) = single
+            && i >= limit
+            && self.work != 0
+        {
+            scan.limit = body;
         }
         None
     }
@@ -867,6 +1108,12 @@ impl<'a> Parser<'a> {
         }
 
         let limit = src.len().min(self.work.saturating_add(1));
+        #[cfg(feature = "mdx")]
+        if self.options.dialect == Dialect::Mdx && crate::mdx::starts_tag(src) {
+            let size = crate::mdx::tag_end(src).unwrap_or(src.len());
+            self.work = self.work.saturating_sub(size);
+            return Some((p + size, AngleKind::Jsx));
+        }
         match html_tag(&src.as_bytes()[..limit]) {
             Ok(length) => {
                 self.work = self.work.saturating_sub(length - 1);
@@ -936,6 +1183,9 @@ impl<'a> Parser<'a> {
             nodes.push(Inline { span, kind });
         }
         if right != start + width {
+            // A delimiter left as text can meet the literal on either side.
+            // Other tokens already separate the plain runs emitted by nodes().
+            self.needs_text_merge = true;
             if can_open {
                 openings.push(Opening {
                     mark,
@@ -1006,31 +1256,51 @@ impl<'a> Parser<'a> {
         None
     }
 
-    fn link(
+    fn scan_link_label(
         &mut self,
-        p: usize,
-        end: usize,
-        depth: usize,
-        image: bool,
-        openings: &[Opening],
-        autolinks: LiteralAutolinks,
-    ) -> Option<(usize, usize, InlineKind)> {
-        let inactive = self.inactive_links.get(&p).copied();
-        if matches!(inactive, Some(InactiveLink::All)) {
+        start: usize,
+        openings: &SmallVec<[Opening; 2]>,
+        lookahead: &mut LabelLookahead<'_>,
+    ) -> Option<(usize, bool)> {
+        let end = lookahead.range.end;
+        let bytes = self.input.text.as_bytes();
+        let limit = end.min(start.saturating_add(self.work));
+        let plain = &bytes[start..limit];
+        let length = PLAIN_LABEL_MARKERS.find(plain).unwrap_or(plain.len());
+        let pos = start + length;
+        self.work -= length;
+        if pos == end {
+            return Some((pos, false));
+        }
+        if self.work == 0 {
             return None;
         }
-        let bytes = self.input.text.as_bytes();
-        let open = p + usize::from(image);
-        let mut pos = open + 1;
-        let mut nested = 0usize;
-        let mut closing_delimiters = SmallVec::<[Span; 2]>::new();
-        const LABEL_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\x60<[]");
-        const LABEL_AND_EMPHASIS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"*_~");
+        if bytes[pos] == b']' {
+            // The same scan found the boundary and ruled out inline syntax.
+            self.work -= 1;
+            return Some((pos, true));
+        }
+        let openings = openings.as_slice();
         let markers = if openings.is_empty() {
-            &LABEL_MARKERS
+            &LABEL_AND_EXTENSIONS
         } else {
-            &LABEL_AND_EMPHASIS
+            &LABEL_WITH_ALL
         };
+        self.scan_label_markers(pos, end, 0, openings, lookahead, markers)
+            .map(|close| (close, false))
+    }
+
+    #[inline(never)]
+    fn scan_label_markers(
+        &mut self,
+        mut pos: usize,
+        end: usize,
+        mut nested: usize,
+        openings: &[Opening],
+        lookahead: &mut LabelLookahead<'_>,
+        markers: &AsciiByteSet,
+    ) -> Option<usize> {
+        let bytes = self.input.text.as_bytes();
         while pos < end {
             if self.work == 0 {
                 return None;
@@ -1057,14 +1327,16 @@ impl<'a> Parser<'a> {
                         .map_or(pos + n, |c| c + n);
                     continue;
                 }
-                mark @ (b'*' | b'_' | b'~') if !openings.is_empty() => {
+                mark @ (b'*' | b'_' | b'~') => {
                     let limit = pos.saturating_add(self.work).saturating_add(1).min(end);
                     let width = run(bytes, pos, limit);
                     self.work -= width - 1;
                     if self.can_delimit(mark, width) {
                         let (can_open, can_close) = self.delimiter_flanks(pos, width, mark);
                         if can_close && self.opener(openings, mark, width, can_open).is_some() {
-                            closing_delimiters.push(self.input.span(pos, pos + width));
+                            lookahead
+                                .emphasis_closers
+                                .push(self.input.span(pos, pos + width));
                         }
                     }
                     pos += width;
@@ -1077,6 +1349,11 @@ impl<'a> Parser<'a> {
                         continue;
                     }
                 }
+                b'{' | b'$' => {
+                    debug_assert_eq!(end, lookahead.range.end);
+                    pos = self.skip_label_extension(pos, nested, lookahead)?;
+                    continue;
+                }
                 b'[' => nested += 1,
                 b']' if nested == 0 => break,
                 b']' => nested -= 1,
@@ -1084,55 +1361,197 @@ impl<'a> Parser<'a> {
             }
             pos += 1;
         }
-        if pos == end {
-            return None;
-        }
-        let label = self.input.span(open + 1, pos);
-        let after = pos + 1;
-        let checkpoint = self.store.checkpoint();
-        let (next, target) = if bytes[after..end].first() == Some(&b'(')
-            && let Some((next, destination, title)) = self.inline_link_fields(after + 1, end)
-        {
-            (
-                next,
-                LinkTarget::Inline {
-                    destination: self.input.span(destination.start, destination.end),
-                    title: title.map(|s| self.input.span(s.start, s.end)),
-                },
-            )
-        } else {
-            self.reference_target(open + 1, pos, end)?
-        };
-        if matches!(inactive, Some(InactiveLink::Shortcut))
-            && matches!(
-                target,
-                LinkTarget::Reference {
-                    kind: ReferenceKind::Shortcut,
-                    ..
+        Some(pos)
+    }
+
+    #[cold]
+    fn skip_label_extension(
+        &mut self,
+        pos: usize,
+        nested: usize,
+        lookahead: &mut LabelLookahead<'_>,
+    ) -> Option<usize> {
+        let (next, kind) = self.delimited_inline(pos, lookahead.range.reborrow());
+        if kind.is_some() && self.find(pos, next, "]").is_some() {
+            // An extension can extend beyond the link label. Find the bracket
+            // that would close it if the extension were ordinary inline text.
+            let literal =
+                self.scan_label_markers(pos, next, nested, &[], lookahead, &LABEL_MARKERS)?;
+            if literal < next {
+                lookahead.crossed_closes.push(literal);
+                if matches!(
+                    kind,
+                    Some(InlineKind::Extension(InlineExtension::Math {
+                        display: false
+                    }))
+                ) && let Some(scan) = lookahead.range.single_math
+                {
+                    // Candidate labels can resume after the same math closer.
+                    // Share the plain run even when their label stacks differ.
+                    return Some(*scan.next_label_marker.get_or_insert_with(|| {
+                        let end = lookahead.range.end.min(next.saturating_add(self.work));
+                        let bytes = &self.input.text.as_bytes()[next..end];
+                        let plain = LABEL_WITH_ALL.find(bytes).unwrap_or(bytes.len());
+                        self.work -= plain;
+                        next + plain
+                    }));
                 }
-            )
-        {
-            self.store.rewind(checkpoint);
+            }
+        }
+        Some(next)
+    }
+
+    fn explicit_link_at(&mut self, label_end: usize, end: usize) -> Option<LinkCandidate<'a>> {
+        let after = label_end + 1;
+        if after >= end || self.input.text.as_bytes()[after] != b'(' {
             return None;
         }
-        let opener = (!image).then_some(open);
-        if let Some(open) = opener {
-            self.link_openers.push(open);
+        let (next, destination, title) = self.inline_link_fields(after + 1, end)?;
+        Some(LinkCandidate {
+            label_end,
+            next,
+            target: CandidateTarget::Inline { destination, title },
+        })
+    }
+
+    fn link(
+        &mut self,
+        p: usize,
+        range: InlineRange<'_>,
+        depth: usize,
+        image: bool,
+        openings: &SmallVec<[Opening; 2]>,
+        autolinks: LiteralAutolinks,
+    ) -> Option<(usize, usize, InlineKind)> {
+        let inactive = self.inactive_links.get(&p).copied();
+        if matches!(inactive, Some(InactiveLink::All)) {
+            return None;
         }
+        let open = p + usize::from(image);
+        let end = range.end;
+        let mut lookahead = LabelLookahead {
+            emphasis_closers: SmallVec::new(),
+            crossed_closes: SmallVec::new(),
+            range,
+        };
+        let (label_end, plain_label) = self.scan_link_label(open + 1, openings, &mut lookahead)?;
+        let link = self.select_link_target(
+            open + 1,
+            label_end,
+            end,
+            &lookahead.crossed_closes,
+            !matches!(inactive, Some(InactiveLink::Shortcut)),
+        )?;
+        self.finish_link(
+            LinkContext {
+                start: p,
+                end,
+                depth,
+                image,
+                plain_label,
+                autolinks,
+            },
+            link,
+            &lookahead.emphasis_closers,
+        )
+    }
+
+    fn select_link_target(
+        &mut self,
+        label_start: usize,
+        label_end: usize,
+        end: usize,
+        crossed_closes: &[usize],
+        allow_shortcut: bool,
+    ) -> Option<LinkCandidate<'a>> {
+        if let Some(link) = self.explicit_link_at(label_end, end) {
+            return Some(link);
+        }
+        if !crossed_closes.is_empty() {
+            return self.select_crossed_target(
+                label_start,
+                label_end,
+                end,
+                crossed_closes,
+                allow_shortcut,
+            );
+        }
+        self.reference_link_at(label_start, label_end, end, allow_shortcut)
+    }
+
+    #[cold]
+    fn select_crossed_target(
+        &mut self,
+        label_start: usize,
+        label_end: usize,
+        end: usize,
+        crossed_closes: &[usize],
+        allow_shortcut: bool,
+    ) -> Option<LinkCandidate<'a>> {
+        if let Some(link) = crossed_closes
+            .iter()
+            .find_map(|&close| self.explicit_link_at(close, end))
+        {
+            return Some(link);
+        }
+        let primary = self.reference_link_at(label_start, label_end, end, allow_shortcut);
+        // Keep a resolvable reference after the opaque label. Otherwise a
+        // reference at a crossed bracket can win if it has a definition.
+        if primary
+            .as_ref()
+            .is_none_or(|link| !link.target.may_resolve(self.references))
+        {
+            for &close in crossed_closes {
+                if let Some(link) = self.reference_link_at(label_start, close, end, allow_shortcut)
+                    && link.target.may_resolve(self.references)
+                {
+                    return Some(link);
+                }
+            }
+        }
+        primary
+    }
+
+    fn finish_link(
+        &mut self,
+        context: LinkContext,
+        link: LinkCandidate<'a>,
+        emphasis_closers: &[Span],
+    ) -> Option<(usize, usize, InlineKind)> {
+        let LinkContext {
+            start,
+            end,
+            depth,
+            image,
+            plain_label,
+            autolinks,
+        } = context;
+        let LinkCandidate {
+            label_end: pos,
+            next,
+            ref target,
+        } = link;
+        let open = start + usize::from(image);
+        let bytes = self.input.text.as_bytes();
+        let label = self.input.span(open + 1, pos);
         let mut children = PendingNodes::new();
         let raw = &self.input.text[open + 1..pos];
+        let references = self.references;
+        let mut resolved = None;
+        let mut may_resolve = || *resolved.get_or_insert_with(|| target.may_resolve(references));
         // GFM skips bare URLs in bracketed labels. Emails can still become links
         // in ordinary text when a reference fails, or in an image description.
         let label_autolinks = LiteralAutolinks {
             urls: false,
-            emails: autolinks.emails
+            emails: !plain_label
+                && autolinks.emails
                 && raw.contains('@')
-                && (image || !self.link_may_resolve(&target)),
+                && (image || !may_resolve()),
         };
-        let label_openers = if !raw.is_empty()
+        let (label_openers, checkpoint) = if plain_label
+            && !raw.is_empty()
             && depth + 1 < self.options.max_nesting
             && self.work >= raw.len()
-            && label_autolinks.starts().find(raw.as_bytes()).is_none()
         {
             // The label scan already mapped the source span. Plain text charges
             // the same scalar budget as the ordinary inline traversal.
@@ -1145,82 +1564,119 @@ impl<'a> Parser<'a> {
                 span: label,
                 kind: InlineKind::Text,
             });
-            SmallVec::new()
+            (SmallVec::new(), None)
         } else {
-            self.nodes(
-                open + 1,
-                pos,
+            // Only the label's descendants need speculative storage.
+            let checkpoint = self.store.checkpoint();
+            let opener = (!image).then_some(open);
+            if let Some(open) = opener {
+                self.link_openers.push(open);
+            }
+            let openers = self.nodes(
+                (open + 1..pos).into(),
+                0,
                 depth + 1,
                 opener,
                 label_autolinks,
                 &mut children,
-            )
+            );
+            if let Some(open) = opener {
+                if self.link_openers.last() != Some(&open) {
+                    self.store.rewind(checkpoint);
+                    return None;
+                }
+                self.link_openers.pop();
+            }
+            (openers, Some(checkpoint))
         };
-        if let Some(open) = opener {
-            if self.link_openers.last() != Some(&open) {
-                self.store.rewind(checkpoint);
+        if let CandidateTarget::Reference { kind, .. } = target {
+            let after = pos + 1;
+            let full_reference = *kind == ReferenceKind::Full;
+            let crosses_left = has_text_delimiter(&children, emphasis_closers);
+            let crosses_right = next < end && !label_openers.is_empty();
+            let adjacent_target =
+                full_reference && next < end && matches!(bytes[next], b'(' | b'[');
+            if (crosses_left || crosses_right || adjacent_target)
+                && !may_resolve()
+                && (crosses_left
+                    || adjacent_target && self.overlapping_link(after, next, end)
+                    || crosses_right && self.reference_emphasis.crosses(&label_openers, next))
+            {
+                // The second label has already failed resolution. It may still
+                // introduce its own inline or full link when scanning resumes.
+                if full_reference {
+                    self.inactive_links
+                        .entry(after)
+                        .or_insert(InactiveLink::Shortcut);
+                }
+                if let Some(checkpoint) = checkpoint {
+                    self.store.rewind(checkpoint);
+                }
                 return None;
             }
-            self.link_openers.pop();
         }
-        let crosses_left = has_text_delimiter(&children, &closing_delimiters);
-        let crosses_right = next < end && !label_openers.is_empty();
-        let full_reference = matches!(
-            target,
-            LinkTarget::Reference {
-                kind: ReferenceKind::Full,
-                ..
-            }
-        );
-        let adjacent_target = full_reference && next < end && matches!(bytes[next], b'(' | b'[');
-        if (crosses_left || crosses_right || adjacent_target)
-            && !self.link_may_resolve(&target)
-            && (crosses_left
-                || adjacent_target && self.overlapping_link(after, next, end)
-                || crosses_right && self.reference_emphasis.crosses(&label_openers, next))
-        {
-            // The second label has already failed resolution. It may still
-            // introduce its own inline or full link when scanning resumes.
-            if full_reference {
-                self.inactive_links
-                    .entry(after)
-                    .or_insert(InactiveLink::Shortcut);
-            }
-            self.store.rewind(checkpoint);
-            return None;
-        }
-        if !image && !self.link_openers.is_empty() && self.link_may_resolve(&target) {
+        if !image && !self.link_openers.is_empty() && may_resolve() {
             self.inactive_links.extend(
                 self.link_openers
                     .drain(..)
                     .map(|open| (open, InactiveLink::All)),
             );
         }
-        let children = self.store.append(merged_text(&mut children));
+        Some(self.commit_link(start, image, label, link, &mut children))
+    }
+
+    fn commit_link(
+        &mut self,
+        start: usize,
+        image: bool,
+        label: Span,
+        link: LinkCandidate<'a>,
+        children: &mut [Inline],
+    ) -> (usize, usize, InlineKind) {
+        let LinkCandidate {
+            label_end,
+            next,
+            target,
+        } = link;
+        let open = start + usize::from(image);
+        let after = label_end + 1;
+        let target = match target {
+            CandidateTarget::Inline { destination, title } => LinkTarget::Inline {
+                destination: self.input.span(destination.start, destination.end),
+                title: title.map(|span| self.input.span(span.start, span.end)),
+            },
+            CandidateTarget::Reference { raw, kind } => LinkTarget::Reference {
+                label: (kind != ReferenceKind::Shortcut)
+                    .then(|| self.input.span(after + 1, next - 1)),
+                identifier: self.store.push_identifier(raw),
+                kind,
+            },
+        };
+        let children = self.store.append(merged_text(children));
         // Each delimiter occupies one source byte, even across projected lines.
         let delimiters = |start, end| {
             let span = self.input.span(start, end);
             [
-                Span::new(span.start, span.start + 1),
-                Span::new(span.end - 1, span.end),
+                Span::from(span.start..span.start + 1),
+                Span::from(span.end - 1..span.end),
             ]
         };
         let link = self.store.push_link(Link {
-            brackets: delimiters(open, pos + 1),
+            brackets: delimiters(open, after),
             target_delimiters: (next != after).then(|| delimiters(after, next)),
             label,
             children,
             target,
         });
-        Some((
-            p,
+        (
+            start,
             next,
             if image {
                 InlineKind::Image(link)
             } else {
                 InlineKind::Link(link)
             },
-        ))
+        )
     }
 
     // A full reference's second label can also start a link with its own target.
@@ -1229,28 +1685,11 @@ impl<'a> Parser<'a> {
         if self.input.text.as_bytes()[after] == b'(' {
             return self.inline_link_fields(after + 1, end).is_some();
         }
-        let checkpoint = self.store.checkpoint();
-        let resolves = self
-            .reference_target(start + 1, after - 1, end)
-            .is_some_and(|(next, target)| next > after && self.link_may_resolve(&target));
-        self.store.rewind(checkpoint);
-        resolves
+        self.reference_link_at(start + 1, after - 1, end, false)
+            .is_some_and(|link| link.target.may_resolve(self.references))
     }
 
-    fn link_may_resolve(&self, target: &LinkTarget) -> bool {
-        match target {
-            LinkTarget::Inline { .. } => true,
-            LinkTarget::Reference { identifier, .. } => {
-                self.references.may_resolve(self.store.text(*identifier))
-            }
-        }
-    }
-
-    fn inline_link_fields(
-        &mut self,
-        begin: usize,
-        end: usize,
-    ) -> Option<(usize, Span, Option<Span>)> {
+    fn inline_link_fields(&mut self, begin: usize, end: usize) -> Option<link::InlineTarget> {
         let limit = end.min(begin.saturating_add(self.work));
         match link::inline_target(&self.input.text.as_bytes()[..limit], begin) {
             Ok(fields) => {
@@ -1264,48 +1703,51 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn reference_target(
+    fn reference_link_at(
         &mut self,
         label_start: usize,
         close: usize,
         end: usize,
-    ) -> Option<(usize, LinkTarget)> {
-        let text = &self.input.text;
+        allow_shortcut: bool,
+    ) -> Option<LinkCandidate<'a>> {
+        if close >= end {
+            return None;
+        }
+        let text: &'a str = &self.input.text;
         let after = close + 1;
         let mut raw = label_start..close;
-        let (next, label, kind) = if text.as_bytes()[after..end].first() == Some(&b'[')
+        let (next, kind) = if text.as_bytes()[after..end].first() == Some(&b'[')
             && let Some(second_close) = self.reference_label_end(after + 1, end)
         {
             let second = after + 1..second_close;
-            let label = self.input.span(second.start, second.end);
             let kind = if second.is_empty() {
                 ReferenceKind::Collapsed
             } else {
                 raw = second;
                 ReferenceKind::Full
             };
-            (second_close + 1, Some(label), kind)
+            (second_close + 1, kind)
         } else {
-            (after, None, ReferenceKind::Shortcut)
+            (after, ReferenceKind::Shortcut)
         };
         let raw = &text[raw];
-        let (next, label, raw, kind) = match link::check_label(raw) {
-            Ok(()) => (next, label, raw, kind),
+        let (next, raw, kind) = match link::check_label(raw) {
+            Ok(()) => (next, raw, kind),
             Err(link::LabelError::TooLong) if kind == ReferenceKind::Full => {
                 let first = &text[label_start..close];
                 link::check_label(first).ok()?;
-                (after, None, first, ReferenceKind::Shortcut)
+                (after, first, ReferenceKind::Shortcut)
             }
             Err(_) => return None,
         };
-        Some((
+        if !allow_shortcut && kind == ReferenceKind::Shortcut {
+            return None;
+        }
+        Some(LinkCandidate {
+            label_end: close,
             next,
-            LinkTarget::Reference {
-                label,
-                identifier: self.store.push_identifier(raw),
-                kind,
-            },
-        ))
+            target: CandidateTarget::Reference { raw, kind },
+        })
     }
 
     fn reference_label_end(&mut self, mut pos: usize, end: usize) -> Option<usize> {
@@ -1333,6 +1775,8 @@ impl<'a> Parser<'a> {
 
 #[derive(Clone, Copy)]
 enum AngleKind {
+    #[cfg(feature = "mdx")]
+    Jsx,
     Html,
     Autolink,
 }

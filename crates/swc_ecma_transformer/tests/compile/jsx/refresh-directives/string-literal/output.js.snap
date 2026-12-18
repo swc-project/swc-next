@@ -6,7 +6,7 @@ function App() {
   _s();
   useState("@refresh reset");
 }
-_s(App, "useState{('@refresh reset')}");
+_s(App, 'useState{("@refresh reset")}');
 _c = App;
 var _c;
 $RefreshReg$(_c, "App");

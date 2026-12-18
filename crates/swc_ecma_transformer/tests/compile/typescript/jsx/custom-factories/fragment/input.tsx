@@ -1,1 +1,6 @@
-import { h, Frag } from 'react'; export const x = <div><></></div>;
+import { h, Frag } from "react";
+export const x = (
+  <div>
+    <></>
+  </div>
+);

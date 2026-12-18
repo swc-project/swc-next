@@ -78,11 +78,23 @@ export declare const enum SourceType {
   CommonJs = 'commonjs',
   Unambiguous = 'unambiguous'
 }
+/** Produces a GraphQL document. */
+export declare function formatGraphqlDocBufferSync(source: string, bracketSpacing: boolean): Uint8Array
+
+/** Produces a GraphQL selection with its actual UTF-16 bounds. */
+export declare function formatGraphqlRangeDocBufferSync(source: string, bracketSpacing: boolean, start: number, end: number): Uint8Array
+
 /** Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper. */
 export declare function formatJsDocBufferSync(source: string, parser: number, options: Uint8Array, includeEmbeds: boolean): Uint8Array
 
 /** Produces the native layout and actual bounds of one UTF-16 selection. */
 export declare function formatJsNativeRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number): Uint8Array
+
+/** Produces a JSON, JSONC or JSON.stringify document. */
+export declare function formatJsonDocBufferSync(source: string, sourceKind: number, bracketSpacing: boolean, preserveObjectBreaks: boolean, trailingCommas: boolean, sortPackageJson: boolean): Uint8Array
+
+/** Produces a JSON selection with its actual UTF-16 bounds. */
+export declare function formatJsonRangeDocBufferSync(source: string, sourceKind: number, bracketSpacing: boolean, preserveObjectBreaks: boolean, trailingCommas: boolean, sortPackageJson: boolean, start: number, end: number): Uint8Array
 
 /** Produces a range document for one half-open UTF-16 selection. */
 export declare function formatJsRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, includeEmbeds: boolean): Uint8Array
@@ -91,7 +103,10 @@ export declare function formatJsRangeDocBufferSync(source: string, parser: numbe
 export declare function formatJsTemplateCallDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, formattedArguments: Uint8Array): Uint8Array
 
 /** Produces a SWCD document with optional records for deferred Markdown blocks. */
-export declare function formatMarkdownDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean): Uint8Array
+export declare function formatMarkdownDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean): Uint8Array
 
 /** Produces a selected Markdown Doc with any deferred block records followed by its actual UTF-16 bounds. */
-export declare function formatMarkdownRangeDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, start: number, end: number, deferEmbeds: boolean): Uint8Array
+export declare function formatMarkdownRangeDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean, start: number, end: number, deferEmbeds: boolean): Uint8Array
+
+/** Produces a YAML document with space-only indentation. */
+export declare function formatYamlDocBufferSync(source: string, indentWidth: number, proseWrap: number, singleQuote: boolean, bracketSpacing: boolean, trailingCommas: boolean): Uint8Array

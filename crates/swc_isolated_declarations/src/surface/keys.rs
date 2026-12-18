@@ -36,7 +36,7 @@ pub(crate) fn property_identity<'ast>(
     match ast.expr_data(expression) {
         ExprData::IdentifierReference(identifier) => {
             let reference = semantic.reference_of(identifier.node_id())?;
-            if let Some(symbol) = semantic.reference(reference).resolution().symbol() {
+            if let Some(symbol) = semantic.reference(reference).symbol {
                 Some(PropertyIdentity::Binding(symbol))
             } else if semantic.reference(reference).symbol.is_none() {
                 Some(PropertyIdentity::Unresolved(

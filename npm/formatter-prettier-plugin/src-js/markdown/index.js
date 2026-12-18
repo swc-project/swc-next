@@ -27,6 +27,7 @@ function documentFor(node, options, requested = options[requestedRange]) {
     throw new Error("SWC Markdown does not yet support pragma options");
   }
   const config = {
+    dialect: options.parser === "swc-mdx" ? "mdx" : "markdown",
     proseWrap: options.proseWrap,
     singleQuote: options.singleQuote,
     lineWidth: options.printWidth,
@@ -117,24 +118,33 @@ export const languages = [
     ],
     vscodeLanguageIds: ["markdown"],
   },
+  {
+    name: "MDX",
+    parsers: ["swc-mdx"],
+    extensions: [".mdx"],
+    vscodeLanguageIds: ["mdx"],
+  },
 ];
 
-export const parsers = {
-  "swc-markdown": {
-    astFormat,
-    locStart: () => 0,
-    locEnd: (node) => node.source.length,
-    parse(source, options = {}) {
-      const root = { type: astFormat, source };
-      if (options.rangeStart > 0 || options.rangeEnd < source.length) {
-        // Markdown treats some trailing Unicode whitespace as content. Its
-        // synchronous range hook may need a Doc before printer.preprocess.
-        const tail = source.slice(source.trimEnd().length);
-        if (/[^ \t\r\n]/u.test(tail)) return loadBinding(root);
-      }
-      return root;
-    },
+const parser = {
+  astFormat,
+  locStart: () => 0,
+  locEnd: (node) => node.source.length,
+  parse(source, options = {}) {
+    const root = { type: astFormat, source };
+    if (options.rangeStart > 0 || options.rangeEnd < source.length) {
+      // Markdown treats some trailing Unicode whitespace as content. Its
+      // synchronous range hook may need a Doc before printer.preprocess.
+      const tail = source.slice(source.trimEnd().length);
+      if (/[^ \t\r\n]/u.test(tail)) return loadBinding(root);
+    }
+    return root;
   },
+};
+
+export const parsers = {
+  "swc-markdown": parser,
+  "swc-mdx": { ...parser },
 };
 
 export const printers = {

@@ -1,1 +1,11 @@
-{"minify":{"compress":{"pure_funcs":["invariant","Math.floor","local"]}}}
+{
+  "minify": {
+    "compress": {
+      "pureFuncs": [
+        "invariant",
+        "Math.floor",
+        "local"
+      ]
+    }
+  }
+}

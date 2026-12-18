@@ -1,1 +1,1 @@
-const App = () => <A onClick={() => import('dep')} />;
+const App = () => <A onClick={() => import("dep")} />;

@@ -40,8 +40,10 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
-use swc_next_formatter::markdown;
-use swc_next_markdown_parser::{Document, parse as parse_markdown};
+use swc_next_formatter::markdown::{Document, parse_document};
+use swc_next_formatter::{graphql, json, markdown, yaml};
+use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
+use swc_next_markdown_parser as markdown_parser;
 use swc_next_type_strip::strip_types;
 
 const MINIFIER_SEMANTIC: &str =
@@ -64,46 +66,141 @@ const HONO_TYPES: &str = include_str!("../files/hono-types.ts");
 const EXCALIDRAW_APP: &str = include_str!("../files/App.tsx");
 const RADIX_UI_ADOPTION: &str = include_str!("../files/RadixUIAdoptionSection.jsx");
 const KITCHEN_SINK: &str = include_str!("../files/kitchen-sink.tsx");
+const GRAPHQL_BASE_INTROSPECTION: &str =
+    include_str!("../fixtures/graphql/base-introspection.graphql");
+const GRAPHQL_SUPERGRAPH: &str = include_str!("../fixtures/graphql/supergraph.graphql");
+const GRAPHQL_VSCODE_PULL_REQUESTS: &str =
+    include_str!("../fixtures/graphql/vscode-pull-requests.graphql");
+const SWC_NEXT_PACKAGE: &str = include_str!("../fixtures/json/swc-next-package.json");
+const VSCODE_EMMET: &str = include_str!("../fixtures/json/vscode-emmet.json");
+const TYPESCRIPT_DIAGNOSTICS: &str = include_str!("../fixtures/json/typescript-diagnostics.json");
+const BIOME_TSCONFIG: &str = include_str!("../fixtures/json/biome-tsconfig.jsonc");
+const VSCODE_LAUNCH: &str = include_str!("../fixtures/json/vscode-launch.jsonc");
+const CHROMIUM_FLAG_METADATA: &str = include_str!("../fixtures/json/chromium-flag-metadata.jsonc");
 const BIOME_README: &str = include_str!("../fixtures/markdown/biome-readme.zh-CN.md");
 const PRETTIER_OPTIONS: &str = include_str!("../fixtures/markdown/prettier-options.md");
 const NIX_CHANGELOG: &str = include_str!("../fixtures/markdown/nix-changelog.md");
+const BIOME_PULL_REQUEST_JS: &str = include_str!("../fixtures/yaml/biome-pull-request-js.yml");
+const CSI_HOSTPATH_PLUGIN: &str = include_str!("../fixtures/yaml/csi-hostpath-plugin.yaml");
+const VSCODE_PR: &str = include_str!("../fixtures/yaml/vscode-pr.yml");
 
-#[library_benchmark]
-#[bench::angular(ANGULAR, Lang::Js)]
-#[bench::backbone(BACKBONE, Lang::Js)]
-#[bench::jquery(JQUERY, Lang::Js)]
-#[bench::jquery_mobile(JQUERY_MOBILE, Lang::Js)]
-#[bench::mootools(MOOTOOLS, Lang::Js)]
-#[bench::underscore(UNDERSCORE, Lang::Js)]
-#[bench::three(THREE, Lang::Js)]
-#[bench::yui(YUI, Lang::Js)]
-#[bench::typescript(TYPESCRIPT, Lang::Js)]
-#[bench::cal_com_tsx(CAL_COM_TSX, Lang::Tsx)]
-#[bench::hono_types(HONO_TYPES, Lang::Ts)]
-fn bench_parser(source: &str, lang: Lang) {
-    let source = black_box(source);
-    let allocator = Allocator::new();
-    black_box(
-        Parser::init(
-            &allocator,
-            source,
-            Options {
-                lang,
-                ..Options::default()
-            },
-            NoTokenParserConfig,
-        )
-        .parse(),
+mod parser_benches {
+    use super::*;
+
+    #[library_benchmark]
+    #[bench::angular(ANGULAR, Lang::Js)]
+    #[bench::backbone(BACKBONE, Lang::Js)]
+    #[bench::jquery(JQUERY, Lang::Js)]
+    #[bench::jquery_mobile(JQUERY_MOBILE, Lang::Js)]
+    #[bench::mootools(MOOTOOLS, Lang::Js)]
+    #[bench::underscore(UNDERSCORE, Lang::Js)]
+    #[bench::three(THREE, Lang::Js)]
+    #[bench::yui(YUI, Lang::Js)]
+    #[bench::typescript(TYPESCRIPT, Lang::Js)]
+    #[bench::cal_com_tsx(CAL_COM_TSX, Lang::Tsx)]
+    #[bench::hono_types(HONO_TYPES, Lang::Ts)]
+    pub fn bench_javascript(source: &str, lang: Lang) {
+        let source = black_box(source);
+        let allocator = Allocator::new();
+        black_box(
+            Parser::init(
+                &allocator,
+                source,
+                Options {
+                    lang,
+                    ..Options::default()
+                },
+                NoTokenParserConfig,
+            )
+            .parse(),
+        );
+    }
+
+    // Keep parser calls outside the function where Callgrind toggles collection.
+    #[inline(never)]
+    fn parse_graphql(source: &str) {
+        swc_next_graphql_parser::parse(source, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::base_introspection(GRAPHQL_BASE_INTROSPECTION)]
+    #[bench::supergraph(GRAPHQL_SUPERGRAPH)]
+    #[bench::vscode_pull_requests(GRAPHQL_VSCODE_PULL_REQUESTS)]
+    pub fn bench_graphql(source: &str) {
+        parse_graphql(black_box(source));
+    }
+
+    fn parse_json(source: &str, options: JsonParseOptions) {
+        json_parser::parse(black_box(source), options, |event| {
+            black_box(event);
+        })
+        .unwrap();
+    }
+
+    #[library_benchmark]
+    #[bench::swc_next_package(SWC_NEXT_PACKAGE)]
+    #[bench::vscode_emmet(VSCODE_EMMET)]
+    #[bench::typescript_diagnostics(TYPESCRIPT_DIAGNOSTICS)]
+    pub fn bench_json(source: &str) {
+        parse_json(source, JsonParseOptions::JSON);
+    }
+
+    #[library_benchmark]
+    #[bench::biome_tsconfig(BIOME_TSCONFIG)]
+    #[bench::vscode_launch(VSCODE_LAUNCH)]
+    #[bench::chromium_flag_metadata(CHROMIUM_FLAG_METADATA)]
+    pub fn bench_jsonc(source: &str) {
+        parse_json(source, JsonParseOptions::JSONC);
+    }
+
+    #[inline(never)]
+    fn parse_markdown(source: &str) {
+        markdown_parser::parse(source, markdown_parser::ParseOptions::default(), |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::biome_readme(BIOME_README)]
+    #[bench::prettier_options(PRETTIER_OPTIONS)]
+    #[bench::nix_changelog(NIX_CHANGELOG)]
+    pub fn bench_markdown(source: &str) {
+        parse_markdown(black_box(source));
+    }
+
+    // Callgrind toggles collection at bench_yaml. Keep the parser out of
+    // that function so its internal calls cannot toggle collection again.
+    #[inline(never)]
+    fn parse_yaml(source: &str) {
+        swc_next_yaml_parser::parse(source, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::biome_pull_request_js(BIOME_PULL_REQUEST_JS)]
+    #[bench::csi_hostpath_plugin(CSI_HOSTPATH_PLUGIN)]
+    #[bench::vscode_pr(VSCODE_PR)]
+    pub fn bench_yaml(source: &str) {
+        parse_yaml(black_box(source));
+    }
+
+    library_benchmark_group!(
+        name = parser,
+        benchmarks = [
+            bench_javascript,
+            bench_graphql,
+            bench_json,
+            bench_jsonc,
+            bench_markdown,
+            bench_yaml
+        ]
     );
 }
 
-#[library_benchmark]
-#[bench::biome_readme(BIOME_README)]
-#[bench::prettier_options(PRETTIER_OPTIONS)]
-#[bench::nix_changelog(NIX_CHANGELOG)]
-fn bench_markdown_parser(source: &'static str) -> Document<'static> {
-    parse_markdown(black_box(source))
-}
+use parser_benches::parser;
 
 fn setup_program(source: &'static str, lang: Lang) -> AstCtx<'static> {
     let allocator = Box::leak(Box::new(Allocator::new()));
@@ -222,33 +319,95 @@ fn setup_formatter_program(source: &'static str, lang: Lang) -> &'static AstCtx<
     Box::leak(Box::new(parsed.ast))
 }
 
-#[library_benchmark]
-#[bench::angular(setup_formatter_program(ANGULAR, Lang::Js))]
-#[bench::backbone(setup_formatter_program(BACKBONE, Lang::Js))]
-#[bench::jquery_mobile(setup_formatter_program(JQUERY_MOBILE, Lang::Js))]
-#[bench::mootools(setup_formatter_program(MOOTOOLS, Lang::Js))]
-#[bench::underscore(setup_formatter_program(UNDERSCORE, Lang::Js))]
-#[bench::three(setup_formatter_program(THREE, Lang::Js))]
-#[bench::yui(setup_formatter_program(YUI, Lang::Js))]
-#[bench::typescript(setup_formatter_program(TYPESCRIPT, Lang::Js))]
-#[bench::astro_config(setup_formatter_program(ASTRO_CONFIG, Lang::Ts))]
-#[bench::effect_schema_ast(setup_formatter_program(EFFECT_SCHEMA_AST, Lang::Ts))]
-#[bench::hono_types(setup_formatter_program(HONO_TYPES, Lang::Ts))]
-fn bench_formatter(ast: &'static AstCtx<'static>) -> String {
-    black_box(format_ast(black_box(ast), FormatOptions::prettier()).unwrap())
+mod formatter_benches {
+    use super::*;
+
+    #[library_benchmark]
+    #[bench::angular(setup_formatter_program(ANGULAR, Lang::Js))]
+    #[bench::backbone(setup_formatter_program(BACKBONE, Lang::Js))]
+    #[bench::jquery_mobile(setup_formatter_program(JQUERY_MOBILE, Lang::Js))]
+    #[bench::mootools(setup_formatter_program(MOOTOOLS, Lang::Js))]
+    #[bench::underscore(setup_formatter_program(UNDERSCORE, Lang::Js))]
+    #[bench::three(setup_formatter_program(THREE, Lang::Js))]
+    #[bench::yui(setup_formatter_program(YUI, Lang::Js))]
+    #[bench::typescript(setup_formatter_program(TYPESCRIPT, Lang::Js))]
+    #[bench::astro_config(setup_formatter_program(ASTRO_CONFIG, Lang::Ts))]
+    #[bench::effect_schema_ast(setup_formatter_program(EFFECT_SCHEMA_AST, Lang::Ts))]
+    #[bench::hono_types(setup_formatter_program(HONO_TYPES, Lang::Ts))]
+    pub fn bench_javascript(ast: &'static AstCtx<'static>) -> String {
+        black_box(format_ast(black_box(ast), FormatOptions::prettier()).unwrap())
+    }
+
+    #[library_benchmark]
+    #[bench::swc_next_package(SWC_NEXT_PACKAGE)]
+    #[bench::vscode_emmet(VSCODE_EMMET)]
+    #[bench::typescript_diagnostics(TYPESCRIPT_DIAGNOSTICS)]
+    pub fn bench_json(source: &str) -> String {
+        json::format(
+            black_box(source),
+            json::SourceKind::Json,
+            json::FormatOptions::default(),
+        )
+        .unwrap()
+    }
+
+    #[library_benchmark]
+    #[bench::biome_tsconfig(BIOME_TSCONFIG)]
+    #[bench::vscode_launch(VSCODE_LAUNCH)]
+    #[bench::chromium_flag_metadata(CHROMIUM_FLAG_METADATA)]
+    pub fn bench_jsonc(source: &str) -> String {
+        json::format(
+            black_box(source),
+            json::SourceKind::Jsonc,
+            json::FormatOptions::default(),
+        )
+        .unwrap()
+    }
+
+    #[library_benchmark]
+    #[bench::base_introspection(GRAPHQL_BASE_INTROSPECTION)]
+    #[bench::supergraph(GRAPHQL_SUPERGRAPH)]
+    #[bench::vscode_pull_requests(GRAPHQL_VSCODE_PULL_REQUESTS)]
+    pub fn bench_graphql(source: &str) -> String {
+        graphql::format(black_box(source), graphql::FormatOptions::default()).unwrap()
+    }
+
+    #[library_benchmark(setup = parse_document)]
+    #[bench::biome_readme(BIOME_README)]
+    #[bench::prettier_options(PRETTIER_OPTIONS)]
+    #[bench::nix_changelog(NIX_CHANGELOG)]
+    pub fn bench_markdown(ast: Document<'static>) -> (Document<'static>, String) {
+        let mut options = markdown::FormatOptions::default();
+        options.embedded.enabled = false;
+        let output = markdown::format_ast(black_box(&ast), options).unwrap();
+        // Let the harness drop the parsed document outside the measurement.
+        (ast, output)
+    }
+
+    #[library_benchmark]
+    #[bench::biome_pull_request_js(BIOME_PULL_REQUEST_JS)]
+    #[bench::csi_hostpath_plugin(CSI_HOSTPATH_PLUGIN)]
+    #[bench::vscode_pr(VSCODE_PR)]
+    pub fn bench_yaml(source: &str) -> String {
+        yaml::format(black_box(source), yaml::FormatOptions::default()).unwrap()
+    }
+
+    library_benchmark_group!(
+        name = formatter,
+        config = LibraryBenchmarkConfig::default()
+            .tool(Callgrind::with_args(["--main-stacksize=16777216"])),
+        benchmarks = [
+            bench_javascript,
+            bench_json,
+            bench_jsonc,
+            bench_graphql,
+            bench_markdown,
+            bench_yaml
+        ]
+    );
 }
 
-#[library_benchmark(setup = parse_markdown)]
-#[bench::biome_readme(BIOME_README)]
-#[bench::prettier_options(PRETTIER_OPTIONS)]
-#[bench::nix_changelog(NIX_CHANGELOG)]
-fn bench_markdown_formatter(ast: Document<'static>) -> (Document<'static>, String) {
-    let mut options = markdown::FormatOptions::default();
-    options.embedded.enabled = false;
-    let output = markdown::format_ast(black_box(&ast), options).unwrap();
-    // Let the harness drop the parsed document outside the measurement.
-    (ast, output)
-}
+use formatter_benches::formatter;
 
 type TransformInput = (
     SemanticAst<'static, &'static mut AstCtx<'static>>,
@@ -297,7 +456,7 @@ fn setup_transform(source: &'static str, filename: &str) -> TransformInput {
 #[bench::radix_ui_adoption(setup_transform(RADIX_UI_ADOPTION, "RadixUIAdoptionSection.jsx"))]
 #[bench::hono_types(setup_transform(HONO_TYPES, "hono-types.ts"))]
 #[bench::kitchen_sink(setup_transform(KITCHEN_SINK, "kitchen-sink.tsx"))]
-fn bench_transform(input: TransformInput) -> TransformerReturn<'static> {
+fn bench_transform_v2(input: TransformInput) -> TransformerReturn<'static> {
     let (semantic, options) = black_box(input);
     let result = Transformer::transform(semantic, options);
     // Keep result destruction outside the measured function.
@@ -557,29 +716,17 @@ fn bench_traverse(ast: AstCtx<'static>) {
 }
 
 library_benchmark_group!(
-    name = parser,
-    benchmarks = [bench_parser, bench_markdown_parser]
-);
-
-library_benchmark_group!(
     name = semantic,
     benchmarks = [bench_analyze, bench_syntax_check]
 );
 
 library_benchmark_group!(name = generator, benchmarks = bench_generate);
 
-library_benchmark_group!(
-    name = formatter,
-    config =
-        LibraryBenchmarkConfig::default().tool(Callgrind::with_args(["--main-stacksize=16777216"])),
-    benchmarks = [bench_formatter, bench_markdown_formatter]
-);
-
 library_benchmark_group!(name = minifier, benchmarks = bench_minifier);
 
 library_benchmark_group!(
     name = transform,
-    benchmarks = [bench_transform, bench_transform_v1]
+    benchmarks = [bench_transform_v2, bench_transform_v1]
 );
 
 library_benchmark_group!(name = type_strip, benchmarks = bench_type_strip);

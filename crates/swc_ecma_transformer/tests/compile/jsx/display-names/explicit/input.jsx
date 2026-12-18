@@ -1,1 +1,1 @@
-const C = createReactClass({ displayName: 'Manual' });
+const C = createReactClass({ displayName: "Manual" });

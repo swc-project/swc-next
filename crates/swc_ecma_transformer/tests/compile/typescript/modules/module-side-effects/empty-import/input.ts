@@ -1,1 +1,1 @@
-import {} from 'dep';
+import {} from "dep";

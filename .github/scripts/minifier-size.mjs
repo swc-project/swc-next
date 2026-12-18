@@ -1,16 +1,15 @@
 // Minifier output size comparison.
 //
-//   node minifier-size.mjs build <minify.rs> <bin>
+//   node minifier-size.mjs build <fallback-minify.rs> <bin>
 //   node minifier-size.mjs measure <bin> <input-dir> <results.json> [<output-dir>]
 //   node minifier-size.mjs compare <base.json> <head.json> <summary.md>
 //
 // `build` compiles the minify example of the current checkout and copies the
-// executable to <bin>. It first puts the given example source in place, so
-// that the base and head builds use the same example, and restores the
-// checkout afterwards. `measure` minifies every `.js` file in <input-dir> and
-// records the raw, gzip, and Brotli sizes of each output. `compare` writes
-// Markdown and prints `changed=true` or `changed=false`. The output size is
-// deterministic, so any difference is a change.
+// executable to <bin>. For revisions that predate the example, it uses the
+// supplied source and removes it after the build. `measure` minifies every
+// `.js` file in <input-dir> and records the raw, gzip, and Brotli sizes.
+// `compare` writes Markdown and prints `changed=true` or `changed=false`.
+// The output size is deterministic, so any difference is a change.
 //
 // This file must not import repository files: the workflow copies it out of the
 // checkout before it checks out the base revision.
@@ -26,10 +25,12 @@ const PACKAGE = "swc_next_ecma_minifier";
 const EXAMPLE = "minify";
 const EXAMPLE_PATH = "crates/swc_ecma_minifier/examples/minify.rs";
 
-function build(source, bin) {
-  const original = existsSync(EXAMPLE_PATH) ? readFileSync(EXAMPLE_PATH) : null;
-  mkdirSync(dirname(EXAMPLE_PATH), { recursive: true });
-  copyFileSync(source, EXAMPLE_PATH);
+function build(fallbackSource, bin) {
+  const needsExample = !existsSync(EXAMPLE_PATH);
+  if (needsExample) {
+    mkdirSync(dirname(EXAMPLE_PATH), { recursive: true });
+    copyFileSync(fallbackSource, EXAMPLE_PATH);
+  }
   try {
     const messages = execFileSync(
       "cargo",
@@ -44,8 +45,7 @@ function build(source, bin) {
     mkdirSync(dirname(resolve(bin)), { recursive: true });
     copyFileSync(artifact.executable, bin);
   } finally {
-    if (original === null) unlinkSync(EXAMPLE_PATH);
-    else writeFileSync(EXAMPLE_PATH, original);
+    if (needsExample) unlinkSync(EXAMPLE_PATH);
   }
   console.log(`Built ${EXAMPLE} into ${bin}`);
 }
@@ -137,7 +137,7 @@ function compare(basePath, headPath, summary) {
 const [command, ...args] = process.argv.slice(2);
 switch (command) {
   case "build":
-    assert.equal(args.length, 2, "usage: build <minify.rs> <bin>");
+    assert.equal(args.length, 2, "usage: build <fallback-minify.rs> <bin>");
     build(...args);
     break;
   case "measure":

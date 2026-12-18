@@ -35,7 +35,7 @@ fn expect_generated_ts_recovery_pair(
 }
 
 #[track_caller]
-fn expect_generic_parameters(source: &str, lang: Lang, pretty: &str, compact: &str) {
+fn expect_round_trip(source: &str, lang: Lang, pretty: &str, compact: &str) {
     let allocator = Allocator::new();
     for preserve_parens in [false, true] {
         let parse_options = ParseOptions {
@@ -69,10 +69,163 @@ fn expect_generic_parameters(source: &str, lang: Lang, pretty: &str, compact: &s
 }
 
 #[test]
+fn test_comparison_grouping() {
+    for lang in [Lang::Ts, Lang::Tsx] {
+        let expect =
+            |source, compact| expect_round_trip(source, lang, &format!("{source}\n"), compact);
+
+        expect("(a < b) > (c || d);", "(a<b)>(c||d);");
+
+        expect("(a < b) > as;", "(a<b)>as;");
+
+        expect("(a < b) > `x`;", "(a<b)>`x`;");
+
+        expect("a < b > c;", "a<b>c;");
+
+        expect(r#"a < (b > "hi\n");"#, "a<(b>`hi\n`);");
+
+        expect("a < (b // note\n> value);", "a<(b// note\n>value);");
+
+        expect("(a < b) | c > (d || e);", "(a<b)|c>(d||e);");
+
+        expect("a < ((c, d) > (() => e));", "a<((c,d)>(()=>e));");
+
+        expect("a < [(c, d) > (x || y)];", "a<[(c,d)>(x||y)];");
+
+        expect("a < ((c ? d : e) > (() => g));", "a<((c?d:e)>(()=>g));");
+
+        expect("a < ((c = d) > (() => g));", "a<((c=d)>(()=>g));");
+    }
+}
+
+#[test]
+fn test_comparison_lists() {
+    // Dropping the right argument's parentheses would form the generic call
+    // `a<b, c>(d & e)`. Group the first comparison to keep both arguments.
+    expect_generated_ts_pair(
+        "f(a < b, (c > (d & e)));",
+        "f((a < b), c > (d & e));\n",
+        "f((a<b),c>(d&e));",
+    );
+
+    for lang in [Lang::Ts, Lang::Tsx] {
+        let expect =
+            |source, compact| expect_round_trip(source, lang, &format!("{source}\n"), compact);
+
+        expect("f(a < b, c);", "f(a<b,c);");
+
+        expect("f(a < b, c > d);", "f(a<b,c>d);");
+
+        expect("f((a < b), g<T>());", "f((a<b),g<T>());");
+
+        expect(
+            "f((a < b), c > (d || e) as boolean);",
+            "f((a<b),c>(d||e) as boolean);",
+        );
+
+        expect(
+            "f((a < b), (c < d), e >> (f || g));",
+            "f((a<b),(c<d),e>>(f||g));",
+        );
+
+        expect("f((a < b), [c > (d || e)]);", "f((a<b),[c>(d||e)]);");
+
+        expect(
+            "[(low < max), high > (limit ?? 0)];",
+            "[(low<max),high>(limit??0)];",
+        );
+
+        expect("[(a < b), , c > (d || e)];", "[(a<b),,c>(d||e)];");
+
+        expect("new F((a < b), c > (d || e));", "new F((a<b),c>(d||e));");
+
+        expect("import((a < b), c > (d || e));", "import((a<b),c>(d||e));");
+
+        expect(
+            "const x = ((a < b), c > (d || e));",
+            "const x=((a<b),c>(d||e));",
+        );
+
+        expect("f(x = (a < b), c > (d || e));", "f(x=(a<b),c>(d||e));");
+
+        expect(
+            "f(x ? y : (a < b), c > (d || e));",
+            "f(x?y:(a<b),c>(d||e));",
+        );
+
+        expect("f((x) => (a < b), c > (d || e));", "f(x=>(a<b),c>(d||e));");
+
+        expect_round_trip(
+            "function* g() { f(yield (a < b), c > (d || e)); }",
+            lang,
+            "function* g() {\n  f(yield (a < b), c > (d || e));\n}\n",
+            "function*g(){f(yield(a<b),c>(d||e))}",
+        );
+
+        // A template following `>` can turn a comparison into a tagged template.
+        expect_round_trip(
+            r#"f(a < b, c > "a\"'" as boolean);"#,
+            lang,
+            "f((a < b), c > \"a\\\"'\" as boolean);\n",
+            "f((a<b),c>`a\"'` as boolean);",
+        );
+
+        expect_round_trip(
+            "f(a < b, c // comment\n > d as boolean);",
+            lang,
+            "f((a < b), c // comment\n> d as boolean);\n",
+            "f((a<b),c// comment\n>d as boolean);",
+        );
+    }
+}
+
+#[test]
+fn test_class_heritage() {
+    for lang in [Lang::Js, Lang::Ts, Lang::Tsx] {
+        expect_round_trip(
+            "class App extends (@decorate class {}) {}",
+            lang,
+            "class App extends (@decorate class {\n}) {\n}\n",
+            "class App extends(@decorate class{}){}",
+        );
+
+        expect_round_trip(
+            "class App extends (@decorate class {}).Base {}",
+            lang,
+            "class App extends (@decorate class {\n}).Base {\n}\n",
+            "class App extends(@decorate class{}).Base{}",
+        );
+    }
+}
+
+#[test]
+fn test_shift_assertions() {
+    for lang in [Lang::Ts, Lang::Tsx] {
+        let expect =
+            |source, compact| expect_round_trip(source, lang, &format!("{source}\n"), compact);
+
+        expect("1 << (offset as Bit<5>);", "1<<(offset as Bit<5>);");
+
+        expect("1 << (x satisfies Bit<5>);", "1<<(x satisfies Bit<5>);");
+
+        expect("1 << (x as Bit<5>).bits;", "1<<(x as Bit<5>).bits;");
+
+        expect("1 << (x as 0 | 1);", "1<<(x as 0 | 1);");
+
+        expect("1 << (x as number);", "1<<(x as number);");
+
+        // The shift applies to `count` before the comparison.
+        expect(
+            "limit < (count as typeof limit) << shift;",
+            "limit<(count as typeof limit)<<shift;",
+        );
+    }
+}
+
+#[test]
 fn test_jsx_postfix_operands() {
     for lang in [Lang::Jsx, Lang::Tsx] {
-        let expect =
-            |source, pretty, compact| expect_generic_parameters(source, lang, pretty, compact);
+        let expect = |source, pretty, compact| expect_round_trip(source, lang, pretty, compact);
 
         expect(
             "x = (<div />).props;",
@@ -134,8 +287,7 @@ fn test_jsx_postfix_operands() {
 
 #[test]
 fn test_jsx_typescript_operands() {
-    let expect =
-        |source, pretty, compact| expect_generic_parameters(source, Lang::Tsx, pretty, compact);
+    let expect = |source, pretty, compact| expect_round_trip(source, Lang::Tsx, pretty, compact);
 
     expect("x = (<div />)!;", "x = (<div />)!;\n", "x=(<div/>)!;");
 
@@ -149,12 +301,29 @@ fn test_jsx_typescript_operands() {
 #[test]
 fn test_jsx_expression_contexts() {
     for lang in [Lang::Jsx, Lang::Tsx] {
-        let expect =
-            |source, pretty, compact| expect_generic_parameters(source, lang, pretty, compact);
+        let expect = |source, pretty, compact| expect_round_trip(source, lang, pretty, compact);
 
         expect("x = <div />;", "x = <div />;\n", "x=<div/>;");
 
         expect("x = !<></>;", "x = !<></>;\n", "x=!<></>;");
+
+        expect("a < <A>x</A>;", "a < <A>x</A>;\n", "a< <A>x</A>;");
+
+        expect("a < <></>;", "a < <></>;\n", "a< <></>;");
+
+        expect("a < /x/(b);", "a < /x/(b);\n", "a< /x/(b);");
+
+        expect(
+            "value < // bound\nlimit;",
+            "value < // bound\nlimit;\n",
+            "value< // bound\nlimit;",
+        );
+
+        expect(
+            "<C>{...(prepareChildren(), children)}</C>;",
+            "<C>{...(prepareChildren(), children)}</C>;\n",
+            "<C>{...(prepareChildren(),children)}</C>;",
+        );
 
         expect(
             "x = <div child=<span /> />;",
@@ -185,49 +354,49 @@ fn test_minify_type_spacing() {
 #[test]
 fn test_generic_arrows() {
     for lang in [Lang::Ts, Lang::Tsx] {
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <T,>(x: T) => x;",
             lang,
             "const f = <T,>(x: T) => x;\n",
             "const f=<T,>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <const T,>(x: T) => x;",
             lang,
             "const f = <const T,>(x: T) => x;\n",
             "const f=<const T,>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <T extends object>(x: T) => x;",
             lang,
             "const f = <T extends object>(x: T) => x;\n",
             "const f=<T extends object>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <T = string,>(x: T) => x;",
             lang,
             "const f = <T = string,>(x: T) => x;\n",
             "const f=<T=string,>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <const T extends object = {}>(x: T) => x;",
             lang,
             "const f = <const T extends object = {}>(x: T) => x;\n",
             "const f=<const T extends object={}>(x:T)=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = async <T,>(x: T): Promise<T> => x;",
             lang,
             "const f = async <T,>(x: T): Promise<T> => x;\n",
             "const f=async<T,>(x:T):Promise<T>=>x;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "const f = <T, U,>(x: T, y: U) => x;",
             lang,
             "const f = <T, U>(x: T, y: U) => x;\n",
@@ -238,35 +407,35 @@ fn test_generic_arrows() {
 
 #[test]
 fn test_generic_parameter_contexts() {
-    expect_generic_parameters(
+    expect_round_trip(
         "const f = <T>(x: T) => x;",
         Lang::Ts,
         "const f = <T,>(x: T) => x;\n",
         "const f=<T,>(x:T)=>x;",
     );
 
-    expect_generic_parameters(
+    expect_round_trip(
         "function f<T,>(x: T) {}",
         Lang::Tsx,
         "function f<T>(x: T) {\n}\n",
         "function f<T>(x:T){}",
     );
 
-    expect_generic_parameters(
+    expect_round_trip(
         "class C<T,> {}",
         Lang::Tsx,
         "class C<T> {\n}\n",
         "class C<T>{}",
     );
 
-    expect_generic_parameters(
+    expect_round_trip(
         "interface I<T,> {}",
         Lang::Tsx,
         "interface I<T> {}\n",
         "interface I<T>{}",
     );
 
-    expect_generic_parameters(
+    expect_round_trip(
         "type F = <T,>(x: T) => T;",
         Lang::Tsx,
         "type F = <T>(x: T) => T;\n",
@@ -277,30 +446,30 @@ fn test_generic_parameter_contexts() {
 #[test]
 fn test_generic_postfix() {
     for lang in [Lang::Ts, Lang::Tsx] {
-        expect_generic_parameters("new f<T>`x`", lang, "new f<T>`x`();\n", "new f<T>`x`;");
+        expect_round_trip("new f<T>`x`", lang, "new f<T>`x`();\n", "new f<T>`x`;");
 
-        expect_generic_parameters(
+        expect_round_trip(
             "new f<T>`x`(y)",
             lang,
             "new f<T>`x`(y);\n",
             "new f<T>`x`(y);",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "new f<T>`x`.y",
             lang,
             "new f<T>`x`.y();\n",
             "new f<T>`x`.y;",
         );
 
-        expect_generic_parameters(
+        expect_round_trip(
             "new f<T>`x`<U>(y)",
             lang,
             "new f<T>`x`<U>(y);\n",
             "new f<T>`x`<U>(y);",
         );
 
-        expect_generic_parameters("(f?.x)<T>`y`", lang, "(f?.x)<T>`y`;\n", "(f?.x)<T>`y`;");
+        expect_round_trip("(f?.x)<T>`y`", lang, "(f?.x)<T>`y`;\n", "(f?.x)<T>`y`;");
     }
 }
 
@@ -1150,8 +1319,8 @@ fn test_parenthesized_boundaries() {
 
     expect(
         "(one < two) as typeof f << other;",
-        "(one < two) as typeof f << other;\n",
-        "(one<two) as typeof f<<other;",
+        "((one < two) as typeof f) << other;\n",
+        "((one<two) as typeof f)<<other;",
     );
 
     expect(
@@ -1163,6 +1332,12 @@ fn test_parenthesized_boundaries() {
 
 #[test]
 fn test_conditional_casts() {
+    expect_generated_ts_pair(
+        "class D { #k; m(o) { return (v as T) ? #k in o : x; } }",
+        "class D {\n  #k;\n  m(o) {\n    return (v as T) ? #k in o : x;\n  }\n}\n",
+        "class D{#k;m(o){return(v as T)?#k in o:x}}",
+    );
+
     expect_generated_ts_pair(
         "x as T ? (() => /a/)() : false;",
         "x as T ? (() => /a/)() : false;\n",
@@ -1522,20 +1697,20 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value as T extends U ? A : typeof f << other;",
-        "value as T extends U ? A : typeof f << other;\n",
-        "value as T extends U ? A : typeof f<<other;",
+        "(value as T extends U ? A : typeof f) << other;\n",
+        "(value as T extends U ? A : typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value satisfies new () => typeof f << other;",
-        "value satisfies new () => typeof f << other;\n",
-        "value satisfies new () => typeof f<<other;",
+        "(value satisfies new () => typeof f) << other;\n",
+        "(value satisfies new () => typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as () => typeof f << other;",
-        "value as () => typeof f << other;\n",
-        "value as () => typeof f<<other;",
+        "(value as () => typeof f) << other;\n",
+        "(value as () => typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
@@ -1558,20 +1733,20 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value as infer T extends typeof f << other;",
-        "value as infer T extends typeof f << other;\n",
-        "value as infer T extends typeof f<<other;",
+        "(value as infer T extends typeof f) << other;\n",
+        "(value as infer T extends typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value satisfies A & typeof f << other;",
-        "value satisfies A & typeof f << other;\n",
-        "value satisfies A & typeof f<<other;",
+        "(value satisfies A & typeof f) << other;\n",
+        "(value satisfies A & typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as typeof f << other > (one, two, three);",
-        "value as typeof f << other > (one, two, three);\n",
-        "value as typeof f<<other>(one,two,three);",
+        "(value as typeof f) << other > (one, two, three);\n",
+        "(value as typeof f)<<other>(one,two,three);",
     );
 
     expect_generated_ts_pair(
@@ -1582,20 +1757,20 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value as typeof f << other;",
-        "value as typeof f << other;\n",
-        "value as typeof f<<other;",
+        "(value as typeof f) << other;\n",
+        "(value as typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as typeof f\n<< other;",
-        "value as typeof f << other;\n",
-        "value as typeof f<<other;",
+        "(value as typeof f) << other;\n",
+        "(value as typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value satisfies T extends U ? A : () => B | keyof typeof f << other;",
-        "value satisfies T extends U ? A : () => B | keyof typeof f << other;\n",
-        "value satisfies T extends U ? A : () => B | keyof typeof f<<other;",
+        "(value satisfies T extends U ? A : () => B | keyof typeof f) << other;\n",
+        "(value satisfies T extends U ? A : () => B | keyof typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
@@ -1606,8 +1781,8 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "(value as A | (typeof f)) << other;",
-        "value as A | typeof f << other;\n",
-        "value as A | typeof f<<other;",
+        "(value as A | typeof f) << other;\n",
+        "(value as A | typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
@@ -1618,8 +1793,8 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value as (x: unknown) => x is typeof f << other;",
-        "value as (x: unknown) => x is typeof f << other;\n",
-        "value as (x:unknown) => x is typeof f<<other;",
+        "(value as (x: unknown) => x is typeof f) << other;\n",
+        "(value as (x:unknown) => x is typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
@@ -1636,19 +1811,19 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value satisfies typeof f << other;",
-        "value satisfies typeof f << other;\n",
-        "value satisfies typeof f<<other;",
+        "(value satisfies typeof f) << other;\n",
+        "(value satisfies typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as keyof typeof f << other;",
-        "value as keyof typeof f << other;\n",
-        "value as keyof typeof f<<other;",
+        "(value as keyof typeof f) << other;\n",
+        "(value as keyof typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as A | typeof f << other;",
-        "value as A | typeof f << other;\n",
-        "value as A | typeof f<<other;",
+        "(value as A | typeof f) << other;\n",
+        "(value as A | typeof f)<<other;",
     );
 }

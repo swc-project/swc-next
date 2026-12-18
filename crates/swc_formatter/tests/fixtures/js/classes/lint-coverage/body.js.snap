@@ -1,0 +1,33 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function make() {
+    // eslint-disable-next-line no-restricted-syntax
+    class Foo extends Bar {
+        constructor(a,b){ super(a,b) }
+        run() { return this.a+this.b }
+    }
+    return Foo
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+function make() {
+  // eslint-disable-next-line no-restricted-syntax
+  class Foo extends Bar {
+    constructor(
+      a,
+      b,
+    ) {
+      super(a, b);
+    }
+    run() {
+      return (
+        this.a +
+        this.b
+      );
+    }
+  }
+  return Foo;
+}

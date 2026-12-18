@@ -5,4 +5,6 @@
  */
 export declare function encodeTransformApiOptions(
   options: object | null | undefined,
+  withPlugins?: boolean,
 ): Uint8Array;
+export declare function hasSourceMap(packed: Uint8Array): boolean;

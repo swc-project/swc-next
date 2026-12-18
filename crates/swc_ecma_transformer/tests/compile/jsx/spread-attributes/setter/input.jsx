@@ -1,1 +1,7 @@
-<Comp {...{ set value(v) { sideEffect(v); } }} />;
+<Comp
+  {...{
+    set value(v) {
+      sideEffect(v);
+    },
+  }}
+/>;

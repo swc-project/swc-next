@@ -120,7 +120,7 @@ struct PreparedHeaderToken<'ast, 'header> {
 struct HeaderGap<'ast> {
     span: Span,
     comments: &'ast [Comment],
-    tokens: std::ops::Range<usize>,
+    tokens: std::range::Range<usize>,
     leading: &'ast [Comment],
     source: bool,
     head_layout: HeaderHeadLayout,
@@ -490,7 +490,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             || gap.source
             || gap.preceding != ContentMode::Formatted
             || gap.following != ContentMode::Formatted
-            || !header.tokens[gap.tokens.start..gap.tokens.end]
+            || !header.tokens[gap.tokens]
                 .iter()
                 .flatten()
                 .any(|prepared| prepared.token.ends_node)
@@ -615,7 +615,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .filter_map(|(index, node)| node.as_ref().map(|node| (index, node)))
             .peekable();
         let body_span = body.span(self.ast);
-        let lint_line_end = self.lint_header_line_end(syntax.keyword_end);
+        let lint_line_end = self.lint_control_header_line_end(
+            syntax.keyword_end,
+            syntax.closing.end,
+            body_span.start,
+        );
         let mut tokens = [None, None, None, None];
         let first_start = nodes
             .peek()
@@ -776,7 +780,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut gap = HeaderGap {
             span,
             comments,
-            tokens: token_start..token_end,
+            tokens: (token_start..token_end).into(),
             leading,
             source: false,
             head_layout,
@@ -1066,7 +1070,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<HeaderGapOutput<'ast>, FormatError> {
         let gap = &header.trailing;
         if let Some(operator) = punctuation_tail {
-            if header.tokens[gap.tokens.start..gap.tokens.end]
+            if header.tokens[gap.tokens]
                 .iter()
                 .flatten()
                 .any(|prepared| prepared.token.ends_node)
@@ -1102,10 +1106,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_expression_tail(pending, writer)?;
             let pending = self.comments.claim_pending(comments)?;
             self.format_inline_trailing_comments(pending, writer)?;
-            for prepared in header.tokens[gap.tokens.start..gap.tokens.end]
-                .iter()
-                .flatten()
-            {
+            for prepared in header.tokens[gap.tokens].iter().flatten() {
                 if let Some(flat) = prepared.token.empty_slot {
                     match flat {
                         FlatSeparator::Empty => writer.soft_line(),
@@ -1202,7 +1203,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let mut pending = pending;
         let mut following = None;
         let mut adjacency = PreparedCommentAdjacency::default();
-        for prepared in tokens[gap.tokens.start..gap.tokens.end].iter().flatten() {
+        for prepared in tokens[gap.tokens].iter().flatten() {
             let PreparedHeaderToken {
                 token,
                 before,

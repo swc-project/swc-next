@@ -38,8 +38,41 @@ struct ParameterType {
 pub(crate) struct DeclarationSurface {
     annotations: FxHashMap<SymbolId, ParameterType>,
     pub(crate) hidden_implementations: FxHashSet<NodeId>,
+    import_alias_targets: FxHashMap<SymbolId, Option<SymbolId>>,
 }
 impl DeclarationSurface {
+    pub(crate) fn record_import_alias(
+        &mut self,
+        alias: SymbolId,
+        target: Option<SymbolId>,
+        semantic: &Semantic<'_>,
+    ) {
+        if semantic.declarations(alias).len() == 1 {
+            self.import_alias_targets.insert(alias, target);
+        }
+    }
+
+    pub(crate) fn import_alias_target(&self, symbol: SymbolId) -> Option<SymbolId> {
+        let mut current = (*self.import_alias_targets.get(&symbol)?)?;
+        let mut visited = [symbol; 8];
+        let mut visited_len = 1usize;
+        let mut overflow = Vec::new();
+        while let Some(&next) = self.import_alias_targets.get(&current) {
+            let next = next?;
+            if visited[..visited_len].contains(&current) || overflow.contains(&current) {
+                return None;
+            }
+            if visited_len < visited.len() {
+                visited[visited_len] = current;
+                visited_len += 1;
+            } else {
+                overflow.push(current);
+            }
+            current = next;
+        }
+        Some(current)
+    }
+
     pub(crate) fn record_annotation(
         &mut self,
         parameter: FormalParameter,

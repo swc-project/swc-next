@@ -3221,6 +3221,7 @@ addTransceiver
 addWakeLockListener
 added
 addedNodes
+additionalData
 additionalName
 additiveSymbols
 addons
@@ -3451,6 +3452,7 @@ attributeStyleMap
 attributes
 attribution
 attributionSrc
+audio
 audioBitrateMode
 audioBitsPerSecond
 audioTracks
@@ -3458,6 +3460,8 @@ audioWorklet
 authenticatedSignedWrites
 authenticatorAttachment
 authenticatorData
+autoAllocateChunkSize
+autoGainControl
 autoIncrement
 autobuffer
 autocapitalize
@@ -3569,6 +3573,7 @@ bindTransformFeedback
 bindVertexArray
 binding
 bitness
+blank
 blend
 blendColor
 blendEquation
@@ -3578,6 +3583,7 @@ blendFuncSeparate
 blink
 blitFramebuffer
 blob
+block
 block-size
 blockDirection
 blockSize
@@ -3764,6 +3770,7 @@ bufferedAmountLowThreshold
 buffers
 buildID
 buildNumber
+bundlePolicy
 button
 buttonID
 buttons
@@ -3775,8 +3782,11 @@ bytesPerRow
 bytesWritten
 c
 cache
+cacheName
 caches
 calendar
+calendarId
+calendarName
 calendars
 call
 callee
@@ -3842,6 +3852,7 @@ cellIndex
 cellPadding
 cellSpacing
 cells
+certificates
 ch
 chOff
 chain
@@ -3886,6 +3897,7 @@ chrome
 ciphertext
 cite
 city
+claim
 claimInterface
 claimed
 classList
@@ -3922,6 +3934,7 @@ click
 clickCount
 clientDataJSON
 clientHeight
+clientId
 clientInformation
 clientLeft
 clientRect
@@ -3931,6 +3944,7 @@ clientWaitSync
 clientWidth
 clientX
 clientY
+clients
 clip
 clip-path
 clip-rule
@@ -4108,6 +4122,7 @@ containerName
 containerQuery
 containerSrc
 containerType
+containing
 contains
 containsNode
 content
@@ -4172,6 +4187,7 @@ cos
 cosh
 count
 countReset
+counter
 counter-increment
 counter-reset
 counter-set
@@ -4327,6 +4343,7 @@ createWaveShaper
 createWorklet
 createWritable
 creationTime
+credential
 credentialless
 credentials
 criticalCHRestart
@@ -4389,9 +4406,14 @@ dataset
 dateStyle
 dateTime
 day
+dayOfWeek
+dayOfYear
 dayPeriod
 days
 daysDisplay
+daysInMonth
+daysInWeek
+daysInYear
 db
 debug
 debuggerEnabled
@@ -4476,6 +4498,7 @@ dependentLocality
 deprecatedReplaceInURN
 deprecatedRunAdAuctionEnforcesKAnonymity
 deprecatedURNToURL
+depth
 depthActive
 depthBias
 depthBiasClamp
@@ -4510,6 +4533,7 @@ desiredSize
 destination
 destinationURL
 destroy
+desynchronized
 detach
 detachEvent
 detachShader
@@ -4551,6 +4575,7 @@ disableRemotePlayback
 disableVertexAttribArray
 disabled
 disabledFeatures
+disambiguation
 discard
 discardedFrames
 dischargingTime
@@ -4564,6 +4589,7 @@ display
 displayHeight
 displayId
 displayName
+displaySurface
 displayWidth
 dispose
 disposeAsync
@@ -4670,6 +4696,7 @@ dy
 dynamicId
 dynsrc
 e
+echoCancellation
 edgeMode
 editContext
 effect
@@ -4701,6 +4728,7 @@ emulatedPosition
 enable
 enableBackground
 enableDelegations
+enableHighAccuracy
 enableStyleSheetsForSet
 enableVertexAttribArray
 enabled
@@ -4728,6 +4756,7 @@ endQuery
 endTime
 endTransformFeedback
 ended
+endings
 endpoint
 endpointNumber
 endpoints
@@ -4744,8 +4773,11 @@ enumerate
 enumerateDevices
 enumerateEditable
 environmentBlendMode
+epochMilliseconds
+epochNanoseconds
 equals
 era
+eraYear
 error
 errorCode
 errorDetail
@@ -4761,6 +4793,7 @@ eventPhase
 events
 every
 ex
+exact
 exception
 exchange
 exec
@@ -4807,7 +4840,9 @@ eye
 f
 f16round
 face
+facingMode
 factoryReset
+failIfMajorPerformanceCaveat
 failOp
 failureReason
 fallback
@@ -4912,6 +4947,8 @@ flush
 focus
 focusNode
 focusOffset
+focusVisible
+focused
 font
 font-family
 font-feature-settings
@@ -5013,7 +5050,9 @@ frameCount
 frameElement
 frameId
 frameIds
+frameRate
 frameSpacing
+frameType
 framebuffer
 framebufferHeight
 framebufferRenderbuffer
@@ -5032,6 +5071,8 @@ fromCharCode
 fromCodePoint
 fromElement
 fromEntries
+fromEpochMilliseconds
+fromEpochNanoseconds
 fromFloat32Array
 fromFloat64Array
 fromHex
@@ -5365,6 +5406,7 @@ getTexParameter
 getTextFormats
 getTextInfo
 getTime
+getTimeZoneTransition
 getTimeZones
 getTimezoneOffset
 getTiming
@@ -5488,6 +5530,7 @@ hadRecentInput
 hand
 handedness
 handleEvent
+handled
 hangingBaseline
 hapticActuators
 hardwareConcurrency
@@ -5550,6 +5593,7 @@ hourCycle
 hourCycles
 hours
 hoursDisplay
+hoursInDay
 href
 hrefTranslate
 hreflang
@@ -5568,12 +5612,17 @@ hypot
 i18n
 ic
 iccId
+iceCandidatePoolSize
 iceConnectionState
 iceGatheringState
+iceRestart
+iceServers
 iceTransport
+iceTransportPolicy
 icon
 iconURL
 id
+ideal
 identifier
 identity
 ideographicBaseline
@@ -5582,7 +5631,10 @@ idpLoginUrl
 ignoreBOM
 ignoreCase
 ignoreDepthValues
+ignoreMethod
 ignorePunctuation
+ignoreSearch
+ignoreVary
 image
 image-orientation
 image-rendering
@@ -5610,7 +5662,9 @@ in1
 in2
 inBandMetadataTrackDispatchType
 inIncognitoContext
+inLeapYear
 inRange
+includeUncontrolled
 includes
 incognito
 incomingBidirectionalStreams
@@ -5682,6 +5736,7 @@ initialize
 initiatorType
 inject
 ink
+inline
 inline-size
 inlineSize
 inlineVerticalFieldOfView
@@ -5729,6 +5784,7 @@ inspect
 install
 installing
 instanceRoot
+instant
 instantiate
 instantiateStreaming
 instruments
@@ -5828,6 +5884,7 @@ isProtocolHandlerRegistered
 isPrototypeOf
 isQuery
 isRawJSON
+isReloadNavigation
 isRenderbuffer
 isSafeInteger
 isSameEntry
@@ -5868,7 +5925,9 @@ itemValue
 items
 iterateNext
 iterationComposite
+iterations
 iterator
+iv
 javaEnabled
 jitterBufferTarget
 jobTitle
@@ -5916,7 +5975,9 @@ language
 languageDisplay
 languages
 largeArcFlag
+largestUnit
 last
+lastChance
 lastChild
 lastChunkHandling
 lastElementChild
@@ -5935,6 +5996,7 @@ lastParen
 lastState
 lastStyleSheetSet
 latency
+latencyHint
 latitude
 launchQueue
 layerName
@@ -6213,6 +6275,7 @@ maxVertexBufferArrayStride
 maxVertexBuffers
 maxWidth
 maximize
+maximumAge
 maximumFractionDigits
 maximumLatency
 maximumSignificantDigits
@@ -6245,9 +6308,11 @@ metadata
 method
 methodDetails
 methodName
+microsecond
 microseconds
 microsecondsDisplay
 mid
+millisecond
 milliseconds
 millisecondsDisplay
 mimeType
@@ -6289,9 +6354,12 @@ mode
 model
 modify
 module
+modulusLength
 month
+monthCode
 months
 monthsDisplay
+monthsInYear
 mount
 move
 moveBefore
@@ -6553,11 +6621,13 @@ nacl_arch
 name
 nameList
 nameProp
+namedCurve
 namedItem
 namedRecordset
 names
 namespaceURI
 namespaces
+nanosecond
 nanoseconds
 nanosecondsDisplay
 nativeApplication
@@ -6576,6 +6646,7 @@ navigationType
 navigator
 near
 nearestViewportElement
+negated
 negative
 negotiated
 netscape
@@ -6583,6 +6654,7 @@ networkState
 networkStatus
 newScale
 newState
+newSubscription
 newTranslate
 newURL
 newValue
@@ -6606,6 +6678,7 @@ node
 nodeName
 nodeType
 nodeValue
+noiseSuppression
 nonce
 normDepthBufferFromNormView
 normalize
@@ -6619,6 +6692,7 @@ note
 noteGrainOn
 noteOff
 noteOn
+notification
 notifications
 notify
 now
@@ -6649,6 +6723,8 @@ observedAttributes
 occlusionQuerySet
 of
 off
+offerToReceiveAudio
+offerToReceiveVideo
 offscreenBuffering
 offset
 offset-anchor
@@ -6660,6 +6736,7 @@ offsetAnchor
 offsetDistance
 offsetHeight
 offsetLeft
+offsetNanoseconds
 offsetNode
 offsetParent
 offsetPath
@@ -6671,6 +6748,7 @@ offsetX
 offsetY
 ok
 oldState
+oldSubscription
 oldURL
 oldValue
 oldVersion
@@ -6835,6 +6913,7 @@ onerror
 onerrorupdate
 onexit
 onfencedtreeclick
+onfetch
 onfilterchange
 onfinish
 onfocus
@@ -6863,6 +6942,7 @@ oninactive
 oninput
 oninputreport
 oninputsourceschange
+oninstall
 oninvalid
 onkeydown
 onkeypress
@@ -6937,6 +7017,8 @@ onnavigateerror
 onnavigatesuccess
 onnegotiationneeded
 onnomatch
+onnotificationclick
+onnotificationclose
 onnoupdate
 onobsolete
 onoffline
@@ -6952,6 +7034,7 @@ onpaste
 onpause
 onpayerdetailchange
 onpaymentmethodchange
+onperiodicsync
 onplay
 onplaying
 onpluginstreamstart
@@ -6972,6 +7055,8 @@ onprioritychange
 onprocessorerror
 onprogress
 onpropertychange
+onpush
+onpushsubscriptionchange
 onratechange
 onreading
 onreadystatechange
@@ -7034,6 +7119,7 @@ onstoragecommit
 onsubmit
 onsuccess
 onsuspend
+onsync
 onterminate
 ontextformatupdate
 ontextinput
@@ -7101,6 +7187,7 @@ openKeyCursor
 openOptionsPage
 openOrClosedShadowRoot
 openPopup
+openWindow
 opened
 opener
 opera
@@ -7266,6 +7353,7 @@ parseInt
 parseRequestOptionsFromJSON
 part
 participants
+partitioned
 passOp
 passive
 password
@@ -7345,6 +7433,10 @@ placeContent
 placeItems
 placeSelf
 placeholder
+plainDateISO
+plainDateTimeISO
+plainTime
+plainTimeISO
 platform
 platformVersion
 platforms
@@ -7359,6 +7451,7 @@ playoutDelayHint
 playsInline
 plugins
 pluginspage
+pluralCategories
 pname
 pointer-events
 pointerBeforeReferenceNode
@@ -7422,6 +7515,7 @@ preferredStyleSheetSet
 preferredStylesheetSet
 prefix
 preload
+preloadResponse
 premultipliedAlpha
 prepareStackTrace
 prepend
@@ -7433,12 +7527,17 @@ presentationTime
 preserveAlpha
 preserveAspectRatio
 preserveAspectRatioString
+preserveDrawingBuffer
 preservesPitch
 pressed
 pressure
 prevValue
+preventAbort
+preventCancel
+preventClose
 preventDefault
 preventExtensions
+preventScroll
 preventSilentAccess
 previousElementSibling
 previousNode
@@ -7495,9 +7594,12 @@ proxy
 pseudoClass
 pseudoElement
 pt
+public
+publicExponent
 publicId
 publicKey
 published
+pull
 pulse
 push
 pushDebugGroup
@@ -7572,6 +7674,7 @@ readReportRequested
 readText
 readValue
 readable
+readableType
 ready
 readyState
 reason
@@ -7618,6 +7721,7 @@ registerInternalModuleStart
 registerInternalModuleStop
 registerProperty
 registerProtocolHandler
+registration
 reject
 rel
 relList
@@ -7625,6 +7729,7 @@ relatedAddress
 relatedNode
 relatedPort
 relatedTarget
+relativeTo
 relayProtocol
 release
 releaseCapture
@@ -7702,6 +7807,7 @@ replaceSync
 replaceTrack
 replaceWholeText
 replaceWith
+replacesClientId
 reportError
 reportEvent
 reportId
@@ -7756,6 +7862,7 @@ resetZoomLevel
 resizable
 resize
 resizeBy
+resizeMode
 resizeTo
 resolve
 resolveQuerySet
@@ -7763,6 +7870,7 @@ resolveTarget
 resolvedOptions
 resource
 respond
+respondWith
 respondWithNewView
 response
 responseBody
@@ -7782,6 +7890,7 @@ restrictTo
 result
 resultIndex
 resultType
+resultingClientId
 results
 resume
 resumeDepthSensing
@@ -7795,6 +7904,7 @@ rev
 reverse
 reversed
 revocable
+revoke
 revokeObjectURL
 rex
 rgbColor
@@ -7832,6 +7942,7 @@ rowIndex
 rowSpan
 rows
 rowsPerImage
+rtcpMuxPolicy
 rtcpTransport
 rtt
 ruby-align
@@ -7848,12 +7959,16 @@ rx
 ry
 s
 safari
+salt
+saltLength
 sameDocument
+sameSite
 sample
 sampleCount
 sampleCoverage
 sampleInterval
 sampleRate
+sampleSize
 sampleType
 sampler
 samplerParameterf
@@ -7994,6 +8109,7 @@ second
 seconds
 secondsDisplay
 sectionRowIndex
+secure
 secureConnectionStart
 securePaymentConfirmationAvailability
 security
@@ -8272,6 +8388,7 @@ signalingState
 signature
 silent
 sin
+since
 singleNodeValue
 sinh
 sinkId
@@ -8287,12 +8404,14 @@ skewXSelf
 skewY
 skewYSelf
 skipTransition
+skipWaiting
 skipped
 slice
 slope
 slot
 slotAssignment
 small
+smallestUnit
 smil
 smooth
 smoothingTimeConstant
@@ -8358,6 +8477,7 @@ startIce
 startLoadTime
 startMessages
 startNotifications
+startOfDay
 startOffset
 startProfiling
 startRendering
@@ -8375,6 +8495,7 @@ statusText
 statusbar
 stdDeviationX
 stdDeviationY
+stencil
 stencilBack
 stencilClearValue
 stencilFront
@@ -8469,6 +8590,7 @@ substr
 substring
 substringData
 subtle
+subtract
 subtree
 suffix
 suffixes
@@ -8528,6 +8650,7 @@ tableLayout
 tableValues
 tabs
 tag
+tagLength
 tagName
 tagUrn
 tags
@@ -8625,6 +8748,7 @@ textOrientation
 textOverflow
 textRendering
 textShadow
+textStream
 textTracks
 textTransform
 textUnderlineOffset
@@ -8650,6 +8774,7 @@ timeRemaining
 timeStamp
 timeStyle
 timeZone
+timeZoneId
 timeZoneName
 timeZones
 timecode
@@ -8677,6 +8802,7 @@ toFloat64Array
 toGMTString
 toHex
 toISOString
+toInstant
 toJSON
 toLocaleDateString
 toLocaleFormat
@@ -8687,6 +8813,11 @@ toLocaleUpperCase
 toLowerCase
 toMatrix
 toMethod
+toPlainDate
+toPlainDateTime
+toPlainMonthDay
+toPlainTime
+toPlainYearMonth
 toPrecision
 toPrimitive
 toReversed
@@ -8703,6 +8834,8 @@ toTimeString
 toUTCString
 toUpperCase
 toWellFormed
+toZonedDateTime
+toZonedDateTimeISO
 toggle
 toggleAttribute
 toggleLongPressEnabled
@@ -8876,6 +9009,7 @@ unshift
 unsubscribe
 unsuspendRedraw
 unsuspendRedrawAll
+until
 unwatch
 unwrapKey
 upDegrees
@@ -8914,6 +9048,7 @@ upperBound
 upperOpen
 uri
 url
+urls
 urn
 urns
 usage
@@ -9003,6 +9138,7 @@ vh
 vi
 vibrate
 vibrationActuator
+video
 videoBitsPerSecond
 videoHeight
 videoTracks
@@ -9043,6 +9179,7 @@ w
 wait
 waitAsync
 waitSync
+waitUntil
 waiting
 wake
 wakeLock
@@ -9246,6 +9383,7 @@ webkitdirectory
 webkitdropzone
 webstore
 weekInfo
+weekOfYear
 weekday
 weekend
 weeks
@@ -9268,6 +9406,7 @@ widows
 width
 will-change
 willChange
+willReadFrequently
 willValidate
 window
 windowAttribution
@@ -9276,8 +9415,11 @@ windowId
 windowIds
 windows
 with
+withCalendar
 withCredentials
+withPlainTime
 withResolvers
+withTimeZone
 word-break
 word-spacing
 word-wrap
@@ -9295,6 +9437,7 @@ wrap
 wrapKey
 writable
 writableAuxiliaries
+writableType
 write
 writeBuffer
 writeMask
@@ -9321,18 +9464,21 @@ xmllang
 xmlspace
 xor
 xr
+xrCompatible
 y
 y1
 y2
 yChannelSelector
 yandex
 year
+yearOfWeek
 years
 yearsDisplay
 yield
 z
 z-index
 zIndex
+zonedDateTimeISO
 zoom
 zoomAndPan
 zoomLevel

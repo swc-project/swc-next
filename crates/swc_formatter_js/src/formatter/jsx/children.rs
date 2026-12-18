@@ -81,6 +81,7 @@ impl JsxChildrenLayout {
 pub(super) enum JsxBoundaryLine {
     #[default]
     Soft,
+    SourceBreak,
     Inline,
     Hard,
 }
@@ -97,6 +98,7 @@ impl JsxBoundaryLine {
     pub(super) fn write(self, writer: &mut Writer<'_>) {
         match self {
             Self::Soft => writer.soft_line(),
+            Self::SourceBreak => writer.group(true, Writer::soft_line),
             Self::Inline => {}
             Self::Hard => writer.hard_line(),
         }
@@ -173,12 +175,20 @@ impl JsxContentEdge {
         };
         // A source line tests the sibling after the entire text run, even
         // when deciding whether its first word can join the preceding child.
-        let join = if text_line && !opaque_text_edges {
-            single_unit && !following_self_closing
-        } else {
-            single_unit || !adjacent_self_closing
-        };
-        if join { Soft } else { Hard }
+        let can_join = single_unit || !adjacent_self_closing;
+        if text_line && !opaque_text_edges {
+            if single_unit && !following_self_closing {
+                return Soft;
+            }
+            // A source newline may be a soft separator that wrapped on the
+            // previous pass. Keep it broken without invalidating later groups.
+            if can_join {
+                return JsxBoundaryLine::SourceBreak;
+            }
+        } else if can_join {
+            return Soft;
+        }
+        Hard
     }
 }
 
@@ -191,6 +201,7 @@ struct JsxChildrenStream {
     seen_expression: bool,
     has_empty_line: bool,
     opaque_text_edges: bool,
+    mdx_root: bool,
 }
 
 impl JsxChildrenStream {
@@ -329,6 +340,10 @@ impl JsxChildrenStream {
         let touches_space = previous.ends_with_space() || next.starts_with_space();
         writer.fill_entry(|writer| match pending {
             Some((JsxSeparator::Space, space)) => {
+                if self.mdx_root {
+                    writer.line();
+                    return;
+                }
                 let before = jsx_line_constraint(
                     formatter,
                     previous_end,
@@ -504,10 +519,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         children: SubRange<JsxChild>,
         fixed_line: bool,
+        mdx_root: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<JsxChildrenLayout, FormatError> {
         self.with_recursion_scope(|formatter| {
-            formatter.format_jsx_children_inner(children, fixed_line, writer)
+            formatter.format_jsx_children_inner(children, fixed_line, mdx_root, writer)
         })
     }
 
@@ -515,10 +531,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         children: SubRange<JsxChild>,
         fixed_line: bool,
+        mdx_root: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<JsxChildrenLayout, FormatError> {
         let ast = self.ast;
-        let mut stream = JsxChildrenStream::default();
+        let mut stream = JsxChildrenStream {
+            mdx_root,
+            ..Default::default()
+        };
         stream.layout.single_quote = self.options.quote_style == QuoteStyle::Single;
         stream.layout.fixed_line = fixed_line;
         let prepare_text = children.len() > 1

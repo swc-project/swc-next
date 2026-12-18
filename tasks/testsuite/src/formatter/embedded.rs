@@ -80,7 +80,7 @@ impl EmbedHost {
         };
         super::range::format_selection(
             source,
-            case.range.clone(),
+            case.range,
             || match ast {
                 Some(ast) => format_ast_with_dispatcher(ast, options.js, &dispatcher, policy),
                 None => format_with_dispatcher(

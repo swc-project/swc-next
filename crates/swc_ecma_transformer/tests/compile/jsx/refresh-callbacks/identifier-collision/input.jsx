@@ -1,1 +1,3 @@
-function App() { useState(0); }
+function App() {
+  useState(0);
+}

@@ -1,1 +1,8 @@
-{"source_type":"script","minify":{"mangle":{"props":true}}}
+{
+  "source_type": "script",
+  "minify": {
+    "mangle": {
+      "props": true
+    }
+  }
+}

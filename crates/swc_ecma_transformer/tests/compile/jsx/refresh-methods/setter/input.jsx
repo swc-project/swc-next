@@ -1,1 +1,5 @@
-const o = { set value(v) { useThing(v); } };
+const o = {
+  set value(v) {
+    useThing(v);
+  },
+};

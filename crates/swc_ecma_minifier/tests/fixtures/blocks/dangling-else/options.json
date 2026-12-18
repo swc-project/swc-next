@@ -2,7 +2,7 @@
   "minify": {
     "compress": {
       "sequences": false,
-      "join_vars": false,
+      "joinVars": false,
       "conditionals": false
     }
   }

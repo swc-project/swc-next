@@ -1,1 +1,3 @@
-function App(useThing) { useThing(); }
+function App(useThing) {
+  useThing();
+}

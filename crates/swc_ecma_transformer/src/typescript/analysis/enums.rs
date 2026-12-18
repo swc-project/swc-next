@@ -23,7 +23,7 @@ pub(super) struct EnumCollector {
     removal_candidates: Vec<ConstEnumRemovalCandidate>,
     const_bindings: ConstBindings,
     collect_const_bindings: bool,
-    inline_candidates: Vec<InlineCandidate>,
+    inline_candidates: Vec<MemberExpression>,
 }
 
 impl EnumCollector {
@@ -32,10 +32,9 @@ impl EnumCollector {
         let remove_const_enums = inline_const_enum_uses && !options.preserve_const_enums;
         let mut collect_const_bindings = false;
         let mut collect_const_enum_uses = false;
-        for entry in semantic.iter_symbols() {
-            let flags = entry.symbol.flags;
+        for (id, &flags) in semantic.symbol_flags_slice().iter_enumerated() {
             if !collect_const_bindings && flags.contains(SymbolFlags::ENUM_MEMBER) {
-                collect_const_bindings = semantic.declarations(entry.id).any(|declaration| {
+                collect_const_bindings = semantic.declarations(id).any(|declaration| {
                     let NodeKindData::TsEnumMember(member) = ast.kind_data(declaration.node) else {
                         return false;
                     };
@@ -95,8 +94,7 @@ impl EnumCollector {
     ) -> Option<usize> {
         let binding = declaration.id(ast);
         let symbol = semantic.symbol_of(binding.node_id())?;
-        let owner = semantic.symbol(symbol);
-        let flags = owner.flags;
+        let flags = semantic.symbol_flags(symbol);
         if !flags.intersects(SymbolFlags::REGULAR_ENUM | SymbolFlags::CONST_ENUM) {
             return None;
         }
@@ -111,10 +109,11 @@ impl EnumCollector {
             && !declaration.declare(ast)
             && !flags.contains(SymbolFlags::EXPORTED)
         {
+            let primary_decl = semantic.declaration(semantic.symbol_declaration(symbol));
             self.removal_candidates.push(ConstEnumRemovalCandidate {
                 symbol,
                 syntax: declaration,
-                primary: semantic.declaration(owner.declaration).node == binding.node_id(),
+                primary: primary_decl.node == binding.node_id(),
             });
         }
         Some(index)
@@ -167,7 +166,7 @@ impl EnumCollector {
         let Some(symbol) = semantic.symbol_of(identifier.node_id()) else {
             return;
         };
-        if semantic.symbol(symbol).flags.contains(SymbolFlags::AMBIENT) {
+        if semantic.symbol_flags(symbol).contains(SymbolFlags::AMBIENT) {
             return;
         }
         self.const_bindings.entry(symbol).or_insert(ConstBinding {
@@ -176,51 +175,15 @@ impl EnumCollector {
         });
     }
 
-    pub(super) fn record_member_expression(
-        &mut self,
-        member: MemberExpression,
-        ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
-    ) {
-        let Some((reference, member_symbol)) = self.enum_member(member, ast, semantic) else {
-            return;
-        };
-        self.inline_candidates.push(InlineCandidate {
-            expression: member.node_id(),
-            root_reference: reference,
-            member: member_symbol,
-        });
-    }
-
-    fn enum_member(
-        &self,
-        member: MemberExpression,
-        ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
-    ) -> Option<(NodeId, SymbolId)> {
+    pub(super) fn record_member_expression(&mut self, member: MemberExpression, ast: &Ast<'_>) {
         if !self.collect_const_enum_uses
             || self.assignment_target == Some(member.node_id())
             || member.optional(ast)
         {
-            return None;
+            return;
         }
-        let (reference, owner, member_symbol) =
-            super::constants::resolve_enum_member(ast, semantic, member)?;
-        if !semantic
-            .symbol(owner)
-            .flags
-            .contains(SymbolFlags::CONST_ENUM)
-        {
-            return None;
-        }
-        Some((reference, member_symbol))
+        self.inline_candidates.push(member);
     }
-}
-
-struct InlineCandidate {
-    expression: NodeId,
-    root_reference: NodeId,
-    member: SymbolId,
 }
 
 struct ConstEnumRemovalCandidate {
@@ -241,6 +204,7 @@ impl<'ast> EnumAnalysis<'ast> {
         ast: &Ast<'ast>,
         semantic: &Semantic<'ast>,
         collector: EnumCollector,
+        alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
     ) -> (Self, FxHashSet<NodeId>) {
         let availability = collector.availability.finish();
         let member_values = evaluate(
@@ -250,6 +214,7 @@ impl<'ast> EnumAnalysis<'ast> {
             &collector.const_bindings,
             &availability,
             semantic,
+            alias_targets,
         );
         if !collector.collect_const_enum_uses {
             return (
@@ -264,19 +229,25 @@ impl<'ast> EnumAnalysis<'ast> {
         let capacity = collector.inline_candidates.len();
         let mut safe_references = FxHashSet::with_capacity_and_hasher(capacity, Default::default());
         let mut inline_uses = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
-        for &InlineCandidate {
-            expression,
-            root_reference: reference,
-            member,
-        } in &collector.inline_candidates
-        {
+        for &member_expr in &collector.inline_candidates {
+            let Some((reference, owner, member)) =
+                super::constants::resolve_enum_member(ast, semantic, alias_targets, member_expr)
+            else {
+                continue;
+            };
+            if !semantic
+                .symbol_flags(owner)
+                .contains(SymbolFlags::CONST_ENUM)
+            {
+                continue;
+            }
             if let Some(value) = collector
                 .member_declarations
                 .get(&member)
                 .and_then(|declaration| member_values.get(&declaration.syntax))
                 .and_then(|value| value.constant())
             {
-                inline_uses.insert(expression, value);
+                inline_uses.insert(member_expr.node_id(), value);
                 safe_references.insert(reference);
             }
         }
@@ -383,8 +354,13 @@ fn may_evaluate_const_binding(ast: &Ast<'_>, semantic: &Semantic<'_>, expression
     let symbol = match ast.kind_data(expression.node_id()) {
         NodeKindData::IdentifierReference(identifier) => semantic
             .reference_of(identifier.node_id())
-            .and_then(|reference| semantic.reference(reference).resolution().symbol()),
-        NodeKindData::MemberExpression(member) => resolve_constant_member(ast, semantic, member),
+            .and_then(|reference| semantic.reference(reference).symbol),
+        NodeKindData::MemberExpression(member) => {
+            if member_root_is_import_equals(ast, semantic, member) {
+                return true;
+            }
+            resolve_constant_member(ast, semantic, &FxHashMap::default(), member)
+        }
         NodeKindData::ParenthesizedExpression(parenthesized) => {
             return may_evaluate_const_binding(ast, semantic, parenthesized.expression(ast));
         }
@@ -411,7 +387,35 @@ fn may_evaluate_const_binding(ast: &Ast<'_>, semantic: &Semantic<'_>, expression
     let Some(symbol) = symbol else {
         return false;
     };
-    let symbol = semantic.ts_import_alias_target(symbol).unwrap_or(symbol);
-    let flags = semantic.symbol(symbol).flags;
-    flags.contains(SymbolFlags::CONST_VAR) && !flags.contains(SymbolFlags::AMBIENT)
+    let flags = semantic.symbol_flags(symbol);
+    flags.contains(SymbolFlags::IMPORT_EQUALS)
+        || (flags.contains(SymbolFlags::CONST_VAR) && !flags.contains(SymbolFlags::AMBIENT))
+}
+
+fn member_root_is_import_equals(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    mut member: MemberExpression,
+) -> bool {
+    loop {
+        let mut object = member.object(ast);
+        while let NodeKindData::ParenthesizedExpression(p) = ast.kind_data(object.node_id()) {
+            object = p.expression(ast);
+        }
+        match ast.kind_data(object.node_id()) {
+            NodeKindData::MemberExpression(inner) => member = inner,
+            NodeKindData::IdentifierReference(ident) => {
+                let Some(reference) = semantic.reference_of(ident.node_id()) else {
+                    return false;
+                };
+                let Some(symbol) = semantic.reference(reference).symbol else {
+                    return false;
+                };
+                return semantic
+                    .symbol_flags(symbol)
+                    .contains(SymbolFlags::IMPORT_EQUALS);
+            }
+            _ => return false,
+        }
+    }
 }

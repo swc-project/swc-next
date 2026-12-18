@@ -1,1 +1,11 @@
-{"source_type":"script","minify":{"compress":{"defines":{"DEBUG":false,"app.telemetry":null}}}}
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "defines": {
+        "DEBUG": false,
+        "app.telemetry": null
+      }
+    }
+  }
+}

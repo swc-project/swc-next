@@ -1,1 +1,3 @@
-namespace N { export const node = <div />; }
+namespace N {
+  export const node = <div />;
+}

@@ -1,6 +1,7 @@
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const proseWrapModes = ["preserve", "always", "never"];
 const lineEndings = ["lf", "crlf", "cr"];
+const fenceBlankLines = ["unindented", "trim", "preserve"];
 const invalidBlock = () => new Error("Invalid Markdown embedded block");
 
 export function formatMarkdownDocBuffer(
@@ -19,6 +20,7 @@ export function formatMarkdownDocBuffer(
     indentWidth = 2,
     lineEnding = "lf",
     includeEmbeds = true,
+    dialect = "markdown",
   } = options;
   const mode = proseWrapModes.indexOf(proseWrap);
   const ending = lineEndings.indexOf(lineEnding);
@@ -39,6 +41,9 @@ export function formatMarkdownDocBuffer(
   if (indentStyle !== "space" && indentStyle !== "tab") {
     throw new TypeError("invalid Markdown indentStyle");
   }
+  if (dialect !== "markdown" && dialect !== "mdx") {
+    throw new TypeError("invalid Markdown dialect");
+  }
   return formatBuffer(
     source,
     mode,
@@ -48,6 +53,7 @@ export function formatMarkdownDocBuffer(
     indentStyle === "tab",
     ending,
     includeEmbeds,
+    dialect === "mdx",
     ...rangeArgs,
   );
 }
@@ -91,10 +97,24 @@ export function decodeEmbeddedBlocks(records, source) {
     };
     if (kind === 0) {
       block.meta = text() || undefined;
-      if (offset < bytes.length) block.sourceInfo = text();
+      const sourceInfo = text();
+      if (sourceInfo) block.sourceInfo = sourceInfo;
+      block.bodyWidth = word();
+      block.blankLines = fenceBlankLines[word()];
+      if (!block.bodyWidth || block.bodyWidth > 65535 || !block.blankLines)
+        throw invalidBlock();
+      const start = take(word());
+      if (start === offset) throw invalidBlock();
+      block.template = bytes.subarray(start, offset);
     } else if (kind === 1) {
       block.opening = text();
       block.closing = text();
+    } else if (kind === 2) {
+      if (!["mdx-jsx", "mdx-jsx-text", "mdx-esm"].includes(block.language))
+        throw invalidBlock();
+      block.mdx = true;
+      block.bodyWidth = word();
+      if (!block.bodyWidth || block.bodyWidth > 65535) throw invalidBlock();
     } else throw invalidBlock();
     if (offset !== bytes.length) throw invalidBlock();
     return block;

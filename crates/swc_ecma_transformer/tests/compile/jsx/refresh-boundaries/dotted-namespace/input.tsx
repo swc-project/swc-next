@@ -1,1 +1,3 @@
-namespace Foo /* comment */ . Bar { export function App() {} }
+namespace Foo /* comment */.Bar {
+  export function App() {}
+}

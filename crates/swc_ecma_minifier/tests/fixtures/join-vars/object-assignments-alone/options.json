@@ -1,0 +1,11 @@
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "booleans": false,
+      "conditionals": false,
+      "comparisons": false,
+      "evaluate": false
+    }
+  }
+}

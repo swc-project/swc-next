@@ -1,1 +1,1 @@
-const App = memo(() => import('dep'));
+const App = memo(() => import("dep"));

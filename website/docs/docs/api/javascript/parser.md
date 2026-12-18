@@ -5,7 +5,7 @@ description: parseSync inputs, parser options, results, and diagnostics.
 
 # Parser
 
-`parseSync` parses JavaScript, TypeScript, and JSX into an ESTree-based program. It is exported by `@swc-next/core`, `@swc-next/parser`, and the initialized `@swc-next/core-browser` package.
+`parseSync` parses JavaScript, TypeScript, and JSX into an ESTree-based program. It is exported by `@swc-next/core`, `@swc-next/parser`, and their WebAssembly packages `@swc-next/core-wasm` and `@swc-next/parser-wasm`.
 
 ## Signature
 

@@ -1,6 +1,6 @@
 {
   "name": "@swc-next/core",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "The extensible Node.js API for SWC Next",
   "repository": {
     "type": "git",
@@ -12,8 +12,9 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "module-sync": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
   "files": [
@@ -28,7 +29,7 @@
   },
   "scripts": {
     "build": "napi build --platform --no-js --dts ../src-js/binding.d.ts --output-dir dist",
-    "build:js": "pnpm --filter @swc-next/walker build:js && pnpm -w exec rslib build --lib core",
+    "build:js": "pnpm --filter @swc-next/walker build:js && pnpm -w exec rslib build --lib core --lib core-wasm",
     "build:wasm": "cargo run --quiet --locked -p bridge_cli -- build core --output-dir dist",
     "test": "pnpm -w build:js && node --test test/*.test.js && pnpm test:walk",
     "test:walk": "pnpm --filter @swc-next/walker build:js && rstest run --include \"test/walk/*.test.js\"",
@@ -67,7 +68,20 @@
   },
   "wasm": {
     "binaryName": "swc-next-core",
-    "packageName": "@swc-next/core-binding-wasm"
+    "packageName": "@swc-next/core-wasm",
+    "exports": [
+      "parseSync",
+      "generateSync",
+      "transformSync",
+      "mergePlugins"
+    ],
+    "bindingExports": [
+      "langFromPath",
+      "sourceTypeFromPath"
+    ],
+    "reexports": [
+      "@swc-next/walker"
+    ]
   },
   "devDependencies": {
     "@babel/parser": "catalog:",
@@ -78,10 +92,12 @@
     "@swc-next/protocol": "workspace:*",
     "@swc-next/transformer": "workspace:*",
     "@swc-next/helpers": "workspace:*",
+    "@swc-next/minifier": "workspace:*",
     "@swc/core": "catalog:",
     "@types/node": "catalog:",
     "cross-env": "catalog:",
     "oxc-parser": "catalog:",
+    "source-map": "catalog:",
     "tinybench": "catalog:",
     "tinypool": "catalog:",
     "typescript": "catalog:",

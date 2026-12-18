@@ -335,6 +335,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             ExpressionPosition::SequenceMember
         };
+        let for_header = matches!(item_position, ExpressionPosition::ForSequenceMember)
+            || matches!(context.position, ExpressionPosition::ForTest);
         let first_content = self.expression_content(first);
         let first_start =
             if self.sequence_member_pair_is_enclosed(first, &first_content, item_position)
@@ -470,9 +472,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 };
                 self.format_sequence_trailing(&mut boundary, tail.pending, writer)?;
                 let mut write_rest = |writer: &mut Writer<'ast>| loop {
-                    boundary
-                        .separator
-                        .write_breakable(writer, FlatSeparator::Space);
+                    let separator =
+                        if for_header && boundary.separator == LineConstraint::Unconstrained {
+                            self.token_gap_constraint(boundary.source_end, boundary.next_start)
+                        } else {
+                            boundary.separator
+                        };
+                    separator.write_breakable(writer, FlatSeparator::Space);
                     let following = expressions
                         .next()
                         .map(|next| self.sequence_boundary(boundary.next, next, item_position))

@@ -1,1 +1,2 @@
-import React from 'react'; export const x = <div />;
+import React from "react";
+export const x = <div />;

@@ -41,6 +41,33 @@ console.log(output.code);
 
 `target` accepts an ES edition (`"es2015"`–`"es2026"`, `"esnext"`), a Browserslist query or query list, or an engine version map such as `{ node: "18" }`.
 
+## JavaScript plugins
+
+Pass synchronous AST plugins via `plugins` to inspect or rewrite nodes during transformation:
+
+```js
+import { transformSync } from "@swc-next/core";
+
+const output = transformSync("const answer: number = 42; debugger;", {
+  filename: "input.ts",
+  plugins: [
+    {
+      name: "remove-debugger",
+      visitor: {
+        DebuggerStatement(_node, ctx) {
+          if (ctx.index !== null) ctx.remove();
+          else ctx.replace({ type: "EmptyStatement" });
+        },
+      },
+    },
+  ],
+});
+
+console.log(output.code); // const answer = 42;
+```
+
+By default, plugins run at `stage: "afterParse"`, before built-in transforms such as TypeScript erasure and JSX lowering. Set `stage: "beforeCodegen"` to run after built-in transforms, just before code generation. See [`plugins`](/api/javascript/transformer#plugins) in the Transformer API for traversal order, visitor hooks, and error behavior.
+
 ## Source maps and diagnostics
 
 Enable `sourceMap` to generate a Source Map v3 object alongside the transformed code. Syntax and transform diagnostics are returned in `diagnostics` rather than thrown:
@@ -60,4 +87,4 @@ if (diagnostics.length > 0) {
 
 ## Reference
 
-See the [Transformer API](/api/javascript/transformer) for all options, including `typescript`, `jsx`, `decorators`, `module`, `features`, `assumptions`, `polyfill`, `comments`, and nested `parser` / `generator` settings.
+See the [Transformer API](/api/javascript/transformer) for all options, including `typescript`, `jsx`, `decorators`, `module`, `features`, `assumptions`, `polyfill`, `comments`, `plugins`, and nested `parser` / `generator` settings.

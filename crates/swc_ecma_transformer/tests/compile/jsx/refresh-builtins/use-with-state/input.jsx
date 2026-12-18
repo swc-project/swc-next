@@ -1,1 +1,4 @@
-function App() { use(promise); useState(0); }
+function App() {
+  use(promise);
+  useState(0);
+}

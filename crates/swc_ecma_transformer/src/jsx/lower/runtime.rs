@@ -1,6 +1,6 @@
 use super::super::{JsxOptions, JsxRuntime};
 use super::{JsxEmitter, JsxLowerer, build::*};
-use crate::uid::UidGenerator;
+use crate::{intern::StringInterner, uid::UidGenerator};
 use swc_next_ecma_ast::{Ast, AstUtf8, DUMMY_SP, Decl, Expr, Program, SourceType, Stmt};
 
 pub(crate) enum RuntimeBindings<'options> {
@@ -132,7 +132,8 @@ impl<'options> RuntimeBindings<'options> {
         &mut self,
         helper: RuntimeHelper,
         ast: &mut Ast<'ast>,
-        uid: &mut UidGenerator<'ast>,
+        interner: &mut StringInterner<'ast>,
+        uid: &mut UidGenerator,
     ) -> Expr {
         match self {
             Self::Classic(bindings) => match helper {
@@ -140,11 +141,11 @@ impl<'options> RuntimeBindings<'options> {
                 _ => bindings.pragma.create_expression(ast),
             },
             Self::AutomaticModule(bindings) => {
-                let name = bindings.helper(helper, ast, uid);
+                let name = bindings.helper(helper, ast, interner, uid);
                 ast.expr_identifier_reference(DUMMY_SP, name)
             }
             Self::AutomaticScript(bindings) => {
-                let object = bindings.object(helper, ast, uid);
+                let object = bindings.object(helper, ast, interner, uid);
                 static_member_with_name(ast, object, helper.imported_name())
             }
         }
@@ -190,7 +191,8 @@ impl AutomaticModuleBindings<'_> {
         &mut self,
         helper: RuntimeHelper,
         ast: &mut Ast<'ast>,
-        uid: &mut UidGenerator<'ast>,
+        interner: &mut StringInterner<'ast>,
+        uid: &mut UidGenerator,
     ) -> AstUtf8 {
         let slot = match helper {
             RuntimeHelper::Jsx => &mut self.jsx,
@@ -202,7 +204,7 @@ impl AutomaticModuleBindings<'_> {
         if let Some(name) = *slot {
             return name;
         }
-        let name = ast.add_utf8(uid.next_name(helper.local_base(), 2));
+        let name = uid.next_name(ast, interner, helper.local_base(), 2);
         *slot = Some(name);
         if helper != RuntimeHelper::CreateElement {
             self.helper_imports.push((helper.imported_name(), name));
@@ -216,7 +218,8 @@ impl AutomaticScriptBindings<'_> {
         &mut self,
         helper: RuntimeHelper,
         ast: &mut Ast<'ast>,
-        uid: &mut UidGenerator<'ast>,
+        interner: &mut StringInterner<'ast>,
+        uid: &mut UidGenerator,
     ) -> AstUtf8 {
         let (slot, base) = if helper == RuntimeHelper::CreateElement {
             (&mut self.react_object, "_react")
@@ -231,7 +234,7 @@ impl AutomaticScriptBindings<'_> {
         if let Some(name) = *slot {
             return name;
         }
-        let name = ast.add_utf8(uid.next_name(base, 2));
+        let name = uid.next_name(ast, interner, base, 2);
         *slot = Some(name);
         name
     }
@@ -239,9 +242,12 @@ impl AutomaticScriptBindings<'_> {
 
 impl<'ast> JsxEmitter<'_, '_, 'ast> {
     pub(super) fn runtime_helper(&mut self, helper: RuntimeHelper, ast: &mut Ast<'ast>) -> Expr {
-        self.state
-            .bindings
-            .reference(helper, ast, &mut self.state.uid_generator)
+        self.state.bindings.reference(
+            helper,
+            ast,
+            self.state.interner,
+            &mut self.state.uid_generator,
+        )
     }
 }
 
@@ -302,7 +308,9 @@ impl<'ast> JsxLowerer<'_, 'ast> {
         let filename = if let Some(filename) = self.filename {
             filename
         } else {
-            let filename = ast.add_utf8(self.uid_generator.next_name("_jsxFileName", 2));
+            let filename = self
+                .uid_generator
+                .next_name(ast, self.interner, "_jsxFileName", 2);
             self.filename = Some(filename);
             filename
         };

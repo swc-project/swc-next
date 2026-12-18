@@ -12,6 +12,7 @@ pub(crate) mod derive;
 pub(crate) mod estree;
 pub(crate) mod generator;
 pub(crate) mod generator_ffi2;
+pub(crate) mod generator_wasm;
 pub(crate) mod output;
 pub(crate) mod parse;
 pub(crate) mod schema;
@@ -40,16 +41,16 @@ fn main() -> std::io::Result<()> {
     let ast_property_ret = ast_property(&schema);
     ast_property_ret.write_to_file()?;
 
-    let ast_node = ast_node(&schema);
-    ast_node.write_to_file()?;
+    ast_node(&schema).write_to_file()?;
 
-    let ast_clone_in = ast_clone_in(&schema);
-    ast_clone_in.write_to_file()?;
+    ast_clone_in(&schema).write_to_file()?;
 
-    let ast_visitor = ast_visitor(&schema);
-    ast_visitor.write_to_file()?;
+    ast_visitor(&schema).write_to_file()?;
 
     ast_compare(&schema).write_to_file()?;
+    for output in generator_wasm::wasm_accessors(&schema) {
+        output.write_to_file()?;
+    }
 
     for output in estree_decoder(&schema) {
         output.write_to_file()?;
@@ -68,5 +69,7 @@ fn main() -> std::io::Result<()> {
     for output in generator_ffi2::visitor_keys(&schema) {
         output.write_to_file()?;
     }
+
+    generator_wasm::build_provider()?;
     Ok(())
 }

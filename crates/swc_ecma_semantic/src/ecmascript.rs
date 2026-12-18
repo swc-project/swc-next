@@ -1,15 +1,14 @@
 use swc_next_ecma_ast::{
     Ast, FormalParameterItemData, FormalParameters, NodeId, NodeKind, NodeKindData,
+    TsImportEqualsDeclaration, TsModuleReferenceData, TsTypeNameData,
 };
 
 pub(crate) fn import_equals_reference_node(
     tree: &Ast<'_>,
-    declaration: swc_next_ecma_ast::TsImportEqualsDeclaration,
+    declaration: TsImportEqualsDeclaration,
 ) -> Option<NodeId> {
     let target = declaration.module_reference(tree);
-    let swc_next_ecma_ast::TsModuleReferenceData::TsTypeName(name) =
-        tree.ts_module_reference_data(target)
-    else {
+    let TsModuleReferenceData::TsTypeName(name) = tree.ts_module_reference_data(target) else {
         return None;
     };
     let mut root = name.node_id();
@@ -17,6 +16,20 @@ pub(crate) fn import_equals_reference_node(
         root = qualified.left(tree).node_id();
     }
     Some(root)
+}
+
+pub(crate) fn import_equals_target_node(
+    tree: &Ast<'_>,
+    declaration: TsImportEqualsDeclaration,
+) -> Option<NodeId> {
+    let target = declaration.module_reference(tree);
+    let TsModuleReferenceData::TsTypeName(name) = tree.ts_module_reference_data(target) else {
+        return None;
+    };
+    Some(match tree.ts_type_name_data(name) {
+        TsTypeNameData::IdentifierReference(ident) => ident.node_id(),
+        TsTypeNameData::TsQualifiedName(qualified) => qualified.right(tree).node_id(),
+    })
 }
 
 pub(crate) fn unwrap_parentheses(tree: &Ast<'_>, mut node: NodeId) -> NodeId {
