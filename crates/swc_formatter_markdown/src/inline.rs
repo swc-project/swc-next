@@ -4,19 +4,19 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
+use crate::document::{Block, BlockKind, Document};
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
-    Block, BlockKind, Definition, Dialect, Document, Inline, InlineExtension, InlineKind, Link,
-    LinkTarget, ReferenceKind, SourceLine, Span, can_continue_link_definition,
-    html_interrupts_paragraph, interrupts_paragraph, is_standalone_html_tag,
-    is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
-    starts_display_math, starts_footnote_definition,
+    Definition, Dialect, Inline, InlineExtension, InlineKind, Link, LinkTarget, ReferenceKind,
+    SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
+    interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
+    link_title_end, liquid_block_delimiter, starts_display_math, starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
 use crate::{
     Formatter, ProseWrap,
-    blocks::{InlinePlacement, write_inline_lines, write_source_lines},
+    blocks::{InlinePlacement, write_inline_lines},
     link_text,
 };
 
@@ -132,6 +132,7 @@ impl Word {
 pub(super) struct ProseBuffers {
     words: Vec<Word>,
     text: String,
+    label: String,
 }
 
 struct Prose<'a> {
@@ -139,6 +140,7 @@ struct Prose<'a> {
     alignment: &'a str,
     words: Vec<Word>,
     buffer: String,
+    label_buffer: String,
     // While borrowing, word offsets refer to the document and this span
     // covers the unconsumed part of the current source line.
     remaining: Option<Span>,
@@ -211,16 +213,14 @@ impl<'a> InlineSource<'a> {
     ) -> Option<LinePrefix> {
         let mut index = self.line_index.get();
         while let [previous, next, ..] = &self.lines[index..] {
-            if previous.ending().end >= end {
+            let line_end = previous.ending().end;
+            if line_end >= end {
                 self.line_index.set(index);
-                if previous.ending().end != end {
+                if line_end != end || !self.may_need_continuation_prefix(*next) {
                     return None;
                 }
                 let source = self.document.source;
-                if self.document.dialect() == Dialect::Extended
-                    && (next.lazy || next.indent(source) >= 4)
-                    && next.has_description_marker(source)
-                {
+                if self.exposes_description(*next) {
                     return Some(LinePrefix::Indent);
                 }
                 // Prose after a Liquid closer keeps the node inline when dedented.
@@ -250,6 +250,72 @@ impl<'a> InlineSource<'a> {
         }
         self.line_index.set(index);
         None
+    }
+
+    fn may_need_continuation_prefix(&self, line: SourceLine) -> bool {
+        let bytes = self.document.source.as_bytes();
+        let first = bytes.get(line.content.start as usize);
+        // The table markers include `:`, which also starts descriptions.
+        line.virtual_spaces != 0
+            || matches!(first, Some(b' ' | b'\t'))
+            || is_table_delimiter_start(first)
+    }
+
+    fn exposes_description(&self, line: SourceLine) -> bool {
+        let source = self.document.source;
+        self.document.dialect() == Dialect::Extended
+            && (line.lazy || line.indent(source) >= 4)
+            && line.has_description_marker(source)
+    }
+
+    // Restoring an omitted container prefix makes a lazy row explicit.
+    // Moving a tab to a different column can also expose a block marker.
+    fn literal_needs_indent(&self, previous: SourceLine, line: SourceLine, column: usize) -> bool {
+        let source = self.document.source;
+        if line.with_column(column).indent(source) >= 4 {
+            return false;
+        }
+        line.lazy && setext_marker(self.document.text(line.content).trim_matches([' ', '\t']))
+            || line.indent_protects_paragraph(source, previous)
+            || line.normalization_opens_table(source, previous)
+            || self.exposes_description(line)
+    }
+
+    fn multiline_literal(&self, node: &Inline, column: usize) -> Option<String> {
+        let span = node.span;
+        let start = self
+            .lines
+            .partition_point(|line| line.ending().end <= span.start);
+        let lines = &self.lines[start..];
+        let mut text = String::with_capacity((span.end - span.start) as usize);
+        for (i, &line) in lines
+            .iter()
+            .enumerate()
+            .take_while(|(_, line)| line.raw.start < span.end)
+        {
+            let Some(fragment) = line.clipped(span) else {
+                continue;
+            };
+            if i != 0 && self.literal_needs_indent(lines[i - 1], line, column) {
+                // Paragraph parsing strips continuation indentation. Code spans
+                // keep it as data, so those must use the parsed value instead.
+                if matches!(node.kind, InlineKind::CodeSpan { .. }) {
+                    return None;
+                }
+                text.push_str("    ");
+                text.push_str(
+                    self.document
+                        .text(fragment.content)
+                        .trim_start_matches([' ', '\t']),
+                );
+            } else {
+                fragment.append(self.document.source, &mut text);
+            }
+            if !fragment.ending().is_empty() {
+                text.push('\n');
+            }
+        }
+        Some(text)
     }
 
     // A shorter code delimiter can pair with an earlier literal run, even across a link label.
@@ -309,6 +375,7 @@ impl<'a> Prose<'a> {
             alignment,
             words: buffers.words,
             buffer: buffers.text,
+            label_buffer: buffers.label,
             remaining: None,
             current: Word::default(),
             reference_suffixes: Vec::new(),
@@ -576,14 +643,16 @@ impl<'a> Prose<'a> {
                         && is_table_delimiter_row(cell)
                 })
             }
-            Some(b'|' | b':' | b'-') => is_table_delimiter_row(text),
+            first if is_table_delimiter_start(first) => is_table_delimiter_row(text),
             _ => false,
         }
     }
 
     fn requires_prefix_word(&self, index: usize, word: &str) -> bool {
+        if self.starts_table_delimiter(index, word) {
+            return true;
+        }
         match word.as_bytes().first() {
-            Some(b'|' | b':' | b'-') if self.starts_table_delimiter(index, word) => true,
             Some(b'<') => {
                 html_interrupts_paragraph(word.split(['\r', '\n']).next().unwrap_or(word))
             }
@@ -654,12 +723,19 @@ impl<'a> Prose<'a> {
         ProseBuffers {
             words: self.words,
             text: self.buffer,
+            label: self.label_buffer,
         }
     }
 
     fn into_text(mut self) -> String {
-        self.finish(InlinePlacement::Body);
-        if let [word] = self.words.as_slice()
+        // A single run has no boundary to reflow. Keep it out of the word vector.
+        let words = if self.words.is_empty() && !self.current.is_empty() {
+            std::slice::from_ref(&self.current)
+        } else {
+            self.finish(InlinePlacement::Body);
+            self.words.as_slice()
+        };
+        if let [word] = words
             && word.start == 0
             && word.prefix == LinePrefix::None
         {
@@ -667,7 +743,7 @@ impl<'a> Prose<'a> {
             return self.buffer;
         }
         let mut result = String::with_capacity(self.buffer.len());
-        for part in self.words {
+        for part in words {
             match part.before {
                 Separation::None => {}
                 Separation::Space => result.push(' '),
@@ -1032,8 +1108,8 @@ impl<'a> Formatter<'a, '_, '_> {
                 InlineKind::Html => {
                     prose.append(&self.inline_source(block, node.span), Fragment::Html)
                 }
-                InlineKind::Raw | InlineKind::Extension(_) | InlineKind::Recovery(_) => {
-                    self.raw_inline(block, node.span, prose);
+                InlineKind::Recovery(_) => {
+                    prose.atom(&self.inline_source(block, node.span));
                 }
                 InlineKind::SoftBreak | InlineKind::HardBreak => {
                     let separation = if matches!(node.kind, InlineKind::SoftBreak) {
@@ -1053,21 +1129,27 @@ impl<'a> Formatter<'a, '_, '_> {
                         prose.current.prefix = prefix;
                     }
                 }
-                InlineKind::CodeSpan { width, value } => {
+                InlineKind::Raw | InlineKind::Extension(_) | InlineKind::CodeSpan { .. } => {
                     let raw = self.text(node.span);
-                    if prose.wrap == ProseWrap::Preserve
+                    // Literal continuation lines omit the hanging indent.
+                    let column = self.prefix_columns - prose.alignment.len();
+                    if (prose.wrap == ProseWrap::Preserve
+                        || !matches!(node.kind, InlineKind::CodeSpan { .. }))
                         && memchr::memchr2(b'\r', b'\n', raw.as_bytes()).is_some()
+                        && let Some(text) = prose.source.multiline_literal(node, column)
                     {
-                        self.raw_inline(block, node.span, prose);
-                    } else {
+                        prose.atom(&text);
+                    } else if let InlineKind::CodeSpan { width, value } = node.kind {
                         write_code_span(
-                            self.document.inline_text(*value),
-                            *width,
+                            self.document.inline_text(value),
+                            width,
                             node.span.start,
                             raw,
                             matches!(block.kind, BlockKind::Table(_)),
                             prose,
                         );
+                    } else {
+                        prose.atom(raw);
                     }
                 }
                 InlineKind::Emphasis(children) | InlineKind::Strong(children) => {
@@ -1107,10 +1189,6 @@ impl<'a> Formatter<'a, '_, '_> {
         } else {
             Cow::Borrowed(text)
         }
-    }
-
-    fn raw_inline(&self, block: &Block, span: Span, prose: &mut Prose<'_>) {
-        prose.atom(&self.inline_source(block, span));
     }
 
     fn inline_container(
@@ -1243,7 +1321,10 @@ impl<'a> Formatter<'a, '_, '_> {
                 prose.source,
                 label_wrap,
                 prose.alignment,
-                ProseBuffers::default(),
+                ProseBuffers {
+                    text: std::mem::take(&mut prose.label_buffer),
+                    ..Default::default()
+                },
             );
             label.atom("[");
             let scope = EmphasisScope::new(self.document, children);
@@ -1254,7 +1335,9 @@ impl<'a> Formatter<'a, '_, '_> {
             };
             self.collect_inlines(block, children, soft_break, context, &mut label);
             label.atom("]");
-            prose.append(&label.into_text(), bracket_fragment);
+            let label = label.into_text();
+            prose.append(&label, bracket_fragment);
+            prose.label_buffer = label;
         }
         match &link.target {
             LinkTarget::Reference {
@@ -1367,9 +1450,9 @@ impl<'a> Formatter<'a, '_, '_> {
         })
     }
 
-    fn title(&self, block: &Block, span: Span) -> Option<String> {
+    fn title(&self, block: &Block, span: Span) -> Option<Cow<'a, str>> {
         link_text::title(
-            &self.inline_source(block, span),
+            self.inline_source(block, span),
             self.options.single_quote,
             &block.kind,
         )
@@ -1396,24 +1479,26 @@ impl<'a> Formatter<'a, '_, '_> {
             write_inline_lines(writer, title, alignment);
             return;
         }
-        let wrap = self.options.prose_wrap == ProseWrap::Always;
-        if !wrap && title.is_none() {
+        if self.options.prose_wrap != ProseWrap::Always {
             writer.space();
             writer.text(destination);
+            if let Some(title) = title {
+                writer.space();
+                writer.text(title);
+            }
             return;
         }
-        let separator = if wrap { Writer::line } else { Writer::space };
         writer.group(false, |writer| {
             writer.indent(|writer| {
-                if wrap && can_continue_link_definition(&destination) {
+                if can_continue_link_definition(&destination) {
                     writer.line();
                 } else {
                     writer.space();
                 }
                 writer.text(destination);
-                if let Some(title) = &title {
-                    separator(writer);
-                    write_source_lines(writer, title);
+                if let Some(title) = title {
+                    writer.line();
+                    writer.text(title);
                 }
             });
         });
@@ -1655,6 +1740,10 @@ fn protect_thematic_break(
         break;
     }
     0
+}
+
+fn is_table_delimiter_start(first: Option<&u8>) -> bool {
+    matches!(first, Some(b'|' | b':' | b'-'))
 }
 
 fn setext_marker(word: &str) -> bool {

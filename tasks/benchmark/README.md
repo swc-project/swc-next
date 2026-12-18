@@ -160,6 +160,7 @@ to the directory where SWC should store compiled modules. Use an empty directory
 to measure cold loading or reuse a populated directory to measure cache hits.
 
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
+The parser benchmark consumes each event without storing it.
 The formatter receives a parsed document and preserves fenced code as plain text.
 
 ```sh

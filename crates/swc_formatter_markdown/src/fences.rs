@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 
+use crate::document::{Block, Document};
 use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
-use swc_next_markdown_parser::{Block, Code, Document, Fence};
+use swc_next_markdown_parser::{Code, Fence};
 
 use crate::{
     BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix,

@@ -1,7 +1,6 @@
 //! Project physical lines into quotes, list items and footnotes, sharing the
 //! open-container and leaf state needed to recognize unmarked paragraph continuations.
 
-use crate::ItemBlocks;
 use std::{collections::HashMap, iter, range::Range};
 
 use smallvec::SmallVec;
@@ -10,12 +9,11 @@ use super::{
     BlockScope, FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label,
     can_continue, complete_html_tag,
     delimited::{DelimitedBlock, DelimitedBlocks, MathFence},
-    extent, fence_close, fence_open, html_mode, lazy_candidate, liquid_block_delimiter,
+    extent, fence_close, fence_open, html_mode, interrupts, lazy_candidate, liquid_block_delimiter,
     list_marker, paragraph_continuation, quote, table, thematic, visible,
 };
 use crate::{
-    Block, BlockExtension, BlockKind, Dialect, List, ListItem, MAX_DEPTH, SourceLine, SourceLines,
-    Span, Task, source::span_bytes,
+    Block, BlockEvent, Dialect, MAX_DEPTH, SourceLine, SourceLines, Span, Task, source::span_bytes,
 };
 
 impl Parser<'_> {
@@ -25,7 +23,7 @@ impl Parser<'_> {
         depth: usize,
         first: SourceLine,
         parent: Option<ContainerCursor<'_>>,
-    ) -> (usize, BlockKind) {
+    ) -> (usize, BlockEvent) {
         let label = if self.options.dialect == Dialect::Extended {
             alert_label_span(self.source, first)
         } else {
@@ -36,13 +34,14 @@ impl Parser<'_> {
             Some(label) => (first.marker((label.end - label.start) as usize + 3), None),
             None => (first, parent),
         };
+        self.reserve_container();
         let body = self.container_body(input, depth, ContainerPrefix::Quote, first, parent);
         let kind = match label {
-            Some(label) => BlockKind::Extension(BlockExtension::Alert {
+            Some(label) => BlockEvent::Alert {
                 label,
-                blocks: body.blocks.into_vec(),
-            }),
-            None => BlockKind::BlockQuote(body.blocks.into_vec()),
+                children: body.children,
+            },
+            None => BlockEvent::Quote(body.children),
         };
         (body.consumed, kind)
     }
@@ -53,14 +52,16 @@ impl Parser<'_> {
         depth: usize,
         first: Marker,
         mut parent: Option<ContainerCursor<'_>>,
-    ) -> (usize, BlockKind) {
+    ) -> (usize, BlockEvent) {
         let source = self.source;
         let lines = input.lines;
-        let mut items = Vec::new();
+        self.reserve_container();
+        let mut items = 0;
         let mut p = 0;
         let mut mark = first;
         let mut consumed;
         loop {
+            let slot = self.reserve_container();
             let body = self.container_body(
                 input.at(p),
                 depth,
@@ -69,32 +70,26 @@ impl Parser<'_> {
                 parent.as_mut().map(|scan| scan.at(p)),
             );
             consumed = p + body.consumed;
-            items.push(ListItem {
+            self.records[slot].kind = BlockEvent::Item {
                 span: extent(&lines[p..consumed]),
                 marker: mark.token,
                 task: body.task,
-                blocks: body.blocks,
-            });
-            p += body.scanned;
-            let Some(&line) = lines.get(p) else { break };
-            if thematic(source, line) {
-                break;
-            }
-            let Some(next) = list_marker(source, line) else {
-                break;
+                children: body.children,
             };
-            if next.delimiter != first.delimiter {
+            items += 1;
+            p += body.scanned;
+            let Some(next) = body.next_item else { break };
+            if next.delimiter != first.delimiter || thematic(source, lines[p]) {
                 break;
             }
             mark = next;
         }
         (
             consumed,
-            BlockKind::List(List {
-                ordered: first.number.is_some(),
-                start: first.number.unwrap_or(0),
+            BlockEvent::List {
+                start: first.number,
                 items,
-            }),
+            },
         )
     }
 
@@ -114,17 +109,28 @@ impl Parser<'_> {
         let body = &mut self.projected_lines;
         body.clear();
         body.push(first);
+        let mut next_item = None;
         let mut empty_item = matches!(prefix, ContainerPrefix::ListItem(_)) && first.blank(source);
         for (i, &line) in lines.iter().enumerate().skip(1) {
             if empty_item && i > 1 && !line.blank(source) {
+                next_item = list_marker(source, line);
                 break;
             }
             let child = if let Some(child) = prefix.strip(source, line) {
                 child
             } else {
-                if !(lazy_candidate(source, line, self.options.dialect)
-                    || line.first_content_byte(source) == Some(b'{'))
+                // Even an empty item or a new ordered sequence closes the
+                // current item. Keep its marker for the enclosing list.
+                let Some(byte) = line.first_content_byte(source) else {
+                    break;
+                };
+                if matches!(byte, b'-' | b'+' | b'*' | b'0'..=b'9')
+                    && let Some(marker) = list_marker(source, line)
                 {
+                    next_item = Some(marker);
+                    break;
+                }
+                if byte != b'{' && interrupts(source, line, self.options.dialect) {
                     break;
                 }
                 let shared = parent.as_mut().and_then(|cursor| {
@@ -158,7 +164,7 @@ impl Parser<'_> {
             .filter(|cursor| !cursor.scan.records.is_empty() && !cursor.scan.reached_limit);
         let body = SourceLines::from(body.as_slice());
         let mut task = None;
-        let (consumed, blocks) = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
+        let (consumed, children) = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
             (scanned, self.quoted_body(body, depth + 1))
         } else {
             let scope = match prefix {
@@ -170,41 +176,48 @@ impl Parser<'_> {
         };
         ContainerBody {
             scanned,
+            next_item,
             consumed,
-            blocks,
+            children,
             task,
         }
     }
 
     /// Explicit quote markers shared by every row form a chain of single-child
     /// blocks. Materialize each level's source lines without rescanning its body.
-    fn quoted_body(&mut self, mut lines: SourceLines, depth: usize) -> ItemBlocks {
+    fn quoted_body(&mut self, lines: SourceLines, depth: usize) -> usize {
         let ends = self.shared_quote_markers(&lines, depth);
-        let mut layers = Vec::with_capacity(ends.len());
-        let mut previous = 0;
-        for &end in &ends {
-            let inside = lines
-                .iter()
-                .map(|line| line.marker(end - previous))
-                .collect();
-            layers.push(lines);
-            lines = inside;
-            previous = end;
+        if ends.is_empty() {
+            return self.blocks_in(lines, depth, BlockScope::Nested, None).1;
         }
-        let (_, mut blocks) = self.blocks_in(lines, depth + ends.len(), BlockScope::Nested, None);
-        for lines in layers.into_iter().rev() {
-            blocks = smallvec::smallvec![Block {
-                lines,
-                kind: BlockKind::BlockQuote(blocks.into_vec()),
-            }];
-        }
-        blocks
+
+        // Project every level directly from the same input. Each projected row
+        // accounts for at least one distinct marker byte in the source.
+        let rows = lines.len();
+        let count = ends.len();
+        let projected: SourceLines = (0..rows * count)
+            .map(|i| lines[i % rows].marker(ends[i / rows]))
+            .collect();
+        let layer = |i: usize| projected.slice(i * rows..(i + 1) * rows);
+        self.records.push(Block {
+            lines,
+            kind: BlockEvent::Quote(1),
+        });
+        self.records.extend((0..count - 1).map(|i| Block {
+            lines: layer(i),
+            kind: BlockEvent::Quote(1),
+        }));
+        let last = self.records.len() - 1;
+        let (_, children) =
+            self.blocks_in(layer(count - 1), depth + count, BlockScope::Nested, None);
+        self.records[last].kind = BlockEvent::Quote(children);
+        1
     }
 
-    fn shared_quote_markers(&self, lines: &[SourceLine], depth: usize) -> Vec<usize> {
+    fn shared_quote_markers(&self, lines: &[SourceLine], depth: usize) -> SmallVec<[usize; 4]> {
         let source = self.source;
         let first = lines[0];
-        let mut ends = Vec::new();
+        let mut ends = SmallVec::new();
         if first.lazy || first.virtual_spaces != 0 || first.first_content_byte(source) != Some(b'>')
         {
             return ends;
@@ -257,7 +270,7 @@ impl Parser<'_> {
         after: SourceLine,
         label: Span,
         depth: usize,
-    ) -> (usize, BlockKind) {
+    ) -> (usize, BlockEvent) {
         let indent = after.indent(self.source);
         let first_body = after.strip(
             self.source,
@@ -267,13 +280,14 @@ impl Parser<'_> {
                 indent
             },
         );
+        self.reserve_container();
         let body = self.container_body(input, depth, ContainerPrefix::Footnote, first_body, None);
         (
             body.consumed,
-            BlockKind::Extension(BlockExtension::Footnote {
+            BlockEvent::Footnote {
                 label,
-                blocks: body.blocks.into_vec(),
-            }),
+                children: body.children,
+            },
         )
     }
 }
@@ -370,8 +384,9 @@ enum OpenLeaf {
 struct ContainerBody {
     /// Trailing blanks can separate sibling list items without belonging to the last item.
     scanned: usize,
+    next_item: Option<Marker>,
     consumed: usize,
-    blocks: ItemBlocks,
+    children: usize,
     task: Option<Task>,
 }
 

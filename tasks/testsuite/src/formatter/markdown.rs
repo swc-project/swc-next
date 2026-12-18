@@ -4,8 +4,7 @@
 use std::{collections::BTreeMap, env, fmt::Write, fs};
 
 use serde_json::Value;
-use swc_next_formatter::markdown::{self, FormatOptions, ProseWrap, SyntaxOptions};
-use swc_next_markdown_parser::parse;
+use swc_next_formatter::markdown::{self, FormatOptions, ProseWrap, SyntaxOptions, parse_document};
 
 mod prettier;
 
@@ -135,7 +134,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     },
                 )
                 .map_err(|e| format!("{id}: {e}"))?;
-            let ast = parse(&source);
+            let ast = parse_document(&source);
             let from_ast = collector
                 .format(
                     &source,

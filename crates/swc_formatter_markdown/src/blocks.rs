@@ -1,10 +1,11 @@
 use std::range::Range;
 
+use crate::document::{Block, BlockExtension, BlockKind, Heading};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
 use swc_next_markdown_parser::{
-    Block, BlockExtension, BlockKind, Dialect, Heading, Ignore, InlineKind, SourceLine,
-    alert_label, front_matter_opener, html_interrupts_paragraph,
+    Code, Dialect, Ignore, InlineKind, SourceLine, alert_label, front_matter_opener,
+    html_interrupts_paragraph, span_text,
 };
 
 use self::list::{ItemLayout, ListLayout};
@@ -80,6 +81,18 @@ fn needs_block_layout(block: &Block) -> bool {
     matches!(block.kind, BlockKind::List(_) | BlockKind::BlockQuote(_))
 }
 
+impl Block {
+    // List markers and continuation lines must account for the printed form.
+    // A mix of spaces and a tab in the opening indent produces a fence.
+    fn preserved_indented_code(&self, source: &str) -> Option<&Code> {
+        let BlockKind::IndentedCode(code) = &self.kind else {
+            return None;
+        };
+        let spelling = span_text(source, self.span());
+        (spelling.starts_with("    ") || spelling.starts_with('\t')).then_some(code)
+    }
+}
+
 // Only an open paragraph can take a line without its quote prefix. Keep an
 // existing separator, or supply one if reflow can remove the interrupting
 // first line of the next paragraph.
@@ -105,7 +118,7 @@ fn needs_quote_marker(mut blocks: &[Block], end: QuoteEnd) -> bool {
             }
             BlockKind::Paragraph(_) | BlockKind::Definition(_) => return true,
             // Extensions such as Liquid can be plain text to another renderer.
-            BlockKind::Raw | BlockKind::Recovery(_) | BlockKind::Extension(_) => return has_marker,
+            BlockKind::Recovery(_) | BlockKind::Extension(_) => return has_marker,
             _ => return false,
         }
     }
@@ -130,6 +143,11 @@ impl<'a> Formatter<'a, '_, '_> {
                         self.text(line.content).trim_start_matches([' ', '\t']),
                     )
                 }) =>
+            {
+                QuoteEnd::None
+            }
+            BlockKind::IndentedCode(_)
+                if selected && next.preserved_indented_code(self.document.source).is_none() =>
             {
                 QuoteEnd::None
             }
@@ -293,7 +311,11 @@ impl<'a> Formatter<'a, '_, '_> {
                 }
             ) {
                 // Keep the sibling code on the same quote margin as its list.
-                if !matches!(block.kind, BlockKind::IndentedCode(_)) || quote_prefix.is_empty() {
+                if quote_prefix.is_empty()
+                    || block
+                        .preserved_indented_code(self.document.source)
+                        .is_none()
+                {
                     quote_prefix = self.quote_prefix(block, layout.list.minimum_indent);
                 }
             }
@@ -308,11 +330,12 @@ impl<'a> Formatter<'a, '_, '_> {
                 if blank && let Container::Item(item) = &mut container {
                     item.needs_loose_separator = false;
                 }
-                if !ignore_next
+                if !blank
+                    && !ignore_next
                     && matches!(block.kind, BlockKind::Html)
                     && let Some(opening) = lazy_html_opening(before, block)
                 {
-                    self.lazy_html_block(block, opening, blank, container, quote_prefix, writer);
+                    self.lazy_html_block(block, opening, container, quote_prefix, writer);
                     previous = Some(block);
                     index += 1;
                     continue;
@@ -393,7 +416,8 @@ impl<'a> Formatter<'a, '_, '_> {
     ) -> Result<(), EmbeddedError> {
         match container {
             Container::Item(item) => {
-                let (opening, alignment) = item.block_prefix(&block.kind, previous.is_none());
+                let (opening, alignment) =
+                    item.block_prefix(block, self.document.source, previous.is_none());
                 writer.text(opening);
                 self.aligned(Prefix::Indent(alignment), writer, |formatter, writer| {
                     formatter.block(block, container, previous, layout, alignment, writer)
@@ -504,8 +528,10 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::List(list) => self.list(list, *layout, alignment.len(), writer)?,
             BlockKind::Fence(fence) => self.fence(block, fence, writer)?,
             BlockKind::IndentedCode(code) => {
-                let spelling = self.text(block.span());
-                if spelling.starts_with("    ") || spelling.starts_with('\t') {
+                if block
+                    .preserved_indented_code(self.document.source)
+                    .is_some()
+                {
                     self.indented_code(code, writer);
                 } else {
                     self.unlabelled_fence(code, writer);
@@ -545,8 +571,7 @@ impl<'a> Formatter<'a, '_, '_> {
             BlockKind::Html
             | BlockKind::Ignore(_)
             | BlockKind::Extension(_)
-            | BlockKind::Recovery(_)
-            | BlockKind::Raw => {
+            | BlockKind::Recovery(_) => {
                 self.raw_block(block, container, writer);
             }
             BlockKind::Blank => {}
@@ -697,7 +722,6 @@ impl<'a> Formatter<'a, '_, '_> {
         &mut self,
         block: &Block,
         opening: &SourceLine,
-        blank: bool,
         container: Container<'_>,
         quote_prefix: &'static str,
         writer: &mut Writer<'a>,
@@ -711,12 +735,6 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.dedent(Writer::literal_line_with_indent);
         } else {
             writer.literal_line_with_indent();
-        }
-        if blank {
-            if let Some(marker) = quote_prefix.strip_suffix(' ') {
-                writer.text(marker);
-            }
-            self.blank_line(writer);
         }
         if !replay_prefix && !omit_prefix {
             writer.text(quote_prefix);
@@ -743,7 +761,6 @@ impl<'a> Formatter<'a, '_, '_> {
             }
             BlockKind::Extension(BlockExtension::DescriptionList { .. })
             | BlockKind::Recovery(_)
-            | BlockKind::Raw
                 if line.virtual_spaces == 0 =>
             {
                 content
@@ -763,7 +780,7 @@ impl<'a> Formatter<'a, '_, '_> {
             if self.quote_prefix(child, next_indent) != "> " {
                 return true;
             }
-            next_indent = indentation_before_code(child);
+            next_indent = indentation_before_code(child, self.document.source);
         }
         false
     }
@@ -808,13 +825,17 @@ fn inline_math_width(
 
 fn lazy_html_opening<'b>(previous: &Block, html: &'b Block) -> Option<&'b SourceLine> {
     match &previous.kind {
-        BlockKind::Paragraph(_) => html.lines.first().filter(|line| line.lazy),
+        // Leading definitions leave the paragraph open. Restoring its missing
+        // prefix would turn a standalone tag into inline HTML in that paragraph.
+        BlockKind::Paragraph(_) | BlockKind::Definition(_) => {
+            html.lines.first().filter(|line| line.lazy)
+        }
         _ => None,
     }
 }
 
-fn indentation_before_code(block: &Block) -> usize {
-    let BlockKind::IndentedCode(code) = &block.kind else {
+fn indentation_before_code(block: &Block, source: &str) -> usize {
+    let Some(code) = block.preserved_indented_code(source) else {
         return 0;
     };
     // A following code block must stay at a smaller column than the item body;

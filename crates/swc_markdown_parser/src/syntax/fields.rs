@@ -1,41 +1,47 @@
 //! Lexical kinds, source fields and the children embedded in link fields.
 use super::{
-    Block, BlockExtension, BlockKind, Inline, InlineExtension, InlineKind, LinkTarget, SourceLine,
-    Span, SyntaxKind as K, SyntaxPart, SyntaxRole as R, between, covering_lines, span_bytes,
+    Block, BlockEvent, Inline, InlineExtension, InlineKind, LinkTarget, SourceLine, Span,
+    SyntaxKind as K, SyntaxPart, SyntaxRole as R, between, covering_lines, span_bytes,
 };
-use crate::{Definition, Document, Link, ListItem};
+use crate::{Definition, Link, inline_store::InlineStore};
 
-pub(super) fn block_kind(block: &Block) -> K {
-    match &block.kind {
-        BlockKind::Blank => K::Blank,
-        BlockKind::Paragraph(_) => K::Paragraph,
-        BlockKind::Heading(h) => K::Heading {
+pub(super) fn block_kind(block: &Block) -> Option<crate::EventKind> {
+    use crate::EventKind::{Start, Token};
+
+    Some(match &block.kind {
+        BlockEvent::Blank => Token(K::Blank),
+        BlockEvent::Paragraph => Start(K::Paragraph),
+        BlockEvent::Heading(h) => Start(K::Heading {
             level: h.level,
             setext: h.opening().is_none(),
-        },
-        BlockKind::BlockQuote(_) => K::Quote,
-        BlockKind::ThematicBreak => K::ThematicBreak,
-        BlockKind::List(l) => K::List { ordered: l.ordered },
-        BlockKind::Fence(_) => K::Code { fenced: true },
-        BlockKind::IndentedCode(_) => K::Code { fenced: false },
-        BlockKind::Definition(_) => K::LinkDefinition,
-        BlockKind::Table(_) => K::Table,
-        BlockKind::FrontMatter(_) => K::FrontMatter,
-        BlockKind::Html => K::Html,
-        BlockKind::Ignore(_) => K::Ignore,
-        BlockKind::Raw => K::Raw,
-        BlockKind::Recovery(why) => K::Recovery(*why),
-        BlockKind::Extension(ext) => match ext {
-            BlockExtension::Alert { .. } => K::Alert,
-            BlockExtension::Footnote { .. } => K::FootnoteDefinition,
-            BlockExtension::DescriptionList { .. } => K::DescriptionList,
-            BlockExtension::Math { .. } => K::Math { display: true },
-            BlockExtension::Liquid { .. } => K::Raw,
-        },
-    }
+        }),
+        BlockEvent::Quote(_) => Start(K::Quote),
+        BlockEvent::ThematicBreak => Token(K::ThematicBreak),
+        BlockEvent::List { start, .. } => Start(K::List {
+            ordered: start.is_some(),
+        }),
+        BlockEvent::Fence(_) => Token(K::Code { fenced: true }),
+        BlockEvent::IndentedCode(_) => Token(K::Code { fenced: false }),
+        BlockEvent::Definition(_) => Start(K::LinkDefinition),
+        BlockEvent::Table(_) => Start(K::Table),
+        BlockEvent::FrontMatter(_) => Token(K::FrontMatter),
+        BlockEvent::Html => Token(K::Html),
+        BlockEvent::Ignore(_) => Token(K::Ignore),
+        BlockEvent::Recovery(why) => Token(K::Recovery(*why)),
+        BlockEvent::Alert { .. } => Start(K::Alert),
+        BlockEvent::Footnote { .. } => Start(K::FootnoteDefinition),
+        BlockEvent::DescriptionList(_) => Start(K::DescriptionList),
+        BlockEvent::Math { .. } => Token(K::Math { display: true }),
+        BlockEvent::Liquid { .. } => Token(K::Raw),
+        BlockEvent::Term => Start(K::Term),
+        BlockEvent::Description { .. } => Start(K::Description),
+        BlockEvent::Item { .. } => Start(K::ListItem),
+        // Entries group terms and descriptions without their own syntax.
+        BlockEvent::Entry { .. } => return None,
+    })
 }
 
-pub(super) fn inline_kind(document: &Document<'_>, inline: &Inline) -> K {
+pub(super) fn inline_kind(store: &InlineStore, inline: &Inline) -> K {
     match &inline.kind {
         InlineKind::Text => K::Text,
         InlineKind::Escape => K::Escape,
@@ -45,7 +51,7 @@ pub(super) fn inline_kind(document: &Document<'_>, inline: &Inline) -> K {
         InlineKind::Delete(_) => K::Delete,
         InlineKind::Image(l) | InlineKind::Link(l) => K::Link {
             image: matches!(inline.kind, InlineKind::Image(_)),
-            reference: match document.link(*l).target {
+            reference: match store.link(*l).target {
                 LinkTarget::Reference { kind, .. } => Some(kind),
                 _ => None,
             },
@@ -106,26 +112,33 @@ pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>)
     let mut fields = Fields(output);
     let s = b.span();
     match &b.kind {
-        BlockKind::Heading(h) => {
+        BlockEvent::Heading(h) => {
             fields.optional(R::Marker, h.opening());
             fields.optional(R::Marker, h.closing);
         }
-        BlockKind::BlockQuote(_) | BlockKind::Extension(BlockExtension::Alert { .. }) => {
+        BlockEvent::Quote(_) | BlockEvent::Alert { .. } => {
             for &line in &b.lines {
                 if let Some(marker) = crate::block::quote_marker(source, line) {
                     let start = marker.content.start;
                     fields.push(R::Marker, start..start + 1);
                 }
             }
-            if let BlockKind::Extension(BlockExtension::Alert { label, .. }) = b.kind {
+            if let BlockEvent::Alert { label, .. } = b.kind {
                 fields.push(R::Marker, label.start - 2..label.start);
                 fields.push(R::AlertLabel, label);
                 fields.push(R::Marker, label.end..label.end + 1);
                 fields.0.sort_by_key(|p| (p.span.start, p.span.end));
             }
         }
-        BlockKind::ThematicBreak => fields.push(R::Marker, s),
-        BlockKind::Fence(f) => {
+        BlockEvent::Description { marker, .. } => fields.push(R::Marker, *marker),
+        BlockEvent::Item { marker, task, .. } => {
+            fields.push(R::Marker, *marker);
+            if let Some(t) = task {
+                fields.push(R::Task { checked: t.checked }, t.marker);
+            }
+        }
+        BlockEvent::ThematicBreak => fields.push(R::Marker, s),
+        BlockEvent::Fence(f) => {
             fields.push(R::Marker, f.opening);
             fields.optional(R::Info, f.info);
             fields.optional(R::Language, f.lang);
@@ -135,7 +148,7 @@ pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>)
                 fields.0.sort_by_key(|p| (p.span.start, p.span.end));
             }
         }
-        BlockKind::Definition(d) => {
+        BlockEvent::Definition(d) => {
             fields.push(R::Marker, d.brackets[0]);
             fields.push(R::Label, d.label);
             fields.push(R::Marker, d.brackets[1]);
@@ -145,25 +158,25 @@ pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>)
                 fields.field(source, t, R::Title);
             }
         }
-        BlockKind::FrontMatter(f) => {
+        BlockEvent::FrontMatter(f) => {
             fields.push(R::Marker, f.opening);
             fields.push(R::Marker, f.closing);
         }
-        BlockKind::Table(_) => fields.push(R::Separator, b.lines[1].content),
-        BlockKind::Extension(BlockExtension::Liquid { opening, closing }) => {
+        BlockEvent::Table(_) => fields.push(R::Separator, b.lines[1].content),
+        BlockEvent::Liquid { opening, closing } => {
             fields.push(R::Marker, *opening);
             fields.push(R::Marker, *closing);
         }
-        BlockKind::Extension(BlockExtension::Footnote { label, .. }) => {
+        BlockEvent::Footnote { label, .. } => {
             fields.push(R::Marker, label.start - 2..label.start);
             fields.push(R::FootnoteLabel, *label);
             fields.push(R::Marker, label.end..label.end + 2);
         }
-        BlockKind::Extension(BlockExtension::Math {
+        BlockEvent::Math {
             opening_end,
             closing,
             ..
-        }) => {
+        } => {
             let line = crate::block::trim(source, b.lines[0].content);
             fields.push(R::Marker, line.start..*opening_end);
             fields.optional(R::Metadata, b.math_meta(source));
@@ -174,13 +187,13 @@ pub(super) fn block_parts(source: &str, b: &Block, output: &mut Vec<SyntaxPart>)
 }
 
 pub(super) fn inline_parts(
-    document: &Document<'_>,
+    source: &str,
+    store: &InlineStore,
     i: &Inline,
     kind: K,
     output: &mut Vec<SyntaxPart>,
 ) {
     let mut fields = Fields(output);
-    let source = document.source;
     let s = i.span;
     match &i.kind {
         InlineKind::Escape => fields.0.push(escape_marker(s)),
@@ -197,7 +210,7 @@ pub(super) fn inline_parts(
             fields.delimiters(s, width);
         }
         InlineKind::Link(id) | InlineKind::Image(id) => {
-            let l = document.link(*id);
+            let l = store.link(*id);
             if matches!(i.kind, InlineKind::Image(_)) {
                 fields.push(R::Marker, s.start..s.start + 1);
             }
@@ -238,15 +251,6 @@ pub(super) fn inline_parts(
     }
 }
 
-pub(super) fn item_parts(i: &ListItem, output: &mut Vec<SyntaxPart>) {
-    let mut fields = Fields(output);
-
-    fields.push(R::Marker, i.marker);
-    if let Some(t) = i.task {
-        fields.push(R::Task { checked: t.checked }, t.marker);
-    }
-}
-
 pub(super) fn row_parts(source: &str, s: Span, output: &mut Vec<SyntaxPart>) {
     let mut fields = Fields(output);
 
@@ -272,8 +276,21 @@ fn field_leaves<'a>(
     role: R,
     mut visit: impl FnMut(K, Span, &'a [SourceLine]),
 ) {
-    let (contents, _) = field_contents(source, span, role);
     let entities = matches!(role, R::Destination | R::Title);
+    let find = |bytes: &[u8]| {
+        if entities {
+            memchr::memchr2(b'\\', b'&', bytes)
+        } else {
+            memchr::memchr(b'\\', bytes)
+        }
+    };
+    // Only escapes and entities produce child events. Skip line lookup
+    // for ordinary fields and start projection at the first candidate.
+    let Some(first) = find(span_bytes(source, span)) else {
+        return;
+    };
+    let (mut contents, _) = field_contents(source, span, role);
+    contents.start = span.start + first as u32;
     for line in covering_lines(lines, contents) {
         let Some(field) = line.clipped(contents) else {
             continue;
@@ -281,11 +298,7 @@ fn field_leaves<'a>(
         let text = field.content_text(source);
         let bytes = text.as_bytes();
         let mut pos = 0;
-        while let Some(offset) = if entities {
-            memchr::memchr2(b'\\', b'&', &bytes[pos..])
-        } else {
-            memchr::memchr(b'\\', &bytes[pos..])
-        } {
+        while let Some(offset) = find(&bytes[pos..]) {
             pos += offset;
             let (kind, width) = if bytes[pos] == b'\\'
                 && pos + 1 < bytes.len()

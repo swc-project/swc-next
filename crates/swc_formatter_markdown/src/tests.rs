@@ -1,14 +1,15 @@
 use std::cell::Cell;
 
+use crate::document::{
+    BlockExtension, BlockKind, Document, parse_document as parse,
+    parse_document_with_options as parse_with_options,
+};
 use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
     EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind, TextRequest,
 };
-use swc_next_markdown_parser::{
-    BlockExtension, BlockKind, Dialect, Document, Inline, InlineKind, ParseOptions, parse,
-    parse_with_options,
-};
+use swc_next_markdown_parser::{Dialect, Inline, InlineKind, ParseOptions};
 
 use crate::{MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_to_writer, plugin_document};
 
@@ -269,6 +270,9 @@ fn list_items() {
     let source = "1. - a\n2. b\n";
     assert_eq!(format(source, wider, syntax), "1.  - a\n2. b\n");
 
+    let source = "1.\n   1.  Setup\n";
+    assert_eq!(format(source, wider, syntax), "1.  1. Setup\n");
+
     let source = "-\n  [ ] Install.\n-\n  [x] Configure.\n";
     assert_eq!(
         format(source, layout, syntax),
@@ -327,6 +331,55 @@ fn list_items() {
 }
 
 #[test]
+fn list_code() {
+    let layout = PrintOptions::default();
+    let syntax = SyntaxOptions::default();
+
+    let source = "1.  Build\n2.  \tmake\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "1.  Build\n2.  ```\n     make\n    ```\n");
+
+    let source = "1.  Build\n2.     make\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- 1.     make\n  2.   Install\n\n      make test\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- 001.     make\n\n      make test\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "-\n    1.     make\n\n      make test\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "-    Build\n\n  +    Install\n\n      run\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "-  Build\n\n  *    Install\n\n      run\n");
+    let document = parse(&result);
+    let [build, _, install, _, code] = document.blocks.as_slice() else {
+        panic!("expected two lists followed by code");
+    };
+    assert!(matches!(build.kind, BlockKind::List(_)));
+    assert!(matches!(install.kind, BlockKind::List(_)));
+    assert!(matches!(&code.kind, BlockKind::IndentedCode(code) if code.value == "  run"));
+
+    let source = "- > Build\n  >\n    \tmake\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "- > Build\n  ```\n    make\n  ```\n");
+
+    let source = "1.    Build\n\n \tmake\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "1.  Build\n\n```\nmake\n```\n");
+
+    let wider = PrintOptions {
+        indent_width: 4.try_into().unwrap(),
+        ..layout
+    };
+    let source = "- Build\n\n    \tmake\n";
+    let result = format(source, wider, syntax);
+    assert_eq!(result, "- Build\n\n    ```\n      make\n    ```\n");
+}
+
+#[test]
 fn list_markers() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
@@ -373,7 +426,7 @@ fn list_markers() {
 
 #[test]
 fn list_html() {
-    use swc_next_markdown_parser::Block;
+    use crate::document::Block;
 
     fn quoted(blocks: &[Block]) -> &[Block] {
         let [
@@ -454,6 +507,24 @@ fn list_html() {
     let result = format(source, layout, syntax);
     assert_eq!(result, source);
     assert!(after_html(item(&parse(&result).blocks)).is_empty());
+
+    let source = "- [docs]: /api\n <span>\n  See *this*\n  </span>\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, source);
+    let document = parse(&result);
+    let [definition, html] = item(&document.blocks) else {
+        panic!("expected a definition followed by HTML");
+    };
+    assert!(matches!(definition.kind, BlockKind::Definition(_)));
+    assert!(matches!(html.kind, BlockKind::Html));
+
+    let source = "> - [docs]: /api\n   <img src=\"logo.png\">\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "> -   [docs]: /api\n>    <img src=\"logo.png\">\n");
+
+    let source = "-  [docs]: /api\n  <br>\n\n- Next\n";
+    let result = format(source, layout, syntax);
+    assert_eq!(result, "- [docs]: /api\n\n    <br>\n\n- Next\n");
 
     let source = "> -\tpara\n   \t<div>Note</div>\n";
     let result = format(source, layout, syntax);
@@ -1077,6 +1148,12 @@ fn inline_links() {
     let source = "[x](/path&#150;segment 'note &#xFFFE;')\n";
     assert_eq!(format(source, layout, options), source);
 
+    let source = "[**Guide**](/guide 'User &amp; API') and [*FAQ*](/faq 'FAQ')\n";
+    assert_eq!(
+        format(source, layout, options),
+        "[**Guide**](/guide 'User & API') and [_FAQ_](/faq 'FAQ')\n"
+    );
+
     let source = "[ref]: /path&#1; \"&#127;\"\n\n[ref]\n";
     assert_eq!(format(source, layout, options), source);
 
@@ -1204,6 +1281,61 @@ fn inline_links() {
         format(source, layout, options),
         "![a b][]\n\n[a b]: image.png\n"
     );
+}
+
+#[test]
+fn multiline_code_spans() {
+    fn value(source: &str) -> String {
+        let doc = parse(source);
+        let mut blocks = doc.blocks.as_slice();
+        while let [block] = blocks {
+            match &block.kind {
+                BlockKind::List(list) => blocks = &list.items[0].blocks,
+                BlockKind::BlockQuote(inner) => blocks = inner,
+                _ => break,
+            }
+        }
+        let [block] = blocks else {
+            panic!("expected one block")
+        };
+        let BlockKind::Paragraph(group) = block.kind else {
+            panic!("expected a paragraph")
+        };
+        let [_, code, _] = doc.inlines(group) else {
+            panic!("expected text around code")
+        };
+        let InlineKind::CodeSpan { value, .. } = code.kind else {
+            panic!("expected inline code")
+        };
+        doc.inline_text(value).to_owned()
+    }
+
+    fn preserved(source: &str) -> String {
+        let result = format(source, PrintOptions::default(), SyntaxOptions::default());
+        assert_eq!(value(&result), value(source));
+        result
+    }
+
+    let source = "- Compare `x\n===\ny`.\n";
+    assert_eq!(preserved(source), "- Compare `x === y`.\n");
+
+    let source = "> Try `a | b\n--- | ---\nx | y`.\n";
+    assert_eq!(preserved(source), "> Try `a | b --- | --- x | y`.\n");
+
+    let source = "> Run `echo\n\t- item`.\n";
+    assert_eq!(preserved(source), "> Run `echo \t- item`.\n");
+
+    let source = "> See ```js\n\t``` for details.\n";
+    assert_eq!(preserved(source), "> See `js \t` for details.\n");
+
+    let source = "> Compare `x\n    ===\ny`.\n";
+    assert_eq!(preserved(source), "> Compare `x\n>     ===\n> y`.\n");
+
+    let source = "> > Run `first\n\t- still code`.\n";
+    assert_eq!(preserved(source), "> > Run `first\n> > \t- still code`.\n");
+
+    let source = "> Say `你好\r\nworld`.\r\n";
+    assert_eq!(preserved(source), "> Say `你好\n> world`.\n");
 }
 
 #[test]
@@ -1660,8 +1792,43 @@ fn description_lists() {
 }
 
 #[test]
+fn inline_math() {
+    let layout = PrintOptions::default();
+    for prose_wrap in [ProseWrap::Preserve, ProseWrap::Always, ProseWrap::Never] {
+        let syntax = SyntaxOptions {
+            prose_wrap,
+            ..Default::default()
+        };
+
+        let source = "> Compute $$a + b\n\t$$ here.\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "> Compute $$a + b\n>     $$ here.\n");
+        let document = parse(&result);
+        let BlockKind::BlockQuote(blocks) = &document.blocks[0].kind else {
+            panic!("expected a quote");
+        };
+        let [paragraph] = blocks.as_slice() else {
+            panic!("expected one paragraph");
+        };
+        let BlockKind::Paragraph(nodes) = paragraph.kind else {
+            panic!("expected a paragraph");
+        };
+        assert!(matches!(document.inlines(nodes)[1].kind, InlineKind::Raw));
+
+        let source = "> Compute $$a\n\t- b$$.\n";
+        let result = format_extended(source, layout, syntax);
+        assert_eq!(result, "> Compute $$a\n>     - b$$.\n");
+
+        let source = "> > Compute $$a\n\t- b$$.\n";
+        let result = format(source, layout, syntax);
+        assert_eq!(result, "> > Compute $$a\n> > \t- b$$.\n");
+    }
+}
+
+#[test]
 fn display_math() {
-    use swc_next_markdown_parser::{Block, BlockExtension, Document, SourceLine};
+    use crate::document::{Block, BlockExtension, Document};
+    use swc_next_markdown_parser::SourceLine;
 
     fn body(document: &Document<'_>) -> String {
         fn math_lines(blocks: &[Block]) -> Option<&[SourceLine]> {
