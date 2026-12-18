@@ -41,16 +41,26 @@ pub(crate) struct TsNameLookup<'lookup, 'arena> {
     pub(crate) import_alias_spaces: &'lookup ArenaHashMap<'arena, SymbolId, TsSpaceMask>,
 }
 
-#[inline(always)]
+#[inline(never)]
 pub(crate) fn lookup_name_in_scopes(
     lexical: LexicalLookup<'_, '_>,
     ts: &TsNameLookup<'_, '_>,
     query: NameLookupQuery<'_>,
 ) -> Option<SymbolId> {
     if ts.scope_containers.is_empty() {
-        return lookup_lexical_name::<true, true>(lexical, Some(ts.import_alias_spaces), query);
+        return lookup_lexical_name_ts(lexical, Some(ts.import_alias_spaces), query);
     }
     lookup_name_with_ts_containers(lexical, ts, query)
+}
+
+#[cold]
+#[inline(never)]
+pub(super) fn lookup_lexical_name_ts(
+    lexical: LexicalLookup<'_, '_>,
+    import_alias_spaces: Option<&ArenaHashMap<'_, SymbolId, TsSpaceMask>>,
+    query: NameLookupQuery<'_>,
+) -> Option<SymbolId> {
+    lookup_lexical_name::<true, true>(lexical, import_alias_spaces, query)
 }
 
 #[inline(always)]
@@ -200,20 +210,46 @@ fn lookup_scope_binding<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
     ) {
         return Some(symbol);
     }
+    if lexical.internal_names.is_empty() {
+        return None;
+    }
+    lookup_internal_name::<TS_LOOKUP, FILTER_BY_SPACE>(
+        lexical,
+        import_alias_spaces,
+        current,
+        symbol,
+        child,
+        query.space,
+        arguments_barrier,
+    )
+}
+
+#[cold]
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn lookup_internal_name<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
+    lexical: LexicalLookup<'_, '_>,
+    import_alias_spaces: Option<&ArenaHashMap<'_, SymbolId, TsSpaceMask>>,
+    current: ScopeId,
+    symbol: SymbolId,
+    child: ScopeKind,
+    space: ReferenceSpace,
+    arguments_barrier: bool,
+) -> Option<SymbolId> {
     // Flattened internal names remain an outer fallback when a same-named
     // type parameter or a declaration hidden from a signature is rejected.
     let &internal_name = lexical
         .internal_names
-        .get(&(current, *symbols.name(symbol)))?;
+        .get(&(current, *lexical.symbols.name(symbol)))?;
     if internal_name == symbol {
         return None;
     }
     is_scope_binding_visible::<TS_LOOKUP, FILTER_BY_SPACE>(
-        symbols,
+        lexical.symbols,
         import_alias_spaces,
         internal_name,
         child,
-        query.space,
+        space,
         arguments_barrier,
     )
     .then_some(internal_name)

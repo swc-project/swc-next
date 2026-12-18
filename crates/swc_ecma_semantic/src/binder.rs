@@ -3866,6 +3866,8 @@ impl<'a> SymbolTracker<'a> {
         }
     }
 
+    #[cold]
+    #[inline(never)]
     fn resolved_reference_flags(
         &self,
         reference: Reference,
@@ -3893,11 +3895,9 @@ impl<'a> SymbolTracker<'a> {
             space: ReferenceSpace::Value,
         };
         let has_outer_value = match ts {
-            Some(ts) => lookup_name_with_ts_containers(lexical, ts, value_query).is_some(),
-            None => {
-                lookup_lexical_name::<true, true>(lexical, Some(import_alias_spaces), value_query)
-                    .is_some()
-            }
+            Some(ts) => lookup_name_in_scopes(lexical, ts, value_query).is_some(),
+            None => lookup::lookup_lexical_name_ts(lexical, Some(import_alias_spaces), value_query)
+                .is_some(),
         };
         if has_outer_value {
             reference.flags
