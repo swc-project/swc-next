@@ -65,7 +65,7 @@ export interface PluginContext extends WalkContext<unknown, Node> {
   bindingOf(node: Node): Binding<Node> | null;
 }
 
-/** Synchronous AST plugin. Consecutive non-semantic plugins in the same stage share one pass; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
+/** Synchronous AST plugin. Each plugin runs its own walk in array order; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
 export type JsPlugin =
   | {
       name: string;

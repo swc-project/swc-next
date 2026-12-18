@@ -12,9 +12,10 @@ const BEFORE_CODEGEN = 2;
 const PASS_FLAG_SEMANTIC = 1 << 0;
 
 /**
- * Validate plugins, partition each stage into passes (merging consecutive
- * non-semantic plugins and isolating each `semantic: true` plugin into its own
- * pass), and encode the pass plan for Rust.
+ * Validate plugins, partition each stage into passes (grouping consecutive
+ * non-semantic plugins into one AST transfer pass where each plugin runs its
+ * own walk, and isolating each `semantic: true` plugin into its own pass),
+ * and encode the pass plan for Rust.
  *
  * Returns `null` when `plugins` is absent or empty, allowing callers to take
  * the direct Rust fast path with zero AST transfer.
@@ -91,7 +92,13 @@ class JsPluginRunner {
           sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
           metadata,
         });
-        pass.walker.walk(program, undefined, createUserContext);
+        if (pass.semantic) {
+          pass.walker.walk(program, undefined, createUserContext);
+        } else {
+          for (let i = 0; i < pass.walkers.length; i++) {
+            pass.walkers[i].walk(program);
+          }
+        }
         return encodeBuffer(program, {
           source,
           sourceByteLength: sourceBytes.byteLength,
@@ -235,17 +242,17 @@ function compileStagePasses(plugins, stage) {
     const plugin = plugins[i];
     if (plugin.semantic === true) {
       if (pending.length > 0) {
-        passes.push({ stage, semantic: false, walker: createWalker(pending) });
+        passes.push({ stage, semantic: false, walkers: pending });
         pending = [];
       }
       passes.push({ stage, semantic: true, walker: createContextWalker(plugin.visitor) });
     } else {
-      pending.push(plugin.visitor);
+      pending.push(createWalker(plugin.visitor));
     }
   }
 
   if (pending.length > 0) {
-    passes.push({ stage, semantic: false, walker: createWalker(pending) });
+    passes.push({ stage, semantic: false, walkers: pending });
   }
   return passes;
 }

@@ -138,7 +138,7 @@ transformSync("const answer: number = 42; debugger;", {
 });
 ```
 
-- **Traversal**: Plugins in the same stage share one traversal in array order, so later plugins see earlier edits. Hook signatures and traversal controls (`skip`, `replace`, `remove`, `stop`) follow [`walk`](/api/javascript/walk).
+- **Traversal**: Each plugin in the same stage runs its own traversal in array order, so later plugins see earlier edits without sharing traversal controls. Hook signatures and traversal controls (`skip`, `replace`, `remove`, `stop`) follow [`walk`](/api/javascript/walk).
 - **Errors**: When plugins are active, syntax, semantic (checked before and after `afterParse` when `parser.semanticErrors` is enabled), and built-in transform errors throw a `SyntaxError` instead of being returned in `output.diagnostics`.
 - **Source maps and comments**: Moved nodes map back to their original source locations when `sourceMap: true`. Existing comments stay at their original source positions and do not move with edited nodes.
 

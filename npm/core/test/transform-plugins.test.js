@@ -104,10 +104,10 @@ test("transformSync preserves pure annotations across beforeCodegen", () => {
   }
 });
 
-test("same-stage plugins share one pass in plugin order with shared controls", () => {
+test("same-stage plugins run separate walks in plugin order with isolated controls", () => {
   for (const [, transformSync] of transforms) {
     const order = [];
-    const { code } = transformSync("a; b; c;", {
+    const { code } = transformSync("a; b; c; d;", {
       plugins: [
         {
           name: "first",
@@ -140,15 +140,19 @@ test("same-stage plugins share one pass in plugin order with shared controls", (
         },
       ],
     });
-    assert.equal(code, "a2;\nb;\nc;\n");
+    assert.equal(code, "a2;\nb;\nc;\nd;\n");
     assert.deepEqual(order, [
       "first:a",
-      "second:a1",
       "first:b",
       "first:c",
+      "second:a1",
+      "second:b",
+      "second:c",
+      "second:d",
       "beforeCodegen:a2",
       "beforeCodegen:b",
       "beforeCodegen:c",
+      "beforeCodegen:d",
     ]);
   }
 });
@@ -554,8 +558,8 @@ test("semantic plugins run in isolated passes and expose scope and bindingOf onl
 
     assert.deepEqual(events, [
       ["plain-1:Program", false, false],
-      ["plain-2:Program", false, false],
       "plain-1:a",
+      ["plain-2:Program", false, false],
       "plain-2:a",
       ["sem-after:Program", true, true, false],
       ["sem-after:Return", "function", "const", true, false, "const", false],
