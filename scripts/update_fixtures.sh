@@ -32,22 +32,23 @@ if [[ "$estree_policy" != fixed ]]; then
 fi
 source_revisions="$(
     curl -fsSL --retry 3 "https://raw.githubusercontent.com/$estree_repo/$estree_latest/package.json" |
-        python3 -c '
-import json
-import re
-import sys
+        node --input-type=module -e '
+import { readFileSync } from "node:fs";
 
-with open(sys.argv[1], encoding="utf-8") as manifest:
-    repositories = dict(line.split()[:2] for line in manifest)
-scripts = json.load(sys.stdin)["scripts"]
-for name in ("test262", "typescript"):
-    script_name = f"clone-{name}"
-    url = f"https://github.com/{repositories[name]}.git"
-    pattern = rf"(?:^|\s){re.escape(url)}\s+([a-f0-9]{{40}})\s*$"
-    match = re.search(pattern, scripts.get(script_name, ""))
-    if not match:
-        sys.exit(f"Invalid ESTree source pin in scripts.{script_name}: expected {url} and a commit SHA")
-    print(match[1])
+const manifest = readFileSync(process.argv[1], "utf8").trim().split("\n");
+const repositories = new Map(manifest.map((line) => line.trim().split(/\s+/)));
+const { scripts } = JSON.parse(readFileSync(0, "utf8"));
+const revisions = ["test262", "typescript"].map((name) => {
+    const scriptName = `clone-${name}`;
+    const url = `https://github.com/${repositories.get(name)}.git`;
+    const script = scripts?.[scriptName];
+    const match = typeof script === "string" && script.match(/(?:^|\s)(\S+)\s+([a-f0-9]{40})\s*$/);
+    if (match?.[1] !== url) {
+        throw new Error(`Invalid ESTree source pin in scripts.${scriptName}: expected ${url} and a commit SHA`);
+    }
+    return match[2];
+});
+console.log(revisions.join("\n"));
 ' "$revisions"
 )"
 {
