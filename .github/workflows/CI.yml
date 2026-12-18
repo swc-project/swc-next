@@ -114,10 +114,31 @@ jobs:
         run: >-
           cargo test --locked -p swc_next -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
           --features swc_next/wasm_plugin
+      - name: Install the PIC guest toolchain
+        run: rustup toolchain install nightly --profile minimal --component rust-src
       - name: Build the Wasm plugin guest
         run: >-
-          cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown
-          --profile wasm-release -- -C link-arg=--global-base=1114112 -C link-arg=--export=__heap_base
+          cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib
+          --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]'
+          --target wasm32-unknown-unknown --target-dir target --profile wasm-release --
+          -Clink-arg=--shared -Clink-arg=-Bsymbolic
+          -Clink-arg=--export-if-defined=__wasm_call_ctors
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Run native React Compiler release tests
+        run: cargo test --release --locked -p swc_next_ecma_react_compiler
+      - name: Test the packaged React Compiler guest
+        env:
+          SWC_VISITOR_WASM: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
+        run: |
+          npm --prefix packages/react-compiler run build:wasm
+          consumer="$(mktemp -d)"
+          tarball="$(npm pack ./packages/react-compiler --pack-destination "$consumer" --silent)"
+          npm install --prefix "$consumer" --offline --ignore-scripts --no-audit --no-fund "$consumer/$tarball"
+          REACT_COMPILER_WASM="$(cd "$consumer" && node -p "require.resolve('@swc-next/react-compiler')")" \
+            cargo test --release --locked -p swc_next_react_compiler_plugin --features wasm_plugin_tests --test wasm -- --ignored
 
   wasm-build:
     name: Build WebAssembly bindings

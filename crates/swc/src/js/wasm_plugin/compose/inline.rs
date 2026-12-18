@@ -4,7 +4,7 @@ use wasm_encoder::{CodeSection, Function, Instruction, ValType, reencode::Reenco
 use wasmparser::{FunctionBody, Operator, Parser, Payload};
 use wasmtime::Result;
 
-use super::{Indices, ModuleInfo};
+use super::{Indices, ModuleInfo, Prepared};
 
 /// Maximum number of operators in an accessor body that is inlined at each
 /// call site. The body is spliced into the caller, so keep the code growth
@@ -29,25 +29,24 @@ pub(super) struct Accessors<'a>(HashMap<u32, Accessor<'a>>);
 
 impl<'a> Accessors<'a> {
     pub(super) fn find(
-        provider: &ModuleInfo,
-        provider_bytes: &'a [u8],
+        provider: &'a Prepared,
         guest_bytes: &[u8],
-        imports: &[u32],
+        roots: &[u32],
+        linked_imports: &[u32],
+        external_funcs: u32,
     ) -> Result<Self> {
-        let selected = candidates(guest_bytes, imports)?;
-        if selected.is_empty() {
-            return Ok(Self::default());
-        }
+        let mut selected = candidates(guest_bytes, roots)?;
         let mut found = HashMap::new();
-        let mut defined = 0;
-        for payload in Parser::new(0).parse_all(provider_bytes) {
-            if let Payload::CodeSectionEntry(body) = payload? {
-                if selected.contains(&defined)
-                    && let Some(accessor) = accessor(provider, body, defined)?
-                {
-                    found.insert(defined, accessor);
-                }
-                defined += 1;
+        for (&defined, &linked) in roots.iter().zip(linked_imports) {
+            if linked >= external_funcs
+                && selected.remove(&defined)
+                && let Some(accessor) = accessor(
+                    &provider.info,
+                    provider.library.body(defined).clone(),
+                    defined,
+                )?
+            {
+                found.insert(linked, accessor);
             }
         }
         Ok(Self(found))

@@ -23,6 +23,7 @@ wasm_plugin       = [
     "js",
     "dep:anyhow",
     "dep:directories",
+    "dep:stacker",
     "dep:wasm-encoder",
     "dep:wasmparser",
     "dep:wasmtime",
@@ -45,6 +46,7 @@ swc_next_ecma_transformer_v1 = { workspace = true, optional = true }
 [target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
 anyhow                     = { workspace = true, optional = true }
 directories                = { workspace = true, optional = true }
+stacker                    = { workspace = true, optional = true }
 sha2                       = { workspace = true, optional = true }
 swc_next_ecma_ast_provider = { workspace = true, optional = true }
 wasm-encoder               = { workspace = true, optional = true }
@@ -53,4 +55,5 @@ wasmtime                   = { workspace = true, optional = true }
 
 [dev-dependencies]
 sourcemap = { workspace = true }
+tempfile  = { workspace = true }
 wat       = { workspace = true }

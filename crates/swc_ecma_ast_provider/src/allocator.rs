@@ -1,37 +1,52 @@
 use std::{
-    alloc::{GlobalAlloc, Layout},
+    alloc::{GlobalAlloc, Layout, System},
     ptr::{self, NonNull},
 };
 
 use swc_next_allocator::Allocator;
 
-#[link(wasm_import_module = "swc_ast_allocator")]
-unsafe extern "C" {
-    fn alloc(size: usize, align: usize) -> *mut u8;
-    fn dealloc(ptr: *mut u8, size: usize, align: usize);
-    fn realloc(ptr: *mut u8, size: usize, align: usize, new_size: usize) -> *mut u8;
-}
+// Provider AST functions are also linked into secondary modules. Keep all
+// Rust heap operations behind the same three non-inlined owner entry points.
+struct ProviderHeap;
 
-struct GuestAllocator;
-
-// SAFETY: The guest forwards these functions to its global allocator. Both
-// modules use the same linear memory.
-unsafe impl GlobalAlloc for GuestAllocator {
+// SAFETY: These entry points delegate to System with the original layout.
+unsafe impl GlobalAlloc for ProviderHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        unsafe { alloc(layout.size(), layout.align()) }
+        unsafe { swc_ast_alloc(layout.size(), layout.align()) }
     }
-
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { dealloc(ptr, layout.size(), layout.align()) };
+        unsafe { swc_ast_dealloc(ptr, layout.size(), layout.align()) }
     }
-
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        unsafe { realloc(ptr, layout.size(), layout.align(), new_size) }
+        unsafe { swc_ast_realloc(ptr, layout.size(), layout.align(), new_size) }
     }
 }
 
 #[global_allocator]
-static ALLOCATOR: GuestAllocator = GuestAllocator;
+static HEAP: ProviderHeap = ProviderHeap;
+
+#[inline(never)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn swc_ast_alloc(size: usize, align: usize) -> *mut u8 {
+    unsafe { System.alloc(Layout::from_size_align(size, align).unwrap()) }
+}
+
+#[inline(never)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn swc_ast_dealloc(ptr: *mut u8, size: usize, align: usize) {
+    unsafe { System.dealloc(ptr, Layout::from_size_align(size, align).unwrap()) }
+}
+
+#[inline(never)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn swc_ast_realloc(
+    ptr: *mut u8,
+    size: usize,
+    align: usize,
+    new_size: usize,
+) -> *mut u8 {
+    unsafe { System.realloc(ptr, Layout::from_size_align(size, align).unwrap(), new_size) }
+}
 
 /// Owns the arena used by the input AST and ASTs built in the transform.
 pub(super) struct AstArena(NonNull<Allocator>);

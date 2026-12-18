@@ -131,24 +131,33 @@ pnpm install --frozen-lockfile
 pnpm --filter @swc-next/core build:js
 pnpm --filter @swc-next/core build --release
 pnpm --filter @swc-next/core-ffi2 build:ffi2 --release
-cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown --profile wasm-release -- -C link-arg=--global-base=1114112
+cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
+  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+  --target wasm32-unknown-unknown --profile wasm-release -- \
+  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
+  -Clink-arg=--export-if-defined=__wasm_call_ctors
 cargo build --locked -p benchmark-wasm-plugin --features compare --release
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
 ```
 
+Building PIC guests from source requires `rustup toolchain install nightly --profile minimal --component rust-src`.
 The AST provider is bundled into `swc_next`. Regenerate it with
 `cargo run --locked -p ast_tools` in a separate invocation from the guest
 build. The generator builds the provider with the default native AST backend.
 
-The Wasm worker reuses the guest AST allocator across inputs. The native path
+The Wasm worker reuses the provider AST allocator across inputs. The native path
 creates a fresh allocator for each input.
 
 For `react-remove-properties`, rebuild the guest with its matching feature and
 pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
 
 ```sh
-cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- -C link-arg=--global-base=1114112
+cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
+  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+  --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- \
+  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
+  -Clink-arg=--export-if-defined=__wasm_call_ctors
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm react-remove-properties
 ```

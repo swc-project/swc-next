@@ -144,20 +144,15 @@ unsafe extern "C" fn swc_ast_reserve(
     })) as u32
 }
 
-/// Builds an AST from the initialized input tables. Returns the owned AST
-/// handle and writes its borrowed allocator handle to `allocator`.
+/// Builds the owned AST from the initialized input tables. Returns its handle
+/// in the low word and the borrowed arena handle in the high word.
 ///
 /// # Safety
 ///
 /// `reserved` must be an owned input handle from `swc_ast_reserve` with all
 /// input tables initialized with valid AST data. The call consumes the handle.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_ast_init_from_input_tables(
-    reserved: u32,
-    root: u32,
-    flags: u32,
-    allocator: &mut MaybeUninit<u32>,
-) -> u32 {
+unsafe extern "C" fn swc_ast_init_from_input_tables(reserved: u32, root: u32, flags: u32) -> u64 {
     // SAFETY: The host transfers ownership of the initialized input.
     let ReservedInput {
         input,
@@ -166,12 +161,13 @@ unsafe extern "C" fn swc_ast_init_from_input_tables(
     } = *unsafe { Box::from_raw(reserved as *mut ReservedInput) };
     let ctx = unsafe { input.into_ast(root, flags) };
     // SAFETY: The AST owns the arena for the duration of all guest borrows.
-    allocator.write(unsafe { arena.borrow() } as *const Allocator as u32);
-    Box::into_raw(Box::new(OwnedAst {
+    let allocator = unsafe { arena.borrow() } as *const Allocator as u32;
+    let ast = Box::into_raw(Box::new(OwnedAst {
         ctx,
         arena: Some(arena),
         source,
-    })) as u32
+    })) as u32;
+    pack(ast, allocator)
 }
 
 /// Writes the root, metadata, and table ranges of the result AST into `out`.
