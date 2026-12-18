@@ -8,18 +8,23 @@ result = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-result = /*#__PURE__*/ (!left)(arg);
+result = (
+  /*#__PURE__*/
+  !left
+)(arg);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-result =
+result = (
   /*#__PURE__*/
-  (!left)(arg);
+  !left
+)(arg);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-result =
+result = (
   /*#__PURE__*/
-  (!left)(arg)
+  !left
+)(arg)

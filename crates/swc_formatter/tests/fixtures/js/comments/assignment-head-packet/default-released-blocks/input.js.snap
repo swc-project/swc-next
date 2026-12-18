@@ -10,20 +10,20 @@ const {value = (
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const {
-  /* first */
-  /* second */
-  value = (!left)(
-    arg,
-  ),
+  value = (
+    /* first */
+    /* second */
+    !left
+  )(arg),
 } = source;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 const {
-  /* first */
-  /* second */
-  value = (!left)(
-    arg,
-  ),
+  value = (
+    /* first */
+    /* second */
+    !left
+  )(arg),
 } = source

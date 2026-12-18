@@ -11,22 +11,22 @@ const {value = (
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 const {
-  /* first */
+  value = (
+    /* first */
 
-  /* second */
-  value = (!left)(
-    arg,
-  ),
+    /* second */
+    !left
+  )(arg),
 } = source;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 const {
-  /* first */
+  value = (
+    /* first */
 
-  /* second */
-  value = (!left)(
-    arg,
-  ),
+    /* second */
+    !left
+  )(arg),
 } = source

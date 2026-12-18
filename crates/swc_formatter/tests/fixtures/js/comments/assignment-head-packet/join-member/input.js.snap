@@ -11,14 +11,17 @@ left + right).property;
 ---------- Output ----------
 result =
   /* outer */
-  /* inner */
-  (left + right).property;
+  (
+    /* inner */
+    left + right
+  ).property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 result =
   /* outer */
-  /* inner */
-  (left + right)
-    .property
+  (
+    /* inner */
+    left + right
+  ).property

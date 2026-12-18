@@ -7,8 +7,8 @@ fourth + (/** @type {number} */ first || second || third);
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 fourth +
-  /** @type {number} */ (
-    first ||
-      second ||
-      third
+  (
+    /** @type {number} */ first ||
+    second ||
+    third
   )

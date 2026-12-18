@@ -1,6 +1,5 @@
 ---
 source: crates/swc_formatter/tests/fixtures/mod.rs
-assertion_line: 58
 ---
 ---------- Input ----------
 result = (
@@ -9,17 +8,23 @@ left, right).property;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-result = /** @type {number} */ (left, right).property;
+result = (
+  /** @type {number} */
+  left, right
+).property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-result = /** @type {number} */ (left, right).property
+result = (
+  /** @type {number} */
+  left, right
+).property
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-result =
+result = (
   /** @type {number} */
-  (left, right)
-    .property;
+  left, right
+).property;

@@ -9,12 +9,14 @@ result = (
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 result = (
-  /** @type {number} */ !left
+  /** @type {number} */
+  !left
 )(arg);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 result = (
-  /** @type {number} */ !left
+  /** @type {number} */
+  !left
 )(arg)

@@ -11,13 +11,17 @@ result = /* outer */
 ---------- Output ----------
 result =
   /* outer */
-  /* inner */
-  (!left)(arg);
+  (
+    /* inner */
+    !left
+  )(arg);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 result =
   /* outer */
-  /* inner */
-  (!left)(arg)
+  (
+    /* inner */
+    !left
+  )(arg)

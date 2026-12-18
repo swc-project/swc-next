@@ -10,8 +10,8 @@ async function run() {
 ---------- Output ----------
 async function run() {
   await (
-    await source.load(request)
-  ) /* receiver */
+    await source.load(request) /* receiver */
+  )
     .select(options)
     .finish();
 }
@@ -20,11 +20,7 @@ async function run() {
 {"indentStyle":"space","lineWidth":90}
 ---------- Output ----------
 async function run() {
-  await (
-    await source.load(request)
-  ) /* receiver */
-    .select(options)
-    .finish();
+  await (await source.load(request) /* receiver */).select(options).finish();
 }
 
 ---------- Options ----------
@@ -32,8 +28,8 @@ async function run() {
 ---------- Output ----------
 async function run() {
   await (
-    await source.load(request)
-  ) /* receiver */
+    await source.load(request) /* receiver */
+  )
     .select(options)
     .finish()
 }
@@ -43,8 +39,8 @@ async function run() {
 ---------- Output ----------
 async function run() {
 	await (
-		await source.load(request)
-	) /* receiver */
+		await source.load(request) /* receiver */
+	)
 		.select(options)
 		.finish();
 }

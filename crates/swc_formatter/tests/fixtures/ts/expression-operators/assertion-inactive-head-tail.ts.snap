@@ -7,8 +7,11 @@ const value = (/** @type {any} */ <LongType>(receiver.method(firstArgument, seco
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const value = (
-  /** @type {any} */ <LongType>receiver.method(firstArgument, secondArgument)
-) /* inside */ /* outside */.next;
+  /** @type {any} */ <LongType>receiver.method(
+    firstArgument,
+    secondArgument,
+  ) /* inside */
+) /* outside */.next;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -19,8 +22,8 @@ const value = (
   >receiver.method(
     firstArgument,
     secondArgument,
-  )
-) /* inside */ /* outside */
+  ) /* inside */
+) /* outside */
   .next;
 
 ---------- Options ----------
@@ -33,8 +36,8 @@ const value =
     >receiver.method(
       firstArgument,
       secondArgument,
-    )
-  ) /* inside */ /* outside */
+    ) /* inside */
+  ) /* outside */
     .next
 
 ---------- Options ----------
@@ -46,6 +49,6 @@ const value = (
 	>receiver.method(
 		firstArgument,
 		secondArgument,
-	)
-) /* inside */ /* outside */
+	) /* inside */
+) /* outside */
 	.next;

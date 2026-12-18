@@ -37,7 +37,7 @@ pub(in crate::formatter) use self::typescript::ExpressionTypeArguments;
 
 use self::arrays::{ArrayArgumentArity, RecordedArray, RecordedArrayArgument};
 use self::assignment::AssignmentParent;
-use self::binary::{BinaryLike, BinaryOperatorKind, OperandSide};
+use self::binary::{BinaryLayout, BinaryLike, BinaryOperatorKind, OperandSide};
 use self::conditional::{ConditionalChain, ConditionalEnvelope};
 use self::objects::RecordedObject;
 use self::parentheses::{
@@ -1322,24 +1322,53 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .then_some((content.data, content.mode))
     }
 
+    #[inline]
     pub(in crate::formatter) fn expression_is_parenthesized(
         &self,
         data: ExprData,
         context: ExpressionContext<'ast>,
     ) -> bool {
-        context.parentheses_owner == ParenthesesOwner::Expression
-            && (self.expression_needs_parentheses(data, context.position, context.content_mode)
-                == Some(true)
-                || matches!(context.position, ExpressionPosition::TypeBinaryOperand)
-                    && self.type_binary_head_needs_parentheses(data, context.expression_start)
-                || self.lexical_identifier_head_needs_parentheses(data, context)
-                || matches!(data, ExprData::ObjectExpression(_))
-                    && (context.expression_start.is_statement()
-                        || matches!(context.expression_start, ExpressionStart::ArrowBody)
-                        || matches!(context.expression_head, ExpressionHead::Iteration(_)))
-                || matches!(data, ExprData::Function(_) | ExprData::Class(_))
-                    && context.expression_start.is_statement()
-                || matches!((data, context.expression_head), (ExprData::IdentifierReference(node), ExpressionHead::Iteration(head)) if node == head))
+        if context.parentheses_owner != ParenthesesOwner::Expression {
+            return false;
+        }
+        if self.expression_needs_parentheses(data, context.position, context.content_mode)
+            == Some(true)
+        {
+            return true;
+        }
+        // Grammar is sufficient unless the expression starts a lexical head.
+        if context.expression_start == ExpressionStart::None
+            && context.computed_receiver.is_none()
+            && !matches!(context.expression_head, ExpressionHead::Iteration(_))
+        {
+            return false;
+        }
+        self.expression_head_needs_parentheses(
+            data,
+            context.position,
+            context.expression_start,
+            context.computed_receiver,
+            context.expression_head,
+        )
+    }
+
+    fn expression_head_needs_parentheses(
+        &self,
+        data: ExprData,
+        position: ExpressionPosition,
+        start: ExpressionStart,
+        computed_receiver: Option<Expr>,
+        head: ExpressionHead,
+    ) -> bool {
+        matches!(position, ExpressionPosition::TypeBinaryOperand)
+            && self.type_binary_head_needs_parentheses(data, start)
+            || self.lexical_identifier_head_needs_parentheses(data, computed_receiver)
+            || matches!(data, ExprData::ObjectExpression(_))
+                && (start.is_statement()
+                    || matches!(start, ExpressionStart::ArrowBody)
+                    || matches!(head, ExpressionHead::Iteration(_)))
+            || matches!(data, ExprData::Function(_) | ExprData::Class(_)) && start.is_statement()
+            || matches!((data, head), (ExprData::IdentifierReference(node), ExpressionHead::Iteration(head)) if node == head)
     }
 
     /// Keep identifier heads that could start a declaration or a keyword expression.
@@ -1368,9 +1397,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     fn lexical_identifier_head_needs_parentheses(
         &self,
         data: ExprData,
-        context: ExpressionContext<'ast>,
+        computed_receiver: Option<Expr>,
     ) -> bool {
-        let Some(receiver) = context.computed_receiver else {
+        let Some(receiver) = computed_receiver else {
             return false;
         };
         let ExprData::IdentifierReference(identifier) = data else {
@@ -2213,6 +2242,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         operator: BinaryOperatorKind::Binary(node.operator(self.ast)),
                     },
                     context,
+                    BinaryLayout::Grouped,
                     writer,
                 );
             }
@@ -2224,6 +2254,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         operator: BinaryOperatorKind::Logical(node.operator(self.ast)),
                     },
                     context,
+                    BinaryLayout::Grouped,
                     writer,
                 );
             }

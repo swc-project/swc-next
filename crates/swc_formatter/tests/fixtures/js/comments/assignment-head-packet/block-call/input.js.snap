@@ -8,22 +8,23 @@ result = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-result = /* own */ (!left)(arg);
+result = (
+  /* own */
+  !left
+)(arg);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
-result =
+result = (
   /* own */
-  (!left)(
-    arg,
-  );
+  !left
+)(arg);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10,"semicolons":"as-needed"}
 ---------- Output ----------
-result =
+result = (
   /* own */
-  (!left)(
-    arg,
-  )
+  !left
+)(arg)

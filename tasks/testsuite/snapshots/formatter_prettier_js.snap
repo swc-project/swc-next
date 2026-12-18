@@ -3,14 +3,14 @@ formatter * prettier 3.10.1 * js
 Fixture revision: deda65fd47c285b974e2a4397f26a33cfc1746b8
 Fixture files: 954
 Scope: supported physical fixtures (inline snapshot snippets excluded)
-Passed: 1194/1258 (94.91%)
-Snapshot matched: 1194/1258
+Passed: 1192/1258 (94.75%)
+Snapshot matched: 1192/1258
 Range snapshots matched: 46/49
 AST parity: 1258/1258
 AST mismatched: 0/1258
 AST format errors: 0/1258
-Mismatched: 64/1258
-Known mismatches: 36/1258
+Mismatched: 66/1258
+Known mismatches: 38/1258
 Unclassified mismatches: 28/1258
 Format errors: 0/1258
 Panicked: 0/1258
@@ -174,6 +174,11 @@ Unsupported option sets: 1
 ## Keep comments before their array elision comma
 
 - js/array-exprssion/numbers-with-holes.js (default options)
+
+## Keep comments inside retained operand parentheses
+
+- js/comments/15661.js (default options)
+- js/comments/15661.js (semi: false)
 
 ## Keep ignore markers on their original verbatim target
 

@@ -9,15 +9,17 @@ result = (
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-result =
+result = (
   /* first */
   // second
-  (!left)(arg);
+  !left
+)(arg);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-result =
+result = (
   /* first */
   // second
-  (!left)(arg)
+  !left
+)(arg)

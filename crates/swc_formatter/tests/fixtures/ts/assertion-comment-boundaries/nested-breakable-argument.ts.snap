@@ -1,0 +1,32 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+function* g() {
+  x = (/* outer */ yield (other && (value
+  // tail
+  ))) as T;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+function* g() {
+  x = (
+    /* outer */ yield (
+      other && value
+      // tail
+    )
+  ) as T;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+function* g() {
+  x = (
+    /* outer */ yield (
+      other && value
+      // tail
+    )
+  ) as T;
+}

@@ -6,4 +6,4 @@ const y = typeof (/* c */ a as any).b;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const y = typeof (/* c */ (a as any).b);
+const y = typeof (/* c */ a as any).b;

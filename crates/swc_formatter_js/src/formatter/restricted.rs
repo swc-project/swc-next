@@ -29,15 +29,8 @@ enum ArgumentEnvelope {
     Inline,
     Source,
     Covered(ParenthesizedExpression),
-    Breakable(RestrictedTail),
+    Breakable,
     Required,
-}
-
-#[derive(Clone, Copy)]
-enum RestrictedTail {
-    Released,
-    Enclosed,
-    InlineBlock,
 }
 
 #[derive(Clone, Copy)]
@@ -60,7 +53,7 @@ impl RestrictedGrammar {
             ArgumentEnvelope::Inline => OperandIndent::Expression,
             ArgumentEnvelope::Source
             | ArgumentEnvelope::Covered(_)
-            | ArgumentEnvelope::Breakable(_)
+            | ArgumentEnvelope::Breakable
             | ArgumentEnvelope::Required => OperandIndent::Parent,
         };
         let context = ExpressionContext::at(position)
@@ -233,7 +226,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             && matches!(grammar, RestrictedGrammar::ReturnOrThrow)
                             && self.has_conditional_branch(node) =>
                     {
-                        ArgumentEnvelope::Breakable(RestrictedTail::Released)
+                        ArgumentEnvelope::Breakable
                     }
                     ExprData::ParenthesizedExpression(_) => ArgumentEnvelope::Source,
                     _ => ArgumentEnvelope::Inline,
@@ -269,48 +262,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         span: Span,
         operand: Expr,
     ) -> ArgumentEnvelope {
-        if argument == operand {
-            return ArgumentEnvelope::Breakable(RestrictedTail::Released);
+        if argument == operand || self.coverage_lines.is_empty() {
+            return ArgumentEnvelope::Breakable;
         }
         let tail_start = operand.span(self.ast).end;
         let tail = self.source_comments_in_range(Span::new(tail_start, span.end));
-        if !self.coverage_lines.is_empty()
-            && tail
-                .iter()
-                .find(|&&comment| {
-                    matches!(
-                        self.comment_directive(comment),
-                        Some(CommentDirective::Coverage(_))
-                    )
-                })
-                .is_some_and(|comment| {
-                    self.coverage_lines.covers_single_line(
-                        self.ast.source(),
-                        Span::new(tail_start, comment.span.start + 1),
-                    )
-                })
+        if tail
+            .iter()
+            .find(|&&comment| {
+                matches!(
+                    self.comment_directive(comment),
+                    Some(CommentDirective::Coverage(_))
+                )
+            })
+            .is_some_and(|comment| {
+                self.coverage_lines.covers_single_line(
+                    self.ast.source(),
+                    Span::new(tail_start, comment.span.start + 1),
+                )
+            })
             && let Some(pair) = argument.as_parenthesized_expression(self.ast)
         {
             // The marker covers the operand's final source line. A real pair
             // keeps that line with its operand even when the expression fits.
             return ArgumentEnvelope::Covered(pair);
         }
-        let enclose_tail = tail
-            .last()
-            .is_some_and(|last| self.source_line_breaks(tail_start, last.span.end) != 0)
-            || tail.iter().any(|comment| comment.kind == CommentKind::Line);
-        let tail = if enclose_tail {
-            RestrictedTail::Enclosed
-        } else if !tail.is_empty()
-            && self
-                .comment_binding(tail, Span::new(tail_start, span.end), None)
-                .allows_relocation(None)
-        {
-            RestrictedTail::InlineBlock
-        } else {
-            RestrictedTail::Released
-        };
-        ArgumentEnvelope::Breakable(tail)
+        ArgumentEnvelope::Breakable
     }
 
     /// A chain plan belongs only to this branch, including plans whose head
@@ -346,7 +323,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if chain.has_call_operation_head() {
             // This is an optional readability frame for the actual call
             // operation head, not a restricted-grammar requirement.
-            prepared.envelope = ArgumentEnvelope::Breakable(RestrictedTail::Released);
+            prepared.envelope = ArgumentEnvelope::Breakable;
             chain.set_enclosing_context(
                 prepared
                     .grammar
@@ -444,7 +421,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map_or(content_start, |comment| comment.span.start),
                 LineConstraint::Unconstrained,
             ),
-            ArgumentEnvelope::Breakable(_) | ArgumentEnvelope::Required => {
+            ArgumentEnvelope::Breakable | ArgumentEnvelope::Required => {
                 let span = argument.span(self.ast);
                 (span.start, self.line_constraint(span.end, span.end))
             }
@@ -458,12 +435,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ArgumentEnvelope::Inline | ArgumentEnvelope::Source | ArgumentEnvelope::Covered(_) => {
                 write_argument(self, content_start, writer)
             }
-            ArgumentEnvelope::Breakable(_) | ArgumentEnvelope::Required => {
+            ArgumentEnvelope::Breakable | ArgumentEnvelope::Required => {
                 let required = matches!(envelope, ArgumentEnvelope::Required);
-                let flat_tail = (matches!(
-                    envelope,
-                    ArgumentEnvelope::Breakable(RestrictedTail::InlineBlock)
-                ) && prepared.destination == PunctuationDestination::Terminator)
+                let source_pair = argument.is_parenthesized_expression(self.ast);
+                // Only the flat alternative can delegate an inline tail to
+                // the terminator. The broken alternative owns its closer.
+                let flat_tail = (!required
+                    && source_pair
+                    && prepared.destination == PunctuationDestination::Terminator)
                     .then(|| writer.next_group_id());
                 writer.group_with_id(GroupRequest::from(required), flat_tail, |writer| {
                     if required {
@@ -478,21 +457,28 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             writer.soft_line();
                         }
                         let mut output = write_argument(self, content_start, writer)?;
-                        if let Some(group) = flat_tail {
-                            if let Some(pending) = output.pending.take() {
-                                output.punctuation_tail = Some(
-                                    self.format_optional_operand_tail(pending, group, writer)?,
-                                );
-                            }
-                        } else if matches!(
-                            envelope,
-                            ArgumentEnvelope::Breakable(RestrictedTail::Enclosed)
-                                | ArgumentEnvelope::Required
-                        ) {
-                            self.format_expression_tail(output.pending, writer)?;
-                            return Ok(ExpressionOutput::closed(None));
+                        if !required && !source_pair {
+                            return Ok(output);
                         }
-                        Ok(output)
+                        let Some(pending) = output.pending.take() else {
+                            return Ok(output);
+                        };
+                        if let Some(group) = flat_tail
+                            && !self.operand_tail_needs_line(&pending)
+                            && self
+                                .comment_binding(
+                                    pending.comments,
+                                    Span::new(pending.source_end, argument.span(self.ast).end),
+                                    None,
+                                )
+                                .allows_relocation(None)
+                        {
+                            output.punctuation_tail =
+                                Some(self.format_optional_operand_tail(pending, group, writer)?);
+                            return Ok(output);
+                        }
+                        self.format_operand_tail_on_source_lines(Some(pending), writer)?;
+                        Ok(ExpressionOutput::closed(None))
                     })?;
                     closing.write(writer, FlatSeparator::Empty, |writer| {
                         if required {

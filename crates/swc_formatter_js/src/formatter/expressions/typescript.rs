@@ -127,7 +127,7 @@ enum PreparedAssertionOpening<'ast> {
 
 enum AssertionOperandLayout {
     Direct,
-    Enclosable,
+    Enclosable(ParenthesesOwner),
 }
 
 /// A comparison or shift can start speculative type arguments. In that
@@ -1186,7 +1186,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         operand: TypeAssertionOperand<'ast>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        if matches!(operand.layout, AssertionOperandLayout::Direct) {
+        let AssertionOperandLayout::Enclosable(outer) = operand.layout else {
             writer.group(false, |writer| {
                 self.format_type_assertion_head(head, writer)
             })?;
@@ -1194,13 +1194,32 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.space();
             }
             return self.format_type_assertion_operand(operand, writer);
-        }
+        };
         let (head, ()) = writer
             .record_group_with_value(|writer| self.format_type_assertion_head(head, writer))?;
         let leading_separator = operand.head.has_leading_separator();
+        let source_pair = operand.expression.is_parenthesized_expression(self.ast);
+        let end = operand.expression.span(self.ast).end;
         let (operand, tail) = writer
             .record_with_value(|writer| self.format_type_assertion_operand(operand, writer))?;
+        if source_pair
+            && outer == ParenthesesOwner::Expression
+            && let Some(pending) = tail.pending
+        {
+            writer.write_fragment(head.grouped());
+            return self.format_enclosed_operand_tail(pending, writer, |writer| {
+                writer.write_fragment(operand)
+            });
+        }
         let direct = writer.join_fragments(head.grouped(), leading_separator, operand);
+        // A layout-only pair must not separate the operand from its tail.
+        // On the next pass that tail is already in the outer pair's gap.
+        if outer == ParenthesesOwner::Parent
+            && (tail.pending.is_some() || self.has_adjacent_comment(end))
+        {
+            writer.write_fragment(direct);
+            return Ok(tail);
+        }
         let enclosed = writer.conditional_group_fragment(
             head.grouped(),
             GroupRequest::Expanded,
@@ -1209,8 +1228,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ")",
         );
         writer.write_alternatives(&[direct, enclosed], direct);
-        // Ordinary pending comments retain their enclosing expression owner.
-        // Each candidate finishes its operand before returning the same lease.
         Ok(tail)
     }
 
@@ -1331,6 +1348,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .map_or(binding, |removed| binding.combine(removed.head.binding));
                 if matches!(binding, CommentBinding::SourceBound)
                     || self.diagnostic_range_is_sensitive(span)
+                    || self.expression_is_parenthesized(content.data, operand_context)
                 {
                     TypeAssertionOperandHead::Boundary {
                         before: TypeExpressionGap::Formatted(boundary),
@@ -1401,7 +1419,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 TypeAssertionOperandHead::Boundary { .. } => false,
             };
             if movable {
-                AssertionOperandLayout::Enclosable
+                AssertionOperandLayout::Enclosable(context.parentheses_owner)
             } else {
                 AssertionOperandLayout::Direct
             }

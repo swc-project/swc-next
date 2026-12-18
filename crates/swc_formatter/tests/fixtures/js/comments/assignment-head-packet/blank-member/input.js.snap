@@ -10,19 +10,19 @@ left + right).property;
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
-result =
+result = (
   /* first */
 
   /* second */
-  (left + right)
-    .property;
+  left + right
+).property;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
-result =
+result = (
   /* first */
 
   /* second */
-  (left + right)
-    .property
+  left + right
+).property

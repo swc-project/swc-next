@@ -6,40 +6,46 @@ first + (second + third /* after */);
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-first + (second + third); /* after */
+first + (second + third /* after */);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"semicolons":"as-needed"}
 ---------- Output ----------
-first + (second + third) /* after */
+first + (second + third /* after */)
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 first +
-  (second +
-    third); /* after */
+  (
+    second +
+    third /* after */
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":10}
 ---------- Output ----------
 first +
-  (second +
-    third); /* after */
+  (
+    second +
+    third /* after */
+  );
 
 ---------- Options ----------
 {"indentStyle":"tab","indentWidth":4,"lineWidth":20}
 ---------- Output ----------
 first +
-	(second +
-		third); /* after */
+	(
+		second +
+		third /* after */
+	);
 
 ---------- Options ----------
 {"indentStyle":"space","lineEnding":"crlf","lineWidth":80}
 ---------- Output ----------
-first + (second + third); /* after */
+first + (second + third /* after */);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80,"quoteStyle":"single"}
 ---------- Output ----------
-first + (second + third); /* after */
+first + (second + third /* after */);

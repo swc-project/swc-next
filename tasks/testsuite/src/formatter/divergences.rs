@@ -54,6 +54,10 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         ],
     },
     Divergence {
+        reason: "Keep comments inside retained operand parentheses",
+        fixtures: &[fixture("js/comments/15661.js", BOTH_SEMI_OPTIONS)],
+    },
+    Divergence {
         reason: "Separate opening angles in heritage type arguments to preserve TypeScript syntax",
         fixtures: &[fixture(
             "typescript/type-arguments-bit-shift-left-like/3.ts",
