@@ -303,14 +303,15 @@ impl PluginInstance {
         let mut store = Store::new(main.engine(), ());
         let mut linker = Linker::new(main.engine());
         let instance = linker.instantiate(&mut store, main)?;
-        let abi = instance.get_typed_func::<(), u64>(&mut store, "swc_provider_host_abi_version")?;
+        let abi =
+            instance.get_typed_func::<(), u64>(&mut store, "swc_provider_host_abi_version")?;
         let abi_version = abi.call(&mut store, ())?;
         ensure!(
             abi_version == ABI_VERSION,
             "incompatible SWC Wasm plugin ABI version {abi_version}, expected {ABI_VERSION}"
         );
-        let allocate_descriptor = instance
-            .get_typed_func::<(), u32>(&mut store, "swc_provider_host_alloc_descriptor")?;
+        let allocate_descriptor =
+            instance.get_typed_func::<(), u32>(&mut store, "swc_provider_host_alloc_descriptor")?;
         let descriptor = allocate_descriptor.call(&mut store, ())?;
         let memory = instance
             .get_memory(&mut store, "memory")

@@ -1,7 +1,11 @@
 use react_compiler::entrypoint::compile_result::BindingRenameInfo;
 use react_compiler_ast::scope::ScopeInfo;
 use rustc_hash::FxHashMap;
-use swc_next_ecma_ast::*;
+use swc_next_ecma_ast::{
+    Ast, AstCtx, AstUtf8, BindingIdentifier, BindingProperty, ExportSpecifier, ExprData, GetSpan,
+    IdentifierReference, JsxIdentifier, ModuleExportName, ModuleExportNameData, NodeId,
+    NodeKindData, ObjectProperty, PropertyKeyData, VisitMut, VisitMutWith,
+};
 
 // Lowering renames some bindings in compiled functions. Apply the same rename
 // to surviving references (including references inside opaque class bodies).

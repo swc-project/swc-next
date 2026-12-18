@@ -1,10 +1,13 @@
 //! Compile a single JavaScript or TypeScript file and write the program to stdout.
+//!
+//! Run with:
+//! `cargo run --locked -p swc_next_ecma_react_compiler --example react_compiler -- <filename>`
 
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Lang, SourceType};
-use swc_next_ecma_codegen::{Options as PrintOptions, generate};
+use swc_next_ecma_codegen::generate;
 use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 use swc_next_ecma_react_compiler::{default_plugin_options, diagnostics::Severity, transform};
 
@@ -25,11 +28,7 @@ fn run() -> Result<(), String> {
         .ok_or("usage: react_compiler <path-to-js-or-ts-file>")?;
     let source =
         fs::read_to_string(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    let lang = match path.extension().and_then(|ext| ext.to_str()) {
-        Some("ts" | "mts" | "cts") => Lang::Ts,
-        Some("tsx") => Lang::Tsx,
-        _ => Lang::Jsx,
-    };
+    let lang = Lang::from_path(&path.to_string_lossy());
     let arena = Allocator::new();
     let parsed = Parser::init(
         &arena,
@@ -61,13 +60,7 @@ fn run() -> Result<(), String> {
         };
         eprintln!("{severity}: {}", diagnostic.message);
     }
-    let output = generate(
-        &ast,
-        PrintOptions {
-            comments: false,
-            ..Default::default()
-        },
-    );
+    let output = generate(&ast, Default::default());
     print!("{}", output.code);
     Ok(())
 }

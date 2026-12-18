@@ -2,6 +2,8 @@
 description          = "React Compiler transform and Wasm plugin for the SWC Next AST"
 edition              = "2024"
 homepage.workspace   = true
+include              = ["/src/**", "/examples/**", "/Cargo.toml", "/README.md"]
+keywords.workspace   = true
 license.workspace    = true
 name                 = "swc_next_ecma_react_compiler"
 repository.workspace = true

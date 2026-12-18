@@ -93,11 +93,7 @@ impl Drop for AstArena {
 ///
 /// `handle` must denote a live arena and `(size, align)` must form a valid [`Layout`].
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_provider_arena_alloc(
-    handle: u32,
-    size: usize,
-    align: usize,
-) -> *mut u8 {
+unsafe extern "C" fn swc_provider_arena_alloc(handle: u32, size: usize, align: usize) -> *mut u8 {
     let allocator = unsafe { &*ptr::with_exposed_provenance::<Allocator>(handle as usize) };
     let layout = Layout::from_size_align(size, align).unwrap();
     allocator

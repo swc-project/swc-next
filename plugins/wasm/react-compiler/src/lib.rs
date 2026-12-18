@@ -14,11 +14,14 @@ use react_compiler::entrypoint::{
 };
 use swc_next_ecma_ast::{Ast, AstCtx, NodeKind, NodeKindData, VariableKind};
 
+/// Result of running [`transform`] on a parsed program.
 #[derive(Default)]
 pub struct TransformResult {
     /// Whether a compiled body was installed in the input AST.
     pub changed: bool,
+    /// Compiler and lint diagnostics collected during compilation.
     pub diagnostics: Vec<diagnostics::DiagnosticMessage>,
+    /// Raw React Compiler logger events emitted during compilation.
     pub events: Vec<LoggerEvent>,
 }
 
@@ -54,15 +57,15 @@ pub fn transform(
 
 fn compile(ctx: &mut AstCtx, options: PluginOptions) -> Result<TransformResult, &'static str> {
     let model = swc_next_ecma_semantic::analyze(&*ctx, Default::default()).semantic;
-    // SAFETY: Scope and node handles are all read from this model’s own AST.
-    let scope = scope::scope_info(unsafe { model.ctx().ast() }, model.semantic());
-    let free_names = free_reference_names(unsafe { model.ctx().ast() }, model.semantic(), &scope);
-    let is_module = unsafe { model.ctx().ast() }.is_module();
+    // SAFETY: Scope and node handles are all read from this model's own AST.
+    let model_ast = unsafe { model.ctx().ast() };
+    let scope = scope::scope_info(model_ast, model.semantic());
+    let free_names = free_reference_names(model_ast, model.semantic(), &scope);
+    let is_module = model_ast.is_module();
     let program_require_bound = scope.scopes[scope.program_scope.0 as usize]
         .bindings
         .contains_key("require");
-    let rewrite_symbol =
-        !options.no_emit && convert::has_binding_name(unsafe { model.ctx().ast() }, "Symbol");
+    let rewrite_symbol = !options.no_emit && convert::has_binding_name(model_ast, "Symbol");
     // SAFETY: Conversion only appends nodes and publishes handles from this AST.
     let ast = unsafe { ctx.ast_mut() };
     let mut bridge = convert::Context::new(ast);

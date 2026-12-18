@@ -196,10 +196,7 @@ unsafe extern "C" fn swc_provider_host_commit_input(reserved: u32, root: u32, fl
 /// `ast` alive while reading the described ranges (it is kept as `previous` until the
 /// next [`swc_provider_host_prepare_input`]).
 #[unsafe(no_mangle)]
-extern "C" fn swc_provider_host_describe_output(
-    ast: &OwnedAst,
-    out: &mut [u32; DESCRIPTOR_WORDS],
-) {
+extern "C" fn swc_provider_host_describe_output(ast: &OwnedAst, out: &mut [u32; DESCRIPTOR_WORDS]) {
     let result = Sections::from_ast(&ast.ctx).expect("plugin must return a program");
     *out = descriptor(
         result.root,

@@ -385,9 +385,7 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub(crate) unsafe fn set_span_unchecked(&mut self, node: NodeId<B>, span: Span) {
-        unsafe {
-            swc_provider_ast_set_span(self.handle, node.index() as u32, encode_span(span))
-        };
+        unsafe { swc_provider_ast_set_span(self.handle, node.index() as u32, encode_span(span)) };
     }
 
     pub(crate) unsafe fn read_list_slot(&self, slot: ExtraDataId) -> u32 {
@@ -504,11 +502,7 @@ impl<'a> Ast<'a> {
     /// The caller must ensure no live handle or AST edge refers to removed storage.
     pub unsafe fn truncate(&mut self, nodes_len: usize, extra_data_len: usize) {
         unsafe {
-            swc_provider_ast_table_truncate(
-                self.handle,
-                nodes_len as u32,
-                extra_data_len as u32,
-            )
+            swc_provider_ast_table_truncate(self.handle, nodes_len as u32, extra_data_len as u32)
         };
     }
 }

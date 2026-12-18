@@ -16,13 +16,7 @@ cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p swc_next_ecma_react
   -Clink-arg=--export-if-defined=__wasm_call_ctors
 ```
 
-The package entry point is `dist/react-compiler.wasm`. Load its bytes from Node.js ESM and run it through `swc_next::js::wasm_plugin::WasmPluginRuntime`:
-
-```js
-import { readFile } from "node:fs/promises";
-
-const wasm = await readFile(new URL(import.meta.resolve("@swc-next/react-compiler")));
-```
+The build outputs `target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm`, which can be loaded and run through `swc_next::js::wasm_plugin::WasmPluginRuntime`.
 
 ### Rust example
 
