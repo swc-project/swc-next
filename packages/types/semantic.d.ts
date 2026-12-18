@@ -90,3 +90,21 @@ export interface Scope<TNode = Node> {
   /** Generate an ESTree `Identifier` node with a unique name (does not mutate AST). */
   generateUidIdentifier(name?: string): Identifier;
 }
+
+/** Read-only semantic snapshot attached to a parsed AST. */
+export interface Semantic<TNode = Node> {
+  /** Top-level program scope. */
+  readonly rootScope: Scope<TNode>;
+  /** Scope created directly by `node`, or `null` if `node` does not create a scope. */
+  scopeOf(node: TNode): Scope<TNode> | null;
+  /** Reference record for an identifier reference node, or `null` otherwise. */
+  referenceOf(node: TNode): Reference<TNode> | null;
+  /** Binding declared or referenced by `node`, or `null` if unresolved or unrelated. */
+  bindingOf(node: TNode): Binding<TNode> | null;
+  /** All lexical scopes in the file (lazily materialized). */
+  readonly scopes: readonly Scope<TNode>[];
+  /** All declared bindings in the file (lazily materialized). */
+  readonly bindings: readonly Binding<TNode>[];
+  /** All identifier references in the file (lazily materialized). */
+  readonly references: readonly Reference<TNode>[];
+}

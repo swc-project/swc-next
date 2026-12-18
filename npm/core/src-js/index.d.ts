@@ -1,5 +1,5 @@
 import type { WalkContext, WalkHooks } from "@swc-next/walker";
-import type { Binding, Reference, Scope } from "@swc-next/types/semantic";
+import type { Binding, Reference, Scope, Semantic } from "@swc-next/types/semantic";
 import type { Node, Program } from "@swc-next/types";
 export type * from "@swc-next/types";
 export type * from "@swc-next/types/semantic";
@@ -46,6 +46,8 @@ export type GenerateApiOptions = GeneratorConfig;
 export interface ParseApiOptions extends ParserConfig {
   /** Return diagnostics and the recovered AST instead of throwing the first diagnostic. @default false */
   errorRecovery?: boolean;
+  /** Analyze scopes, bindings, and references and attach a read-only `semantic` snapshot to the result. @default false */
+  semantic?: boolean;
 }
 
 export interface Comment {
@@ -62,10 +64,23 @@ export interface ParseResult {
   readonly diagnostics: Diagnostic[];
 }
 
+export interface SemanticParseResult extends ParseResult {
+  /** Read-only semantic snapshot for the parsed AST. */
+  readonly semantic: Semantic;
+}
+
+export declare function parseSync(
+  source: string,
+  options: ParseApiOptions & { semantic: true },
+): SemanticParseResult;
+export declare function parseSync(
+  source: string,
+  options?: (ParseApiOptions & { semantic?: false | undefined }) | undefined | null,
+): ParseResult;
 export declare function parseSync(
   source: string,
   options?: ParseApiOptions | undefined | null,
-): ParseResult;
+): ParseResult & { readonly semantic?: Semantic };
 
 export declare function generateSync(
   program: Program,
