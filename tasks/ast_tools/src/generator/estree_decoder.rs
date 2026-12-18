@@ -1460,6 +1460,10 @@ let fromTransform = false;
 let sourceIsAscii = false;
 let parameterSpans;
 let pureCalls;
+let semNodeSemantic;
+let semNodesById;
+let semNodeIds;
+let semNodeNames;
 let sourceLength = 0;
 let kinds = 0;
 let nodeFlags = 0;
@@ -1628,6 +1632,14 @@ const HOT_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
 const HOT_NODE_POSTAMBLE: &str = r#"    default:
       return nodeCold(index);
   }
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (sem !== 0) {
+      semNodesById[index] = result;
+      semNodeIds.set(result, index);
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
+  }
   return result;
 "#;
 
@@ -1645,6 +1657,14 @@ const COLD_NODE_POSTAMBLE: &str = r#"    default: {
       throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
     }
   }
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (sem !== 0) {
+      semNodesById[index] = result;
+      semNodeIds.set(result, index);
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
+  }
   return result;
 "#;
 
@@ -1652,6 +1672,7 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
   const transformed = Boolean(options?.transformed || srcBytes);
   const paramSpans = options?.metadata?.parameterSpans;
   const pureCallSet = options?.metadata?.pureCalls;
+  const semMeta = options?.metadata?.semantic;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
   const byteOffset = buffer.byteOffset ?? 0;
   const byteLength = buffer.byteLength;
@@ -1694,6 +1715,12 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
     sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
     pureCalls = pureCallSet;
+    if (semMeta !== undefined) {
+      semNodeSemantic = semMeta.nodeSemantic;
+      semNodesById = semMeta.nodesById;
+      semNodeIds = semMeta.nodeIds;
+      semNodeNames = semMeta.nodeNames;
+    }
     sourceLength = srcLen;
     kinds = kOff;
     nodeFlags = nfOff;
@@ -1724,6 +1751,10 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       sourceIsAscii = false;
       parameterSpans = undefined;
       pureCalls = undefined;
+      semNodeSemantic = undefined;
+      semNodesById = undefined;
+      semNodeIds = undefined;
+      semNodeNames = undefined;
     }
   };
 

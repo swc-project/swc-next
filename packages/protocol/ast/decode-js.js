@@ -41,6 +41,10 @@ let fromTransform = false;
 let sourceIsAscii = false;
 let parameterSpans;
 let pureCalls;
+let semNodeSemantic;
+let semNodesById;
+let semNodeIds;
+let semNodeNames;
 let sourceLength = 0;
 let kinds = 0;
 let nodeFlags = 0;
@@ -605,6 +609,14 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
     default:
       return nodeCold(index);
   }
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (sem !== 0) {
+      semNodesById[index] = result;
+      semNodeIds.set(result, index);
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
+  }
   return result;
 } /* @swc-next-pife-end */);
 
@@ -1118,6 +1130,14 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
       throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
     }
   }
+  if (semNodeSemantic !== undefined) {
+    const sem = semNodeSemantic[index];
+    if (sem !== 0) {
+      semNodesById[index] = result;
+      semNodeIds.set(result, index);
+      if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
+    }
+  }
   return result;
 } /* @swc-next-pife-end */);
 
@@ -1129,6 +1149,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
   const transformed = Boolean(options?.transformed || srcBytes);
   const paramSpans = options?.metadata?.parameterSpans;
   const pureCallSet = options?.metadata?.pureCalls;
+  const semMeta = options?.metadata?.semantic;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
   const byteOffset = buffer.byteOffset ?? 0;
   const byteLength = buffer.byteLength;
@@ -1171,6 +1192,12 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
     sourceIsAscii = srcLen === src.length;
     parameterSpans = paramSpans;
     pureCalls = pureCallSet;
+    if (semMeta !== undefined) {
+      semNodeSemantic = semMeta.nodeSemantic;
+      semNodesById = semMeta.nodesById;
+      semNodeIds = semMeta.nodeIds;
+      semNodeNames = semMeta.nodeNames;
+    }
     sourceLength = srcLen;
     kinds = kOff;
     nodeFlags = nfOff;
@@ -1201,6 +1228,10 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
       sourceIsAscii = false;
       parameterSpans = undefined;
       pureCalls = undefined;
+      semNodeSemantic = undefined;
+      semNodesById = undefined;
+      semNodeIds = undefined;
+      semNodeNames = undefined;
     }
   };
 

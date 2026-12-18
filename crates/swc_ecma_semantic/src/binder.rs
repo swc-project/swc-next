@@ -106,6 +106,7 @@ const _: () = {
 };
 
 bitflags::bitflags! {
+    #[repr(transparent)]
     #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
     pub struct SymbolFlags: u32 {
         const FUNCTION_SCOPED_VAR = 1 << 0;

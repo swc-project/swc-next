@@ -1,6 +1,8 @@
-import type { WalkHooks } from "@swc-next/walker";
+import type { WalkContext, WalkHooks } from "@swc-next/walker";
+import type { Binding, Reference, Scope } from "@swc-next/types/semantic";
 import type { Node, Program } from "@swc-next/types";
 export type * from "@swc-next/types";
+export type * from "@swc-next/types/semantic";
 export * from "@swc-next/walker";
 
 import type {
@@ -83,13 +85,40 @@ export declare function transformSync(
   options?: TransformApiOptions | undefined | null,
 ): JsOutput;
 
-/** Synchronous AST plugin. Same-stage visitors share one walk with callbacks in array order. */
-export interface JsPlugin {
-  name: string;
-  /** Run before built-in transforms (default) or after them, just before printing. */
-  stage?: "afterParse" | "beforeCodegen";
-  visitor: WalkHooks<unknown, Node>;
+/** Traversal context for `semantic: true` plugins, exposing `scope`, `referenceOf`, and `bindingOf`. */
+export interface PluginContext extends WalkContext<unknown, Node> {
+  /** Enclosing lexical scope of the current node. */
+  readonly scope: Scope<Node>;
+  /**
+   * Look up the reference at `node` (only returns non-null for reference
+   * `Identifier` / `JSXIdentifier` sites; returns `null` for declarations,
+   * property names, labels, or newly created nodes).
+   */
+  referenceOf(node: Node): Reference<Node> | null;
+  /**
+   * Look up the binding for a declaration `Identifier` or resolved reference
+   * `Identifier` / `JSXIdentifier`. Returns `null` for unresolved globals,
+   * property names, or newly created nodes.
+   */
+  bindingOf(node: Node): Binding<Node> | null;
 }
+
+/** Synchronous AST plugin. Consecutive non-semantic plugins in the same stage share one pass; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
+export type JsPlugin =
+  | {
+      name: string;
+      /** Run before built-in transforms (default) or after them, just before printing. */
+      stage?: "afterParse" | "beforeCodegen";
+      semantic?: false;
+      visitor: WalkHooks<unknown, Node>;
+    }
+  | {
+      name: string;
+      /** Run before built-in transforms (default) or after them, just before printing. */
+      stage?: "afterParse" | "beforeCodegen";
+      semantic: true;
+      visitor: WalkHooks<unknown, Node, PluginContext>;
+    };
 
 export interface TransformApiOptions extends BindingTransformApiOptions {
   plugins?: readonly JsPlugin[];

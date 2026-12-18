@@ -102,7 +102,7 @@ const baseConfig = defineConfig({
             context: path.join(root, "npm", component, "src-js"),
           },
         ],
-        externals: ["./binding.js", "@swc-next/walker"],
+        externals: ["./binding.js", "@swc-next/walker", "@swc-next/walker/internal"],
         eagerDecoderAsset:
           component === "core" || component === "parser" ? "index.js" : null,
       }),
@@ -114,7 +114,7 @@ const baseConfig = defineConfig({
         entries,
         target: "web",
         distDir: path.join(root, "npm", component, "dist", "wasm"),
-        externals: ["@swc-next/walker"],
+        externals: ["@swc-next/walker", "@swc-next/walker/internal"],
         eagerDecoderAsset:
           component === "core" || component === "parser" ? "api.js" : null,
       }),

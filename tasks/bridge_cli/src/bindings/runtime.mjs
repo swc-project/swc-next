@@ -5,14 +5,19 @@ const jsPluginStack = [];
 let wasm;
 let initialization;
 
-export function invoke_js_plugin(stage, astPtr, astLen) {
+export function invoke_js_plugin(passIndex, astPtr, astLen, semPtr, semLen) {
   const frame = jsPluginStack[jsPluginStack.length - 1];
   if (frame === undefined) return 0;
   const api = initialized();
   const astBytes = new Uint8Array(api.memory.buffer, astPtr >>> 0, astLen >>> 0).slice();
+  const semLength = semLen >>> 0;
+  const semBytes =
+    semLength === 0
+      ? undefined
+      : new Uint8Array(api.memory.buffer, semPtr >>> 0, semLength).slice();
   let edited;
   try {
-    edited = frame.callback(stage >>> 0, astBytes);
+    edited = frame.callback(passIndex >>> 0, astBytes, semBytes);
   } catch (error) {
     frame.thrown = true;
     frame.error = error;
