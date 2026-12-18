@@ -449,6 +449,12 @@ test("plugin validation, cross-realm objects, and inherited options", () => {
       diagnostics: [],
     });
 
+    const prototype = Object.assign(Object.create(null), { metadata: true });
+    const plugin = Object.assign(Object.create(prototype), { name: "inherited", visitor: {} });
+    assert.equal(transformSync("x;", { plugins: [plugin] }).code, "x;\n");
+    Object.defineProperty(plugin, "extra", { value: true });
+    assert.throws(() => transformSync("x;", { plugins: [plugin] }), /Unsupported option/);
+
     // Invalid plugin definitions throw TypeError.
     assert.throws(() => transformSync("const x = 1;", { plugins: null }), TypeError);
     assert.throws(() => transformSync("const x = 1;", { plugins: "bad" }), TypeError);
