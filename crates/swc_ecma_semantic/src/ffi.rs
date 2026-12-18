@@ -393,7 +393,9 @@ pub unsafe fn serialize_into_ptr(semantic: &Semantic<'_>, dst: *mut u8, cap: usi
     }
 
     // ====================== Sparse Sections ======================
-    write_ts_import_alias_spaces(&mut writer, &semantic.ts_import_alias_spaces);
+    if !semantic.ts_import_alias_spaces.is_empty() {
+        write_ts_import_alias_spaces(&mut writer, &semantic.ts_import_alias_spaces);
+    }
 
     debug_assert_eq!(writer.written(dst), required);
     required
@@ -405,25 +407,53 @@ fn root_scope_id(semantic: &Semantic<'_>) -> ScopeId {
     semantic.scope_of(root_node).unwrap_or(ScopeId::ROOT)
 }
 
-#[inline]
+#[cold]
+#[inline(never)]
 fn write_ts_import_alias_spaces(writer: &mut Writer, spaces: &HashMap<'_, SymbolId, TsSpaceMask>) {
-    match spaces.len() {
-        0 => {}
-        1 => {
-            if let Some((&symbol, &mask)) = spaces.iter().next() {
-                writer.write_u32_slice(&[symbol.index() as u32, mask.bits() as u32]);
-            }
+    if spaces.len() == 1 {
+        if let Some((&symbol, &mask)) = spaces.iter().next() {
+            writer.write_u32_slice(&[symbol.index() as u32, mask.bits() as u32]);
         }
-        _ => {
-            let mut entries = spaces
-                .iter()
-                .map(|(&symbol, &mask)| (symbol.index() as u32, mask.bits() as u32))
-                .collect::<Vec<_>>();
-            entries.sort_unstable_by_key(|&(symbol, _)| symbol);
-            for (symbol, mask) in entries {
-                writer.write_u32_slice(&[symbol, mask]);
-            }
+        return;
+    }
+    let mut entries = spaces
+        .iter()
+        .map(|(&symbol, &mask)| (symbol.index() as u32, mask.bits() as u32))
+        .collect::<Vec<_>>();
+    // In-place heapsort avoids pulling in `core::slice::sort`'s ~4.5 KiB
+    // ipnsort/quicksort instantiation for this rare, tiny sparse table.
+    heapsort_by_first(&mut entries);
+    for (symbol, mask) in entries {
+        writer.write_u32_slice(&[symbol, mask]);
+    }
+}
+
+fn heapsort_by_first(slice: &mut [(u32, u32)]) {
+    let len = slice.len();
+    if len <= 1 {
+        return;
+    }
+    let sift_down = |slice: &mut [(u32, u32)], mut root: usize, end: usize| loop {
+        let mut child = root * 2 + 1;
+        if child >= end {
+            break;
         }
+        if child + 1 < end && slice[child].0 < slice[child + 1].0 {
+            child += 1;
+        }
+        if slice[root].0 < slice[child].0 {
+            slice.swap(root, child);
+            root = child;
+        } else {
+            break;
+        }
+    };
+    for start in (0..len / 2).rev() {
+        sift_down(slice, start, len);
+    }
+    for end in (1..len).rev() {
+        slice.swap(0, end);
+        sift_down(slice, 0, end);
     }
 }
 

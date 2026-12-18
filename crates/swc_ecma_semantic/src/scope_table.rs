@@ -356,7 +356,6 @@ impl<'a> ScopeMap<'a> {
         self.table.reserve(additional, ScopeEntry::hash_value);
     }
 
-    #[inline(always)]
     pub(crate) fn get(&self, name: &[u8]) -> Option<SymbolId> {
         if self.table.is_empty() {
             return None;

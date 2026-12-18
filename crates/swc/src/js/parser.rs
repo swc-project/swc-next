@@ -294,7 +294,7 @@ pub mod bridge {
             SyntaxChecks::empty()
         };
 
-        if options.semantic {
+        let analyzed = if options.semantic {
             let analyzed = analyze(
                 &result.ast,
                 AnalyzeOptions {
@@ -302,53 +302,56 @@ pub mod bridge {
                 },
             );
             diagnostics.extend(analyzed.diagnostics);
-            let semantic = analyzed.semantic.semantic();
-
-            let ast_size = ast_ffi::buffer_size(&result.ast, &diagnostics);
-            let sem_size = semantic_ffi::buffer_size(semantic);
-            let sem_offset = (8 + ast_size + 3) & !3;
-            let total = sem_offset + sem_size;
-            let ast_len = u32::try_from(ast_size).expect("AST buffer size exceeds u32");
-            let sem_offset_u32 =
-                u32::try_from(sem_offset).expect("semantic buffer offset exceeds u32");
-
-            allocate(total, &mut |dst| unsafe {
-                std::ptr::copy_nonoverlapping(ast_len.to_le_bytes().as_ptr(), dst, 4);
-                std::ptr::copy_nonoverlapping(sem_offset_u32.to_le_bytes().as_ptr(), dst.add(4), 4);
-                let ast_written = ast_ffi::serialize_into_ptr(
-                    &result.ast,
-                    &diagnostics,
-                    dst.add(8),
-                    ast_size,
-                    source_utf16_len as usize,
-                );
-                debug_assert_eq!(ast_written, ast_size);
-                let pad = sem_offset - (8 + ast_size);
-                if pad != 0 {
-                    std::ptr::write_bytes(dst.add(8 + ast_size), 0, pad);
-                }
-                let sem_written =
-                    semantic_ffi::serialize_into_ptr(semantic, dst.add(sem_offset), sem_size);
-                debug_assert_eq!(sem_written, sem_size);
-            })
+            Some(analyzed.semantic)
         } else {
             if !check_syntax_flags.is_empty() {
                 diagnostics.extend(check_syntax(&result.ast, check_syntax_flags));
             }
-            let required = ast_ffi::buffer_size(&result.ast, &diagnostics);
-            allocate(required, &mut |dst| {
-                let written = unsafe {
-                    ast_ffi::serialize_into_ptr(
-                        &result.ast,
-                        &diagnostics,
-                        dst,
-                        required,
-                        source_utf16_len as usize,
-                    )
-                };
-                debug_assert_eq!(written, required);
-            })
-        }
+            None
+        };
+
+        let ast_size = ast_ffi::buffer_size(&result.ast, &diagnostics);
+        let (total, ast_offset, sem_layout) = if let Some(analyzed) = &analyzed {
+            let sem_size = semantic_ffi::buffer_size(analyzed.semantic());
+            let sem_offset = (8 + ast_size + 3) & !3;
+            let ast_len = u32::try_from(ast_size).expect("AST buffer size exceeds u32");
+            let sem_offset_u32 =
+                u32::try_from(sem_offset).expect("semantic buffer offset exceeds u32");
+            (
+                sem_offset + sem_size,
+                8,
+                Some((ast_len, sem_offset_u32, sem_offset, sem_size)),
+            )
+        } else {
+            (ast_size, 0, None)
+        };
+
+        allocate(total, &mut |dst| unsafe {
+            if let Some((ast_len, sem_offset_u32, _, _)) = sem_layout {
+                std::ptr::copy_nonoverlapping(ast_len.to_le_bytes().as_ptr(), dst, 4);
+                std::ptr::copy_nonoverlapping(sem_offset_u32.to_le_bytes().as_ptr(), dst.add(4), 4);
+            }
+            let ast_written = ast_ffi::serialize_into_ptr(
+                &result.ast,
+                &diagnostics,
+                dst.add(ast_offset),
+                ast_size,
+                source_utf16_len as usize,
+            );
+            debug_assert_eq!(ast_written, ast_size);
+            if let (Some(analyzed), Some((_, _, sem_offset, sem_size))) = (&analyzed, sem_layout) {
+                let pad = sem_offset - (8 + ast_size);
+                if pad != 0 {
+                    std::ptr::write_bytes(dst.add(8 + ast_size), 0, pad);
+                }
+                let sem_written = semantic_ffi::serialize_into_ptr(
+                    analyzed.semantic(),
+                    dst.add(sem_offset),
+                    sem_size,
+                );
+                debug_assert_eq!(sem_written, sem_size);
+            }
+        })
     }
 
     // Internal option word paired with packages/protocol/parser.js. Update both
