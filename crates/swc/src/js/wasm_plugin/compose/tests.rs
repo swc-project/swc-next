@@ -92,7 +92,6 @@ fn runtime(provider: &[u8], cache_dir: &Path) -> WasmPluginRuntime {
         prepared(provider),
         Sha256::digest(provider).into(),
         Some(cache_dir),
-        None,
     )
     .unwrap()
 }
@@ -237,7 +236,6 @@ fn provider_compatibility() {
     let layout = allocation(&guest).unwrap();
     let mixed = WasmPluginModule {
         modules: vec![(module(&a[0]), layout), (module(&b[1]), layout)].into(),
-        host_stack: original.host_stack,
     };
     assert!(mixed.instantiate().is_err());
 }

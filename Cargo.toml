@@ -50,7 +50,6 @@ sha1             = "0.11.0"
 sha2             = "0.10.9"
 smallvec         = "1.16.6"
 sourcemap        = "9.3.2"
-stacker          = "0.1.25"
 unicase          = "2.10.0"
 unicode-id-start = "1.5.0"
 unicode-properties = { version = "0.1.5", default-features = false }
