@@ -1,7 +1,7 @@
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
 import { decodeJsOutput } from "@swc-next/protocol/output";
-import { createJsPluginRunner } from "@swc-next/protocol/js-plugins";
+import { createJsPluginRunner, mergePlugins } from "@swc-next/protocol/js-plugins";
 
 export function createApi(binding) {
   const { transformSync: __transformSync } = binding;
@@ -29,5 +29,5 @@ export function createApi(binding) {
     return decodeJsOutput(output, source, options?.filename);
   }
 
-  return { transformSync };
+  return { transformSync, mergePlugins };
 }

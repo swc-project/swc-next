@@ -3,12 +3,15 @@ import test from "node:test";
 import vm from "node:vm";
 
 import { SourceMapConsumer } from "source-map";
-import { merge, transformSync as transformCore } from "@swc-next/core";
-import { transformSync as transformStandalone } from "@swc-next/transformer";
+import { merge, mergePlugins as mergePluginsCore, transformSync as transformCore } from "@swc-next/core";
+import {
+  mergePlugins as mergePluginsStandalone,
+  transformSync as transformStandalone,
+} from "@swc-next/transformer";
 
 const transforms = [
-  ["@swc-next/core", transformCore],
-  ["@swc-next/transformer", transformStandalone],
+  ["@swc-next/core", transformCore, mergePluginsCore],
+  ["@swc-next/transformer", transformStandalone, mergePluginsStandalone],
 ];
 
 const removeDebuggerPlugin = {
@@ -104,10 +107,10 @@ test("transformSync preserves pure annotations across beforeCodegen", () => {
   }
 });
 
-test("same-stage plugins share one pass in plugin order with shared controls", () => {
+test("same-stage plugins run separate walks in plugin order with isolated controls", () => {
   for (const [, transformSync] of transforms) {
     const order = [];
-    const { code } = transformSync("a; b; c;", {
+    const { code } = transformSync("a; b; c; d;", {
       plugins: [
         {
           name: "first",
@@ -140,16 +143,118 @@ test("same-stage plugins share one pass in plugin order with shared controls", (
         },
       ],
     });
-    assert.equal(code, "a2;\nb;\nc;\n");
+    assert.equal(code, "a2;\nb;\nc;\nd;\n");
+    assert.deepEqual(order, [
+      "first:a",
+      "first:b",
+      "first:c",
+      "second:a1",
+      "second:b",
+      "second:c",
+      "second:d",
+      "beforeCodegen:a2",
+      "beforeCodegen:b",
+      "beforeCodegen:c",
+      "beforeCodegen:d",
+    ]);
+  }
+});
+
+test("mergePlugins combines non-semantic same-stage plugins into one walk", () => {
+  for (const [, transformSync, mergePlugins] of transforms) {
+    const order = [];
+    const a = {
+      name: "first",
+      visitor: {
+        Identifier(node, ctx) {
+          order.push(`first:${node.name}`);
+          if (node.name === "a") node.name = "a1";
+          if (node.name === "b") ctx.skip();
+          if (node.name === "c") ctx.stop();
+        },
+      },
+    };
+    const b = {
+      name: "second",
+      visitor: {
+        Identifier(node) {
+          order.push(`second:${node.name}`);
+          if (node.name === "a1") node.name = "a2";
+        },
+      },
+    };
+    const c = {
+      name: "third",
+      visitor: {
+        Identifier(node) {
+          order.push(`third:${node.name}`);
+        },
+      },
+    };
+
+    const merged = mergePlugins([a, b]);
+    assert.equal(merged.name, "first+second");
+    assert.equal(merged.stage, "afterParse");
+
+    const { code } = transformSync("a; b; c; d;", {
+      plugins: [merged, c],
+    });
+    assert.equal(code, "a2;\nb;\nc;\nd;\n");
     assert.deepEqual(order, [
       "first:a",
       "second:a1",
       "first:b",
       "first:c",
-      "beforeCodegen:a2",
-      "beforeCodegen:b",
-      "beforeCodegen:c",
+      "third:a2",
+      "third:b",
+      "third:c",
+      "third:d",
     ]);
+
+    // Preserves beforeCodegen stage, handles empty arrays, and supports nested merging.
+    const before = mergePlugins([
+      { name: "bc1", stage: "beforeCodegen", visitor: {} },
+      { name: "bc2", stage: "beforeCodegen", visitor: {} },
+    ]);
+    assert.equal(before.stage, "beforeCodegen");
+    assert.equal(before.name, "bc1+bc2");
+    assert.equal(transformSync("const x = 1;", { plugins: [mergePlugins([]), before] }).code, "const x = 1;\n");
+
+    const nestedOrder = [];
+    const nested = mergePlugins([
+      mergePlugins([
+        { name: "n1", visitor: { Identifier() { nestedOrder.push("n1"); } } },
+        { name: "n2", visitor: { Identifier() { nestedOrder.push("n2"); } } },
+      ]),
+      { name: "n3", visitor: { Identifier() { nestedOrder.push("n3"); } } },
+    ]);
+    transformSync("x;", { plugins: [nested] });
+    assert.deepEqual(nestedOrder, ["n1", "n2", "n3"]);
+
+    // Rejects semantic plugins, mixed stages, and invalid inputs.
+    assert.throws(
+      () => mergePlugins([{ name: "sem", semantic: true, visitor: {} }]),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        mergePlugins([
+          { name: "plain", visitor: {} },
+          { name: "sem", semantic: true, visitor: {} },
+        ]),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        mergePlugins([
+          { name: "ap", stage: "afterParse", visitor: {} },
+          { name: "bc", stage: "beforeCodegen", visitor: {} },
+        ]),
+      TypeError,
+    );
+    assert.throws(() => mergePlugins(null), TypeError);
+    assert.throws(() => mergePlugins([,]), TypeError);
+    assert.throws(() => mergePlugins([{ name: "", visitor: {} }]), TypeError);
   }
 });
 
@@ -554,8 +659,8 @@ test("semantic plugins run in isolated passes and expose scope and bindingOf onl
 
     assert.deepEqual(events, [
       ["plain-1:Program", false, false],
-      ["plain-2:Program", false, false],
       "plain-1:a",
+      ["plain-2:Program", false, false],
       "plain-2:a",
       ["sem-after:Program", true, true, false],
       ["sem-after:Return", "function", "const", true, false, "const", false],

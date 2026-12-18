@@ -1,4 +1,4 @@
-import type { WalkContext, WalkHooks } from "@swc-next/walker";
+import type { MergedWalkHooks, WalkContext, WalkHooks } from "@swc-next/walker";
 import type { Binding, Reference, Scope } from "@swc-next/types/semantic";
 import type { Node } from "@swc-next/types";
 export type * from "@swc-next/types/semantic";
@@ -65,22 +65,32 @@ export interface PluginContext extends WalkContext<unknown, Node> {
   bindingOf(node: Node): Binding<Node> | null;
 }
 
-/** Synchronous AST plugin. Consecutive non-semantic plugins in the same stage share one pass; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
-export type JsPlugin =
-  | {
-      name: string;
-      /** Run before built-in transforms (default) or after them, just before printing. */
-      stage?: "afterParse" | "beforeCodegen";
-      semantic?: false;
-      visitor: WalkHooks<unknown, Node>;
-    }
-  | {
-      name: string;
-      /** Run before built-in transforms (default) or after them, just before printing. */
-      stage?: "afterParse" | "beforeCodegen";
-      semantic: true;
-      visitor: WalkHooks<unknown, Node, PluginContext>;
-    };
+/** Non-semantic synchronous AST plugin. */
+export interface PlainJsPlugin {
+  name: string;
+  /** Run before built-in transforms (default) or after them, just before printing. */
+  stage?: "afterParse" | "beforeCodegen";
+  semantic?: false;
+  visitor: WalkHooks<unknown, Node> | MergedWalkHooks<unknown>;
+}
+
+/** Semantic synchronous AST plugin with `ctx.scope`, `ctx.referenceOf`, and `ctx.bindingOf`. */
+export interface SemanticJsPlugin {
+  name: string;
+  /** Run before built-in transforms (default) or after them, just before printing. */
+  stage?: "afterParse" | "beforeCodegen";
+  semantic: true;
+  visitor: WalkHooks<unknown, Node, PluginContext> | MergedWalkHooks<unknown>;
+}
+
+/** Synchronous AST plugin. Each plugin runs its own walk in array order; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
+export type JsPlugin = PlainJsPlugin | SemanticJsPlugin;
+
+/**
+ * Merge non-semantic plugins in the same stage into a single plugin that runs in one walk.
+ * Throws a `TypeError` if any plugin enables `semantic: true` or if plugins have different stages.
+ */
+export declare function mergePlugins(plugins: readonly PlainJsPlugin[]): PlainJsPlugin;
 
 export interface TransformApiOptions extends BindingTransformApiOptions {
   plugins?: readonly JsPlugin[];

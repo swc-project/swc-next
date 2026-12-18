@@ -13,8 +13,9 @@ const PLAN_HEADER_SIZE: usize = 4;
 /// Decoded pass schedule for synchronous JavaScript plugins.
 ///
 /// The JS runner groups consecutive non-semantic plugins in the same stage into
-/// one pass and isolates each `semantic: true` plugin into its own pass, then
-/// encodes the resulting schedule as a flat byte slice:
+/// one AST transfer pass (running each plugin's walk separately) and isolates
+/// each `semantic: true` plugin into its own pass, then encodes the resulting
+/// schedule as a flat byte slice:
 ///
 /// - bytes `0..2`: `after_parse_count` (`u16` little-endian)
 /// - bytes `2..4`: `before_codegen_count` (`u16` little-endian)

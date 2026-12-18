@@ -1,5 +1,5 @@
 // Internal SWC Next transport; these APIs and formats do not follow semver.
-import { createWalker } from "@swc-next/walker";
+import { createWalker, merge } from "@swc-next/walker";
 import { createContextWalker } from "@swc-next/walker/internal";
 import { encodeBuffer } from "../ast/encode.js";
 import { decode } from "../ast/decode.js";
@@ -12,9 +12,50 @@ const BEFORE_CODEGEN = 2;
 const PASS_FLAG_SEMANTIC = 1 << 0;
 
 /**
- * Validate plugins, partition each stage into passes (merging consecutive
- * non-semantic plugins and isolating each `semantic: true` plugin into its own
- * pass), and encode the pass plan for Rust.
+ * Merge non-semantic plugins in the same stage into a single plugin that runs
+ * in one walk. Throws a `TypeError` if any plugin sets `semantic: true` or if
+ * plugins belong to different stages.
+ */
+export function mergePlugins(plugins) {
+  if (!Array.isArray(plugins)) throw new TypeError("plugins must be an array");
+
+  let stage;
+  const names = [];
+  const visitors = [];
+  for (let index = 0; index < plugins.length; index++) {
+    const path = `plugins[${index}]`;
+    if (!(index in plugins)) {
+      throw new TypeError(`${path} must be a plain object`);
+    }
+    const plugin = plugins[index];
+    validatePlugin(plugin, path);
+    if (plugin.semantic === true) {
+      throw new TypeError(`Cannot merge plugin "${plugin.name}" with semantic: true`);
+    }
+    const pluginStage = plugin.stage ?? "afterParse";
+    if (stage === undefined) {
+      stage = pluginStage;
+    } else if (stage !== pluginStage) {
+      throw new TypeError(
+        `Cannot merge plugins with different stages: "${stage}" and "${pluginStage}"`,
+      );
+    }
+    names.push(plugin.name);
+    visitors.push(plugin.visitor);
+  }
+
+  return {
+    name: names.length > 0 ? names.join("+") : "merged",
+    stage: stage ?? "afterParse",
+    visitor: merge(visitors),
+  };
+}
+
+/**
+ * Validate plugins, partition each stage into passes (grouping consecutive
+ * non-semantic plugins into one AST transfer pass where each plugin runs its
+ * own walk, and isolating each `semantic: true` plugin into its own pass),
+ * and encode the pass plan for Rust.
  *
  * Returns `null` when `plugins` is absent or empty, allowing callers to take
  * the direct Rust fast path with zero AST transfer.
@@ -91,7 +132,13 @@ class JsPluginRunner {
           sourceBytes: isBeforeCodegen ? sourceBytes : undefined,
           metadata,
         });
-        pass.walker.walk(program, undefined, createUserContext);
+        if (pass.semantic) {
+          pass.walker.walk(program, undefined, createUserContext);
+        } else {
+          for (let i = 0; i < pass.walkers.length; i++) {
+            pass.walkers[i].walk(program);
+          }
+        }
         return encodeBuffer(program, {
           source,
           sourceByteLength: sourceBytes.byteLength,
@@ -235,17 +282,17 @@ function compileStagePasses(plugins, stage) {
     const plugin = plugins[i];
     if (plugin.semantic === true) {
       if (pending.length > 0) {
-        passes.push({ stage, semantic: false, walker: createWalker(pending) });
+        passes.push({ stage, semantic: false, walkers: pending });
         pending = [];
       }
       passes.push({ stage, semantic: true, walker: createContextWalker(plugin.visitor) });
     } else {
-      pending.push(plugin.visitor);
+      pending.push(createWalker(plugin.visitor));
     }
   }
 
   if (pending.length > 0) {
-    passes.push({ stage, semantic: false, walker: createWalker(pending) });
+    passes.push({ stage, semantic: false, walkers: pending });
   }
   return passes;
 }
