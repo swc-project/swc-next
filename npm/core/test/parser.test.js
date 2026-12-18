@@ -482,3 +482,97 @@ test("parseSync decodes JSX entities for ESTree while preserving raw", () => {
     assert.equal(jsString.raw, '"A&#10;B &amp;"');
   }
 });
+
+test("parseSync semantic option returns a read-only semantic snapshot", () => {
+  const plain = parseSync("const x = 1;");
+  assert.equal("semantic" in plain, false);
+
+  const disabled = parseSync("const x = 1;", { semantic: false });
+  assert.equal("semantic" in disabled, false);
+
+  assert.throws(
+    () => parseSync("const x = 1;", { semantic: "yes" }),
+    new TypeError("semantic must be a boolean"),
+  );
+
+  const source = "const a = 1; function f(b) { return a + b + globalVar; }";
+  for (const parse of [parseSync, parseStandalone]) {
+    const result = parse(source, { semantic: true });
+    const { semantic } = result;
+
+    // Accessing semantic before program still hydrates AST node links.
+    assert.equal(semantic.rootScope.kind, "module");
+    assert.equal(semantic.rootScope.parent, null);
+    assert.equal(semantic.rootScope.node, result.program);
+    assert.equal(semantic.scopeOf(result.program), semantic.rootScope);
+
+    const fnDecl = result.program.body[1];
+    const fnScope = semantic.scopeOf(fnDecl);
+    assert.equal(fnScope?.kind, "function");
+    assert.equal(fnScope?.parent, semantic.rootScope);
+    assert.equal(semantic.scopeOf(result.program.body[0]), null);
+
+    const bindingA = semantic.rootScope.getOwnBinding("a");
+    assert.equal(bindingA?.kind, "const");
+    assert.equal(bindingA?.isConstant, true);
+    assert.equal(bindingA?.references.length, 1);
+
+    const retExpr = fnDecl.body.body[0].argument;
+    const refA = retExpr.left.left;
+    const refB = retExpr.left.right;
+    const refGlobal = retExpr.right;
+
+    assert.equal(semantic.bindingOf(refA), bindingA);
+    assert.equal(semantic.referenceOf(refA)?.binding, bindingA);
+    assert.equal(semantic.bindingOf(refB), fnScope.getOwnBinding("b"));
+    assert.equal(semantic.bindingOf(refGlobal), null);
+    assert.equal(semantic.referenceOf(refGlobal)?.binding, null);
+
+    assert.equal(semantic.scopes, semantic.scopes);
+    assert.equal(semantic.bindings, semantic.bindings);
+    assert.equal(semantic.references, semantic.references);
+    assert.equal(semantic.unresolvedReferences, semantic.unresolvedReferences);
+    assert.deepEqual(
+      semantic.bindings.map((b) => b.name),
+      ["a", "f", "b"],
+    );
+    assert.equal(semantic.references.length, 3);
+    assert.deepEqual(
+      semantic.unresolvedReferences.map((r) => r.node?.name),
+      ["globalVar"],
+    );
+  }
+});
+
+test("parseSync semantic option combines with semanticErrors, errorRecovery, and TypeScript", () => {
+  const dupSource = "let x = 1; let x = 2;";
+  assert.throws(() => parseSync(dupSource, { semantic: true, semanticErrors: true }));
+
+  const recoveredSemantic = parseSync(dupSource, {
+    semantic: true,
+    semanticErrors: true,
+    errorRecovery: true,
+  });
+  assert.ok(recoveredSemantic.diagnostics.length > 0);
+  assert.equal(recoveredSemantic.semantic.rootScope.hasOwnBinding("x"), true);
+
+  const syntaxErrSource = "const x = 1; const y;";
+  assert.throws(() => parseSync(syntaxErrSource, { semantic: true }));
+
+  const recoveredSyntax = parseSync(syntaxErrSource, {
+    semantic: true,
+    errorRecovery: true,
+  });
+  assert.ok(recoveredSyntax.diagnostics.length > 0);
+  assert.equal(recoveredSyntax.semantic.rootScope.hasOwnBinding("x"), true);
+
+  const tsResult = parseSync("type Foo = number; const v: Foo = 1;", {
+    lang: "ts",
+    semantic: true,
+  });
+  const typeBinding = tsResult.semantic.bindings.find((b) => b.name === "Foo");
+  assert.equal(typeBinding?.isType, true);
+  assert.equal(typeBinding?.isValue, false);
+  assert.equal(typeBinding?.references.length, 1);
+  assert.equal(typeBinding?.references[0].isType, true);
+});

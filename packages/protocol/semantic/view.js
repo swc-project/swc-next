@@ -248,6 +248,10 @@ export class SemanticView {
   #scopes;
   #bindings;
   #references;
+  #allScopes = null;
+  #allBindings = null;
+  #allReferences = null;
+  #unresolvedReferences = null;
   #usedNames = null;
   #uidCounters = null;
 
@@ -263,6 +267,63 @@ export class SemanticView {
 
   get rootScope() {
     return this.getScope(this.raw.rootScopeId);
+  }
+
+  get scopes() {
+    if (this.#allScopes === null) {
+      const raw = this.raw;
+      const start = raw.hideEmptyGlobal ? 1 : 0;
+      const count = raw.scopeCount - start;
+      const list = new Array(count);
+      for (let i = 0; i < count; i++) {
+        list[i] = this.getScope(start + i);
+      }
+      this.#allScopes = list;
+    }
+    return this.#allScopes;
+  }
+
+  get bindings() {
+    if (this.#allBindings === null) {
+      const count = this.raw.symbolCount;
+      const list = new Array(count);
+      for (let i = 0; i < count; i++) {
+        list[i] = this.getBinding(i);
+      }
+      this.#allBindings = list;
+    }
+    return this.#allBindings;
+  }
+
+  get references() {
+    if (this.#allReferences === null) {
+      const count = this.raw.referenceCount;
+      const list = new Array(count);
+      for (let i = 0; i < count; i++) {
+        list[i] = this.getReference(i);
+      }
+      this.#allReferences = list;
+    }
+    return this.#allReferences;
+  }
+
+  get unresolvedReferences() {
+    if (this.#unresolvedReferences === null) {
+      const raw = this.raw;
+      const count = raw.referenceCount;
+      const list = [];
+      for (let i = 0; i < count; i++) {
+        if (raw.refSymbol(i) === -1) {
+          list.push(this.getReference(i));
+        }
+      }
+      this.#unresolvedReferences = list;
+    }
+    return this.#unresolvedReferences;
+  }
+
+  scopeOf(node) {
+    return this.ownScopeOf(node);
   }
 
   ownScopeOf(node) {
