@@ -47,8 +47,13 @@ struct BlockLookahead {
 enum BlockScope<'a> {
     Document,
     Nested,
-    ListItem(&'a mut Option<Task>),
-    Footnote,
+    ListItem {
+        end: usize,
+        task: &'a mut Option<Task>,
+    },
+    Footnote {
+        end: usize,
+    },
 }
 
 impl<'a> Parser<'a> {
@@ -112,25 +117,17 @@ impl<'a> Parser<'a> {
         mut containers: Option<ContainerCursor<'_>>,
     ) -> (usize, usize) {
         let source = self.source;
-        // Final blank rows can separate items. Only an open fence, possibly
-        // inside another item or footnote, owns them as literal content.
-        let end = match scope {
-            BlockScope::ListItem(_) | BlockScope::Footnote => lines
-                .iter()
-                .rposition(|line| !line.blank(source))
-                .map_or(1, |i| i + 1),
-            _ => lines.len(),
-        };
         let root = matches!(scope, BlockScope::Document);
+        let (end, mut first_task) = match scope {
+            BlockScope::ListItem { end, task } => (end, Some(task)),
+            BlockScope::Footnote { end } => (end, None),
+            BlockScope::Document | BlockScope::Nested => (lines.len(), None),
+        };
         let mut lookahead = BlockLookahead::default();
         #[cfg(feature = "mdx")]
         if MDX && !root {
             lookahead.projected = crate::mdx::Projection::new(source, &lines[..end]);
         }
-        let mut first_task = match scope {
-            BlockScope::ListItem(task) => Some(task),
-            _ => None,
-        };
         let mut count = 0;
         let mut projected_delimiters = ProjectedDelimiters::default();
         let mut last_description = None;
@@ -462,7 +459,7 @@ pub fn trim(source: &str, span: impl Into<Span>) -> Span {
 fn visible(source: &str, line: SourceLine) -> Option<SourceLine> {
     visible_with_width(source, line).map(|(line, _)| line)
 }
-#[inline]
+#[inline(always)]
 fn visible_with_width(source: &str, line: SourceLine) -> Option<(SourceLine, usize)> {
     if line.virtual_spaces == 0 && !matches!(line.content_bytes(source).first(), Some(b' ' | b'\t'))
     {
@@ -522,16 +519,18 @@ fn thematic(source: &str, line: SourceLine) -> bool {
     let Some(line) = visible(source, line) else {
         return false;
     };
-    let mut bytes = line
-        .content_bytes(source)
-        .iter()
-        .copied()
-        .filter(|b| !matches!(b, b' ' | b'\t'));
-    let Some(mark @ (b'-' | b'*' | b'_')) = bytes.next() else {
+    let [mark @ (b'-' | b'*' | b'_'), rest @ ..] = line.content_bytes(source) else {
         return false;
     };
+    thematic_tail(*mark, rest)
+}
+
+fn thematic_tail(mark: u8, rest: &[u8]) -> bool {
     let mut n = 1;
-    for b in bytes {
+    for &b in rest {
+        if matches!(b, b' ' | b'\t') {
+            continue;
+        }
         if b != mark {
             return false;
         }
@@ -563,8 +562,7 @@ struct FenceMark {
     indent: usize,
 }
 fn fence_open(source: &str, line: SourceLine) -> Option<FenceMark> {
-    let indent = line.indent(source);
-    let line = visible(source, line)?;
+    let (line, indent) = visible_with_width(source, line)?;
     let text = line.content_bytes(source);
     let &byte @ (b'\x60' | b'~') = text.first()? else {
         return None;
@@ -618,6 +616,14 @@ pub(crate) struct Marker {
     delimiter: u8,
     number: Option<u32>,
 }
+
+impl Marker {
+    fn is_thematic(&self, source: &str) -> bool {
+        matches!(self.delimiter, b'-' | b'*')
+            && thematic_tail(self.delimiter, self.body.content_bytes(source))
+    }
+}
+
 pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
     let (start, i) = visible_with_width(source, line)?;
     let bytes = start.content_bytes(source);
@@ -642,16 +648,20 @@ pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
         }
         _ => return None,
     };
-    if bytes.get(n).is_some_and(|b| !matches!(b, b' ' | b'\t')) {
-        return None;
-    }
     let token = start.content_prefix(n);
     let after = start.marker(n);
-    let (stripped, indent) = after.strip_with_width(source, 5);
-    let (body, pad) = if (1..=4).contains(&indent) && !stripped.content.is_empty() {
-        (stripped, indent)
-    } else {
-        (after.strip(source, 1), 1)
+    let (body, pad) = match &bytes[n..] {
+        [] => (after, 1),
+        [b' ', rest @ ..] if !matches!(rest.first(), Some(b' ' | b'\t')) => (after.marker(1), 1),
+        [b' ' | b'\t', ..] => {
+            let (stripped, indent) = after.strip_with_width(source, 5);
+            if indent <= 4 && !stripped.content.is_empty() {
+                (stripped, indent)
+            } else {
+                (after.strip(source, 1), 1)
+            }
+        }
+        _ => return None,
     };
     Some(Marker {
         token,

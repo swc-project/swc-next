@@ -552,6 +552,23 @@ mod tests {
     }
 
     #[test]
+    fn line_endings() {
+        // Move mixed line endings across batch boundaries and long lines.
+        for len in 0..=256 {
+            let text = "a".repeat(len);
+            let source = format!("{text}\r\n{text}\rβ\nγ");
+            let lines = source::lines(&source);
+            assert_eq!(lines.len(), 4);
+            assert_eq!(span_text(&source, lines[0].raw), text);
+            assert_eq!(span_text(&source, lines[0].ending()), "\r\n");
+            assert_eq!(span_text(&source, lines[1].raw), text);
+            assert_eq!(span_text(&source, lines[1].ending()), "\r");
+            assert_eq!(span_text(&source, lines[2].physical()), "β\n");
+            assert_eq!(span_text(&source, lines[3].physical()), "γ");
+        }
+    }
+
+    #[test]
     fn event_ranges() {
         let markdown = ParseOptions::default();
         let extended = ParseOptions {
@@ -644,6 +661,108 @@ mod tests {
 
     fn blocks(source: &str, options: ParseOptions) -> Recording<false, false> {
         record(source, options)
+    }
+
+    #[test]
+    fn inline_text() {
+        fn tokens(source: &str, options: ParseOptions) -> Vec<(SyntaxKind, &str)> {
+            let mut tokens = Vec::new();
+            parse(source, options, |event| {
+                if let EventKind::Token(kind) = event.kind {
+                    tokens.push((kind, span_text(source, event.span)));
+                }
+            });
+            tokens
+        }
+
+        let markdown = ParseOptions::default();
+        let result = tokens("Read file_name.txt", markdown);
+        assert_eq!(result, [(SyntaxKind::Text, "Read file_name.txt")]);
+
+        let result = tokens("> α  \r\n> β\r\n> see `x`", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "α"),
+                (SyntaxKind::HardBreak, "  \r\n"),
+                (SyntaxKind::Text, "β"),
+                (SyntaxKind::SoftBreak, "\r\n"),
+                (SyntaxKind::Text, "see "),
+                (SyntaxKind::CodeSpan, "`x`"),
+            ]
+        );
+
+        let result = tokens("Write to me@example.org", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "Write to "),
+                (SyntaxKind::Autolink, "me@example.org")
+            ]
+        );
+
+        let result = tokens("See www.example.com", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "See "),
+                (SyntaxKind::Autolink, "www.example.com")
+            ]
+        );
+
+        let result = tokens("See [`items[0]`](api) and `next`", markdown);
+        assert_eq!(
+            result,
+            [
+                (SyntaxKind::Text, "See "),
+                (SyntaxKind::CodeSpan, "`items[0]`"),
+                (SyntaxKind::Text, " and "),
+                (SyntaxKind::CodeSpan, "`next`"),
+            ]
+        );
+
+        let limited = ParseOptions {
+            max_inline_steps: Some(8),
+            ..markdown
+        };
+        let recovery = SyntaxKind::Recovery(RecoveryReason::InlineWork);
+        let result = tokens("Send mail@example.org", limited);
+        assert_eq!(
+            result,
+            [(SyntaxKind::Text, "Sen"), (recovery, "d mail@example.org")]
+        );
+
+        let result = tokens("Résumé 😀`x`", limited);
+        assert_eq!(result, [(SyntaxKind::Text, "Résumé 😀"), (recovery, "`x`")]);
+
+        // Move the email marker across vector boundaries and stop at the
+        // same character boundary when the work limit ends before the email.
+        for len in 1..=32 {
+            let prefix = format!("{} ", "文".repeat(len));
+            let source = format!("{prefix}mail@example.org today");
+            let result = tokens(&source, markdown);
+            assert_eq!(
+                result,
+                [
+                    (SyntaxKind::Text, prefix.as_str()),
+                    (SyntaxKind::Autolink, "mail@example.org"),
+                    (SyntaxKind::Text, " today"),
+                ]
+            );
+
+            let limited = ParseOptions {
+                max_inline_steps: Some(len + 1),
+                ..markdown
+            };
+            let result = tokens(&source, limited);
+            assert_eq!(
+                result,
+                [
+                    (SyntaxKind::Text, prefix.as_str()),
+                    (recovery, "mail@example.org today")
+                ]
+            );
+        }
     }
 
     #[test]
@@ -749,6 +868,16 @@ mod tests {
         assert!(matches!(
             output.blocks.first(),
             Some(BlockEvent::Recovery(RecoveryReason::Nesting))
+        ));
+
+        let output = blocks("- text", limited);
+        assert!(matches!(
+            output.blocks.as_slice(),
+            [
+                BlockEvent::Recovery(RecoveryReason::Nesting),
+                BlockEvent::Item { children: 1, .. },
+                BlockEvent::List { items: 1, .. }
+            ]
         ));
 
         let source = "> ~~~ts\r\n> body\r\n> ~~~";

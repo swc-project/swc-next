@@ -9,6 +9,7 @@ use std::{
 
 use smallvec::SmallVec;
 use swc_next_simd::memchr::AsciiByteSet;
+use swc_next_simd::prelude::{SimdPartialEq, SimdPartialOrd, u8x16};
 use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use crate::inline_store::{Checkpoint, InlineStore};
@@ -95,18 +96,25 @@ impl<'a> Input<'a> {
         if let Some(span) = crate::source::contiguous_content(source, lines) {
             return Self::direct(span_text(source, span), span.start);
         }
-        // A discontinuous paragraph will need both buffers, even if its
-        // first few lines could be borrowed. Start in owned storage.
-        let mut input = Self {
-            text: Cow::Owned(std::mem::take(&mut scratch.text)),
-            lines: std::mem::take(&mut scratch.lines),
-            ..Self::direct("", 0)
-        };
-        input.lines.reserve(lines.len());
+        // The paragraph is known to be discontinuous. Fill the scratch buffers
+        // directly. Only a growing definition can switch from borrowed to owned.
+        let Projection {
+            mut text,
+            lines: mut offsets,
+        } = std::mem::take(scratch);
+        offsets.reserve(lines.len());
         for &line in lines {
-            input.append_line(source, line);
+            if !offsets.is_empty() {
+                text.push('\n');
+            }
+            offsets.push((text.len(), line));
+            line.append(source, &mut text);
         }
-        input
+        Self {
+            text: Cow::Owned(text),
+            lines: offsets,
+            ..Self::direct("", 0)
+        }
     }
 
     fn recycle(self, scratch: &mut Projection) {
@@ -124,20 +132,10 @@ impl<'a> Input<'a> {
         if self.lines.is_empty() {
             self.lines.push((0, first));
         }
-        self.append_line(source, line);
-        // New page boundaries fall in the appended line, including an empty line at EOF.
-        if let Some(earlier) = self.earlier.get_mut() {
-            earlier
-                .pages
-                .resize(self.text.len() / PAGE_BYTES + 1, self.lines.len() - 1);
-        }
-    }
-
-    fn append_line(&mut self, source: &'a str, line: SourceLine) {
-        let offset = self.text.len() + usize::from(!self.lines.is_empty());
+        let offset = self.text.len() + 1;
         if line.virtual_spaces == 0
             && matches!(self.text, Cow::Borrowed(_))
-            && self.lines.last().is_none_or(|(_, previous)| {
+            && self.lines.last().is_some_and(|(_, previous)| {
                 previous.content.end + 1 == line.content.start
                     && source.as_bytes().get(previous.content.end as usize) == Some(&b'\n')
             })
@@ -145,12 +143,16 @@ impl<'a> Input<'a> {
             self.text = Cow::Borrowed(span_text(source, self.base..line.content.end));
         } else {
             let text = self.text.to_mut();
-            if !self.lines.is_empty() {
-                text.push('\n');
-            }
+            text.push('\n');
             line.append(source, text);
         }
         self.lines.push((offset, line));
+        // New page boundaries fall in the appended line, including an empty line at EOF.
+        if let Some(earlier) = self.earlier.get_mut() {
+            earlier
+                .pages
+                .resize(self.text.len() / PAGE_BYTES + 1, self.lines.len() - 1);
+        }
     }
 
     fn line_index(&self, offset: usize) -> usize {
@@ -209,22 +211,24 @@ impl<'a> Input<'a> {
 
     #[inline(never)]
     fn projected_span(&self, start: usize, end: usize) -> Span {
-        let index = self.line_index(start);
-        let (base, line) = self.lines[index];
+        // Most spans stay on the current line. Its contents alone prove that
+        // both offsets belong to it, without a search for the next line.
+        let (base, line) = self.lines[self.last_line.get()];
         let content = base + usize::from(line.virtual_spaces);
-        // Within a physical run both endpoints have the same displacement.
-        // An empty span at its end can instead start on the original line ending.
         if start < end && start >= content && end <= content + line.content_len() {
             let begin = line.content.start + (start - content) as u32;
             return Span::from(begin..begin + (end - start) as u32);
         }
-        let begin = self.byte_on_line(start, index).start;
-        let end = if start == end {
-            begin
-        } else {
-            self.byte_on_line(end - 1, self.line_index(end - 1)).end
-        };
-        (begin..end).into()
+        let first = self.byte_on_line(start, self.line_index(start));
+        match end - start {
+            0 => Span::from(first.start..first.start),
+            // One logical newline can cover both bytes of a CRLF.
+            1 => first,
+            _ => {
+                let last = self.byte_on_line(end - 1, self.line_index(end - 1));
+                Span::from(first.start..last.end)
+            }
+        }
     }
 }
 
@@ -260,11 +264,74 @@ pub(crate) struct Options<'a, 'scratch> {
     pub references: &'a DefinitionIndex,
 }
 
+/// Emit fully scanned lines and return their length in the projected paragraph.
+fn push_plain_lines(
+    source: &str,
+    lines: &[SourceLine],
+    count: usize,
+    nodes: &mut PendingNodes,
+) -> usize {
+    let mut bytes = 0;
+    nodes.reserve(count * 2 - usize::from(count == lines.len()));
+    for (index, line) in lines[..count].iter().enumerate() {
+        let text = line.content_text(source);
+        let last = index + 1 == lines.len();
+        // The projection uses one logical newline even for CRLF.
+        bytes += text.len() + usize::from(!last);
+        let hard = !last && text.ends_with("  ");
+        let end = if hard {
+            line.content.start + text.trim_end_matches(' ').len() as u32
+        } else {
+            line.content.end
+        };
+        if end > line.content.start {
+            nodes.push(Inline {
+                span: Span::from(line.content.start..end),
+                kind: InlineKind::Text,
+            });
+        }
+        if !last {
+            let (span, kind) = if hard {
+                (Span::from(end..line.ending().end), InlineKind::HardBreak)
+            } else {
+                (line.ending(), InlineKind::SoftBreak)
+            };
+            nodes.push(Inline { span, kind });
+        }
+    }
+    bytes
+}
+
+/// Check for non-ASCII bytes and email candidates together on short inputs.
+/// The last vector can overlap the previous one because both flags use OR.
+fn ascii_and_at(bytes: &[u8]) -> (bool, bool) {
+    // On long inputs the unrolled library scans can also stop independently.
+    if bytes.len() >= 512 {
+        return (bytes.is_ascii(), memchr::memchr(b'@', bytes).is_some());
+    }
+    let Some((rest, last)) = bytes.split_last_chunk::<16>() else {
+        return (bytes.is_ascii(), bytes.contains(&b'@'));
+    };
+    let mut high = u8x16::from_array(*last);
+    let at = u8x16::splat(b'@');
+    let mut matches = high.simd_eq(at);
+    for offset in (0..rest.len()).step_by(16) {
+        let chunk = u8x16::from_slice(&bytes[offset..]);
+        high = high | chunk;
+        matches = matches | chunk.simd_eq(at);
+    }
+    (!high.simd_ge(u8x16::splat(128)).any(), matches.any())
+}
+
 pub(crate) fn parse<'s>(
     source: &str,
     lines: &[SourceLine],
     options: Options<'_, 's>,
 ) -> &'s [Inline] {
+    let nodes = &mut options.scratch.nodes;
+    nodes.clear();
+    let mut complete = 0;
+    let mut prefix = 0;
     if let [line] = lines
         && line.virtual_spaces == 0
         && options.parse.max_nesting > 0
@@ -277,104 +344,110 @@ pub(crate) fn parse<'s>(
         if bytes.is_empty() {
             return &[];
         }
-        if marker_or_url(bytes).is_none() {
-            let nodes = &mut options.scratch.nodes;
-            nodes.clear();
+        if let Some(pos) = marker_or_url(bytes) {
+            prefix = pos;
+        } else {
             nodes.push(Inline {
                 span: line.content,
                 kind: InlineKind::Text,
             });
             return nodes;
         }
-    }
-    if lines.len() > 1
+    } else if lines.len() > 1
         && options.parse.max_nesting > 0
         && options.parse.max_inline_steps.is_none()
-        && lines.iter().all(|line| {
-            line.virtual_spaces == 0 && marker_or_url(line.content_bytes(source)).is_none()
-        })
     {
-        // These physical spans already contain every token. A synthetic paragraph
-        // and its index would only be used to translate them back to source offsets.
-        let nodes = &mut options.scratch.nodes;
-        nodes.clear();
-        nodes.reserve(lines.len() * 2 - 1);
-        for (index, line) in lines.iter().enumerate() {
-            let text = line.content_text(source);
-            let last = index + 1 == lines.len();
-            let hard = !last && text.ends_with("  ");
-            let end = if hard {
-                line.content.start + text.trim_end_matches(' ').len() as u32
-            } else {
-                line.content.end
-            };
-            if end > line.content.start {
-                nodes.push(Inline {
-                    span: Span::from(line.content.start..end),
-                    kind: InlineKind::Text,
-                });
+        for line in lines {
+            if line.virtual_spaces != 0 {
+                break;
             }
-            if !last {
-                let (span, kind) = if hard {
-                    (Span::from(end..line.ending().end), InlineKind::HardBreak)
-                } else {
-                    (line.ending(), InlineKind::SoftBreak)
-                };
-                nodes.push(Inline { span, kind });
+            if let Some(pos) = marker_or_url(line.content_bytes(source)) {
+                prefix = pos;
+                break;
             }
+            complete += 1;
         }
-        return nodes;
+        if complete == lines.len() {
+            push_plain_lines(source, lines, complete, nodes);
+            return nodes;
+        }
     }
     let input = Input::for_inlines(source, lines, &mut options.scratch.projection);
     if input.text.is_empty() {
         return &[];
     }
     let bytes = input.text.as_bytes();
-    let autolinks = LiteralAutolinks {
-        urls: true,
-        emails: memchr::memchr(b'@', bytes).is_some(),
-    };
+    let (ascii, emails) = ascii_and_at(bytes);
+    let autolinks = LiteralAutolinks { urls: true, emails };
     let budget = bytes
         .len()
         .saturating_mul(24)
         .saturating_add(128)
         .min(options.parse.max_inline_steps.unwrap_or(usize::MAX));
+    // An email can begin before the first '@'. Its lookahead also consumes work.
+    if autolinks.emails {
+        complete = 0;
+        prefix = 0;
+    }
+    let start = if complete == 0 {
+        0
+    } else {
+        push_plain_lines(source, lines, complete, nodes)
+    };
+    // The precheck only runs when the budget covers the entire plain prefix.
+    let scanned = start + prefix;
+    let cost = if ascii {
+        scanned
+    } else {
+        input.text[..scanned].chars().count()
+    };
+    let work = budget - cost;
     let mut parser = Parser {
         input: &input,
         store: options.store,
         source,
         ticks: TickClosers::default(),
-        ascii: input.text.is_ascii(),
+        needs_text_merge: false,
+        ascii,
         label_angles: HashMap::new(),
         link_openers: SmallVec::new(),
         inactive_links: HashMap::new(),
         options: options.parse,
         table_cell: options.table_cell,
         references: options.references,
-        work: budget,
+        work,
         reference_emphasis: ReferenceEmphasis::default(),
     };
-    let nodes = &mut options.scratch.nodes;
+    // Resume at the candidate, keeping preceding text on that line pending.
+    let remaining = (start..bytes.len()).into();
     let checkpoint = parser.store.checkpoint();
-    parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
+    let retained = nodes.len();
+    parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
     if !parser.reference_emphasis.closers.is_empty() {
         // Replay only ambiguous paragraphs, now that actual delimiter pairs are known.
         parser.store.rewind(checkpoint);
         parser.inactive_links.clear();
         parser.label_angles.clear();
-        parser.work = budget;
+        parser.work = work;
+        nodes.truncate(retained);
         parser.reference_emphasis.replay = true;
-        parser.nodes(0, bytes.len(), 0, None, autolinks, nodes);
+        parser.nodes(remaining, prefix, 0, None, autolinks, nodes);
     }
+    let group = if parser.needs_text_merge {
+        merged_text(nodes)
+    } else {
+        nodes
+    };
     input.recycle(&mut options.scratch.projection);
-    merged_text(nodes)
+    group
 }
 
-/// Consecutive equal-width runs pair directly. Index the whole inline input once
-/// if different widths intervene or a link lookahead revisits an earlier run.
+/// Consecutive equal-width runs pair directly. A link label often revisits
+/// exactly the pair found by lookahead. Only index older or mixed-width runs.
 #[derive(Default)]
 pub(super) struct TickClosers {
-    scanned_to: usize,
+    /// Opener and closer offsets, or an empty range at the end of a failed scan.
+    last: Range<usize>,
     pairs: Option<HashMap<usize, usize>>,
 }
 
@@ -386,14 +459,19 @@ impl TickClosers {
         width: usize,
         end: usize,
     ) -> Option<usize> {
-        if self.pairs.is_none() && start >= self.scanned_to {
+        if self.pairs.is_none() && start >= self.last.end {
             let after = start + width;
-            let next = memchr::memchr(b'\x60', &bytes[after..end]).map(|offset| after + offset);
-            self.scanned_to = next.unwrap_or(end);
-            let next = next?;
+            let Some(offset) = memchr::memchr(b'\x60', &bytes[after..end]) else {
+                self.last = (end..end).into();
+                return None;
+            };
+            let next = after + offset;
             if run(bytes, next, bytes.len()) == width {
+                self.last = (start..next).into();
                 return (next + width <= end).then_some(next);
             }
+        } else if self.pairs.is_none() && start == self.last.start {
+            return (self.last.end + width <= end).then_some(self.last.end);
         }
         self.pairs
             .get_or_insert_with(|| Self::index(bytes))
@@ -530,6 +608,8 @@ struct Parser<'a> {
     input: &'a Input<'a>,
     source: &'a str,
     ticks: TickClosers,
+    /// Only the outer group can skip merging. Nested groups are folded as they close.
+    needs_text_merge: bool,
     ascii: bool,
     /// Complete tokens found during label lookahead are reused when parsing its children.
     label_angles: HashMap<usize, (usize, AngleKind)>,
@@ -558,23 +638,20 @@ const INLINE_STARTS_WITH_EMAIL: AsciiByteSet =
 fn marker_or_url(bytes: &[u8]) -> Option<usize> {
     const MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
     const CANDIDATES: AsciiByteSet = MARKERS.with_bytes(b"@");
-    let mut start = 0;
-    while let Some(offset) = CANDIDATES.find(&bytes[start..]) {
-        let pos = start + offset;
-        match bytes[pos] {
-            b'.' | b':' => {
-                if let Some(begin) = autolink::url_start(bytes, pos) {
-                    return Some(begin);
-                }
-            }
-            // Only the plain-line check can encounter '@'. An email
-            // requires a dot, so an isolated mention still counts as text.
-            b'@' if start == 0 => return MARKERS.find(&bytes[pos + 1..]).map(|_| pos),
-            _ => return Some(pos),
-        }
-        start = pos + 1;
+    let mut pos = CANDIDATES.find(bytes)?;
+    // Only the plain-line check can encounter '@'. An email
+    // requires a dot, so an isolated mention still counts as text.
+    if bytes[pos] == b'@' {
+        return MARKERS.find(&bytes[pos + 1..]).map(|_| pos);
     }
-    None
+    while matches!(bytes[pos], b'.' | b':') {
+        if let Some(begin) = autolink::url_start(bytes, pos) {
+            return Some(begin);
+        }
+        let next = pos + 1;
+        pos = next + CANDIDATES.find(&bytes[next..])?;
+    }
+    Some(pos)
 }
 
 #[derive(Clone, Copy)]
@@ -611,14 +688,14 @@ impl LiteralAutolinks {
 impl<'a> Parser<'a> {
     fn nodes(
         &mut self,
-        start: usize,
-        end: usize,
+        span: Range<usize>,
+        prefix: usize,
         depth: usize,
         link_opener: Option<usize>,
         autolinks: LiteralAutolinks,
         nodes: &mut PendingNodes,
     ) -> SmallVec<[Opening; 2]> {
-        nodes.clear();
+        let Range { start, end } = span;
         if start == end {
             return SmallVec::new();
         }
@@ -642,7 +719,7 @@ impl<'a> Parser<'a> {
             single_math: &mut single_math,
         };
         let mut text_start = start;
-        let mut p = start;
+        let mut p = start + prefix;
         while p < end {
             if link_opener.is_some() && self.link_openers.last().copied() != link_opener {
                 nodes.clear();
@@ -670,13 +747,15 @@ impl<'a> Parser<'a> {
                     self.input.text.ceil_char_boundary(limit)
                 };
                 let len = autolinks.plain_len(&bytes[p..end], limit - p);
-                if len != 0 {
-                    self.work -= if self.ascii {
-                        len
-                    } else {
-                        self.input.text[p..p + len].chars().count()
-                    };
-                    p += len;
+                self.work -= if self.ascii {
+                    len
+                } else {
+                    self.input.text[p..p + len].chars().count()
+                };
+                p += len;
+                // A match before the scan limit has at least one step left.
+                // Dispatch it directly, including a possible URL prefix.
+                if p == limit {
                     continue;
                 }
             }
@@ -790,6 +869,17 @@ impl<'a> Parser<'a> {
             } else {
                 // Only ASCII start bytes reach the token dispatch above.
                 p += 1;
+                // literal() rejects every start preceded by an ASCII letter.
+                // Charge the rest of this word without probing each letter.
+                if bytes[p - 1].is_ascii_alphabetic() {
+                    let limit = end.min(p.saturating_add(self.work));
+                    let letters = bytes[p..limit]
+                        .iter()
+                        .take_while(|b| b.is_ascii_alphabetic())
+                        .count();
+                    self.work -= letters;
+                    p += letters;
+                }
             }
         }
         if text_start < end {
@@ -1093,6 +1183,9 @@ impl<'a> Parser<'a> {
             nodes.push(Inline { span, kind });
         }
         if right != start + width {
+            // A delimiter left as text can meet the literal on either side.
+            // Other tokens already separate the plain runs emitted by nodes().
+            self.needs_text_merge = true;
             if can_open {
                 openings.push(Opening {
                     mark,
@@ -1480,8 +1573,8 @@ impl<'a> Parser<'a> {
                 self.link_openers.push(open);
             }
             let openers = self.nodes(
-                open + 1,
-                pos,
+                (open + 1..pos).into(),
+                0,
                 depth + 1,
                 opener,
                 label_autolinks,

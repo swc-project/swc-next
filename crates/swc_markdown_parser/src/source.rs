@@ -7,6 +7,8 @@ use std::{
     sync::Arc,
 };
 
+use swc_next_simd::prelude::{SimdPartialEq, u8x64};
+
 /// Half-open UTF-8 byte offsets into the original input.
 ///
 /// Pass a span or a `start..end` range to [`span_text`].
@@ -207,9 +209,11 @@ pub(crate) fn lines(source: &str) -> SourceLines {
         (bytes.len() / 32).min(4096).next_power_of_two(),
     );
     let mut start = 0;
-    for end in memchr::memchr2_iter(b'\r', b'\n', bytes) {
+    scan_line_endings(bytes, |end| {
+        // A batch can include the LF of a CRLF already consumed, even
+        // when the CR was the last byte of the previous batch.
         if end < start {
-            continue;
+            return start;
         }
         let crlf = bytes[end] == b'\r' && bytes.get(end + 1) == Some(&b'\n');
         let next = end + 1 + usize::from(crlf);
@@ -218,7 +222,8 @@ pub(crate) fn lines(source: &str) -> SourceLines {
             (end as u32..next as u32).into(),
         ));
         start = next;
-    }
+        next
+    });
     if start < source.len() {
         let end = source.len() as u32;
         lines.push(SourceLine::new(
@@ -230,6 +235,41 @@ pub(crate) fn lines(source: &str) -> SourceLines {
         lines[0].content.start = 3;
     }
     SourceLines::from(lines.as_slice())
+}
+
+// Process all breaks in a chunk together. After two chunks without a
+// break, search for individual endings until a short line resumes.
+// The callback returns the next line's start, accounting for CRLF.
+fn scan_line_endings(bytes: &[u8], mut push_line: impl FnMut(usize) -> usize) {
+    const WIDTH: usize = u8x64::LEN;
+    let mut offset = 0;
+    loop {
+        let mut previous_empty = false;
+        while let Some(chunk) = bytes[offset..].first_chunk::<WIDTH>() {
+            let block = u8x64::from_array(*chunk);
+            let mut ends = block.simd_eq(u8x64::splat(b'\r')).to_bitmask()
+                | block.simd_eq(u8x64::splat(b'\n')).to_bitmask();
+            let empty = ends == 0;
+            while ends != 0 {
+                push_line(offset + ends.trailing_zeros() as usize);
+                ends &= ends - 1;
+            }
+            offset += WIDTH;
+            if empty && previous_empty {
+                break;
+            }
+            previous_empty = empty;
+        }
+        loop {
+            let Some(next) = memchr::memchr2(b'\r', b'\n', &bytes[offset..]) else {
+                return;
+            };
+            offset = push_line(offset + next);
+            if next < WIDTH {
+                break;
+            }
+        }
+    }
 }
 
 /// The source already contains these logical lines joined by single line feeds.
