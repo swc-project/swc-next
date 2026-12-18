@@ -133,12 +133,12 @@ jobs:
         env:
           SWC_VISITOR_WASM: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
         run: |
-          npm --prefix packages/react-compiler run build:wasm
+          npm --prefix plugins/wasm/react-compiler run build:wasm
           consumer="$(mktemp -d)"
-          tarball="$(npm pack ./packages/react-compiler --pack-destination "$consumer" --silent)"
+          tarball="$(npm pack ./plugins/wasm/react-compiler --pack-destination "$consumer" --silent)"
           npm install --prefix "$consumer" --offline --ignore-scripts --no-audit --no-fund "$consumer/$tarball"
           REACT_COMPILER_WASM="$(cd "$consumer" && node -p "require.resolve('@swc-next/react-compiler')")" \
-            cargo test --release --locked -p swc_next_react_compiler_plugin --features wasm_plugin_tests --test wasm -- --ignored
+            cargo test --release --locked -p swc_next_ecma_react_compiler --features wasm_plugin_tests --test wasm -- --ignored
 
   wasm-build:
     name: Build WebAssembly bindings

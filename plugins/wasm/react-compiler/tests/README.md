@@ -13,11 +13,11 @@ The native oracle reparses actual and expected output with Next and compares the
 
 Run `cargo test --locked -p swc_next_ecma_react_compiler` for native conformance. Debug test builds skip the two `long-call-chains` inputs and `mode-annotation/input/plain.js`, which contains the same deep chain. Unoptimized HIR lowering exhausts the stack on these three inputs. Use `--release` for full coverage, including a separate adapter round trip on a 2 MiB thread stack for the ordinary and optional call chains that the compiler normally skips. The Wasm ABI has no option or diagnostic channel: the host integration test compares the actual guest against native defaults on every input, including those whose native fixtures select a different mode. It reuses one worker and executes the emitted access and grouping regressions in Node 24+. The chain test runs the React Compiler and identifier-renaming plugins in both orders, comparing independently relinked modules in one shared-memory worker with separate workers.
 
-Build the identifier-renaming guest with the `cargo rustc` command in [Plugin transforms](../../../tasks/benchmark/README.md#plugin-transforms), then run:
+Build the identifier-renaming guest with the `cargo rustc` command in [Plugin transforms](../../../../tasks/benchmark/README.md#plugin-transforms), then run:
 
 ```sh
 pnpm --filter @swc-next/react-compiler build:wasm
 SWC_VISITOR_WASM="$PWD/target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm" \
-REACT_COMPILER_WASM="$PWD/packages/react-compiler/dist/react-compiler.wasm" \
-  cargo test --release --locked -p swc_next_react_compiler_plugin --features wasm_plugin_tests --test wasm -- --ignored
+REACT_COMPILER_WASM="$PWD/plugins/wasm/react-compiler/dist/react-compiler.wasm" \
+  cargo test --release --locked -p swc_next_ecma_react_compiler --features wasm_plugin_tests --test wasm -- --ignored
 ```

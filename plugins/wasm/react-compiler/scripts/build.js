@@ -18,7 +18,7 @@ const messages = execFileSync(
   { cwd: pkg, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
 );
 const artifact = messages.trimEnd().split("\n").map((line) => JSON.parse(line)).find(
-  ({ reason, target }) => reason === "compiler-artifact" && target.name === "swc_next_react_compiler_plugin",
+  ({ reason, target }) => reason === "compiler-artifact" && target.name === "swc_next_ecma_react_compiler",
 );
 const wasm = artifact?.filenames.find((name) => name.endsWith(".wasm"));
 if (!wasm) throw new Error("Cargo did not produce the React Compiler Wasm plugin");
@@ -27,5 +27,5 @@ const dist = new URL("dist/", pkg);
 await mkdir(dist, { recursive: true });
 await copyFile(wasm, new URL("react-compiler.wasm", dist));
 for (const file of ["LICENSE", "THIRD_PARTY_NOTICES"]) {
-  await copyFile(new URL(`../../${file}`, pkg), new URL(file, dist));
+  await copyFile(new URL(`../../../${file}`, pkg), new URL(file, dist));
 }

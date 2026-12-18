@@ -1,6 +1,5 @@
 #![cfg(all(not(target_family = "wasm"), target_endian = "little"))]
 
-#[path = "../../../crates/swc_ecma_react_compiler/tests/support/mod.rs"]
 mod support;
 
 use anyhow::{Context, Result, ensure};
@@ -20,8 +19,7 @@ fn guest() -> Result<()> {
     // SAFETY: the test runs the trusted guest built from the same checkout.
     let module = unsafe { runtime.compile(&fs::read(path)?) }?;
     let mut worker = module.instantiate()?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/swc_ecma_react_compiler/tests/fixture");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
     for f in fixtures(&root) {
         // Guest ABI takes no options. Even when the native fixture exercises a
         // non-default mode, compare the actual guest with native infer mode.

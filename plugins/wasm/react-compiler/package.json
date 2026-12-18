@@ -6,7 +6,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/swc-project/swc-next.git",
-    "directory": "packages/react-compiler"
+    "directory": "plugins/wasm/react-compiler"
   },
   "type": "module",
   "main": "./dist/react-compiler.wasm",

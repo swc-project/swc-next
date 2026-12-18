@@ -4506,6 +4506,7 @@ dependencies = [
 name = "swc_next_ecma_react_compiler"
 version = "0.11.0"
 dependencies = [
+ "anyhow",
  "rustc-hash",
  "serde",
  "serde_json",
@@ -4514,11 +4515,13 @@ dependencies = [
  "swc_fork_react_compiler_ast",
  "swc_fork_react_compiler_diagnostics",
  "swc_fork_react_compiler_hir",
+ "swc_next",
  "swc_next_allocator",
  "swc_next_ecma_ast",
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
  "swc_next_ecma_semantic",
+ "tempfile",
 ]
 
 [[package]]
@@ -4777,22 +4780,6 @@ dependencies = [
  "swc_next",
  "swc_next_bridge",
  "swc_next_ecma_ast",
-]
-
-[[package]]
-name = "swc_next_react_compiler_plugin"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "stacker",
- "swc_next",
- "swc_next_allocator",
- "swc_next_ecma_ast",
- "swc_next_ecma_codegen",
- "swc_next_ecma_parser",
- "swc_next_ecma_react_compiler",
- "tempfile",
 ]
 
 [[package]]
