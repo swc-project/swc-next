@@ -34,39 +34,54 @@ fn decode_span(raw: u64) -> Span {
     Span::new(start, end)
 }
 
+// Guest -> Provider AST imports linked from `swc_next_ecma_ast_provider`.
+//
+// `ctx` is a provider `OwnedAst` handle; `u64` return values pack two `u32`s
+// (`low = raw as u32`, `high = (raw >> 32) as u32`) for `(ptr, len)` slices,
+// `(start, end)` spans, or `(table_ptr, len_ptr)` pairs.
+// See `crates/swc_ecma_ast_provider/src/provider.rs` for full per-function docs.
 #[link(wasm_import_module = "swc_ast")]
 unsafe extern "C" {
-    fn ast_root(ctx: u32) -> u32;
-    fn ast_set_root(ctx: u32, node: u32);
-    fn ast_kind_slots(ctx: u32) -> u64;
-    fn ast_span(ctx: u32, node: u32) -> u64;
-    fn ast_set_span(ctx: u32, node: u32, span: u64);
-    fn ast_extra_count(ctx: u32) -> u32;
-    fn ast_read_list_slot(ctx: u32, slot: u32) -> u32;
-    fn ast_extra_data_start(ctx: u32, node: u32) -> u32;
-    fn ast_write_list_slot(ctx: u32, slot: u32, node: u32);
-    fn ast_push_list_slot(ctx: u32, node: u32);
-    fn ast_source_type(ctx: u32) -> SourceType;
-    fn ast_lang(ctx: u32) -> Lang;
-    fn ast_set_metadata(ctx: u32, source_type: SourceType, lang: Lang);
-    fn ast_reserve(ctx: u32, nodes: u32, extra: u32);
-    fn ast_truncate(ctx: u32, nodes: u32, extra: u32);
-    fn ast_set_data(ctx: u32, old: u32, new: u32);
-    fn ast_replace_data(ctx: u32, old: u32, new: u32);
-    fn ast_new_in(ptr: *const u8, len: usize, allocator: u32) -> u32;
-    fn ast_finish_replacement(input: u32, result: u32);
-    fn ast_drop(ctx: u32);
-    fn ast_source(ctx: u32) -> u64;
-    fn ast_get_string(ctx: u32, id: u64) -> u64;
-    fn ast_add_utf8(ctx: u32, ptr: *const u8, len: usize) -> u64;
-    fn ast_add_wtf8(ctx: u32, ptr: *const u8, len: usize) -> u64;
-    fn ast_comments(ctx: u32) -> u64;
-    fn ast_comment_count(ctx: u32) -> u32;
-    fn ast_comment(ctx: u32, index: u32) -> Comment;
-    fn ast_push_comment(ctx: u32, comment: &Comment);
-    fn ast_clear_comments(ctx: u32);
-    fn ast_retain_comments(ctx: u32, keep: *const u8, len: usize);
-    fn ast_set_comment_attachment(ctx: u32, index: u32, offset: u32);
+    // Root & node metadata
+    fn swc_provider_ast_root(ctx: u32) -> u32;
+    fn swc_provider_ast_set_root(ctx: u32, node: u32);
+    fn swc_provider_ast_kind_table_ptrs(ctx: u32) -> u64;
+    fn swc_provider_ast_span(ctx: u32, node: u32) -> u64;
+    fn swc_provider_ast_set_span(ctx: u32, node: u32, span: u64);
+    fn swc_provider_ast_source_type(ctx: u32) -> SourceType;
+    fn swc_provider_ast_lang(ctx: u32) -> Lang;
+    fn swc_provider_ast_set_metadata(ctx: u32, source_type: SourceType, lang: Lang);
+
+    // Table lengths, capacity, ExtraData/SubRange slots, and in-place node replacement
+    fn swc_provider_ast_extra_count(ctx: u32) -> u32;
+    fn swc_provider_ast_extra_read(ctx: u32, slot: u32) -> u32;
+    fn swc_provider_ast_extra_data_start(ctx: u32, node: u32) -> u32;
+    fn swc_provider_ast_extra_write(ctx: u32, slot: u32, node: u32);
+    fn swc_provider_ast_extra_push(ctx: u32, node: u32);
+    fn swc_provider_ast_table_reserve(ctx: u32, nodes: u32, extra: u32);
+    fn swc_provider_ast_table_truncate(ctx: u32, nodes: u32, extra: u32);
+    fn swc_provider_ast_node_copy_data(ctx: u32, old: u32, new: u32);
+    fn swc_provider_ast_node_pop_into(ctx: u32, old: u32, new: u32);
+
+    // Guest-created AST lifecycle & whole-AST replacement handoff
+    fn swc_provider_ast_ctx_new(ptr: *const u8, len: usize, allocator: u32) -> u32;
+    fn swc_provider_ast_ctx_adopt_replacement(input: u32, result: u32);
+    fn swc_provider_ast_ctx_drop(ctx: u32);
+
+    // Source text & interned strings
+    fn swc_provider_ast_source(ctx: u32) -> u64;
+    fn swc_provider_ast_get_string(ctx: u32, id: u64) -> u64;
+    fn swc_provider_ast_add_utf8(ctx: u32, ptr: *const u8, len: usize) -> u64;
+    fn swc_provider_ast_add_wtf8(ctx: u32, ptr: *const u8, len: usize) -> u64;
+
+    // Attached comments
+    fn swc_provider_ast_comments(ctx: u32) -> u64;
+    fn swc_provider_ast_comment_count(ctx: u32) -> u32;
+    fn swc_provider_ast_comment(ctx: u32, index: u32) -> Comment;
+    fn swc_provider_ast_push_comment(ctx: u32, comment: &Comment);
+    fn swc_provider_ast_clear_comments(ctx: u32);
+    fn swc_provider_ast_retain_comments(ctx: u32, keep: *const u8, len: usize);
+    fn swc_provider_ast_set_comment_attachment(ctx: u32, index: u32, offset: u32);
 }
 
 /// A handle to a provider-owned AST in shared linear memory.
@@ -94,7 +109,7 @@ struct KindSlots {
 impl KindSlots {
     // The handle must refer to a live provider-owned AST for all slot reads.
     unsafe fn for_handle(handle: u32) -> Self {
-        let (table, len) = unpack(unsafe { ast_kind_slots(handle) });
+        let (table, len) = unpack(unsafe { swc_provider_ast_kind_table_ptrs(handle) });
         Self {
             table: with_exposed_provenance(table as usize),
             len: with_exposed_provenance(len as usize),
@@ -105,14 +120,14 @@ impl KindSlots {
 impl<B> Drop for Ast<'_, B> {
     fn drop(&mut self) {
         if self.owned {
-            unsafe { ast_drop(self.handle) };
+            unsafe { swc_provider_ast_ctx_drop(self.handle) };
         }
     }
 }
 
 impl<'a, B> Ast<'a, B> {
     fn root_node_id(&self) -> NodeId<B> {
-        unsafe { NodeId::new(ast_root(self.handle)) }
+        unsafe { NodeId::new(swc_provider_ast_root(self.handle)) }
     }
 
     pub fn root_program(&self) -> Program<B> {
@@ -149,7 +164,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> SubRange<N> {
         let start = self.extra_data_count();
         for node in iter {
-            unsafe { ast_push_list_slot(self.handle, node.into_raw_node_id()) };
+            unsafe { swc_provider_ast_extra_push(self.handle, node.into_raw_node_id()) };
         }
         SubRange::new(
             ExtraDataId::from_usize(start),
@@ -158,29 +173,29 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub fn set_source_metadata(&mut self, source_type: SourceType, lang: Lang) {
-        unsafe { ast_set_metadata(self.handle, source_type, lang) };
+        unsafe { swc_provider_ast_set_metadata(self.handle, source_type, lang) };
     }
 
     pub fn clear_attached_comments(&mut self) {
         self.comment_table.take();
-        unsafe { ast_clear_comments(self.handle) };
+        unsafe { swc_provider_ast_clear_comments(self.handle) };
     }
 
     pub fn set_root_program(&mut self, root: Program<B>) {
-        unsafe { ast_set_root(self.handle, root.node_id().raw()) };
+        unsafe { swc_provider_ast_set_root(self.handle, root.node_id().raw()) };
     }
 
     pub fn set_root_expression(&mut self, root: Expr<B>) {
-        unsafe { ast_set_root(self.handle, root.node_id().raw()) };
+        unsafe { swc_provider_ast_set_root(self.handle, root.node_id().raw()) };
     }
 
     pub fn set_root_statement(&mut self, root: Stmt<B>) {
-        unsafe { ast_set_root(self.handle, root.node_id().raw()) };
+        unsafe { swc_provider_ast_set_root(self.handle, root.node_id().raw()) };
     }
 
     pub fn reserve(&mut self, additional_nodes: usize, additional_extra_data: usize) {
         unsafe {
-            ast_reserve(
+            swc_provider_ast_table_reserve(
                 self.handle,
                 additional_nodes as u32,
                 additional_extra_data as u32,
@@ -206,7 +221,7 @@ impl<'a, B> Ast<'a, B> {
     /// Returns attached comments in source order.
     pub fn comments(&self) -> &[Comment] {
         let &comments = self.comment_table.get_or_init(|| {
-            let (ptr, len) = unpack(unsafe { ast_comments(self.handle) });
+            let (ptr, len) = unpack(unsafe { swc_provider_ast_comments(self.handle) });
             if len == 0 {
                 return &[];
             }
@@ -227,12 +242,12 @@ impl<'a, B> Ast<'a, B> {
         if keep.contains(&0) {
             self.comment_table.take();
             // SAFETY: The mask has one entry per comment in provider order.
-            unsafe { ast_retain_comments(self.handle, keep.as_ptr(), keep.len()) };
+            unsafe { swc_provider_ast_retain_comments(self.handle, keep.as_ptr(), keep.len()) };
         }
     }
 
     fn comment_at(&self, index: u32) -> Comment {
-        unsafe { ast_comment(self.handle, index) }
+        unsafe { swc_provider_ast_comment(self.handle, index) }
     }
 
     pub fn retarget_comments(
@@ -240,21 +255,21 @@ impl<'a, B> Ast<'a, B> {
         mut retarget: impl FnMut(CommentPosition, u32) -> Option<u32>,
     ) {
         self.comment_table.take();
-        let len = unsafe { ast_comment_count(self.handle) };
+        let len = unsafe { swc_provider_ast_comment_count(self.handle) };
         for index in 0..len {
             let comment = self.comment_at(index);
             if let Some(offset) = retarget(comment.position, comment.attached_to) {
-                unsafe { ast_set_comment_attachment(self.handle, index, offset) };
+                unsafe { swc_provider_ast_set_comment_attachment(self.handle, index, offset) };
             }
         }
     }
 
     pub fn source_type(&self) -> SourceType {
-        unsafe { ast_source_type(self.handle) }
+        unsafe { swc_provider_ast_source_type(self.handle) }
     }
 
     pub fn lang(&self) -> Lang {
-        unsafe { ast_lang(self.handle) }
+        unsafe { swc_provider_ast_lang(self.handle) }
     }
 
     pub fn is_ts(&self) -> bool {
@@ -273,20 +288,22 @@ impl<'a, B> Ast<'a, B> {
         self.source.get_or_init(|| {
             // SAFETY: Guest-created ASTs cache the caller's source at creation.
             // The provider owns the primary AST's UTF-8 source for this call.
-            unsafe { std::str::from_utf8_unchecked(read_bytes(ast_source(self.handle))) }
+            unsafe {
+                std::str::from_utf8_unchecked(read_bytes(swc_provider_ast_source(self.handle)))
+            }
         })
     }
 
     pub fn add_utf8(&mut self, value: &str) -> AstUtf8<B> {
         let (start, end) =
-            unpack(unsafe { ast_add_utf8(self.handle, value.as_ptr(), value.len()) });
+            unpack(unsafe { swc_provider_ast_add_utf8(self.handle, value.as_ptr(), value.len()) });
         AstUtf8::new(start, end)
     }
 
     pub fn add_wtf8(&mut self, value: &Wtf8) -> AstWtf8<B> {
         let bytes = value.as_bytes();
         let (start, end) =
-            unpack(unsafe { ast_add_wtf8(self.handle, bytes.as_ptr(), bytes.len()) });
+            unpack(unsafe { swc_provider_ast_add_wtf8(self.handle, bytes.as_ptr(), bytes.len()) });
         AstWtf8::new(start, end)
     }
 
@@ -315,7 +332,7 @@ impl<'a, B> Ast<'a, B> {
         // the call. Pooled strings in a guest-created AST are allocated in the
         // caller's arena. The only other bytes returned here come from the
         // primary source, since guest-created ASTs already cache their source.
-        unsafe { read_bytes(ast_get_string(self.handle, id.raw())) }
+        unsafe { read_bytes(swc_provider_ast_get_string(self.handle, id.raw())) }
     }
 
     pub fn empty_utf8(&self) -> AstUtf8<B> {
@@ -333,7 +350,7 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub fn extra_data_count(&self) -> usize {
-        unsafe { ast_extra_count(self.handle) as usize }
+        unsafe { swc_provider_ast_extra_count(self.handle) as usize }
     }
 
     #[inline]
@@ -353,7 +370,7 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub fn span(&self, node: NodeId<B>) -> Span {
-        decode_span(unsafe { ast_span(self.handle, node.index() as u32) })
+        decode_span(unsafe { swc_provider_ast_span(self.handle, node.index() as u32) })
     }
 
     #[inline(always)]
@@ -368,19 +385,23 @@ impl<'a, B> Ast<'a, B> {
     }
 
     pub(crate) unsafe fn set_span_unchecked(&mut self, node: NodeId<B>, span: Span) {
-        unsafe { ast_set_span(self.handle, node.index() as u32, encode_span(span)) };
+        unsafe {
+            swc_provider_ast_set_span(self.handle, node.index() as u32, encode_span(span))
+        };
     }
 
     pub(crate) unsafe fn read_list_slot(&self, slot: ExtraDataId) -> u32 {
-        unsafe { ast_read_list_slot(self.handle, slot.index() as u32) }
+        unsafe { swc_provider_ast_extra_read(self.handle, slot.index() as u32) }
     }
 
     pub(crate) unsafe fn write_list_slot(&mut self, slot: ExtraDataId, node: u32) {
-        unsafe { ast_write_list_slot(self.handle, slot.index() as u32, node) };
+        unsafe { swc_provider_ast_extra_write(self.handle, slot.index() as u32, node) };
     }
 
     pub(crate) unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
-        ExtraDataId::from_raw(unsafe { ast_extra_data_start(self.handle, node.index() as u32) })
+        ExtraDataId::from_raw(unsafe {
+            swc_provider_ast_extra_data_start(self.handle, node.index() as u32)
+        })
     }
 
     #[inline]
@@ -388,8 +409,8 @@ impl<'a, B> Ast<'a, B> {
         let start = offset.index() as u32;
         unsafe {
             (
-                ast_read_list_slot(self.handle, start),
-                ast_read_list_slot(self.handle, start + 1),
+                swc_provider_ast_extra_read(self.handle, start),
+                swc_provider_ast_extra_read(self.handle, start + 1),
             )
         }
     }
@@ -403,7 +424,7 @@ impl<'a, B> Ast<'a, B> {
         value: u32,
     ) {
         unsafe {
-            ast_write_list_slot(self.handle, (start + field_offset) as u32, value);
+            swc_provider_ast_extra_write(self.handle, (start + field_offset) as u32, value);
         }
     }
 
@@ -418,8 +439,8 @@ impl<'a, B> Ast<'a, B> {
     ) {
         let offset = start + field_offset;
         unsafe {
-            ast_write_list_slot(self.handle, offset as u32, low);
-            ast_write_list_slot(self.handle, (offset + 1) as u32, high);
+            swc_provider_ast_extra_write(self.handle, offset as u32, low);
+            swc_provider_ast_extra_write(self.handle, (offset + 1) as u32, high);
         }
     }
 }
@@ -432,8 +453,9 @@ impl<'a> Ast<'a> {
     ///
     /// The caller must uphold the handle invariants of [`Ast`].
     pub unsafe fn new(source: &'a str, allocator: &'a Allocator) -> Self {
-        let handle =
-            unsafe { ast_new_in(source.as_ptr(), source.len(), allocator.provider_handle()) };
+        let handle = unsafe {
+            swc_provider_ast_ctx_new(source.as_ptr(), source.len(), allocator.provider_handle())
+        };
         Self {
             handle,
             kinds: unsafe { KindSlots::for_handle(handle) },
@@ -449,7 +471,9 @@ impl<'a> Ast<'a> {
     ///
     /// The replacement must preserve all live handles and AST edges.
     pub unsafe fn set_data(&mut self, old: NodeId, new: NodeId) {
-        unsafe { ast_set_data(self.handle, old.index() as u32, new.index() as u32) };
+        unsafe {
+            swc_provider_ast_node_copy_data(self.handle, old.index() as u32, new.index() as u32)
+        };
     }
 
     /// # Safety
@@ -459,7 +483,7 @@ impl<'a> Ast<'a> {
     pub unsafe fn replace_data<Old: AstNode, New: AstNode>(&mut self, old: Old, new: New) -> New {
         let old = old.node_id();
         unsafe {
-            ast_replace_data(
+            swc_provider_ast_node_pop_into(
                 self.handle,
                 old.index() as u32,
                 new.node_id().index() as u32,
@@ -471,7 +495,7 @@ impl<'a> Ast<'a> {
     pub fn set_attached_comments(&mut self, comments: ArenaVec<'a, Comment>) {
         self.clear_attached_comments();
         for comment in comments {
-            unsafe { ast_push_comment(self.handle, &comment) };
+            unsafe { swc_provider_ast_push_comment(self.handle, &comment) };
         }
     }
 
@@ -479,7 +503,13 @@ impl<'a> Ast<'a> {
     ///
     /// The caller must ensure no live handle or AST edge refers to removed storage.
     pub unsafe fn truncate(&mut self, nodes_len: usize, extra_data_len: usize) {
-        unsafe { ast_truncate(self.handle, nodes_len as u32, extra_data_len as u32) };
+        unsafe {
+            swc_provider_ast_table_truncate(
+                self.handle,
+                nodes_len as u32,
+                extra_data_len as u32,
+            )
+        };
     }
 }
 
@@ -525,7 +555,7 @@ pub unsafe fn run(
     if replaced {
         // SAFETY: The transform has ended. The input is distinct from the
         // replacement, which preserves the source and still has live borrows.
-        unsafe { ast_finish_replacement(handle, result_handle) };
+        unsafe { swc_provider_ast_ctx_adopt_replacement(handle, result_handle) };
     }
     result_handle
 }

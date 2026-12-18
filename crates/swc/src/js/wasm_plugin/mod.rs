@@ -303,26 +303,27 @@ impl PluginInstance {
         let mut store = Store::new(main.engine(), ());
         let mut linker = Linker::new(main.engine());
         let instance = linker.instantiate(&mut store, main)?;
-        let abi = instance.get_typed_func::<(), u64>(&mut store, "swc_ast_abi")?;
+        let abi = instance.get_typed_func::<(), u64>(&mut store, "swc_provider_host_abi_version")?;
         let abi_version = abi.call(&mut store, ())?;
         ensure!(
             abi_version == ABI_VERSION,
             "incompatible SWC Wasm plugin ABI version {abi_version}, expected {ABI_VERSION}"
         );
-        let allocate_descriptor =
-            instance.get_typed_func::<(), u32>(&mut store, "swc_ast_allocate_descriptor")?;
+        let allocate_descriptor = instance
+            .get_typed_func::<(), u32>(&mut store, "swc_provider_host_alloc_descriptor")?;
         let descriptor = allocate_descriptor.call(&mut store, ())?;
         let memory = instance
             .get_memory(&mut store, "memory")
             .context("missing main plugin memory")?;
         let mut transforms = Vec::with_capacity(chain.modules.len());
-        transforms.push(instance.get_typed_func(&mut store, "swc_ast_transform_ctx")?);
+        transforms.push(instance.get_typed_func(&mut store, "swc_guest_transform")?);
         if !rest.is_empty() {
             linker.instance(&mut store, compose::PRIMARY, instance)?;
             // Only the two immutable layout bases are rebound per side module.
             // Already-instantiated guests retain their original global instances.
             linker.allow_shadowing(true);
-            let alloc = instance.get_typed_func::<(u32, u32), u32>(&mut store, "swc_ast_alloc")?;
+            let alloc = instance
+                .get_typed_func::<(u32, u32), u32>(&mut store, "swc_provider_heap_alloc")?;
             let table = instance
                 .get_table(&mut store, "__indirect_function_table")
                 .context("missing main plugin table")?;
@@ -340,15 +341,15 @@ impl PluginInstance {
                 let guest = linker
                     .instantiate(&mut store, module)
                     .with_context(|| format!("instantiating relinked plugin {}", i + 1))?;
-                transforms.push(guest.get_typed_func(&mut store, "swc_ast_transform_ctx")?);
+                transforms.push(guest.get_typed_func(&mut store, "swc_guest_transform")?);
             }
         }
         Ok(Self {
             descriptor,
             previous_ast: None,
-            reserve: instance.get_typed_func(&mut store, "swc_ast_reserve")?,
-            init: instance.get_typed_func(&mut store, "swc_ast_init_from_input_tables")?,
-            describe: instance.get_typed_func(&mut store, "swc_ast_write_result_descriptor")?,
+            reserve: instance.get_typed_func(&mut store, "swc_provider_host_prepare_input")?,
+            init: instance.get_typed_func(&mut store, "swc_provider_host_commit_input")?,
+            describe: instance.get_typed_func(&mut store, "swc_provider_host_describe_output")?,
             transforms,
             memory,
             store,

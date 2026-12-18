@@ -39,7 +39,7 @@ use ast::{encode_span, pack, unpack};
 macro_rules! wasm_plugin {
     ($transform:path) => {
         #[unsafe(no_mangle)]
-        unsafe extern "C" fn swc_ast_transform_ctx(
+        unsafe extern "C" fn swc_guest_transform(
             ast: u32,
             arena: $crate::__private::Allocator,
         ) -> u32 {
