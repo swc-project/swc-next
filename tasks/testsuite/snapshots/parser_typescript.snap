@@ -1,7 +1,7 @@
 parser * typescript
 ========================
 Positive Passed: 14190/14305 (99.20%)
-Negative Passed: 1754/3298 (53.18%)
+Negative Passed: 1758/3298 (53.31%)
 Panicked: 0/17603 (0.00%)
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/ClassDeclaration10.ts - ClassDeclaration10.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/ClassDeclaration11.ts - ClassDeclaration11.ts: expected a parse or early error, but pipeline succeeded
@@ -332,7 +332,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportSpecifierRef
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportStarFromEmptyModule.ts - exportStarFromEmptyModule_module4.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportTypeStarBarrelReexports.ts - consumer1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportTypeStarBarrelReexports.ts - consumer2.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/expressionWithJSDocTypeArguments.ts - expressionWithJSDocTypeArguments.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/extBaseClass2.ts - extBaseClass2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/extendFromAny.ts - extendFromAny.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/extendGlobalThis.ts - index.ts: expected a parse or early error, but pipeline succeeded
@@ -633,8 +632,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/parameterDecorator
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/parameterInitializerBeforeDestructuringEmit.ts - parameterInitializerBeforeDestructuringEmit.ts: semantic: Illegal 'use strict' directive in function with non-simple parameter list at 104..117
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/parameterPropertyInConstructor1.ts - parameterPropertyInConstructor1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/parameterPropertyInConstructor2.ts - parameterPropertyInConstructor2.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/parseInvalidNonNullableTypes.ts - parseInvalidNonNullableTypes.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/parseInvalidNullableTypes.ts - parseInvalidNullableTypes.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/pathsValidation5.ts - src/main.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/patternAmbientModuleAugmentationMergedSymbol.ts - /index.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/primitiveMembers.ts - primitiveMembers.ts: expected a parse or early error, but pipeline succeeded
@@ -1641,7 +1638,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/thisType/
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/tuple/contextualTypeTupleEnd.ts - contextualTypeTupleEnd.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/tuple/optionalTupleElements1.ts - optionalTupleElements1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/tuple/readonlyArraysAndTuples.ts - readonlyArraysAndTuples.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/tuple/restTupleElements1.ts - restTupleElements1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/tuple/unionsOfTupleTypes1.ts - unionsOfTupleTypes1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/tuple/variadicTuples2.ts - variadicTuples2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/typeAliases/interfaceDoesNotDependOnBaseTypes.ts - interfaceDoesNotDependOnBaseTypes.ts: expected a parse or early error, but pipeline succeeded

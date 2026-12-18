@@ -4,6 +4,9 @@ use swc_next_ecma_ast::{
 
 use super::*;
 
+pub(super) const POSTFIX_NULLABLE_TYPE_ERROR: &str =
+    "'?' at the end of a type is not valid TypeScript syntax";
+
 pub(super) fn check_labeled_statement(
     builder: &mut SemanticBuilder<'_, '_>,
     statement: LabeledStatement,
@@ -40,13 +43,21 @@ pub(super) fn check_method_definition(
 }
 
 pub(super) fn check_tuple_rest_type(builder: &mut SemanticBuilder<'_, '_>, rest: TsRestType) {
+    let annotation = rest.type_annotation(builder.ast);
+    if builder.check_syntax.ts_jsdoc_types()
+        && let Some(annotation) = annotation.as_ts_type(builder.ast)
+        && let Some(optional) = annotation.as_ts_optional_type(builder.ast)
+    {
+        builder.report(
+            builder.ast.span(optional.node_id()),
+            POSTFIX_NULLABLE_TYPE_ERROR,
+            ReportOptions::default(),
+        );
+    }
     if !builder.check_syntax.ts_tuple_rest() {
         return;
     }
-    if let Some(member) = rest
-        .type_annotation(builder.ast)
-        .as_ts_named_tuple_member(builder.ast)
-    {
+    if let Some(member) = annotation.as_ts_named_tuple_member(builder.ast) {
         if member.optional(builder.ast) {
             builder.report(
                 builder.ast.span(rest.node_id()),
