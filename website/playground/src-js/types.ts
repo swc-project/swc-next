@@ -1,5 +1,6 @@
 import type { Diagnostic } from "@swc-next/protocol/ast/decode";
 import type { Lang, Program, SourceType } from "@swc-next/types";
+import type { BindingKind, ScopeKind } from "@swc-next/types/semantic";
 
 export type TargetOption =
   | "esnext"
@@ -75,11 +76,78 @@ export interface PlaygroundState {
 export interface CompileRequest extends PlaygroundState {
   id: number;
 }
+export interface SemanticScope {
+  id: number;
+  kind: ScopeKind;
+  parentId: number | null;
+  childrenIds: number[];
+  bindingIds: number[];
+  nodeType?: string;
+  range?: SourceRange;
+  strict: boolean;
+  argumentsBarrier: boolean;
+}
+
+export interface SemanticDeclaration {
+  range: SourceRange;
+  scopeId: number;
+}
+
+export interface SemanticBinding {
+  id: number;
+  name: string;
+  kind: BindingKind;
+  scopeId: number;
+  range?: SourceRange;
+  declarations: SemanticDeclaration[];
+  referenceIds: number[];
+  isReferenced: boolean;
+  isConstant: boolean;
+  isValue: boolean;
+  isType: boolean;
+  isExported: boolean;
+  isAmbient: boolean;
+  isRedeclared: boolean;
+}
+
+export interface SemanticReference {
+  id: number;
+  name: string;
+  scopeId: number;
+  bindingId: number | null;
+  range?: SourceRange;
+  isRead: boolean;
+  isWrite: boolean;
+  isType: boolean;
+}
+
+export interface SemanticSnapshot {
+  rootScopeId: number;
+  scopes: SemanticScope[];
+  bindings: SemanticBinding[];
+  references: SemanticReference[];
+}
+
+export type HighlightKind =
+  | "declaration"
+  | "read"
+  | "write"
+  | "type"
+  | "unresolved"
+  | "scope";
+
+export interface EditorHighlight {
+  range: SourceRange;
+  kind: HighlightKind;
+  label?: string;
+}
+
 export type CompileResponse =
   | {
       id: number;
       code: string;
       ast: Program;
+      semantic: SemanticSnapshot;
       diagnostics: Diagnostic[];
       duration: number;
     }

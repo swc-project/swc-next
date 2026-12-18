@@ -118,3 +118,32 @@
     display: none;
   }
 }
+
+.semantic-hl-declaration {
+  background-color: color-mix(in srgb, var(--ring) 22%, transparent);
+  border-bottom: 1.5px solid var(--ring);
+  border-radius: 2px;
+}
+.semantic-hl-read {
+  background-color: color-mix(in srgb, var(--green) 22%, transparent);
+  border-bottom: 1.5px solid var(--green);
+  border-radius: 2px;
+}
+.semantic-hl-write {
+  background-color: color-mix(in srgb, var(--red) 24%, transparent);
+  border-bottom: 1.5px solid var(--red);
+  border-radius: 2px;
+}
+.semantic-hl-type {
+  background-color: color-mix(in srgb, var(--ast-type) 22%, transparent);
+  border-bottom: 1.5px solid var(--ast-type);
+  border-radius: 2px;
+}
+.semantic-hl-unresolved {
+  background-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-bottom: 1.5px dashed var(--accent);
+  border-radius: 2px;
+}
+.semantic-hl-scope {
+  background-color: color-mix(in srgb, var(--ring) 9%, transparent);
+}

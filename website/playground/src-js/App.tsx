@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileCode2,
   Moon,
+  Network,
   RotateCcw,
   Sun,
   X,
@@ -21,6 +22,7 @@ import swcLogo from "../../docs/docs/public/images/swc.png";
 import AstTree from "./components/AstTree";
 import CodeEditor from "./components/CodeEditor";
 import OptionsPanel from "./components/OptionsPanel";
+import SemanticView from "./components/SemanticView";
 import {
   sourceAtom,
   optionsAtom,
@@ -33,6 +35,7 @@ import {
   copiedAtom,
   cursorAtom,
   selectionAtom,
+  highlightsAtom,
   sourceWidthAtom,
   diagnosticsOpenAtom,
   diagnosticsAtom,
@@ -41,6 +44,7 @@ import {
 } from "./state";
 import { useCompiler } from "./useCompiler";
 
+const TABS = ["code", "ast", "semantic"] as const;
 const commit = process.env.SWC_COMMIT;
 
 function stringify(value: unknown) {
@@ -71,6 +75,7 @@ export default function App() {
   const [copied, setCopied] = useAtom(copiedAtom);
   const [cursor, setCursor] = useAtom(cursorAtom);
   const [selection, setSelection] = useAtom(selectionAtom);
+  const highlights = useAtomValue(highlightsAtom);
   const [sourceWidth, setSourceWidth] = useAtom(sourceWidthAtom);
   const [diagnosticsOpen, setDiagnosticsOpen] = useAtom(diagnosticsOpenAtom);
   const resetPlayground = useSetAtom(resetPlaygroundAtom);
@@ -109,7 +114,7 @@ export default function App() {
         ? "output.jsx"
         : "output.js";
   const outputAvailable =
-    Boolean(result) && !compiling && !error && (tab === "ast" || !hasErrors);
+    Boolean(result) && !compiling && !error && (tab !== "code" || !hasErrors);
   const status = compiling
     ? result
       ? "Compiling…"
@@ -120,12 +125,16 @@ export default function App() {
         ? `${diagnostics.filter((item) => item.severity === "error").length} errors`
         : "Compiled successfully";
 
+  function serializeOutput() {
+    if (!result) return "";
+    if (tab === "code") return result.code;
+    if (tab === "ast") return stringify(result.ast);
+    return stringify(result.semantic);
+  }
   async function copyOutput() {
     if (!result) return;
     try {
-      await navigator.clipboard.writeText(
-        tab === "code" ? result.code : stringify(result.ast),
-      );
+      await navigator.clipboard.writeText(serializeOutput());
       setCopied(true);
     } catch {
       setNotification(
@@ -135,27 +144,33 @@ export default function App() {
   }
   function downloadOutput() {
     if (!result) return;
-    const data = tab === "code" ? result.code : stringify(result.ast);
+    const data = serializeOutput();
     const url = URL.createObjectURL(
       new Blob([data], { type: "text/plain;charset=utf-8" }),
     );
     const link = document.createElement("a");
     link.href = url;
-    link.download = tab === "ast" ? "ast.json" : outputFilename;
+    link.download =
+      tab === "ast"
+        ? "ast.json"
+        : tab === "semantic"
+          ? "semantic.json"
+          : outputFilename;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function selectTab(event: KeyboardEvent<HTMLButtonElement>) {
     if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
       event.preventDefault();
+      const index = TABS.indexOf(tab);
       const next =
         event.key === "Home"
-          ? "code"
+          ? TABS[0]
           : event.key === "End"
-            ? "ast"
-            : tab === "code"
-              ? "ast"
-              : "code";
+            ? TABS[TABS.length - 1]
+            : event.key === "ArrowLeft"
+              ? TABS[(index - 1 + TABS.length) % TABS.length]
+              : TABS[(index + 1) % TABS.length];
       setTab(next);
       document.getElementById(`tab-${next}`)?.focus();
     }
@@ -261,6 +276,7 @@ export default function App() {
               }
               diagnostics={compiling ? [] : diagnostics}
               selection={selection}
+              highlights={tab === "semantic" && !compiling ? highlights : []}
             />
             {!compiling && diagnostics.length > 0 && (
               <div className="border-t border-border">
@@ -379,7 +395,7 @@ export default function App() {
                 role="tablist"
                 aria-label="Output format"
               >
-                {(["code", "ast"] as const).map((item) => (
+                {TABS.map((item) => (
                   <button
                     key={item}
                     role="tab"
@@ -393,10 +409,16 @@ export default function App() {
                   >
                     {item === "code" ? (
                       <Code2 size={14} />
-                    ) : (
+                    ) : item === "ast" ? (
                       <Braces size={14} />
+                    ) : (
+                      <Network size={14} />
                     )}
-                    {item === "code" ? "Code" : "AST"}
+                    {item === "code"
+                      ? "Code"
+                      : item === "ast"
+                        ? "AST"
+                        : "Semantic"}
                   </button>
                 ))}
               </div>
@@ -441,6 +463,8 @@ export default function App() {
                 </div>
               ) : tab === "ast" ? (
                 <AstTree />
+              ) : tab === "semantic" ? (
+                <SemanticView />
               ) : hasErrors ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted [&>svg]:text-subtle [&>strong]:font-medium [&>strong]:text-foreground [&>p]:max-w-100 [&>p]:text-sm [&>p]:leading-[1.8] [&>p]:whitespace-pre-wrap [&>p]:wrap-anywhere">
                   <CircleAlert size={22} />
@@ -448,7 +472,7 @@ export default function App() {
                   <p>
                     Resolve the diagnostics to generate code.
                     <br />
-                    You can still explore the recovered AST.
+                    You can still explore the recovered AST and semantic model.
                   </p>
                 </div>
               ) : (
@@ -473,9 +497,11 @@ export default function App() {
               <span className="max-[1000px]:hidden">
                 {tab === "ast"
                   ? "Click a node to locate source"
-                  : result && !hasErrors
-                    ? `${new TextEncoder().encode(result.code).length.toLocaleString()} bytes`
-                    : ""}
+                  : tab === "semantic"
+                    ? "Hover or click to highlight bindings"
+                    : result && !hasErrors
+                      ? `${new TextEncoder().encode(result.code).length.toLocaleString()} bytes`
+                      : ""}
               </span>
             </div>
           </section>

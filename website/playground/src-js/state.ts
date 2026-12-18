@@ -2,6 +2,7 @@ import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import type {
   CompileResult,
+  EditorHighlight,
   Options,
   PlaygroundState,
   SourceRange,
@@ -156,6 +157,7 @@ export const sourceAtom = atom(
   (get, set, source: string) => {
     set(playgroundAtom, { ...get(playgroundAtom), source });
     set(selectionAtom, undefined);
+    set(highlightsAtom, []);
   },
 );
 export const optionsAtom = atom(
@@ -197,11 +199,12 @@ export const hasErrorsAtom = atom((get) =>
   get(diagnosticsAtom).some((item) => item.severity === "error"),
 );
 
-export const tabAtom = atom<"code" | "ast">("code");
+export const tabAtom = atom<"code" | "ast" | "semantic">("code");
 export const notificationAtom = atom("");
 export const copiedAtom = atom(false);
 export const cursorAtom = atom({ offset: 0, line: 1, column: 1 });
 export const selectionAtom = atom<SourceRange>();
+export const highlightsAtom = atom<EditorHighlight[]>([]);
 export const sourceWidthAtom = atom(50);
 export const diagnosticsOpenAtom = atom(true);
 export const astExpandedAtom = atom<Record<string, boolean>>({});
@@ -211,6 +214,7 @@ export const astPositionsAtom = atom(false);
 export const resetPlaygroundAtom = atom(null, (_get, set) => {
   set(playgroundAtom, structuredClone(defaultState));
   set(selectionAtom, undefined);
+  set(highlightsAtom, []);
 });
 export const resetOptionsAtom = atom(null, (_get, set) => {
   set(optionsAtom, structuredClone(defaultState.options));
