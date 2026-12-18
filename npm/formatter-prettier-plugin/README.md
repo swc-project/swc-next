@@ -22,6 +22,12 @@ const code = await prettier.format("const answer:number=42", {
 
 Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX. Set `filepath` instead of `parser` to infer the language, including declaration files and CommonJS extensions.
 
+Prettier checks the leading block comment after an optional shebang. Skipped files keep their original text and cursor position.
+
+- `requirePragma: true` formats only files marked with `@format` or `@prettier`.
+- `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
+- `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`, even when they also have a formatting tag.
+
 Prettier formats these embedded languages. SWC formats the surrounding JavaScript or TypeScript and each `${…}` interpolation.
 
 | Language | Recognized templates |
@@ -149,7 +155,7 @@ Formatting runs in Node.js through native or WebAssembly bindings. Browser stand
 
 Prettier's `--debug-check` checks formatting idempotence and skips AST equivalence while the plugins expose source wrappers.
 
-All three Prettier entries reject pragma options.
+The JSON and Markdown plugins reject pragma options.
 
 ## Testing
 
