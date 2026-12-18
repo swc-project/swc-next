@@ -36,6 +36,14 @@ const CHUNK_SIZE: usize = 512;
 // Leave room for a container's children before the next split point.
 const SPLIT_AT: usize = CHUNK_SIZE - CHUNK_SIZE / 8;
 
+// Lookahead belongs to one container, including its projected logical lines.
+#[derive(Default)]
+struct BlockLookahead {
+    delimited: DelimitedBlocks,
+    #[cfg(feature = "mdx")]
+    projected: Option<crate::mdx::Projection>,
+}
+
 enum BlockScope<'a> {
     Document,
     Nested,
@@ -86,6 +94,21 @@ impl<'a> Parser<'a> {
         lines: SourceLines,
         depth: usize,
         scope: BlockScope<'_>,
+        containers: Option<ContainerCursor<'_>>,
+    ) -> (usize, usize) {
+        #[cfg(feature = "mdx")]
+        if self.options.dialect == Dialect::Mdx {
+            return self.blocks_for::<true>(lines, depth, scope, containers);
+        }
+        self.blocks_for::<false>(lines, depth, scope, containers)
+    }
+
+    // Keep the default block and paragraph loops free of MDX probes.
+    fn blocks_for<const MDX: bool>(
+        &mut self,
+        lines: SourceLines,
+        depth: usize,
+        scope: BlockScope<'_>,
         mut containers: Option<ContainerCursor<'_>>,
     ) -> (usize, usize) {
         let source = self.source;
@@ -99,12 +122,16 @@ impl<'a> Parser<'a> {
             _ => lines.len(),
         };
         let root = matches!(scope, BlockScope::Document);
+        let mut lookahead = BlockLookahead::default();
+        #[cfg(feature = "mdx")]
+        if MDX && !root {
+            lookahead.projected = crate::mdx::Projection::new(source, &lines[..end]);
+        }
         let mut first_task = match scope {
             BlockScope::ListItem(task) => Some(task),
             _ => None,
         };
         let mut count = 0;
-        let mut delimited = DelimitedBlocks::default();
         let mut projected_delimiters = ProjectedDelimiters::default();
         let mut last_description = None;
         let mut p = 0;
@@ -114,23 +141,37 @@ impl<'a> Parser<'a> {
             let rest = &lines[p..end];
             let line = lines[p];
             let first = line.first_content_byte(source);
+            let opening = || {
+                if root
+                    && p == 0
+                    && let Some(front) = frontmatter(source, rest, self.options.dialect)
+                {
+                    return Some(front);
+                }
+                #[cfg(feature = "mdx")]
+                if MDX && matches!(first, Some(b'<' | b'{' | b'i' | b'e')) {
+                    let (text, rows) = lookahead
+                        .projected
+                        .as_ref()
+                        .map_or((source, rest), |view| view.from(p));
+                    return crate::mdx::block(text, rows, root);
+                }
+                None
+            };
             let (n, kind) = if depth >= self.options.max_nesting {
                 (rest.len(), BlockEvent::Recovery(RecoveryReason::Nesting))
             } else if definition_paragraph && continues_paragraph(source, line) {
                 // Leading definitions are removed from the open paragraph. Its
                 // remaining lines still follow paragraph continuation rules.
                 self.definition(rest)
-                    .unwrap_or_else(|| self.paragraph(rest, p, &mut delimited))
+                    .unwrap_or_else(|| self.paragraph::<MDX>(rest, p, &mut lookahead))
             } else if first.is_none() {
                 (
                     1 + rest[1..].iter().take_while(|l| l.blank(source)).count(),
                     BlockEvent::Blank,
                 )
-            } else if let Some(front) = (root && p == 0)
-                .then(|| frontmatter(source, rest, self.options.dialect))
-                .flatten()
-            {
-                front
+            } else if let Some(block) = opening() {
+                block
             } else if line.indent(source) >= 4 {
                 self.indented(rest)
             } else if matches!(first, Some(b'\x60' | b'~'))
@@ -169,7 +210,8 @@ impl<'a> Parser<'a> {
             {
                 special
             } else if matches!(first, Some(b'{' | b'$'))
-                && let Some(block) = delimited
+                && let Some(block) = lookahead
+                    .delimited
                     .at(source, rest, p, self.options.dialect)
                     .and_then(|block| block.finish(source, rest, p))
             {
@@ -179,7 +221,7 @@ impl<'a> Parser<'a> {
             {
                 definition
             } else if first == Some(b'<')
-                && let Some(special) = html_block(source, rest)
+                && let Some(special) = html_block::<MDX>(source, rest)
             {
                 special
             } else if self.options.dialect == Dialect::Extended
@@ -193,7 +235,7 @@ impl<'a> Parser<'a> {
             {
                 list
             } else {
-                self.paragraph(rest, p, &mut delimited)
+                self.paragraph::<MDX>(rest, p, &mut lookahead)
             };
             definition_paragraph = matches!(kind, BlockEvent::Definition(_));
             count += 1;
@@ -327,19 +369,46 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn paragraph(
+    fn paragraph<const MDX: bool>(
         &mut self,
         lines: &[SourceLine],
         start: usize,
-        delimited: &mut DelimitedBlocks,
+        lookahead: &mut BlockLookahead,
     ) -> (usize, BlockEvent) {
         let source = self.source;
+        #[cfg(feature = "mdx")]
+        let (text, rows) = lookahead
+            .projected
+            .as_ref()
+            .map_or((source, lines), |view| view.from(start));
+        #[cfg(feature = "mdx")]
+        let mut cursor = rows[0].content.start as usize;
         let mut n = 1;
         while let Some(&line) = lines.get(n) {
-            match paragraph_continuation(source, lines[n - 1], line) {
+            let markdown = || paragraph_continuation(source, lines[n - 1], line);
+            let next = match MDX {
+                #[cfg(feature = "mdx")]
+                true => {
+                    let boundary = match crate::mdx::continues_paragraph(text, &rows[n..]) {
+                        Some(true) => ParagraphContinuation::Text,
+                        Some(false) => ParagraphContinuation::End(None),
+                        None => markdown(),
+                    };
+                    if !matches!(boundary, ParagraphContinuation::Text)
+                        && let Some(end) = crate::mdx::continued_inline(text, rows, n, &mut cursor)
+                    {
+                        n = end;
+                        continue;
+                    }
+                    boundary
+                }
+                _ => markdown(),
+            };
+            match next {
                 ParagraphContinuation::Text => {}
                 ParagraphContinuation::End(Some(b'{' | b'$'))
-                    if delimited
+                    if lookahead
+                        .delimited
                         .at(source, &lines[n..], start + n, self.options.dialect)
                         .is_none_or(|block| !block.interrupts_paragraph()) => {}
                 ParagraphContinuation::End(_) => break,
@@ -353,6 +422,7 @@ impl<'a> Parser<'a> {
                         }),
                     );
                 }
+                ParagraphContinuation::Table(_) if n > 1 && MDX => {}
                 ParagraphContinuation::Table(header) => {
                     if n == 1 {
                         return self.table(lines, header);
@@ -703,6 +773,8 @@ fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
                 || list_marker(source, line)
                     .is_some_and(|m| m.number.is_none_or(|n| n == 1) && !m.body.blank(source))
         }
+        #[cfg(feature = "mdx")]
+        b'<' if dialect == Dialect::Mdx && crate::mdx::starts_tag(s) => true,
         b'<' => html_interrupts_paragraph(s),
         _ => false,
     }
@@ -722,10 +794,10 @@ pub fn front_matter_opener(line: &str, dialect: Dialect) -> Option<(&str, &str)>
     }
     let language = remainder.trim();
     let valid = match dialect {
-        Dialect::Markdown => language
+        Dialect::Extended => remainder.trim_matches([' ', '\t']).is_empty(),
+        _ => language
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
-        Dialect::Extended => remainder.trim_matches([' ', '\t']).is_empty(),
     };
     valid.then_some((delimiter, language))
 }
@@ -896,8 +968,12 @@ fn definition_title<'a>(
     }
 }
 
-fn html_block(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> {
+fn html_block<const MDX: bool>(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> {
     let first = visible(source, lines[0])?;
+    #[cfg(feature = "mdx")]
+    if MDX && crate::mdx::starts_tag(first.content_text(source)) {
+        return None;
+    }
     let s = first.content_text(source).trim_end_matches([' ', '\t']);
     if let Some(content) = s.strip_prefix("<!--").and_then(|s| s.strip_suffix("-->")) {
         let kind = match content.trim() {

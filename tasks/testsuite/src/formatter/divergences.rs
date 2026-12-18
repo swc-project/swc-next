@@ -175,6 +175,13 @@ pub(super) const KNOWN_DIVERGENCES: Divergences = Divergences(&[
         )],
     },
     Divergence {
+        reason: "Preserve the entire MDX ignore range even when code immediately follows its marker",
+        fixtures: &[fixture(
+            "mdx/embedded-language-formatting/multiline-comments.mdx",
+            &[r#"{"embeddedLanguageFormatting":"off"}"#],
+        )],
+    },
+    Divergence {
         reason: concat!(
             "Recompute the available width after a hard break ",
             "([Prettier #20724](https://github.com/prettier/prettier/pull/20724))",

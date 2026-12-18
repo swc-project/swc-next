@@ -1,6 +1,6 @@
 # swc_formatter
 
-Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown and YAML formatting APIs.
+Source formatting, configuration, and document transport for SWC Next. Provides shared print options and JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown (including MDX) and YAML formatting APIs.
 
 **Experimental and unstable.** APIs, binary formats, and formatting output may change. Use matching SWC Next wrappers and bindings.
 
@@ -67,13 +67,18 @@ assert_eq!(output, "items: [tea, coffee]\n");
 ```
 
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
-document produced by `markdown::parse_document`. JavaScript, JSX,
-TypeScript, TSX, JSON, JSONC, GraphQL, Markdown and YAML code fences use the built-in
-formatters. YAML front matter uses the same formatter as YAML fences. Unknown
-languages and incomplete code examples retain their contents.
+document produced by `markdown::parse_document`. For MDX, set
+`options.syntax.dialect` to `markdown::Dialect::Mdx` and use
+`options.syntax.parse(source)` to build a document with the same dialect.
+The `format` example selects MDX for `.mdx` files or `--parser mdx`.
+
+The built-in formatters handle JavaScript, JSX, TypeScript, TSX, JSON, JSONC,
+GraphQL, Markdown, MDX and YAML code fences. YAML front matter uses the same
+formatter as YAML fences. Unknown languages and incomplete code examples retain
+their contents.
 
 Use `markdown::format_with_dispatcher` or `markdown::format_ast_with_dispatcher`
-to supply a host for code fences. `BuiltinFormatters` accepts syntax options
+to supply a host for embedded code. `BuiltinFormatters` accepts syntax options
 for each built-in language. A custom `EmbeddedDispatcher` can supply others.
 
 `markdown::format_range` and `markdown::format_ast_range` return one optional

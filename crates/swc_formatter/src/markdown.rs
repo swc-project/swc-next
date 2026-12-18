@@ -1,7 +1,9 @@
-//! Source and AST formatting for Markdown.
+//! Source and AST formatting for Markdown and MDX.
 //!
-//! The native host supplies [`BuiltinFormatters`] by default. Pass an
-//! [`EmbeddedDispatcher`] to choose how to format fenced content.
+//! Set [`SyntaxOptions::dialect`] to [`Dialect::Mdx`] for MDX source. For AST input,
+//! parse with [`SyntaxOptions::parse`] to apply the same dialect.
+//! The native host uses [`BuiltinFormatters`] for embedded code by default.
+//! Pass an [`EmbeddedDispatcher`] to customize how embedded code is formatted.
 
 use std::range::Range;
 
@@ -23,7 +25,7 @@ pub struct FormatOptions {
     pub layout: PrintOptions,
     /// Markdown prose and punctuation.
     pub syntax: SyntaxOptions,
-    /// Whether to format code fences and how deeply they may nest.
+    /// Whether to format embedded code and how deeply it may nest.
     pub embedded: EmbeddedOptions,
 }
 

@@ -311,14 +311,19 @@ The fixtures in `tasks/benchmark/fixtures/yaml` include the following files.
   Copyright The Kubernetes Authors. Licensed under [Apache-2.0](LICENSE).
 - `vscode-pr.yml` comes from [Visual Studio Code](https://github.com/microsoft/vscode/blob/21c0903dad8b20a8617300fe95acf7177f085658/.github/workflows/pr.yml).
 
-## Prettier GraphQL and YAML formatters and MIT-licensed benchmark fixtures
+## Prettier formatting rules and MIT-licensed benchmark fixtures
 
 The formatters in `crates/swc_formatter_graphql` and `crates/swc_formatter_yaml`
 adapt Prettier's printing rules for
 [GraphQL](https://github.com/prettier/prettier/tree/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-graphql)
 and [YAML](https://github.com/prettier/prettier/tree/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-yaml).
 
-The following license covers both Prettier formatters, the GraphQL fixtures
+The MDX support in `npm/formatter-prettier-plugin` adapts Prettier's
+[embedding of module declarations and JSX](https://github.com/prettier/prettier/blob/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-markdown/embed.js).
+`crates/swc_formatter_js` adapts Prettier's
+[JSX whitespace handling for MDX](https://github.com/prettier/prettier/blob/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-js/print/jsx.js).
+
+The following license covers these Prettier rules, the GraphQL fixtures
 from Apollo Kotlin and GitHub Pull Requests for Visual Studio Code, the JSON
 and YAML fixtures from Biome and Visual Studio Code, and the Markdown fixtures
 from Biome, Prettier, and nix.

@@ -182,6 +182,50 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         Ok(())
     }
 
+    /// Print the children of one synthetic MDX root without statement or
+    /// expression punctuation. Reject input that closed the wrapper early.
+    pub(crate) fn format_mdx_jsx(
+        &mut self,
+        writer: &mut Writer<'ast>,
+        wrapped: bool,
+    ) -> Option<()> {
+        let ast = self.ast;
+        let body = ast.root_program().body(ast);
+        let mut statements = body.iter();
+        let statement = ast.get_node_in_sub_range(statements.next()?);
+        let swc_next_ecma_ast::StmtData::ExpressionStatement(stmt) = ast.stmt_data(statement)
+        else {
+            return None;
+        };
+        let expression = stmt.expression(ast);
+        if statements.next().is_some() || !ast.root_program().directives(ast).is_empty() {
+            return None;
+        }
+        if !wrapped {
+            match ast.expr_data(expression) {
+                ExprData::JsxFragment(fragment) => {
+                    self.format_jsx_fragment(fragment, writer).ok()?
+                }
+                ExprData::JsxElement(element) => self.format_jsx_element(element, writer).ok()?,
+                _ => return None,
+            }
+            return self.comments.first().is_none().then_some(());
+        }
+        let ExprData::JsxFragment(root) = ast.expr_data(expression) else {
+            return None;
+        };
+        if root.span(ast).end as usize != ast.source().len() {
+            return None;
+        }
+        let (doc, layout) = writer
+            .record_with_value(|writer| {
+                self.format_jsx_children(root.children(ast), false, true, writer)
+            })
+            .ok()?;
+        layout.write(doc, writer);
+        self.comments.first().is_none().then_some(())
+    }
+
     pub(super) fn format_jsx_fragment(
         &mut self,
         node: JsxFragment,
@@ -217,8 +261,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<(), FormatError> {
         let fixed_line =
             self.line_constraint(opening.start, closing.end) == LineConstraint::SameLine;
-        let (children_doc, layout) = writer
-            .record_with_value(|writer| self.format_jsx_children(children, fixed_line, writer))?;
+        let (children_doc, layout) = writer.record_with_value(|writer| {
+            self.format_jsx_children(children, fixed_line, false, writer)
+        })?;
         let opening_constraint = layout.source.map_or_else(
             || self.line_constraint(opening.end, closing.start),
             |source| self.line_constraint(opening.end, source.start),

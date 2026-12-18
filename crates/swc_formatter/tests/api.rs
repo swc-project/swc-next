@@ -2844,6 +2844,167 @@ fn markdown_yaml() {
     assert_eq!(output, "---\nmessage: |+\n  value\n\n---\n");
 }
 
+fn mdx_options() -> swc_next_formatter::markdown::FormatOptions {
+    use swc_next_formatter::markdown::{Dialect, FormatOptions};
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = Dialect::Mdx;
+    options
+}
+
+fn check_mdx(source: &str, expected: &str) {
+    use swc_next_formatter::markdown::{format, format_ast};
+    let options = mdx_options();
+    let doc = options.syntax.parse(source);
+    assert_eq!(format(source, options).unwrap(), expected);
+    assert_eq!(format_ast(&doc, options).unwrap(), expected);
+    assert_eq!(format(expected, options).unwrap(), expected);
+}
+
+#[test]
+fn mdx_expressions() {
+    check_mdx(
+        "Total: {price * quantity * tax}",
+        "Total: {price * quantity * tax}\n",
+    );
+
+    check_mdx("Hello   {name ?? 'a  b'}!", "Hello {name ?? 'a  b'}!\n");
+
+    check_mdx(
+        "A {/}/.test(s) ? `}` : 'a   b'}",
+        "A {/}/.test(s) ? `}` : 'a   b'}\n",
+    );
+
+    check_mdx(
+        "Start {ok &&\n <Tag n={1+2}/>} end",
+        "Start {ok &&\n <Tag n={1+2}/>} end\n",
+    );
+}
+
+#[test]
+fn mdx_modules() {
+    check_mdx(
+        "export const s = `a\n\nb  c`\n\n#  title",
+        "export const s = `a\n\nb  c`;\n\n# title\n",
+    );
+
+    check_mdx(
+        "export const count = 2\n \n- first\n- second",
+        "export const count = 2;\n\n- first\n- second\n",
+    );
+
+    check_mdx(
+        "export const code = `start\n{/* prettier-ignore */}\nend`",
+        "export const code = `start\n{/* prettier-ignore */}\nend`;\n",
+    );
+
+    check_mdx(
+        "export const x = ;\n\n#   Next",
+        "export const x = ;\n\n# Next\n",
+    );
+
+    check_mdx("import x from 'x'\nrun()", "import x from 'x'\nrun()\n");
+
+    let body = "A paragraph.\n\n".repeat(30);
+    let source = format!("export const copy = `{body}End.`\n\n#   Next\n");
+    let expected = format!("export const copy = `{body}End.`;\n\n# Next\n");
+    check_mdx(&source.replace('\n', "\r\n"), &expected);
+
+    let items = "  1,\n\n".repeat(80);
+    let source = format!("export const items = [\n{items}]\n\n- first\n- second\n");
+    check_mdx(&source, &source);
+}
+
+#[test]
+fn mdx_components() {
+    check_mdx(
+        "<Card>**title**</Card>\nmore",
+        "<Card>**title**</Card>\nmore\n",
+    );
+
+    check_mdx(
+        "A <X {...props} />  **end**",
+        "A <X {...props} /> **end**\n",
+    );
+
+    check_mdx(
+        "Try <Demo markdown=\"Note[^1]\n[^1]: Details\" />.",
+        "Try <Demo markdown=\"Note[^1]\n[^1]: Details\" />.\n",
+    );
+
+    check_mdx(
+        "Use <Demo source=\"Name\n| --- |\nAlice\" />.",
+        "Use <Demo source=\"Name\n| --- |\nAlice\" />.\n",
+    );
+
+    check_mdx(
+        "Text <Badge\n  active={a > b}\n  label=\"one\n#   two\"\n/>.\n#   Next",
+        "Text <Badge\n  active={a > b}\n  label=\"one\n#   two\"\n/>.\n\n# Next\n",
+    );
+
+    check_mdx(
+        "Before\n<Demo\n  text=\"Note\n[^a]: hi\"\n/> after.",
+        "Before\n<Demo\n  text=\"Note\n[^a]: hi\"\n/> after.\n",
+    );
+
+    check_mdx(
+        "<Card>\n<Demo\n title=\"One\nTwo\" /> after.\n</Card>",
+        "<Card>\n<Demo\n title=\"One\nTwo\" /> after.\n</Card>\n",
+    );
+
+    check_mdx(
+        "Text <Badge title=\"oops\n#   Real",
+        "Text <Badge title=\"oops\n\n# Real\n",
+    );
+
+    check_mdx(
+        "Example `code\n<Tag title='`\n# Title\n`'/>`",
+        "Example `code\n<Tag title='`\n\n# Title\n\n`'/>`\n",
+    );
+
+    check_mdx(
+        "Example \\<Tag title='\n# Title\n'/>",
+        "Example \\<Tag title='\n\n# Title\n\n'/>\n",
+    );
+
+    check_mdx("<A/><B>text</B>", "<A/><B>text</B>\n");
+
+    check_mdx("<Card>\n#   Title\n</Card>", "<Card>\n# Title\n</Card>\n");
+
+    check_mdx("<Note>\n-   one\n</Note>", "<Note>\n- one\n</Note>\n");
+
+    check_mdx("> <UI.Card n={a+b}/>", "> <UI.Card n={a + b} />\n");
+
+    check_mdx("> <X\r\n>   n={a+b}\r\n> />", "> <X n={a + b} />\n");
+
+    check_mdx("<A/><B/>", "<A />\n<B />\n");
+
+    check_mdx("<A v={1+} />", "<A v={1+} />\n");
+
+    check_mdx(
+        "{/* prettier-ignore */}\n<A n={a+b}/>",
+        "{/* prettier-ignore */}\n<A n={a+b}/>\n",
+    );
+
+    check_mdx(
+        "```mdx\n<A n={1+2}/>\n```",
+        "```mdx\n<A n={1 + 2} />\n```\n",
+    );
+
+    let mut options = mdx_options();
+    options.syntax.prose_wrap = swc_next_formatter::markdown::ProseWrap::Always;
+    options.layout.line_width = 10;
+    let text = swc_next_formatter::markdown::format("{ok && <X/>} next", options).unwrap();
+    assert_eq!(text, "{ok && <X/>} next\n");
+
+    let text =
+        swc_next_formatter::markdown::format("<A>\n<B>hello world</B>\n</A>", options).unwrap();
+    assert_eq!(text, "<A>\n  <B>hello world</B>\n</A>\n");
+
+    options.embedded.enabled = false;
+    let text = swc_next_formatter::markdown::format("<A n={1+2}/>", options).unwrap();
+    assert_eq!(text, "<A n={1+2}/>\n");
+}
+
 #[test]
 fn markdown_source_and_ast() {
     use swc_next_formatter::markdown::{FormatOptions, format, format_ast};
@@ -2873,9 +3034,28 @@ fn markdown_edit(
     use swc_next_formatter::markdown::{format_ast_range, format_range};
     let requested = text_range(source, selected);
     let edit = format_range(source, requested, options).unwrap();
-    let ast = swc_next_formatter::markdown::parse_document(source);
+    let ast = options.syntax.parse(source);
     assert_eq!(format_ast_range(&ast, requested, options).unwrap(), edit);
     edit
+}
+
+#[test]
+fn mdx_range() {
+    let source = "😀\n\n<X n={1+2}/>\n\n#   Title\n";
+    let edit = markdown_edit(source, "1+2", mdx_options()).unwrap();
+    assert_eq!(edit.original_text(source), "<X n={1+2}/>");
+    assert_eq!(
+        apply_edit(source, edit),
+        "😀\n\n<X n={1 + 2} />\n\n#   Title\n"
+    );
+
+    let source = "😀\n\nexport const count = 2\r\n \t\r\n- first\r\n- second\r\n";
+    let edit = markdown_edit(source, "count", mdx_options()).unwrap();
+    assert_eq!(edit.original_text(source), "export const count = 2");
+    assert_eq!(
+        apply_edit(source, edit),
+        "😀\n\nexport const count = 2;\r\n \t\r\n- first\r\n- second\r\n"
+    );
 }
 
 #[test]

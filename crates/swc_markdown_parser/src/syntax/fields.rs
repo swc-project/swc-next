@@ -25,6 +25,9 @@ pub(super) fn block_kind(block: &Block) -> Option<crate::EventKind> {
         BlockEvent::Definition(_) => Start(K::LinkDefinition),
         BlockEvent::Table(_) => Start(K::Table),
         BlockEvent::FrontMatter(_) => Token(K::FrontMatter),
+        BlockEvent::MdxEsm => Token(K::MdxEsm),
+        BlockEvent::MdxJsx { .. } => Token(K::MdxJsx),
+        BlockEvent::MdxExpression => Token(K::MdxExpression),
         BlockEvent::Html => Token(K::Html),
         BlockEvent::Ignore(_) => Token(K::Ignore),
         BlockEvent::Recovery(why) => Token(K::Recovery(*why)),
@@ -65,6 +68,9 @@ pub(super) fn inline_kind(store: &InlineStore, inline: &Inline) -> K {
         InlineKind::Extension(InlineExtension::Entity) => K::Entity,
         InlineKind::Extension(InlineExtension::Footnote { .. }) => K::FootnoteReference,
         InlineKind::Extension(InlineExtension::Math { display }) => K::Math { display: *display },
+        InlineKind::Extension(InlineExtension::MdxJsx) => K::MdxJsx,
+        InlineKind::Extension(InlineExtension::MdxExpression) => K::MdxExpression,
+        InlineKind::Extension(InlineExtension::MdxComment) => K::MdxComment,
         InlineKind::Recovery(why) => K::Recovery(*why),
     }
 }

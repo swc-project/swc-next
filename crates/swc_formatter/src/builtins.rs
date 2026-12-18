@@ -18,7 +18,7 @@ use swc_next_formatter_json::{
     JsonDocumentProducer, SourceKind, SyntaxOptions as JsonSyntaxOptions,
 };
 use swc_next_formatter_markdown::{
-    MarkdownDocumentProducer, SyntaxOptions as MarkdownSyntaxOptions,
+    Dialect, MarkdownDocumentProducer, SyntaxOptions as MarkdownSyntaxOptions,
 };
 use swc_next_formatter_yaml::{SyntaxOptions as YamlSyntaxOptions, YamlDocumentProducer};
 
@@ -59,8 +59,18 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         request: TextRequest<'a, '_>,
     ) -> DispatchResult<Doc<'a>> {
         let unsupported = DispatchOutcome::Fallback(FallbackReason::Unsupported);
-        if context.input_kind() != InputKind::Document {
-            return Ok(unsupported);
+        if context.input_kind() == InputKind::Fragment {
+            use swc_next_formatter_js::MdxBlock;
+            let kind = match request.language {
+                "mdx-jsx" => MdxBlock::Jsx,
+                "mdx-jsx-code" => MdxBlock::JsxCode,
+                "mdx-esm" => MdxBlock::Esm,
+                _ => return Ok(unsupported),
+            };
+            return Ok(
+                swc_next_formatter_js::mdx_to_doc(context, request.source, self.js, kind)
+                    .map_or(unsupported, DispatchOutcome::Formatted),
+            );
         }
         let (lang, source_type) = match request.language.to_ascii_lowercase().as_str() {
             "graphql" | "gql" | "graphqls" => {
@@ -84,9 +94,15 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                     .produce(&YamlDocumentProducer, request.source, &self.yaml)
                     .map_or(unsupported, DispatchOutcome::Formatted));
             }
-            "md" | "markdown" => {
+            language @ ("md" | "markdown" | "mdx") => {
+                let mut syntax = self.markdown;
+                syntax.dialect = if language == "mdx" {
+                    Dialect::Mdx
+                } else {
+                    Dialect::Markdown
+                };
                 return context
-                    .produce(&MarkdownDocumentProducer, request.source, &self.markdown)
+                    .produce(&MarkdownDocumentProducer, request.source, &syntax)
                     .map(DispatchOutcome::Formatted);
             }
             "js" | "javascript" | "jsx" => (Lang::Jsx, SourceType::Unambiguous),

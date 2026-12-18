@@ -1,4 +1,5 @@
-//! Prettier conformance for JavaScript, JSX, TypeScript, JSON, JSONC, GraphQL, Markdown and YAML formatting.
+//! Prettier conformance for JavaScript, JSX, TypeScript, JSON, JSONC, GraphQL,
+//! Markdown (including MDX) and YAML formatting.
 //!
 //! The runner reads Prettier's own `runFormatTest` specifications and committed
 //! Jest snapshots. This keeps the oracle independent from both our formatter

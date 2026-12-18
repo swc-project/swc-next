@@ -18,7 +18,7 @@ struct Args {
     /// Run only the JSON, JSONC and JSON.stringify conformance suites.
     #[arg(long)]
     json: bool,
-    /// Run only the Markdown conformance suite.
+    /// Run only the Markdown suite, including MDX.
     #[arg(long, alias = "markdown-prettier-fences")]
     markdown: bool,
     /// Run only the YAML conformance suite.

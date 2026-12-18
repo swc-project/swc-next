@@ -1,6 +1,6 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown, and YAML formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown, MDX, and YAML formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
@@ -125,7 +125,7 @@ Load both the Markdown and YAML plugins to use SWC for YAML fences and front mat
 
 ### Markdown
 
-Load the Markdown entry to use the `swc-markdown` parser or infer it from a Markdown file path.
+Load the Markdown entry for the `swc-markdown` and `swc-mdx` parsers. Prettier selects `swc-mdx` for `.mdx` files. MDX uses embedded formatting for module declarations and JSX blocks and preserves inline expressions.
 
 ```js
 import * as prettier from "prettier";

@@ -201,6 +201,7 @@ struct JsxChildrenStream {
     seen_expression: bool,
     has_empty_line: bool,
     opaque_text_edges: bool,
+    mdx_root: bool,
 }
 
 impl JsxChildrenStream {
@@ -339,6 +340,10 @@ impl JsxChildrenStream {
         let touches_space = previous.ends_with_space() || next.starts_with_space();
         writer.fill_entry(|writer| match pending {
             Some((JsxSeparator::Space, space)) => {
+                if self.mdx_root {
+                    writer.line();
+                    return;
+                }
                 let before = jsx_line_constraint(
                     formatter,
                     previous_end,
@@ -514,10 +519,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         children: SubRange<JsxChild>,
         fixed_line: bool,
+        mdx_root: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<JsxChildrenLayout, FormatError> {
         self.with_recursion_scope(|formatter| {
-            formatter.format_jsx_children_inner(children, fixed_line, writer)
+            formatter.format_jsx_children_inner(children, fixed_line, mdx_root, writer)
         })
     }
 
@@ -525,10 +531,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         &mut self,
         children: SubRange<JsxChild>,
         fixed_line: bool,
+        mdx_root: bool,
         writer: &mut Writer<'ast>,
     ) -> Result<JsxChildrenLayout, FormatError> {
         let ast = self.ast;
-        let mut stream = JsxChildrenStream::default();
+        let mut stream = JsxChildrenStream {
+            mdx_root,
+            ..Default::default()
+        };
         stream.layout.single_quote = self.options.quote_style == QuoteStyle::Single;
         stream.layout.fixed_line = fixed_line;
         let prepare_text = children.len() > 1

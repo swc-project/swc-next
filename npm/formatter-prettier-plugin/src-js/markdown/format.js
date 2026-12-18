@@ -20,6 +20,7 @@ export function formatMarkdownDocBuffer(
     indentWidth = 2,
     lineEnding = "lf",
     includeEmbeds = true,
+    dialect = "markdown",
   } = options;
   const mode = proseWrapModes.indexOf(proseWrap);
   const ending = lineEndings.indexOf(lineEnding);
@@ -40,6 +41,9 @@ export function formatMarkdownDocBuffer(
   if (indentStyle !== "space" && indentStyle !== "tab") {
     throw new TypeError("invalid Markdown indentStyle");
   }
+  if (dialect !== "markdown" && dialect !== "mdx") {
+    throw new TypeError("invalid Markdown dialect");
+  }
   return formatBuffer(
     source,
     mode,
@@ -49,6 +53,7 @@ export function formatMarkdownDocBuffer(
     indentStyle === "tab",
     ending,
     includeEmbeds,
+    dialect === "mdx",
     ...rangeArgs,
   );
 }
@@ -104,6 +109,12 @@ export function decodeEmbeddedBlocks(records, source) {
     } else if (kind === 1) {
       block.opening = text();
       block.closing = text();
+    } else if (kind === 2) {
+      if (!["mdx-jsx", "mdx-jsx-text", "mdx-esm"].includes(block.language))
+        throw invalidBlock();
+      block.mdx = true;
+      block.bodyWidth = word();
+      if (!block.bodyWidth || block.bodyWidth > 65535) throw invalidBlock();
     } else throw invalidBlock();
     if (offset !== bytes.length) throw invalidBlock();
     return block;

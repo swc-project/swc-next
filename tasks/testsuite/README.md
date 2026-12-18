@@ -29,12 +29,12 @@ Run `pnpm install` before running the formatter or JavaScript suites.
 cargo run --locked -p testsuite --bin formatter --profile conformance
 ```
 
-The runner compares JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown, and YAML output against the
-pinned Prettier snapshots. Range fixtures exercise the source and available
-AST range APIs and compare the complete file after applying the edit. The runner checks
-source and AST output parity, JS/TS parsing and comment retention, and whole-file
-idempotency. Verified differences are tracked in the
-[divergence list](src/formatter/divergences.rs).
+The runner compares JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown
+(including MDX), and YAML output against the pinned Prettier snapshots. Range
+fixtures exercise the source and available AST range APIs and compare the complete
+file after applying the edit. The runner checks source and AST output parity,
+JS/TS parsing and comment retention, and whole-file idempotency. The
+[divergence list](src/formatter/divergences.rs) tracks verified differences.
 
 Append `-- --json` for the [JSON](snapshots/formatter_prettier_json.snap),
 [JSONC](snapshots/formatter_prettier_jsonc.snap) and
@@ -57,8 +57,10 @@ Append `-- --yaml` for the [YAML report](snapshots/formatter_prettier_yaml.snap)
 It checks whole-stream formatting and idempotence against Prettier's file and
 snippet snapshots, excluding diagnostics without formatted output.
 
-Append `-- --markdown` to run only Markdown. Set `PRETTIER_FILTER` to a fixture
-path substring to inspect detailed diffs without rewriting reports.
+Append `-- --markdown` for the [Markdown report](snapshots/formatter_prettier_markdown.snap).
+It includes MDX fixtures and uses the built-in formatters for MDX imports, exports,
+JSX blocks and code fences. Set `PRETTIER_FILTER` to a fixture path substring
+such as `mdx/` to inspect diffs without rewriting the report.
 
 ## Debug one case
 

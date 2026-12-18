@@ -1,10 +1,11 @@
-//! Upstream Markdown suites include both physical files and generated inline examples.
+//! The Markdown suite covers files and inline examples from both upstream fixture directories,
+//! `markdown` and `mdx`.
 //! Each Jest snapshot carries the options, input and expected output for a single case.
 
 use std::{collections::BTreeMap, env, fmt::Write, fs};
 
 use serde_json::Value;
-use swc_next_formatter::markdown::{self, FormatOptions, ProseWrap, SyntaxOptions, parse_document};
+use swc_next_formatter::markdown::{self, Dialect, FormatOptions, ProseWrap, SyntaxOptions};
 
 mod prettier;
 
@@ -48,6 +49,11 @@ impl Snapshot<'_> {
             }
         })?;
         let syntax = SyntaxOptions {
+            dialect: if self.parser == "mdx" {
+                Dialect::Mdx
+            } else {
+                Dialect::Markdown
+            },
             prose_wrap,
             single_quote: options
                 .get("singleQuote")
@@ -75,9 +81,14 @@ struct Counts {
     misaligned: usize,
 }
 
-/// Format Markdown recursively with SWC and its embedded languages with Prettier.
+/// Compare Markdown with Prettier guests and MDX with native JS and JSX guests.
 pub fn run_markdown_conformance() -> Result<Option<String>, String> {
-    let dirs = snapshot_dirs("markdown")?;
+    let markdown = snapshot_dirs("markdown")?;
+    let mdx = snapshot_dirs("mdx")?;
+    let dirs = markdown
+        .into_iter()
+        .map(|dir| ("markdown", dir))
+        .chain(mdx.into_iter().map(|dir| ("mdx", dir)));
     let mut collector = Collector::start(&crate_root())?;
     let filter = env::var("PRETTIER_FILTER").ok().filter(|s| !s.is_empty());
     let mut total = Counts::default();
@@ -86,7 +97,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
     let mut mismatches = Vec::new();
     let mut unsupported = Vec::new();
     let mut alignment_failures = String::new();
-    for (group, dir) in dirs {
+    for (language, (group, dir)) in dirs {
         let path = dir.join(SNAPSHOT_DIR_NAME).join(SNAPSHOT_FILE_NAME);
         let contents = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut counts = Counts::default();
@@ -94,11 +105,18 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
             let entry = strip_snapshot_gutter(entry);
             let mut case = Snapshot::read(&entry)
                 .ok_or_else(|| format!("invalid snapshot in {}", path.display()))?;
-            let id = format!("markdown/{group}/{}", case.name);
+            let id = format!("{language}/{group}/{}", case.name);
             if filter.as_ref().is_some_and(|filter| !id.contains(filter)) {
                 continue;
             }
-            let (source, filepath) = case.source(&dir, "snippet.md")?;
+            let (source, filepath) = case.source(
+                &dir,
+                if language == "mdx" {
+                    "snippet.mdx"
+                } else {
+                    "snippet.md"
+                },
+            )?;
             let request = FixtureRange::take(&mut case.options).and_then(|requested| {
                 Ok((
                     case.markdown_options(&source)?,
@@ -134,7 +152,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
                     },
                 )
                 .map_err(|e| format!("{id}: {e}"))?;
-            let ast = parse_document(&source);
+            let ast = layout.syntax.parse(&source);
             let from_ast = collector
                 .format(
                     &source,
@@ -239,6 +257,9 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         total.idempotence_checks += counts.idempotence_checks;
         total.unsupported += counts.unsupported;
         total.misaligned += counts.misaligned;
+        if language == "mdx" {
+            rows.push_str("mdx/");
+        }
         write!(
             rows,
             "{group}: {}/{} matched, {} not idempotent, {} unsupported",
@@ -258,7 +279,7 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         return Ok(None);
     }
     let stale = KNOWN_DIVERGENCES.stale_fixtures(
-        &["markdown"],
+        &["markdown", "mdx"],
         mismatches.iter().map(|(id, _)| snapshot_key(id)),
     );
     if !stale.is_empty() {
@@ -284,13 +305,13 @@ pub fn run_markdown_conformance() -> Result<Option<String>, String> {
         return Err("no supported Markdown comparisons".into());
     }
     let mut report = format!(
-        "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * markdown\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: physical Markdown files and snapshot snippets\n"
+        "formatter * prettier {PRETTIER_COMPATIBILITY_VERSION} * markdown\n========================================\nFixture revision: {PRETTIER_FIXTURE_REVISION}\nScope: physical Markdown and MDX files and snapshot snippets\n"
     );
     let compared = tested - misaligned;
     let rate = 100.0 * passed as f64 / tested as f64;
     writeln!(
         report,
-        "Embedded languages: SWC for nested Markdown, Prettier plugins for other languages"
+        "Embedded languages: native for MDX and nested Markdown, Prettier plugins for other languages"
     )
     .unwrap();
     writeln!(report, "Passed: {passed}/{tested} ({rate:.2}%)").unwrap();

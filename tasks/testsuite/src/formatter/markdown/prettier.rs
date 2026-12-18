@@ -77,6 +77,16 @@ impl Collector {
         is_range: bool,
         render: impl Fn(&dyn EmbeddedDispatcher) -> Result<String, E>,
     ) -> Result<Rendered, String> {
+        if syntax.dialect == swc_next_formatter::markdown::Dialect::Mdx {
+            // The Markdown collector only handles fenced blocks. Exercise
+            // the production native dispatcher for JSX and module fragments.
+            let mut dispatcher = swc_next_formatter::BuiltinFormatters::for_markdown(syntax);
+            dispatcher.js = super::format_options(options, source)?.js.into();
+            return Ok(Rendered {
+                text: render(&dispatcher).map_err(|error| error.to_string())?,
+                alignment: None,
+            });
+        }
         let fences = self.fences(source, options, filepath)?;
         render_fences(fences, syntax, is_range, render)
     }
