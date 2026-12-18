@@ -107,6 +107,4 @@ export interface Semantic<TNode = Node> {
   readonly bindings: readonly Binding<TNode>[];
   /** All identifier references in the file (lazily materialized). */
   readonly references: readonly Reference<TNode>[];
-  /** All references in the file that did not resolve to any local binding (lazily materialized). */
-  readonly unresolvedReferences: readonly Reference<TNode>[];
 }

@@ -531,14 +531,13 @@ test("parseSync semantic option returns a read-only semantic snapshot", () => {
     assert.equal(semantic.scopes, semantic.scopes);
     assert.equal(semantic.bindings, semantic.bindings);
     assert.equal(semantic.references, semantic.references);
-    assert.equal(semantic.unresolvedReferences, semantic.unresolvedReferences);
     assert.deepEqual(
       semantic.bindings.map((b) => b.name),
       ["a", "f", "b"],
     );
     assert.equal(semantic.references.length, 3);
     assert.deepEqual(
-      semantic.unresolvedReferences.map((r) => r.node?.name),
+      semantic.references.filter((r) => r.binding === null).map((r) => r.node?.name),
       ["globalVar"],
     );
   }

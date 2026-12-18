@@ -11,7 +11,6 @@ export class SemanticView<TNode extends object = Node> implements Semantic<TNode
   readonly scopes: readonly Scope<TNode>[];
   readonly bindings: readonly Binding<TNode>[];
   readonly references: readonly Reference<TNode>[];
-  readonly unresolvedReferences: readonly Reference<TNode>[];
 
   constructor(buffer: SemanticBuffer | ArrayBuffer | ArrayBufferView);
 
