@@ -1462,7 +1462,6 @@ let parameterSpans;
 let pureCalls;
 let semNodeSemantic;
 let semNodesById;
-let semNodeIds;
 let semNodeNames;
 let sourceLength = 0;
 let kinds = 0;
@@ -1636,7 +1635,6 @@ const HOT_NODE_POSTAMBLE: &str = r#"    default:
     const sem = semNodeSemantic[index];
     if (sem !== 0) {
       semNodesById[index] = result;
-      semNodeIds.set(result, index);
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -1661,7 +1659,6 @@ const COLD_NODE_POSTAMBLE: &str = r#"    default: {
     const sem = semNodeSemantic[index];
     if (sem !== 0) {
       semNodesById[index] = result;
-      semNodeIds.set(result, index);
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -1718,7 +1715,6 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
     if (semMeta !== undefined) {
       semNodeSemantic = semMeta.nodeSemantic;
       semNodesById = semMeta.nodesById;
-      semNodeIds = semMeta.nodeIds;
       semNodeNames = semMeta.nodeNames;
     }
     sourceLength = srcLen;
@@ -1753,7 +1749,6 @@ const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
       pureCalls = undefined;
       semNodeSemantic = undefined;
       semNodesById = undefined;
-      semNodeIds = undefined;
       semNodeNames = undefined;
     }
   };

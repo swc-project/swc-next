@@ -121,7 +121,6 @@ class JsPluginRunner {
           metadata.semantic = {
             nodeSemantic: semantic.raw.nodeSemantic,
             nodesById: semantic.nodesById,
-            nodeIds: semantic.nodeIds,
             nodeNames: semantic.nodeNames,
           };
           createUserContext = (ctx) => new SemanticWalkContext(ctx, semantic);

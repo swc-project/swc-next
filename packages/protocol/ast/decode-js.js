@@ -43,7 +43,6 @@ let parameterSpans;
 let pureCalls;
 let semNodeSemantic;
 let semNodesById;
-let semNodeIds;
 let semNodeNames;
 let sourceLength = 0;
 let kinds = 0;
@@ -613,7 +612,6 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
     const sem = semNodeSemantic[index];
     if (sem !== 0) {
       semNodesById[index] = result;
-      semNodeIds.set(result, index);
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -1134,7 +1132,6 @@ const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
     const sem = semNodeSemantic[index];
     if (sem !== 0) {
       semNodesById[index] = result;
-      semNodeIds.set(result, index);
       if (sem >>> 30 !== 3) semNodeNames[index] = result.name;
     }
   }
@@ -1195,7 +1192,6 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
     if (semMeta !== undefined) {
       semNodeSemantic = semMeta.nodeSemantic;
       semNodesById = semMeta.nodesById;
-      semNodeIds = semMeta.nodeIds;
       semNodeNames = semMeta.nodeNames;
     }
     sourceLength = srcLen;
@@ -1230,7 +1226,6 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, sr
       pureCalls = undefined;
       semNodeSemantic = undefined;
       semNodesById = undefined;
-      semNodeIds = undefined;
       semNodeNames = undefined;
     }
   };

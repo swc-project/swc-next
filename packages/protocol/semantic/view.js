@@ -245,23 +245,38 @@ class ScopeView {
 }
 
 export class SemanticView {
-  #scopes;
-  #bindings;
-  #references;
-  #allScopes = null;
-  #allBindings = null;
-  #allReferences = null;
+  #nodeIds = null;
+  #scopes = null;
+  #bindings = null;
+  #references = null;
+  #scopesFilled = false;
+  #bindingsFilled = false;
+  #referencesFilled = false;
+  #visibleScopes = null;
   #usedNames = null;
   #uidCounters = null;
 
   constructor(buffer) {
     this.raw = buffer instanceof SemanticBuffer ? buffer : decodeSemantic(buffer);
     this.nodesById = new Array(this.raw.nodeCount);
-    this.nodeIds = new WeakMap();
     this.nodeNames = new Array(this.raw.nodeCount);
-    this.#scopes = new Array(this.raw.scopeCount);
-    this.#bindings = new Array(this.raw.symbolCount);
-    this.#references = new Array(this.raw.referenceCount);
+  }
+
+  get nodeIds() {
+    let map = this.#nodeIds;
+    if (map === null) {
+      map = new Map();
+      const nodesById = this.nodesById;
+      const nodeSemantic = this.raw.nodeSemantic;
+      for (let i = 0, len = nodeSemantic.length; i < len; i++) {
+        if (nodeSemantic[i] !== 0) {
+          const node = nodesById[i];
+          if (node !== undefined) map.set(node, i);
+        }
+      }
+      this.#nodeIds = map;
+    }
+    return map;
   }
 
   get rootScope() {
@@ -269,41 +284,94 @@ export class SemanticView {
   }
 
   get scopes() {
-    if (this.#allScopes === null) {
-      const raw = this.raw;
-      const start = raw.hideEmptyGlobal ? 1 : 0;
-      const count = raw.scopeCount - start;
-      const list = new Array(count);
-      for (let i = 0; i < count; i++) {
-        list[i] = this.getScope(start + i);
+    const raw = this.raw;
+    if (raw.hideEmptyGlobal) {
+      if (this.#visibleScopes === null) {
+        let scopes = this.#scopes;
+        const total = raw.scopeCount;
+        const count = total - 1;
+        const list = new Array(count);
+        if (scopes === null) {
+          scopes = new Array(total);
+          for (let i = 0; i < count; i++) {
+            const scope = new ScopeView(this, i + 1);
+            scopes[i + 1] = scope;
+            list[i] = scope;
+          }
+          this.#scopes = scopes;
+        } else {
+          for (let i = 0; i < count; i++) {
+            let scope = scopes[i + 1];
+            if (scope === undefined) {
+              scope = new ScopeView(this, i + 1);
+              scopes[i + 1] = scope;
+            }
+            list[i] = scope;
+          }
+        }
+        this.#scopesFilled = true;
+        this.#visibleScopes = list;
       }
-      this.#allScopes = list;
+      return this.#visibleScopes;
     }
-    return this.#allScopes;
+
+    let list = this.#scopes;
+    if (list === null) {
+      const count = raw.scopeCount;
+      list = new Array(count);
+      for (let i = 0; i < count; i++) {
+        list[i] = new ScopeView(this, i);
+      }
+      this.#scopes = list;
+      this.#scopesFilled = true;
+    } else if (!this.#scopesFilled) {
+      const count = raw.scopeCount;
+      for (let i = 0; i < count; i++) {
+        if (list[i] === undefined) list[i] = new ScopeView(this, i);
+      }
+      this.#scopesFilled = true;
+    }
+    return list;
   }
 
   get bindings() {
-    if (this.#allBindings === null) {
+    let list = this.#bindings;
+    if (list === null) {
       const count = this.raw.symbolCount;
-      const list = new Array(count);
+      list = new Array(count);
       for (let i = 0; i < count; i++) {
-        list[i] = this.getBinding(i);
+        list[i] = new BindingView(this, i);
       }
-      this.#allBindings = list;
+      this.#bindings = list;
+      this.#bindingsFilled = true;
+    } else if (!this.#bindingsFilled) {
+      const count = this.raw.symbolCount;
+      for (let i = 0; i < count; i++) {
+        if (list[i] === undefined) list[i] = new BindingView(this, i);
+      }
+      this.#bindingsFilled = true;
     }
-    return this.#allBindings;
+    return list;
   }
 
   get references() {
-    if (this.#allReferences === null) {
+    let list = this.#references;
+    if (list === null) {
       const count = this.raw.referenceCount;
-      const list = new Array(count);
+      list = new Array(count);
       for (let i = 0; i < count; i++) {
-        list[i] = this.getReference(i);
+        list[i] = new ReferenceView(this, i);
       }
-      this.#allReferences = list;
+      this.#references = list;
+      this.#referencesFilled = true;
+    } else if (!this.#referencesFilled) {
+      const count = this.raw.referenceCount;
+      for (let i = 0; i < count; i++) {
+        if (list[i] === undefined) list[i] = new ReferenceView(this, i);
+      }
+      this.#referencesFilled = true;
     }
-    return this.#allReferences;
+    return list;
   }
 
   scopeOf(node) {
@@ -369,28 +437,43 @@ export class SemanticView {
   }
 
   getScope(scopeId) {
-    let scope = this.#scopes[scopeId];
+    let scopes = this.#scopes;
+    if (scopes === null) {
+      scopes = new Array(this.raw.scopeCount);
+      this.#scopes = scopes;
+    }
+    let scope = scopes[scopeId];
     if (scope === undefined) {
       scope = new ScopeView(this, scopeId);
-      this.#scopes[scopeId] = scope;
+      scopes[scopeId] = scope;
     }
     return scope;
   }
 
   getBinding(symbolId) {
-    let binding = this.#bindings[symbolId];
+    let bindings = this.#bindings;
+    if (bindings === null) {
+      bindings = new Array(this.raw.symbolCount);
+      this.#bindings = bindings;
+    }
+    let binding = bindings[symbolId];
     if (binding === undefined) {
       binding = new BindingView(this, symbolId);
-      this.#bindings[symbolId] = binding;
+      bindings[symbolId] = binding;
     }
     return binding;
   }
 
   getReference(refId) {
-    let ref = this.#references[refId];
+    let references = this.#references;
+    if (references === null) {
+      references = new Array(this.raw.referenceCount);
+      this.#references = references;
+    }
+    let ref = references[refId];
     if (ref === undefined) {
       ref = new ReferenceView(this, refId);
-      this.#references[refId] = ref;
+      references[refId] = ref;
     }
     return ref;
   }
