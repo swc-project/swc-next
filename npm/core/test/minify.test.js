@@ -4,17 +4,19 @@ import test from "node:test";
 
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeMinifyApiOptions } from "@swc-next/protocol/minify";
-import { decodeJsOutput } from "@swc-next/protocol/output";
+import { decodeJsOutput, throwIfErrors } from "@swc-next/protocol/output";
 import { minifySync } from "@swc-next/minifier";
 import { minifySync as minifyNative } from "../../minifier/dist/binding.js";
 
 function minifyProtocol(source, options) {
   const config = encodeMinifyApiOptions(options);
-  return decodeJsOutput(
+  const result = decodeJsOutput(
     minifyNative(encodeSource(source), source.length, config),
     source,
     options?.filename,
   );
+  throwIfErrors(result.diagnostics, source, options?.filename);
+  return result;
 }
 
 const minifiers = [minifySync, minifyProtocol];
@@ -129,18 +131,30 @@ test("minify transports source maps and diagnostics", () => {
     assert.equal(typeof output.map.mappings, "string");
     assert.deepEqual(output.diagnostics, []);
 
-    const invalid = minify("/* 雪🌍 */ const = 1;");
-    assert.equal(invalid.code, "");
-    assert.equal(invalid.diagnostics[0].severity, "error");
-    assert.equal(invalid.diagnostics[0].start, 16);
-    assert.equal(invalid.diagnostics[0].end, 17);
+    assert.throws(
+      () => minify("/* 雪🌍 */ const = 1;", { filename: "broken.js" }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.match(error.message, /^broken\.js:1:17:/);
+        assert.equal(error.diagnostics[0].severity, "error");
+        assert.equal(error.diagnostics[0].start, 16);
+        assert.equal(error.diagnostics[0].end, 17);
+        return true;
+      },
+    );
 
-    const regex = minify("export const a = { _b: 1 };", {
-      minifier: { mangle: { props: { regex: "(?=_)" } } },
-    });
-    assert.equal(regex.code, "");
-    assert.equal(regex.diagnostics[0].severity, "error");
-    assert.equal(typeof regex.diagnostics[0].help, "string");
+    assert.throws(
+      () =>
+        minify("export const a = { _b: 1 };", {
+          minifier: { mangle: { props: { regex: "(?=_)" } } },
+        }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.equal(error.diagnostics[0].severity, "error");
+        assert.equal(typeof error.diagnostics[0].help, "string");
+        return true;
+      },
+    );
   }
 
   const packed = minifyNative(

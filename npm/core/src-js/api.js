@@ -1,6 +1,6 @@
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
-import { decodeJsOutput } from "@swc-next/protocol/output";
+import { decodeJsOutput, throwIfErrors } from "@swc-next/protocol/output";
 import { createJsPluginRunner, mergePlugins } from "@swc-next/protocol/js-plugins";
 import { decode, hasDiagnostics } from "@swc-next/protocol/ast/decode";
 import {
@@ -40,23 +40,24 @@ export function createApi(binding) {
     if (typeof source !== "string")
       throw new TypeError("source must be a string");
     const config = encodeTransformApiOptions(options, true);
+    let output;
     if (options?.plugins !== undefined) {
       const runner = createJsPluginRunner(options.plugins);
       if (runner !== null) {
-        const filename = options.filename;
-        const output = runner.run(
+        output = runner.run(
           __transformSync,
           source,
           encodeSource(source),
           config.slice(),
         );
-        const result = decodeJsOutput(output, source, filename);
-        runner.throwIfErrors(result.diagnostics, source, filename);
-        return result;
       }
     }
-    const output = __transformSync(encodeSource(source), source.length, config);
-    return decodeJsOutput(output, source, options?.filename);
+    if (output === undefined) {
+      output = __transformSync(encodeSource(source), source.length, config);
+    }
+    const result = decodeJsOutput(output, source, options?.filename);
+    throwIfErrors(result.diagnostics, source, options?.filename);
+    return result;
   }
 
   return { parseSync, generateSync, transformSync, mergePlugins };

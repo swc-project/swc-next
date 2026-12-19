@@ -9,9 +9,11 @@ export function createLoader(customize) {
     this.cacheable?.();
 
     const callback = this.callback;
+    let input = "";
+    let options;
     try {
-      const input = normalizeSource(source);
-      let options = resolveTransformOptions(this);
+      input = normalizeSource(source);
+      options = resolveTransformOptions(this);
       if (customize?.options) {
         options = customize.options(options, this) ?? options;
       }
@@ -35,6 +37,18 @@ export function createLoader(customize) {
 
       callback(null, result.code, result.map);
     } catch (error) {
+      if (Array.isArray(error?.diagnostics)) {
+        const diagnosticError = reportDiagnostics(
+          this,
+          error.diagnostics,
+          input,
+          options?.filename,
+        );
+        if (diagnosticError) {
+          callback(diagnosticError);
+          return;
+        }
+      }
       callback(error);
     }
   };

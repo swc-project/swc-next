@@ -64,3 +64,33 @@ export function decodeJsOutput(buffer, source = "", filename) {
   }
   return map === undefined ? { code, diagnostics } : { code, map, diagnostics };
 }
+
+function utf16OffsetToLineColumn(source, offset) {
+  const limit = Math.min(Math.max(offset, 0), source.length);
+  let line = 1;
+  let lineStart = 0;
+  for (let i = 0; i < limit; i++) {
+    const code = source.charCodeAt(i);
+    if (code === 0x0d) {
+      if (i + 1 < limit && source.charCodeAt(i + 1) === 0x0a) i++;
+      line++;
+      lineStart = i + 1;
+    } else if (code === 0x0a || code === 0x2028 || code === 0x2029) {
+      line++;
+      lineStart = i + 1;
+    }
+  }
+  return { line, column: limit - lineStart + 1 };
+}
+
+/** Throw a SyntaxError for the first error diagnostic, attaching all diagnostics. */
+export function throwIfErrors(diagnostics, source = "", filename) {
+  const diagnostic = diagnostics.find((item) => item.severity === "error");
+  if (diagnostic === undefined) return;
+  const { line, column } = utf16OffsetToLineColumn(source, diagnostic.start);
+  const error = new SyntaxError(
+    `${filename ?? "input.js"}:${line}:${column}: ${diagnostic.message}`,
+  );
+  error.diagnostics = diagnostics;
+  throw error;
+}

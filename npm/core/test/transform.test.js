@@ -4,18 +4,20 @@ import test from "node:test";
 
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
-import { decodeJsOutput } from "@swc-next/protocol/output";
+import { decodeJsOutput, throwIfErrors } from "@swc-next/protocol/output";
 import { transformSync } from "@swc-next/core";
 import { transformSync as transformNative } from "../dist/binding.js";
 import { transformSync as transformStandalone } from "@swc-next/transformer";
 
 function transformProtocol(source, options) {
   const config = encodeTransformApiOptions(options);
-  return decodeJsOutput(
+  const result = decodeJsOutput(
     transformNative(encodeSource(source), source.length, config),
     source,
     options?.filename,
   );
+  throwIfErrors(result.diagnostics, source, options?.filename);
+  return result;
 }
 
 test("transform transports nested configurations", () => {
@@ -133,11 +135,17 @@ test("transform forwards transformer v1 options", () => {
       TypeError,
     );
 
-    const invalidTarget = transform("const x = 1;", {
-      transformer: { target: "not-a-browser 1" },
-    });
-    assert.equal(invalidTarget.code, "");
-    assert.equal(invalidTarget.diagnostics[0].severity, "error");
+    assert.throws(
+      () =>
+        transform("const x = 1;", {
+          transformer: { target: "not-a-browser 1" },
+        }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.equal(error.diagnostics[0].severity, "error");
+        return true;
+      },
+    );
   }
 });
 
@@ -155,32 +163,48 @@ test("transform transports source maps and diagnostics", () => {
     assert.equal(typeof output.map.mappings, "string");
     assert.deepEqual(output.diagnostics, []);
 
-    const invalid = transform("const = 1;");
-    assert.equal(invalid.code, "");
-    assert.equal(invalid.diagnostics[0].severity, "error");
-    assert.equal(invalid.diagnostics[0].start, 6);
-    assert.equal(invalid.diagnostics[0].end, 7);
-    assert.equal(typeof invalid.diagnostics[0].message, "string");
+    assert.throws(
+      () => transform("const = 1;", { filename: "broken.js" }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.match(error.message, /^broken\.js:1:7:/);
+        assert.equal(error.diagnostics[0].severity, "error");
+        assert.equal(error.diagnostics[0].start, 6);
+        assert.equal(error.diagnostics[0].end, 7);
+        assert.equal(typeof error.diagnostics[0].message, "string");
+        return true;
+      },
+    );
 
     const jsxSource = "const value = <a:b />;";
     const jsxFilename = "雪🌍.jsx";
-    const withDiag = transform(jsxSource, { sourceMap: true, filename: jsxFilename });
-    assert.ok(withDiag.code.length > 0);
-    assert.equal(withDiag.map.version, 3);
-    assert.deepEqual(withDiag.map.sources, [jsxFilename]);
-    assert.deepEqual(withDiag.map.sourcesContent, [jsxSource]);
-    assert.ok(withDiag.map.names.includes("value"));
-    assert.equal(typeof withDiag.map.mappings, "string");
-    assert.ok(withDiag.map.mappings.length > 0);
-    assert.equal(withDiag.diagnostics[0].severity, "error");
+    assert.throws(
+      () => transform(jsxSource, { sourceMap: true, filename: jsxFilename }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.equal(error.diagnostics[0].severity, "error");
+        return true;
+      },
+    );
   }
 
+  const jsxSource = "const value = <a:b />;";
+  const jsxFilename = "雪🌍.jsx";
   const packed = transformNative(
-    encodeSource("const value = <a:b />;"),
-    "const value = <a:b />;".length,
-    encodeTransformApiOptions({ sourceMap: true, filename: "雪🌍.jsx" }),
+    encodeSource(jsxSource),
+    jsxSource.length,
+    encodeTransformApiOptions({ sourceMap: true, filename: jsxFilename }),
   );
   assert.ok(packed instanceof Uint8Array);
+  const decoded = decodeJsOutput(packed, jsxSource, jsxFilename);
+  assert.ok(decoded.code.length > 0);
+  assert.equal(decoded.map.version, 3);
+  assert.deepEqual(decoded.map.sources, [jsxFilename]);
+  assert.deepEqual(decoded.map.sourcesContent, [jsxSource]);
+  assert.ok(decoded.map.names.includes("value"));
+  assert.equal(typeof decoded.map.mappings, "string");
+  assert.ok(decoded.map.mappings.length > 0);
+  assert.equal(decoded.diagnostics[0].severity, "error");
 });
 
 test("transform validates configuration values", () => {

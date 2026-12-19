@@ -34,3 +34,10 @@ export declare function decodeJsOutput(
   source?: string,
   filename?: string,
 ): JsOutput;
+
+/** Throw a SyntaxError for the first error diagnostic, attaching all diagnostics. */
+export declare function throwIfErrors(
+  diagnostics: Diagnostic[],
+  source?: string,
+  filename?: string,
+): void;

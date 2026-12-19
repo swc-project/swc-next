@@ -1,7 +1,7 @@
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeParserConfig } from "@swc-next/protocol/parser";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
-import { decodeJsOutput } from "@swc-next/protocol/output";
+import { decodeJsOutput, throwIfErrors } from "@swc-next/protocol/output";
 import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
 import { readAst, NodeView } from "#protocol/index";
 
@@ -35,7 +35,9 @@ export function createApi(binding) {
   function transformSync(source, options) {
     const config = encodeTransformApiOptions(options);
     const output = binding.transformSync(encodeSource(source), source.length, config);
-    return decodeJsOutput(output, source, options?.filename);
+    const result = decodeJsOutput(output, source, options?.filename);
+    throwIfErrors(result.diagnostics, source, options?.filename);
+    return result;
   }
 
   return { parseSync, parseBufferSync, generateSync, generateBuffersSync, transformSync };

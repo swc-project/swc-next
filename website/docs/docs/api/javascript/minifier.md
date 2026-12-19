@@ -22,7 +22,7 @@ declare function minifySync(
 
 `source` is JavaScript module source. TypeScript and JSX are not supported; remove them with [`transformSync`](/api/javascript/transformer) first. Omitting `options` or passing `null` uses the defaults below. Minification is synchronous.
 
-`minifySync` does not throw on syntax or configuration diagnostics; they are returned in `output.diagnostics`. Invalid option types or unknown option fields throw a `TypeError`.
+Syntax and configuration errors throw a `SyntaxError`. Invalid option types or unknown option fields throw a `TypeError`.
 
 Options encoding is not reentrant. Option getters and `Proxy` traps must not call `minifySync` again while it is encoding options.
 
@@ -144,6 +144,6 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 
 | Field | Contents |
 | --- | --- |
-| `code` | Minified JavaScript. Empty string when parsing, semantic checks, or minifier configuration reports an error diagnostic. |
+| `code` | Minified JavaScript. |
 | `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. |
 | `diagnostics` | Syntax, semantic, and minifier configuration diagnostics. |
