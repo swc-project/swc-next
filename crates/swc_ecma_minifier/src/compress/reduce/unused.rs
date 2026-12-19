@@ -616,6 +616,13 @@ impl Reduction {
                     for read in reads {
                         self.dropped_reads.insert(read);
                     }
+                } else {
+                    // The traversal drops the keys without side effects.
+                    for key in computed_keys(ast, class) {
+                        if !may_have_side_effects(ast, key) {
+                            key.visit_with(&mut finder);
+                        }
+                    }
                 }
             }
             Container::Effects(declarator) => {
