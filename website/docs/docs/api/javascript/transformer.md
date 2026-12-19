@@ -83,7 +83,7 @@ Controls whether comments are emitted in the generated output. When `parser.comm
 
 Type: `ParserConfig`
 
-Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapioptions) except `errorRecovery`: `lang`, `sourceType`, `preserveParens`, `comments`, and `semanticErrors`.
+Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapioptions) except `errorRecovery` and `semantic`: `lang`, `sourceType`, `preserveParens`, `comments`, and `semanticErrors`.
 
 Explicit `parser.lang` and `parser.sourceType` values take precedence over values inferred from `filename`. When `parser.semanticErrors` is `true`, semantic early errors are appended to `output.diagnostics`; if any error diagnostics are reported during parsing or semantic checks, transformation and code generation are skipped.
 
@@ -103,21 +103,25 @@ Accepts `asciiOnly`, `inlineScript`, and `minify`.
 
 Type: `readonly JsPlugin[]`
 
-Runs synchronous AST visitors before or after SWC's built-in transforms.
+Runs synchronous JavaScript AST plugins before or after built-in transforms.
 
 ```ts
 interface JsPlugin {
   name: string;
   stage?: "afterParse" | "beforeCodegen";
-  visitor: WalkHooks<unknown, Node>;
+  semantic?: boolean;
+  visitor: WalkHooks<unknown, Node> | WalkHooks<unknown, Node, PluginContext> | MergedWalkHooks<unknown>;
 }
+
+declare function mergePlugins(plugins: readonly PlainJsPlugin[]): PlainJsPlugin;
 ```
 
 | Field | Type | Default | Behavior |
 | --- | --- | --- | --- |
 | `name` | `string` | Required | Identifier for the plugin. |
-| `stage` | `"afterParse" \| "beforeCodegen"` | `"afterParse"` | `"afterParse"` runs before built-in transforms (such as TypeScript erasure and JSX lowering); `"beforeCodegen"` runs after them, just before printing. |
-| `visitor` | [`WalkHooks<unknown, Node>`](/api/javascript/walk#hooks) | Required | Synchronous AST visitor hooks. |
+| `stage` | `"afterParse" \| "beforeCodegen"` | `"afterParse"` | Run before built-in transforms (`"afterParse"`) or after them, just before printing (`"beforeCodegen"`). |
+| `semantic` | `boolean` | `false` | Enable read-only [Semantic](/api/javascript/semantic) helpers on the visitor context (`PluginContext`). |
+| `visitor` | [`WalkHooks`](/api/javascript/walk#hooks) | Required | Synchronous AST visitor hooks. |
 
 ```js
 import { transformSync } from "@swc-next/core";
@@ -138,9 +142,7 @@ transformSync("const answer: number = 42; debugger;", {
 });
 ```
 
-- **Traversal**: Each plugin in the same stage runs its own traversal in array order, so later plugins see earlier edits without sharing traversal controls. Hook signatures and traversal controls (`skip`, `replace`, `remove`, `stop`) follow [`walk`](/api/javascript/walk). To run multiple non-semantic plugins from the same stage in one shared walk, combine them with `mergePlugins([a, b])`.
-- **Errors**: When plugins are active, syntax, semantic (checked before and after `afterParse` when `parser.semanticErrors` is enabled), and built-in transform errors throw a `SyntaxError` instead of being returned in `output.diagnostics`.
-- **Source maps and comments**: Moved nodes map back to their original source locations when `sourceMap: true`. Existing comments stay at their original source positions and do not move with edited nodes.
+Use `mergePlugins(plugins)` to combine multiple non-semantic plugins from the same stage into a single walk. See [Using plugins](/guide/plugins/using-plugins) for pass scheduling and `mergePlugins`, and [JavaScript plugins](/guide/plugins/javascript) for authoring plugins, error behavior, and source maps.
 
 ## TransformerConfig
 

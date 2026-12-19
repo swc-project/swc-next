@@ -18,6 +18,7 @@ Parse source text into an AST compatible with [ESTree](https://github.com/estree
 | [Transformer](/api/javascript/transformer) | `transformSync`, transform options, source maps, and diagnostics |
 | [Minifier](/api/javascript/minifier) | `minifySync`, compression and mangling options, source maps, and diagnostics |
 | [AST types](/api/javascript/types) | Node declarations and source positions |
+| [Semantic](/api/javascript/semantic) | Read-only scopes, bindings, references, and UID generation |
 
 ## Compiler components
 
