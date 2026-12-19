@@ -722,13 +722,13 @@ impl Declarations {
     /// Whether `position` is in a computed key of the class whose body has
     /// `body` as its extent.
     pub(super) fn in_class_key(&self, body: Extent, position: Extent) -> bool {
-        let first = self
-            .class_keys
-            .partition_point(|&(start, _)| start < body.start);
-        self.class_keys[first..]
-            .iter()
-            .take_while(|&&(start, _)| start == body.start)
-            .any(|&(_, key)| key.contains(position))
+        // The keys of a class do not overlap, so their ends are sorted too.
+        let index = self.class_keys.partition_point(|&(start, key)| {
+            start < body.start || start == body.start && key.end <= position.start
+        });
+        self.class_keys
+            .get(index)
+            .is_some_and(|&(start, key)| start == body.start && key.contains(position))
     }
 
     /// Records the `var` declarations of a statement in an `if` branch that
