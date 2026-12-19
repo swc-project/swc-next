@@ -55,6 +55,7 @@ use crate::{
         value::skip_parentheses,
     },
     id_set::IdSet,
+    mangle_private::has_private_member,
 };
 
 /// The code that removing an unused declaration removes.
@@ -919,7 +920,8 @@ fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
 /// see `effects::class_part_runs_code`, would leave a read of the name of the
 /// class, as in `class C extends f(() => C) {}` or
 /// `class C { [f(() => C)]() {} }`, or would leave a key that names a
-/// private member of the class, as in `class { [a.#b]() {} #b }`. A direct
+/// private name while the class has private members, as in
+/// `class { [a.#b]() {} #b }`. A direct
 /// `eval` can make these reads too.
 pub(in crate::compress) fn keeps_class(
     ast: &Ast<'_>,
@@ -954,7 +956,9 @@ pub(in crate::compress) fn keeps_class(
     {
         heritage.visit_with(&mut finder);
     }
-    finder.private_names = true;
+    // A key can name only the private members of enclosing classes when the
+    // class has none, and these stay in scope.
+    finder.private_names = has_private_member(ast, class.body(ast));
     for key in computed_keys(ast, class) {
         key.visit_with(&mut finder);
     }
