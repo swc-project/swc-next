@@ -1,6 +1,6 @@
 minifier_exec * test262
 ========================
-Positive Passed: 36391/37296 (97.57%)
+Positive Passed: 36367/37296 (97.51%)
 Negative Passed: 54/54 (100.00%)
 Panicked: 0/37350 (0.00%)
 Skipped: 835/37350 (2.24%)
@@ -52,10 +52,22 @@ Failed: fixtures/test262/test/annexB/language/function-code/switch-dflt-func-ski
 Failed: fixtures/test262/test/annexB/language/function-code/switch-dflt-func-skip-early-err-for.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/annexB/language/function-code/switch-dflt-func-skip-early-err-switch.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/annexB/language/function-code/switch-dflt-func-skip-early-err-try.js - minified code threw: An initialized binding is not created prior to evaluation Expected a ReferenceError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/accessor-name-inst/computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/accessor-name-inst/computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/accessor-name-static/computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/accessor-name-static/computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/elements/fields-computed-name-static-propname-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/elements/fields-computed-name-static-propname-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/expressions/class/heritage-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/expressions/class/heritage-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/expressions/class/heritage-async-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/expressions/class/heritage-async-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/object/accessor-name-computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/object/accessor-name-computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/accessor-name-inst/computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/accessor-name-inst/computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/accessor-name-static/computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/accessor-name-static/computed-err-to-prop-key.js - minified code threw: `get` accessor Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/definition/constructable-but-no-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/definition/constructable-but-no-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/definition/invalid-extends.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
@@ -64,6 +76,18 @@ Failed: fixtures/test262/test/language/statements/class/definition/prototype-get
 Failed: fixtures/test262/test/language/statements/class/definition/prototype-getter.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/definition/prototype-setter.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/definition/prototype-setter.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-toprimitive-err.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-toprimitive-err.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-toprimitive-returns-noncallable.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-toprimitive-returns-noncallable.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-toprimitive-returns-nonobject.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-toprimitive-returns-nonobject.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-tostring-err.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-tostring-err.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-valueof-err.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/evaluation-error/computed-name-valueof-err.js - minified code threw: Expected a Test262Error to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/fields-computed-name-static-computed-var-propname-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/elements/fields-computed-name-static-computed-var-propname-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/subclass/builtin-objects/Proxy/no-prototype-throws.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/subclass/builtin-objects/Proxy/no-prototype-throws.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
 Failed: fixtures/test262/test/language/statements/class/subclass/superclass-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all

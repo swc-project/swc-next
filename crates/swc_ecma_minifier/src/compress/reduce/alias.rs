@@ -1523,11 +1523,11 @@ mod tests {
         );
 
         let out = compress(
-            "class B extends A{constructor(){class C{[(()=>{var self=this;super();return self.x})()](){}}}}",
+            "class B extends A{constructor(){class C{[(()=>{var self=this;super();return self.x})()](){}}g(C)}}",
         );
         assert_eq!(
             out,
-            "class B extends A{constructor(){class C{[(()=>{var self=this;return super(),self.x})()](){}}}}"
+            "class B extends A{constructor(){class C{[(()=>{var self=this;return super(),self.x})()](){}}g(C)}}"
         );
 
         let out = compress("function f(){var self=this;function g(s){return s.x}return g(self)}");

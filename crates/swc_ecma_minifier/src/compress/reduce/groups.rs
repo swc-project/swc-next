@@ -25,7 +25,7 @@ use swc_next_ecma_semantic::ReferenceId;
 
 use super::{
     Context, Declarations, Reduction, References,
-    unused::{Container, UnusedState},
+    unused::{Container, UnusedState, members_without_keys},
 };
 use crate::compress::{order::Extent, value::skip_parentheses};
 
@@ -423,7 +423,8 @@ impl GroupSearch {
             match container {
                 Container::Function(function) => function.visit_with(&mut finder),
                 Container::Declarator(declarator) => declarator.visit_with(&mut finder),
-                Container::Class(class) => class.body(ast).visit_with(&mut finder),
+                // The traversal keeps the side effects of the computed keys.
+                Container::Class(class) => members_without_keys(ast, class, &mut finder),
                 Container::Effects(_) => {}
             }
             for id in finder.found {
