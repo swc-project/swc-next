@@ -25,8 +25,8 @@ use std::cell::Cell;
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, CallExpression, Class, Expr, ExprData, Function, IdentifierReference,
-    JsxIdentifier, NodeId, NodeKind, ObjectPropertyKindData, PropertyKeyData, PropertyKind, Stmt,
-    SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
+    JsxIdentifier, NodeId, NodeKind, ObjectPropertyKindData, PropertyKeyData, PropertyKind,
+    ScopeId, Stmt, SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -350,7 +350,7 @@ impl Reduction {
 
     /// Records the reads of the lexical bindings of functions and classes
     /// that the group search starts from, after their initialization and
-    /// outside nested code, as reads that cannot throw. A table that holds
+    /// outside nested functions, as reads that cannot throw. A table that holds
     /// such a function or class, as in `const f = () => g(); const t = { f }`,
     /// can then go away with its group.
     pub(super) fn collect_initialized_function_reads(
@@ -391,7 +391,7 @@ impl Reduction {
             for &id in semantic.uses(symbol) {
                 let reference = semantic.reference(id);
                 if context.order.start(reference.node) >= initialized
-                    && !in_nested_code(semantic, reference.scope, declaration.scope)
+                    && !in_nested_function(semantic, reference.scope, declaration.scope)
                 {
                     self.initialized_function_reads.insert(reference.node);
                 }
@@ -861,6 +861,25 @@ impl Reduction {
         };
         Some((container, constant))
     }
+}
+
+/// Whether `scope` is in a function that is nested in `declared`. Such a
+/// function can run before the code of `declared` that precedes it, but the
+/// code of a class runs only after the code of `declared` reaches the class,
+/// as `static b = a` in `const a = () => {}; class C { static b = a }`.
+fn in_nested_function(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        if id == declared {
+            return false;
+        }
+        let scope = semantic.scope(id);
+        if scope.kind == ScopeKind::Function {
+            return true;
+        }
+        ancestor = scope.parent;
+    }
+    false
 }
 
 /// Whether the class created at `node` is outside strict code.
