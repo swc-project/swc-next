@@ -48,7 +48,7 @@ const NO_EXTENT: Extent = Extent { start: 1, end: 0 };
 ///
 /// The search starts from functions and classes. A variable that the
 /// traversal removes whole joins it when its initializer holds a use that no
-/// function or class covers, as in `const table = { check }`, so that the
+/// function or class in it covers, as in `const table = { check }`, so that the
 /// groups that such variables connect go away together.
 pub(super) struct GroupSearch {
     /// The `pending_checked` key when the search last ran.
@@ -863,9 +863,9 @@ impl GroupSearch {
     }
 
     /// The member with the innermost extent that covers a use at `position`.
-    /// The removal of a function or class in the search removes the variables
-    /// in it too. A variable outside them joins the search when the traversal
-    /// can remove it, and is blocked otherwise.
+    /// A variable joins the search when the traversal can remove it, and is
+    /// blocked otherwise. A variable in a function or class that stays can
+    /// still go away with the members whose uses it covers.
     fn cover_of(
         &mut self,
         reduction: &Reduction,
@@ -887,11 +887,15 @@ impl GroupSearch {
         let covers = |blocked: &[bool], cover: u32| {
             !blocked[cover as usize] && (!*updating || reduction.is_lazy(members[cover as usize].0))
         };
-        if let Some(cover) = searched_covers.enclosing(position, |cover| covers(blocked, cover)) {
-            return Some(cover);
-        }
+        let searched = searched_covers.enclosing(position, |cover| covers(blocked, cover));
+        // A variable in the function or class is closer to the use.
+        let inside = |variable: u32| {
+            searched.is_none_or(|searched| {
+                members[searched as usize].1.start < members[variable as usize].1.start
+            })
+        };
         while let Some(variable) =
-            variable_covers.enclosing(position, |cover| covers(blocked, cover))
+            variable_covers.enclosing(position, |cover| covers(blocked, cover) && inside(cover))
         {
             if active[variable as usize]
                 || reduction
@@ -904,7 +908,7 @@ impl GroupSearch {
             blocked[variable as usize] = true;
             blocked_list.push(variable);
         }
-        None
+        searched
     }
 
     /// Queues for a scan the variables that cover a use of `member` and were
