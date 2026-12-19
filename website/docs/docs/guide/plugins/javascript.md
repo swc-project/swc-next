@@ -142,7 +142,7 @@ Semantic data is a **read-only snapshot** taken at the start of your plugin's pa
 
 Pass scheduling affects both users and authors (see [Using plugins](/guide/plugins/using-plugins#how-plugins-are-scheduled) for the full model):
 
-- **Only enable `semantic: true` when needed.** Every semantic plugin runs in its own Rust ↔ JS pass and triggers fresh semantic analysis. Non-semantic plugins can share a single AST transfer pass with neighboring non-semantic plugins.
+- **Only enable `semantic: true` when needed.** Every semantic plugin starts a new Rust ↔ JS pass and triggers fresh semantic analysis. Non-semantic plugins can share the current AST transfer pass with neighboring plugins in the same stage.
 - **Stay friendly to `mergePlugins`.** Users can fuse non-semantic plugins into one shared walk with `mergePlugins`. Calling `ctx.stop()` or skipping large subtrees with `ctx.skip()` will also stop or skip any other plugin merged into that walk, so avoid them unless necessary.
 
 ## Errors, source maps, and comments

@@ -101,31 +101,6 @@ export const sidebar = {
           "link": "/api/javascript/semantic"
         }
       ]
-    },
-    {
-      "text": "Compiler components",
-      "items": [
-        {
-          "text": "Overview",
-          "link": "/api/components/"
-        },
-        {
-          "text": "Semantic analysis",
-          "link": "/api/components/semantic"
-        },
-        {
-          "text": "Minifier",
-          "link": "/api/components/minifier"
-        },
-        {
-          "text": "Type strip",
-          "link": "/api/components/type-strip"
-        },
-        {
-          "text": "Isolated declarations",
-          "link": "/api/components/isolated-declarations"
-        }
-      ]
     }
   ],
   "/architecture/": [

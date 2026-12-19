@@ -19,7 +19,3 @@ Parse source text into an AST compatible with [ESTree](https://github.com/estree
 | [Minifier](/api/javascript/minifier) | `minifySync`, compression and mangling options, source maps, and diagnostics |
 | [AST types](/api/javascript/types) | Node declarations and source positions |
 | [Semantic](/api/javascript/semantic) | Read-only scopes, bindings, references, and UID generation |
-
-## Compiler components
-
-[Compiler components](/api/components/) operate on the flat AST to resolve names, lower syntax, optimize programs, and generate declarations.

@@ -672,6 +672,86 @@ test("semantic plugins run in isolated passes and expose scope and bindingOf onl
   }
 });
 
+test("non-semantic plugins following a semantic plugin share its pass with isolated controls", () => {
+  for (const [, transformSync] of transforms) {
+    let programFromSem1 = null;
+    let programFromPlain = null;
+    let programFromSem2 = null;
+    const events = [];
+
+    const { code } = transformSync("const a = 1; const b = 2;", {
+      plugins: [
+        {
+          name: "sem-1",
+          semantic: true,
+          visitor: {
+            Program(node, ctx) {
+              programFromSem1 = node;
+              events.push(["sem-1", ctx.scope.hasBinding("a")]);
+              node.body.push({
+                type: "VariableDeclaration",
+                kind: "const",
+                declarations: [
+                  {
+                    type: "VariableDeclarator",
+                    id: { type: "Identifier", name: "fromSem1" },
+                    init: { type: "Literal", value: 1 },
+                  },
+                ],
+              });
+              ctx.stop();
+            },
+          },
+        },
+        {
+          name: "plain-after-sem",
+          visitor: {
+            Program(node, ctx) {
+              programFromPlain = node;
+              events.push(["plain", "scope" in ctx, "bindingOf" in ctx]);
+              node.body.push({
+                type: "VariableDeclaration",
+                kind: "const",
+                declarations: [
+                  {
+                    type: "VariableDeclarator",
+                    id: { type: "Identifier", name: "fromPlain" },
+                    init: { type: "Literal", value: 2 },
+                  },
+                ],
+              });
+            },
+          },
+        },
+        {
+          name: "sem-2",
+          semantic: true,
+          visitor: {
+            Program(node, ctx) {
+              programFromSem2 = node;
+              events.push([
+                "sem-2",
+                ctx.scope.hasBinding("fromSem1"),
+                ctx.scope.hasBinding("fromPlain"),
+              ]);
+            },
+          },
+        },
+      ],
+    });
+
+    assert.strictEqual(programFromPlain, programFromSem1);
+    assert.notStrictEqual(programFromSem2, programFromPlain);
+    assert.deepEqual(events, [
+      ["sem-1", true],
+      ["plain", false, false],
+      ["sem-2", true, true],
+    ]);
+    assert.match(code, /const fromSem1 = 1;/);
+    assert.match(code, /const fromPlain = 2;/);
+  }
+});
+
 test("semantic scope, bindingOf, and generateUid across JS and TypeScript", () => {
   for (const [, transformSync] of transforms) {
     const info = {};
