@@ -72,7 +72,8 @@ impl EmbeddedDispatcher for BuiltinFormatters {
                     .map_or(unsupported, DispatchOutcome::Formatted),
             );
         }
-        let (lang, source_type) = match request.language.to_ascii_lowercase().as_str() {
+        // Like Prettier, match the language as written: `JS` is not `js`.
+        let (lang, source_type) = match request.language {
             "graphql" | "gql" | "graphqls" => {
                 return Ok(context
                     .produce(&GraphqlDocumentProducer, request.source, &self.graphql)
