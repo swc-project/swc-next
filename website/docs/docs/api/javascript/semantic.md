@@ -1,6 +1,6 @@
 ---
 title: Semantic
-description: Read-only scopes, bindings, references, and collision-free UID generation shared by parseSync and JavaScript plugins.
+description: Read-only scopes, bindings, references, and UID generation shared by parseSync and JavaScript plugins.
 ---
 
 # Semantic
@@ -101,8 +101,8 @@ interface Scope<TNode = Node> {
 | `bindings` | Value-space bindings declared directly in this scope (lazily built). |
 | `getBinding(name)` / `hasBinding(name)` | Look up a value-space binding by walking up the lexical scope chain. |
 | `getOwnBinding(name)` / `hasOwnBinding(name)` | Look up a value-space binding declared directly in this scope. |
-| `generateUid(name?)` | Generate a file-wide collision-free identifier name (does not mutate the AST). |
-| `generateUidIdentifier(name?)` | Generate an ESTree `Identifier` node with a file-wide unique name (does not mutate the AST). |
+| `generateUid(name?)` | Generate an identifier name that avoids collisions with identifiers in the snapshot and earlier `generateUid` calls (does not mutate the AST). |
+| `generateUidIdentifier(name?)` | Generate an ESTree `Identifier` node using `generateUid(name)` (does not mutate the AST). |
 
 ```js
 import { parseSync } from "@swc-next/core";
