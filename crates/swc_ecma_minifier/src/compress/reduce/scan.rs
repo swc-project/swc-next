@@ -1481,7 +1481,7 @@ impl Scan<'_, '_> {
                     let key = method.key(ast);
                     if method.computed(ast) {
                         if let PropertyKeyData::Expr(expr) = ast.property_key_data(key) {
-                            self.walk_expr(expr);
+                            self.walk_class_key(start, expr);
                         }
                     } else if self.flag(SCAN_REDUCE_FUNCS)
                         && ast.node_kind(key.node_id()) == NodeKind::PrivateIdentifier
@@ -1500,7 +1500,7 @@ impl Scan<'_, '_> {
                     let key = prop.key(ast);
                     if prop.computed(ast) {
                         if let PropertyKeyData::Expr(expr) = ast.property_key_data(key) {
-                            self.walk_expr(expr);
+                            self.walk_class_key(start, expr);
                         }
                     } else if self.flag(SCAN_REDUCE_FUNCS)
                         && ast.node_kind(key.node_id()) == NodeKind::PrivateIdentifier
@@ -1521,6 +1521,18 @@ impl Scan<'_, '_> {
             }
         }
         self.order.finish(body.node_id(), start);
+    }
+
+    /// Walks the computed key `expr` of the class whose body starts at
+    /// `body`, and records its extent.
+    fn walk_class_key(&mut self, body: u32, expr: Expr) {
+        let start = self.order.end();
+        self.walk_expr(expr);
+        let extent = Extent {
+            start,
+            end: self.order.end(),
+        };
+        self.declarations.class_keys.push((body, extent));
     }
 
     #[cold]
@@ -2593,8 +2605,12 @@ impl Declarations {
         debug_assert!(scan.unused_assignments.is_empty());
         debug_assert!(!scan.async_generator);
         debug_assert!(scan.enclosing_fn.is_none());
-        let declarations = scan.declarations;
+        let mut declarations = scan.declarations;
         debug_assert!(declarations.private_names.is_sorted());
+        // A key is recorded after the keys of the classes in it.
+        declarations
+            .class_keys
+            .sort_unstable_by_key(|&(body, key)| (body, key.start));
         debug_assert!(
             declarations
                 .loops

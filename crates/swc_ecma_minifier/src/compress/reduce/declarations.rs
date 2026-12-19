@@ -208,6 +208,9 @@ pub(in crate::compress) struct Declarations {
     pub(in crate::compress) loops: Vec<Extent>,
     /// Tree positions of private names, such as `#a` in `b.#a`, sorted.
     pub(super) private_names: Vec<u32>,
+    /// The extents of the computed keys of classes, each with the start of
+    /// the extent of its class body, sorted by the body and then the key.
+    pub(super) class_keys: Vec<(u32, Extent)>,
     /// Names of function declarations in blocks. Outside strict code, such
     /// a function also binds its name in the enclosing function unless a
     /// `let` or `const` of the name in an enclosing block prevents it.
@@ -714,6 +717,18 @@ impl Declarations {
         self.private_names
             .get(first)
             .is_some_and(|&start| start < extent.end)
+    }
+
+    /// Whether `position` is in a computed key of the class whose body has
+    /// `body` as its extent.
+    pub(super) fn in_class_key(&self, body: Extent, position: Extent) -> bool {
+        // The keys of a class do not overlap, so their ends are sorted too.
+        let index = self.class_keys.partition_point(|&(start, key)| {
+            start < body.start || start == body.start && key.end <= position.start
+        });
+        self.class_keys
+            .get(index)
+            .is_some_and(|&(start, key)| start == body.start && key.contains(position))
     }
 
     /// Records the `var` declarations of a statement in an `if` branch that

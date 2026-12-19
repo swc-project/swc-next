@@ -24,9 +24,10 @@ use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, CallExpression, Class, Expr, ExprData, Function, IdentifierReference,
-    JsxIdentifier, NodeId, NodeKind, ObjectPropertyKindData, PropertyKeyData, PropertyKind,
-    ScopeId, Stmt, SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
+    ArgumentData, Ast, CallExpression, Class, ClassElementData, Expr, ExprData, Function,
+    IdentifierReference, JsxIdentifier, NodeId, NodeKind, ObjectPropertyKindData,
+    PrivateIdentifier, PropertyKeyData, PropertyKind, ScopeId, Stmt, SymbolId, VariableDeclarator,
+    VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -46,14 +47,15 @@ use crate::{
     compress::{
         builtins::creates_empty_collection,
         effects::{
-            class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
-            may_have_side_effects_with_calls, pure_arguments,
+            class_members, class_part_runs_code, computed_keys, may_have_side_effects,
+            may_have_side_effects_with, may_have_side_effects_with_calls, pure_arguments,
         },
         order::Extent,
         parameters_end,
-        value::{Value, skip_parentheses},
+        value::skip_parentheses,
     },
     id_set::IdSet,
+    mangle_private::has_private_member,
 };
 
 /// The code that removing an unused declaration removes.
@@ -61,8 +63,9 @@ use crate::{
 pub(super) enum Container {
     Function(Function),
     Declarator(VariableDeclarator),
-    /// A class declaration whose members have no side effects. Its
-    /// heritage is kept, so only its body is removed; see
+    /// A class declaration whose members run no code other than their
+    /// computed keys. Its heritage and the side effects of its computed keys
+    /// are kept, so only the rest of its body is removed; see
     /// `effects::class_members`.
     Class(Class),
     /// A declarator whose initializer can have side effects. The traversal
@@ -600,7 +603,29 @@ impl Reduction {
                     }
                 }
             }
-            Container::Class(class) => class.body(ast).visit_with(&mut finder),
+            Container::Class(class) => {
+                members_without_keys(ast, class, &mut finder);
+                if context.options.side_effects {
+                    // The traversal keeps the side effects of the computed
+                    // keys, without the reads of local bindings; see
+                    // `Compressor::extract_class`.
+                    let mut reads = Vec::new();
+                    let pure = |node| self.pure_local_read(ast, context, node);
+                    for key in computed_keys(ast, class) {
+                        dropped_parts(ast, key, context.options, &mut finder, &pure, &mut reads);
+                    }
+                    for read in reads {
+                        self.dropped_reads.insert(read);
+                    }
+                } else {
+                    // The traversal drops the keys without side effects.
+                    for key in computed_keys(ast, class) {
+                        if !may_have_side_effects(ast, key) {
+                            key.visit_with(&mut finder);
+                        }
+                    }
+                }
+            }
             Container::Effects(declarator) => {
                 if let Some(init) = declarator.init(ast) {
                     // The traversal keeps the side effects of the
@@ -803,7 +828,7 @@ impl Reduction {
             let effects =
                 |expr: Expr| may_have_side_effects_with_calls(ast, expr, &skipped, &collection);
             return (!class_members(ast, class, &effects)
-                && !keeps_heritage(ast, context.semantic, class))
+                && !keeps_class(ast, context.semantic, class))
             .then_some((Container::Class(class), false));
         }
         let declarator = declarations.statement(symbol, declaration.node)?;
@@ -890,46 +915,68 @@ fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
         .is_none_or(|parent| !semantic.scope(parent).flags.contains(ScopeFlags::STRICT))
 }
 
-/// Whether the heritage of `class` keeps the class: removing the class
-/// would move code other than reads out of strict code, see
-/// `effects::heritage_runs_code`, or would leave a read of the name of a
-/// class expression, as in `class C extends f(() => C) {}`, which a direct
-/// `eval` can make too.
-pub(in crate::compress) fn keeps_heritage(
+/// Whether the heritage or the computed keys of `class` keep the class:
+/// removing the class would move code other than reads out of strict code,
+/// see `effects::class_part_runs_code`, would leave a read of the name of the
+/// class, as in `class C extends f(() => C) {}` or
+/// `class C { [f(() => C)]() {} }`, or would leave a key that names a
+/// private name while the class has private members, as in
+/// `class { [a.#b]() {} #b }`. A direct
+/// `eval` can make these reads too.
+pub(in crate::compress) fn keeps_class(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     class: Class,
 ) -> bool {
-    let Some(heritage) = class.super_class(ast) else {
+    let heritage = class.super_class(ast);
+    if heritage.is_none() && computed_keys(ast, class).next().is_none() {
         return false;
-    };
-    if in_sloppy_code(semantic, class.node_id()) && heritage_runs_code(ast, heritage) {
+    }
+    if in_sloppy_code(semantic, class.node_id())
+        && heritage
+            .into_iter()
+            .chain(computed_keys(ast, class))
+            .any(|part| class_part_runs_code(ast, part))
+    {
         return true;
     }
-    let Some(symbol) = class
+    let symbol = class
         .id(ast)
-        .and_then(|binding| semantic.symbol_of(binding.node_id()))
-    else {
-        return false;
-    };
-    let mut finder = HeritageReads {
+        .and_then(|binding| semantic.symbol_of(binding.node_id()));
+    let mut finder = ClassReads {
         ast,
         semantic,
         symbol,
+        private_names: false,
         found: false,
     };
-    heritage.visit_with(&mut finder);
+    // The heritage cannot name the private members of the class.
+    if symbol.is_some()
+        && let Some(heritage) = heritage
+    {
+        heritage.visit_with(&mut finder);
+    }
+    // A key can name only the private members of enclosing classes when the
+    // class has none, and these stay in scope.
+    finder.private_names = has_private_member(ast, class.body(ast));
+    for key in computed_keys(ast, class) {
+        key.visit_with(&mut finder);
+    }
     finder.found
 }
 
-struct HeritageReads<'a, 'b> {
+/// Finds the reads in the heritage or the computed keys of a class that
+/// removing the class would leave: of the name of the class, of its private
+/// names with `private_names`, and of either in a direct `eval`.
+struct ClassReads<'a, 'b> {
     ast: &'b Ast<'a>,
     semantic: &'b Semantic<'a>,
-    symbol: SymbolId,
+    symbol: Option<SymbolId>,
+    private_names: bool,
     found: bool,
 }
 
-impl<'a> Visit<'a> for HeritageReads<'a, '_> {
+impl<'a> Visit<'a> for ClassReads<'a, '_> {
     const VISIT_TS_TYPES: bool = false;
 
     fn ast(&self) -> &Ast<'a> {
@@ -964,21 +1011,55 @@ impl<'a> Visit<'a> for HeritageReads<'a, '_> {
 
     #[inline]
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if !self.found
-            && let Some(id) = self.semantic.reference_of(node.node_id())
-            && self.semantic.reference(id).symbol == Some(self.symbol)
-        {
+        if !self.found && self.reads_symbol(node.node_id()) {
             self.found = true;
         }
     }
 
     #[inline]
     fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
-        if !self.found
-            && let Some(id) = self.semantic.reference_of(node.node_id())
-            && self.semantic.reference(id).symbol == Some(self.symbol)
-        {
+        if !self.found && self.reads_symbol(node.node_id()) {
             self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_private_identifier(&mut self, _: PrivateIdentifier) {
+        if self.private_names {
+            self.found = true;
+        }
+    }
+}
+
+impl ClassReads<'_, '_> {
+    fn reads_symbol(&self, node: NodeId) -> bool {
+        self.symbol.is_some()
+            && self
+                .semantic
+                .reference_of(node)
+                .is_some_and(|id| self.semantic.reference(id).symbol == self.symbol)
+    }
+}
+
+/// Finds the references in the members of `class`, without the computed
+/// keys, which removing the class keeps; see `effects::computed_keys`.
+pub(super) fn members_without_keys<'a>(
+    ast: &Ast<'a>,
+    class: Class,
+    finder: &mut References<'a, '_>,
+) {
+    for id in class.body(ast).body(ast).iter() {
+        match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+            ClassElementData::MethodDefinition(method) => {
+                method.value(ast).visit_with(finder);
+            }
+            ClassElementData::PropertyDefinition(property) => {
+                if let Some(value) = property.value(ast) {
+                    value.visit_with(finder);
+                }
+            }
+            ClassElementData::StaticBlock(block) => block.visit_with(finder),
+            ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {}
         }
     }
 }
@@ -1010,11 +1091,15 @@ pub(super) fn dropped_parts<'a>(
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => expr.visit_with(finder),
         ExprData::Class(class)
             if !class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
-                && !keeps_heritage(ast, finder.semantic, class) =>
+                && !keeps_class(ast, finder.semantic, class) =>
         {
-            class.body(ast).visit_with(finder);
-            if let Some(heritage) = class.super_class(ast) {
-                dropped_parts(ast, heritage, options, finder, pure, reads);
+            members_without_keys(ast, class, finder);
+            for part in class
+                .super_class(ast)
+                .into_iter()
+                .chain(computed_keys(ast, class))
+            {
+                dropped_parts(ast, part, options, finder, pure, reads);
             }
         }
         ExprData::ParenthesizedExpression(parenthesized) => {
@@ -1075,17 +1160,15 @@ pub(super) fn dropped_parts<'a>(
             }
         }
         ExprData::ObjectExpression(object) => {
-            let mut values = Vec::new();
+            let mut parts = Vec::new();
             for id in object.properties(ast).iter() {
                 let ObjectPropertyKindData::ObjectProperty(property) =
                     ast.object_property_kind_data(ast.get_node_in_sub_range(id))
                 else {
                     return;
                 };
-                if let PropertyKeyData::Expr(key) = ast.property_key_data(property.key(ast))
-                    && Value::of(ast, key).is_none()
-                {
-                    return;
+                if let PropertyKeyData::Expr(key) = ast.property_key_data(property.key(ast)) {
+                    parts.push(key);
                 }
                 let value = property.value(ast);
                 // `side_effects::collect_effects` keeps the whole object literal
@@ -1097,14 +1180,14 @@ pub(super) fn dropped_parts<'a>(
                     && crate::mangle::takes_name(ast, value, false, true)
                     && let ExprData::Class(class) = ast.expr_data(skip_parentheses(ast, value))
                     && (class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
-                        || keeps_heritage(ast, finder.semantic, class))
+                        || keeps_class(ast, finder.semantic, class))
                 {
                     return;
                 }
-                values.push(value);
+                parts.push(value);
             }
-            for value in values {
-                dropped_parts(ast, value, options, finder, pure, reads);
+            for part in parts {
+                dropped_parts(ast, part, options, finder, pure, reads);
             }
         }
         _ => {}

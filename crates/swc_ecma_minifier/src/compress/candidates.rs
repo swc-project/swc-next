@@ -368,8 +368,8 @@ pub(super) struct Candidates {
     pub(super) array_prototype_used: bool,
     /// Assignments to dead bindings or their properties, replaced with their values.
     pub(super) dropped_writes: IdSet<NodeId>,
-    /// Classes that their heritage keeps; see `reduce::keeps_heritage`.
-    pub(super) kept_heritage: IdSet<NodeId>,
+    /// Classes that their heritage or computed keys keep; see `reduce::keeps_class`.
+    pub(super) kept_classes: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
     /// Reads of eliminated `this` aliases that become `this`.
@@ -502,7 +502,7 @@ impl Candidates {
             options.collapse_vars || options.conditionals,
             positions.then_some(&declarations),
             &mut candidates.flags,
-            &mut candidates.kept_heritage,
+            &mut candidates.kept_classes,
         );
         let symbol_count = semantic.symbol_count();
         let mut collapse = (options.collapse_vars || options.conditionals)
@@ -1846,7 +1846,7 @@ impl ScopeInfo {
         track_generators: bool,
         scanned: Option<&Declarations>,
         flags: &mut NodeFlags,
-        kept_heritage: &mut IdSet<NodeId>,
+        kept_classes: &mut IdSet<NodeId>,
     ) -> Self {
         let root_program = ast.root_program().node_id();
         let scopes = semantic.scopes();
@@ -1918,9 +1918,9 @@ impl ScopeInfo {
                     },
                     ScopeKind::Class => {
                         if let NodeKindData::Class(class) = ast.kind_data(scope.node)
-                            && reduce::keeps_heritage(ast, semantic, class)
+                            && reduce::keeps_class(ast, semantic, class)
                         {
-                            kept_heritage.insert(scope.node);
+                            kept_classes.insert(scope.node);
                         }
                         ScopeEntryInfo {
                             enclosing_function: parent_fn,
@@ -2079,9 +2079,9 @@ impl ScopeInfo {
                 },
                 ScopeKind::Class => {
                     if let NodeKindData::Class(class) = ast.kind_data(scope.node)
-                        && reduce::keeps_heritage(ast, semantic, class)
+                        && reduce::keeps_class(ast, semantic, class)
                     {
-                        kept_heritage.insert(scope.node);
+                        kept_classes.insert(scope.node);
                     }
                     ScopeEntryInfo {
                         enclosing_function: parent_fn,

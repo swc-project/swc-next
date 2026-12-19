@@ -388,8 +388,9 @@ impl Compressor {
     }
 
     /// Replaces a removed class declaration with the side effects of its
-    /// heritage. The analysis removed it only when its members have no side
-    /// effects; see `effects::class_members`.
+    /// heritage and its computed keys, in this order. The analysis removed
+    /// it only when its members run no other code; see
+    /// `effects::class_members`.
     pub(super) fn extract_class(
         &mut self,
         ast: &mut Ast<'_>,
@@ -401,16 +402,25 @@ impl Compressor {
             return None;
         }
         let span = node.span(ast);
-        let heritage = class.super_class(ast).and_then(|heritage| {
-            if self.options.side_effects {
-                self.drop_value(ast, heritage)
-            } else {
-                Some(heritage)
+        let heritage = class.super_class(ast);
+        let keys: Vec<_> = effects::computed_keys(ast, class).collect();
+        let mut kept = Vec::with_capacity(keys.len() + 1);
+        if self.options.side_effects {
+            for part in heritage.into_iter().chain(keys) {
+                kept.extend(self.drop_value(ast, part));
             }
-        });
-        Some(match heritage {
-            Some(heritage) => ast.stmt_expression_statement(span, heritage),
-            None => ast.stmt_empty_statement(span),
+        } else {
+            kept.extend(heritage);
+            kept.extend(
+                keys.into_iter()
+                    .filter(|&key| effects::may_have_side_effects(ast, key)),
+            );
+        }
+        Some(if kept.is_empty() {
+            ast.stmt_empty_statement(span)
+        } else {
+            let expression = statements::sequence(ast, &kept);
+            ast.stmt_expression_statement(span, expression)
         })
     }
 

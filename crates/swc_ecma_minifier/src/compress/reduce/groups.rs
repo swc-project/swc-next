@@ -25,7 +25,7 @@ use swc_next_ecma_semantic::ReferenceId;
 
 use super::{
     Context, Declarations, Reduction, References,
-    unused::{Container, UnusedState},
+    unused::{Container, UnusedState, members_without_keys},
 };
 use crate::compress::{order::Extent, value::skip_parentheses};
 
@@ -199,10 +199,12 @@ impl Reduction {
             .collect();
         queued.sort_unstable_by_key(|&(_, extent)| extent.start);
         // A member inside another member goes away with it, and the removal
-        // of the other member drops the references in it.
+        // of the other member drops the references in it, unless it is in a
+        // computed key of a class, which the traversal keeps.
         let mut outer = NO_EXTENT;
         for &(symbol, extent) in &queued {
-            if extent.end != 0 && outer.contains(extent) {
+            let inside = extent.end != 0 && outer.contains(extent);
+            if inside && !declarations.in_class_key(outer, extent) {
                 self.unused_states[symbol.index()] = UnusedState::None;
                 self.removed_symbols.insert(symbol);
                 if self.write_only.contains(symbol) {
@@ -210,7 +212,7 @@ impl Reduction {
                 }
                 continue;
             }
-            if extent.end != 0 {
+            if extent.end != 0 && !inside {
                 outer = extent;
             }
             self.unused_states[symbol.index()] = UnusedState::Pending;
@@ -423,7 +425,8 @@ impl GroupSearch {
             match container {
                 Container::Function(function) => function.visit_with(&mut finder),
                 Container::Declarator(declarator) => declarator.visit_with(&mut finder),
-                Container::Class(class) => class.body(ast).visit_with(&mut finder),
+                // The traversal keeps the side effects of the computed keys.
+                Container::Class(class) => members_without_keys(ast, class, &mut finder),
                 Container::Effects(_) => {}
             }
             for id in finder.found {
@@ -887,7 +890,12 @@ impl GroupSearch {
         let covers = |blocked: &[bool], cover: u32| {
             !blocked[cover as usize] && (!*updating || reduction.is_lazy(members[cover as usize].0))
         };
-        let searched = searched_covers.enclosing(position, |cover| covers(blocked, cover));
+        // The extent of a class declaration is its body. The traversal keeps
+        // the side effects of its computed keys, so a use in them stays.
+        let searched = searched_covers.enclosing(position, |cover| {
+            covers(blocked, cover)
+                && !declarations.in_class_key(members[cover as usize].1, position)
+        });
         while let Some(variable) =
             variable_covers.enclosing(position, |cover| covers(blocked, cover))
         {

@@ -182,7 +182,7 @@ impl Collector<'_, '_> {
 }
 
 /// Whether `body` declares at least one private method or property.
-fn has_private_member(ast: &Ast<'_>, body: ClassBody) -> bool {
+pub(crate) fn has_private_member(ast: &Ast<'_>, body: ClassBody) -> bool {
     body.body(ast).iter().any(|id| {
         let key = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
             ClassElementData::MethodDefinition(method) => method.key(ast),

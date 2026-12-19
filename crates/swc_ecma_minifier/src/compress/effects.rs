@@ -18,7 +18,8 @@ use super::{
 /// conversions of operands that are not constant may call user code, so
 /// they count as side effects. Creating functions, objects, and arrays from
 /// side-effect-free parts does not, and neither does creating a class
-/// whose heritage and members have no side effects; see `class_members`.
+/// whose heritage, computed keys, and members have no side effects; see
+/// `computed_keys` and `class_members`.
 /// A call or `new` expression with a `/* #__PURE__ */` annotation has the
 /// side effects of its arguments only; see `pure_arguments`.
 ///
@@ -91,7 +92,9 @@ fn may_have_side_effects_impl<
         | ExprData::Function(_)
         | ExprData::ArrowFunctionExpression(_) => false,
         ExprData::Class(class) => {
-            class.super_class(ast).is_some_and(effects) || class_members(ast, class, &effects)
+            class.super_class(ast).is_some_and(effects)
+                || computed_keys(ast, class).any(effects)
+                || class_members(ast, class, &effects)
         }
         ExprData::CallExpression(call) => {
             if let Some(arguments) = pure_arguments(ast, expr) {
@@ -169,10 +172,10 @@ fn may_have_side_effects_impl<
         ExprData::ObjectExpression(object) => object.properties(ast).iter().any(|id| {
             match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
                 ObjectPropertyKindData::ObjectProperty(property) => {
-                    // A computed key that is not constant may call `toString`.
+                    // `ToPropertyKey` runs no user code; see `computed_keys`.
                     let key_has_effects = match ast.property_key_data(property.key(ast)) {
                         PropertyKeyData::IdentifierName(_) => false,
-                        PropertyKeyData::Expr(key) => Value::of(ast, key).is_none(),
+                        PropertyKeyData::Expr(key) => effects(key),
                     };
                     key_has_effects || effects(property.value(ast))
                 }
@@ -213,8 +216,8 @@ pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<SubRange<Argum
         .then_some(arguments)
 }
 
-/// Returns whether creating `class` runs code other than its heritage:
-/// decorators, computed keys that are not constants, the initializers of
+/// Returns whether creating `class` runs code other than its heritage and
+/// its computed keys, see `computed_keys`: decorators, the initializers of
 /// static fields with side effects, which `effects` tells, or static
 /// blocks; or whether it throws for a static member named `"prototype"`.
 /// Methods and instance fields do not run when the class is created. Like
@@ -227,12 +230,10 @@ pub(super) fn class_members(ast: &Ast<'_>, class: Class, effects: &dyn Fn(Expr) 
             match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method) => {
                     !method.decorators(ast).is_empty()
-                        || computed_key(ast, method.key(ast))
                         || method.r#static(ast) && prototype_key(ast, method.key(ast))
                 }
                 ClassElementData::PropertyDefinition(property) => {
                     !property.decorators(ast).is_empty()
-                        || computed_key(ast, property.key(ast))
                         || property.r#static(ast)
                             && (prototype_key(ast, property.key(ast))
                                 || property.value(ast).is_some_and(effects))
@@ -245,31 +246,60 @@ pub(super) fn class_members(ast: &Ast<'_>, class: Class, effects: &dyn Fn(Expr) 
         })
 }
 
-/// Whether the side effects that removing a class keeps from its
-/// `heritage` run code other than reads. A class runs its heritage as
-/// strict code, so such code can run differently outside the class in code
-/// that is not strict, as the function in
+/// The computed keys of the members of `class`, in the order that creating
+/// the class evaluates them, after its heritage. Private names are not
+/// computed. Like terser and swc, this assumes that `ToPropertyKey` runs no
+/// user code and does not throw, and that a key that is not a constant does
+/// not name a static member `"prototype"`, so a key has only the side
+/// effects of its expression, and removing an unused class keeps only these.
+pub(super) fn computed_keys<'b>(
+    ast: &'b Ast<'_>,
+    class: Class,
+) -> impl Iterator<Item = Expr> + use<'b> {
+    class.body(ast).body(ast).iter().filter_map(move |id| {
+        let key = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+            ClassElementData::MethodDefinition(method) => method.key(ast),
+            ClassElementData::PropertyDefinition(property) => property.key(ast),
+            ClassElementData::StaticBlock(_)
+            | ClassElementData::TsMethodDefinition(_)
+            | ClassElementData::TsIndexSignature(_) => return None,
+        };
+        match ast.property_key_data(key) {
+            PropertyKeyData::Expr(key)
+                if !matches!(ast.expr_data(key), ExprData::PrivateIdentifier(_)) =>
+            {
+                Some(key)
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Whether the side effects that removing a class keeps from `part`, its
+/// heritage or one of its computed keys, run code other than reads. A class
+/// runs these parts as strict code, so such code can run differently
+/// outside the class in code that is not strict, as the function in
 /// `class extends f(function () { return this; }) {}`.
-pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
-    match ast.expr_data(heritage) {
+pub(super) fn class_part_runs_code(ast: &Ast<'_>, part: Expr) -> bool {
+    match ast.expr_data(part) {
         ExprData::IdentifierReference(_) => false,
         ExprData::ParenthesizedExpression(parenthesized) => {
-            heritage_runs_code(ast, parenthesized.expression(ast))
+            class_part_runs_code(ast, parenthesized.expression(ast))
         }
         ExprData::MemberExpression(member) => {
             let object = member.object(ast);
             // A read can call a getter that an object created in the
-            // heritage defines, as in `({ get a() {} }).a`.
+            // part defines, as in `({ get a() {} }).a`.
             !matches!(
                 ast.expr_data(skip_parentheses(ast, object)),
                 ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
-            ) || heritage_runs_code(ast, object)
+            ) || class_part_runs_code(ast, object)
                 || match ast.property_key_data(member.property(ast)) {
                     PropertyKeyData::IdentifierName(_) => false,
                     // `ToPropertyKey` can call a method that an object
                     // created in the key defines, as in `a[{ toString() {} }]`.
                     PropertyKeyData::Expr(key) => {
-                        heritage_runs_code(ast, key)
+                        class_part_runs_code(ast, key)
                             || !matches!(
                                 ast.expr_data(key),
                                 ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
@@ -280,8 +310,8 @@ pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)
             .iter()
-            .any(|id| heritage_runs_code(ast, ast.get_node_in_sub_range(id))),
-        _ => may_have_side_effects(ast, heritage),
+            .any(|id| class_part_runs_code(ast, ast.get_node_in_sub_range(id))),
+        _ => may_have_side_effects(ast, part),
     }
 }
 
@@ -290,18 +320,6 @@ pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
 fn prototype_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
     matches!(ast.property_key_data(key), PropertyKeyData::Expr(key)
         if matches!(Value::of(ast, key), Some(Value::String(name)) if name.as_bytes() == b"prototype"))
-}
-
-/// Whether `key` is computed with a value that is not a constant, which
-/// `ToPropertyKey` can convert with user code. Private names are not.
-fn computed_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
-    match ast.property_key_data(key) {
-        PropertyKeyData::IdentifierName(_) => false,
-        PropertyKeyData::Expr(key) => {
-            !matches!(ast.expr_data(key), ExprData::PrivateIdentifier(_))
-                && Value::of(ast, key).is_none()
-        }
-    }
 }
 
 #[cfg(test)]
@@ -371,7 +389,9 @@ mod tests {
 
         assert!(effects("(class { static a = run(); })"));
 
-        assert!(effects("(class { [a]() {} })"));
+        assert!(!effects("(class { [[]]() {} })"));
+
+        assert!(effects("(class { [a()]() {} })"));
 
         assert!(effects("(class { static { run(); } })"));
     }
@@ -385,6 +405,8 @@ mod tests {
         assert!(!effects(
             "({ a: 1, 'b': [], 1: 2, ['c']: 3, get d() {}, e() {} })"
         ));
+
+        assert!(!effects("({ [[]]: 1 })"));
 
         assert!(effects("({ [k]: 1 })"));
 

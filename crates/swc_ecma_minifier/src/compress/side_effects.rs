@@ -264,7 +264,7 @@ impl Compressor {
     fn keeps_discarded_class(&self, ast: &Ast<'_>, class: Class) -> bool {
         effects::class_members(ast, class, &|expr| {
             effects::may_have_side_effects(ast, expr)
-        }) || self.candidates.kept_heritage.contains(class.node_id())
+        }) || self.candidates.kept_classes.contains(class.node_id())
     }
 
     /// Whether extracting `value` out of an object property whose value is
@@ -310,11 +310,15 @@ impl Compressor {
                 self.collect_effects(ast, parenthesized.expression(ast), effects);
             }
             // Methods and instance fields do not run when the class is
-            // created; see `effects::class_members`. The heritage can keep
-            // the class; see `reduce::keeps_heritage`.
+            // created; see `effects::class_members`. The heritage and the
+            // computed keys can keep the class; see `reduce::keeps_class`.
             ExprData::Class(class) if !self.keeps_discarded_class(ast, class) => {
                 if let Some(heritage) = class.super_class(ast) {
                     self.collect_effects(ast, heritage, effects);
+                }
+                let keys: Vec<_> = effects::computed_keys(ast, class).collect();
+                for key in keys {
+                    self.collect_effects(ast, key, effects);
                 }
             }
             ExprData::SequenceExpression(sequence) => {
@@ -451,13 +455,6 @@ impl Compressor {
                                 return;
                             }
                         };
-                    // A computed key that is not constant may call `toString`.
-                    if let PropertyKeyData::Expr(key) = ast.property_key_data(property.key(ast))
-                        && Value::of(ast, key).is_none()
-                    {
-                        effects.push(expr);
-                        return;
-                    }
                     let value = property.value(ast);
                     if property.kind(ast) == PropertyKind::Init
                         && !property.method(ast)
@@ -473,6 +470,11 @@ impl Compressor {
                     else {
                         unreachable!();
                     };
+                    // `ToPropertyKey` runs no user code; see
+                    // `effects::computed_keys`.
+                    if let PropertyKeyData::Expr(key) = ast.property_key_data(property.key(ast)) {
+                        self.collect_effects(ast, key, effects);
+                    }
                     self.collect_effects(ast, property.value(ast), effects);
                 }
             }
