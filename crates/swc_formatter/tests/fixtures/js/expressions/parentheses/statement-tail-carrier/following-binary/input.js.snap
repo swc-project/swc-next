@@ -15,8 +15,10 @@ first + (/* before */ second + third);---------- Options ----------
 );
 
 first +
-  /* before */ (second +
-    third);
+  (
+    /* before */ second +
+    third
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20}
@@ -27,5 +29,7 @@ first +
 );
 
 first +
-  /* before */ (second +
-    third);
+  (
+    /* before */ second +
+    third
+  );

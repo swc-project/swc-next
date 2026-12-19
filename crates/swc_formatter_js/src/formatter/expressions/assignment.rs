@@ -1270,6 +1270,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 operand_context
             };
             let head = self.expression_content(expression);
+            if self.commented_operand_parentheses(&head, context).is_some() {
+                return Ok(legacy_projection);
+            }
             let retains_source_head = head
                 .parentheses
                 .is_some_and(|removed| removed.head.has_comments)
@@ -1700,13 +1703,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 && content
                     .parentheses
                     .is_none_or(|removed| !removed.head.has_comments)
-                && matches!(
-                    content.data,
-                    ExprData::BinaryExpression(_)
-                        | ExprData::LogicalExpression(_)
-                        | ExprData::ConditionalExpression(_)
-                        | ExprData::TaggedTemplateExpression(_)
-                )
                 && self
                     .comment_binding(comments, span, None)
                     .allows_relocation(None)
@@ -1824,18 +1820,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             if let Some(removed) = content.parentheses
                 && removed.head.has_comments
             {
-                let head = self.source_comments_in_range(Span::new(
-                    removed.source.outer.start,
-                    content.expression.span(self.ast).start,
-                ));
-                if verbatim_opening.is_none()
+                let movable = verbatim_opening.is_none()
                     && head_mode == ContentMode::Formatted
                     && removed.head.binding.allows_relocation(None)
-                    && !retains_source_head
+                    && !retains_source_head;
+                // Adjacent heads from erased pairs form one packet at the
+                // assignment. Stop at the first retained operand opener.
+                let mut end = content.expression.span(self.ast).start;
+                if movable
+                    && let Some(inner) =
+                        self.released_operand_head(content.expression, *head_context)?
                 {
+                    end = inner.content_start;
+                }
+                let head =
+                    self.source_comments_in_range(Span::new(removed.source.outer.start, end));
+                if movable {
                     released_head = Some(head);
                 } else {
-                    // A retained semantic or verbatim owner keeps its packet inside.
                     boundary.own_line =
                         head.iter().any(|comment| comment.kind == CommentKind::Line);
                 }

@@ -1,0 +1,23 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const f = () => (// outer
+a + (val /* tt */)) as T;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const f = () =>
+  (
+    // outer
+    a + val /* tt */
+  ) as T;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+const f = () =>
+  (
+    // outer
+    a + val /* tt */
+  ) as T;

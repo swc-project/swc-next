@@ -5,7 +5,8 @@ use swc_next_ecma_ast::{
 };
 
 use super::parentheses::{
-    ExpressionContent, PreparedGeneratedEnclosure, ResolvedExpressionHead, SourceParentheses,
+    ExpressionContent, OperandLayout, PreparedGeneratedEnclosure, ResolvedExpressionHead,
+    SourceParentheses,
 };
 use super::{
     ExpressionContext, ExpressionOutput, ExpressionPosition, Formatter, HeadComments,
@@ -285,17 +286,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     pub(super) fn format_sequence_output(
         &mut self,
         sequence: SequenceExpression,
-        context: ExpressionContext<'ast>,
-        writer: &mut Writer<'ast>,
-    ) -> Result<ExpressionOutput<'ast>, FormatError> {
-        self.format_sequence_with_leading_comments_output(sequence, &[], context, writer)
-    }
-
-    pub(super) fn format_sequence_with_leading_comments_output(
-        &mut self,
-        sequence: SequenceExpression,
         inherited: &'ast [Comment],
         context: ExpressionContext<'ast>,
+        layout: Option<&mut OperandLayout<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let ast = self.ast;
@@ -304,7 +297,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .iter()
             .map(|id| Some(Argument::Expr(ast.get_node_in_sub_range(id))));
         self.with_comparison_list(items, sequence.span(ast).end, |formatter| {
-            formatter.format_sequence_body(sequence, inherited, context, writer)
+            formatter.format_sequence_body(sequence, inherited, context, layout, writer)
         })
     }
 
@@ -313,6 +306,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         sequence: SequenceExpression,
         inherited: &'ast [Comment],
         mut context: ExpressionContext<'ast>,
+        layout: Option<&mut OperandLayout<'ast>>,
         writer: &mut Writer<'ast>,
     ) -> Result<ExpressionOutput<'ast>, FormatError> {
         let ast = self.ast;
@@ -424,7 +418,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             context = context.with_punctuation_destination(PunctuationDestination::Local);
             context = self.with_head_scope(context, &sequence_content(sequence));
         }
-        let enclosed = parenthesize && Self::sequence_grammar_pair_is_enclosed(context.position);
+        let breakable = Self::sequence_grammar_pair_is_enclosed(context.position);
+        let enclosed = parenthesize && breakable;
         let (opening, closing) =
             if enclosed && context.protected_head_start == Some(sequence.span(ast).start) {
                 let span = sequence.span(ast);
@@ -435,7 +430,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 (LineConstraint::Unconstrained, LineConstraint::Unconstrained)
             };
-        let tail = writer.group(false, |writer| {
+        let write_body = |writer: &mut Writer<'ast>| {
             let write_items = |writer: &mut Writer<'ast>| {
                 if enclosed {
                     opening.write_breakable(writer, FlatSeparator::Empty);
@@ -552,7 +547,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 tail
             };
             Ok(tail)
-        })?;
+        };
+        // Keep the separators and the two delimiter breaks in one group,
+        // even when the enclosing boundary will emit the pair later.
+        let tail = if breakable && let Some(layout) = layout {
+            *layout = OperandLayout::Breakable;
+            write_body(writer)?
+        } else {
+            writer.group(false, write_body)?
+        };
         if parenthesize {
             writer.text(")");
         }

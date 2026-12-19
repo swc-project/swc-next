@@ -1811,6 +1811,55 @@ fn binary_receiver_line_comments() {
 }
 
 #[test]
+fn type_assertion_operand_comments() {
+    use swc_next_ecma_ast::NodeKind;
+
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    let narrow = FormatOptions {
+        line_width: 20,
+        semicolons: Semicolons::AsNeeded,
+        ..FormatOptions::prettier()
+    };
+    for options in [FormatOptions::prettier(), narrow] {
+        let check = |source| {
+            let output = format_checked(source, ts, options);
+            let allocator = Allocator::new();
+            let parsed = Parser::init(&allocator, &output, ts, NoTokenParserConfig).parse();
+            assert!(parsed.diagnostics.is_empty());
+            let comments = parsed.ast.comments();
+            assert_eq!(comments.len(), 1);
+            assert_eq!(comments[0].text(&output), Some(" tail"));
+            parsed.ast.with(|ast| {
+                // A leading ASI guard parses as an empty statement.
+                let last = ast.root_program().body(ast).last().unwrap();
+                let statement = ast
+                    .get_node_in_sub_range(last)
+                    .as_expression_statement(ast)
+                    .unwrap();
+                ast.node_kind(statement.expression(ast).node_id())
+            })
+        };
+
+        let kind = check("a + (b\n// tail\n) as T;");
+        assert_eq!(kind, NodeKind::TsAsExpression);
+
+        let kind = check("(a + (b\n// tail\n)) as T;");
+        assert_eq!(kind, NodeKind::TsAsExpression);
+
+        let kind = check("a * (b\n// tail\n) satisfies number;");
+        assert_eq!(kind, NodeKind::TsSatisfiesExpression);
+
+        let kind = check("a + (b // tail\n) as T;");
+        assert_eq!(kind, NodeKind::TsAsExpression);
+    }
+}
+
+#[test]
 fn restricted_operand_comments() {
     let check = format_ts_as_needed;
 

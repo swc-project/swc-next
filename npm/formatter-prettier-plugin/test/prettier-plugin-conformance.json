@@ -2931,6 +2931,43 @@
         "prettierNative": "class A {\n  value = // note\n    foo();\n    // tail\n}\n"
       }
     ],
+    "js/classes/parentheses/comments.js": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "class Child\n  extends (\n    /* superclass */ new Base()\n  ) {}\nclass Ignored\n  extends /* prettier-ignore */ (new   Base(  )) {}\nnew (/* callee */ class {})();\n",
+        "prettierNative": "class Child\n  extends /* superclass */ (new Base()) {}\nclass Ignored\n  extends /* prettier-ignore */ (new   Base(  )) {}\nnew /* callee */ (class {})();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "class Child\n  extends (\n    /* superclass */ new Base()\n  ) {}\nclass Ignored\n  extends /* prettier-ignore */ (new   Base(  )) {}\nnew (/* callee */ class {})()\n",
+        "prettierNative": "class Child\n  extends /* superclass */ (new Base()) {}\nclass Ignored\n  extends /* prettier-ignore */ (new   Base(  )) {}\nnew /* callee */ (class {})()\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "tab"
+        },
+        "swcPlugin": "class Child extends (/* superclass */ new Base()) {}\nclass Ignored extends /* prettier-ignore */ (new   Base(  )) {}\nnew (/* callee */ class {})();\n",
+        "prettierNative": "class Child extends /* superclass */ (new Base()) {}\nclass Ignored extends /* prettier-ignore */ (new   Base(  )) {}\nnew /* callee */ (class {})();\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "trailingCommas": "none"
+        },
+        "swcPlugin": "class Child extends (/* superclass */ new Base()) {}\nclass Ignored extends /* prettier-ignore */ (new   Base(  )) {}\nnew (/* callee */ class {})();\n",
+        "prettierNative": "class Child extends /* superclass */ (new Base()) {}\nclass Ignored extends /* prettier-ignore */ (new   Base(  )) {}\nnew /* callee */ (class {})();\n"
+      }
+    ],
     "js/classes/static-header/complete-prefix/input.js": [
       {
         "options": {
@@ -3171,7 +3208,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "result =\n  /* first */\n\n  /* second */\n  (left + right)\n    .property;\n",
+        "swcPlugin": "result = (\n  /* first */\n\n  /* second */\n  left + right\n).property;\n",
         "prettierNative": "result = /* first */\n\n/* second */\n(left + right)\n  .property;\n"
       },
       {
@@ -3180,7 +3217,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "result =\n  /* first */\n\n  /* second */\n  (left + right)\n    .property\n",
+        "swcPlugin": "result = (\n  /* first */\n\n  /* second */\n  left + right\n).property\n",
         "prettierNative": "result = /* first */\n\n/* second */\n(left + right)\n  .property\n"
       }
     ],
@@ -3190,8 +3227,25 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "result = /* own */ (!left)(arg);\n",
+        "swcPlugin": "result = (\n  /* own */\n  !left\n)(arg);\n",
         "prettierNative": "result = /* own */\n(!left)(arg);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 10,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "result = (\n  /* own */\n  !left\n)(arg);\n",
+        "prettierNative": "result =\n  /* own */\n  (!left)(\n    arg,\n  );\n"
+      },
+      {
+        "options": {
+          "lineWidth": 10,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "result = (\n  /* own */\n  !left\n)(arg)\n",
+        "prettierNative": "result =\n  /* own */\n  (!left)(\n    arg,\n  )\n"
       }
     ],
     "js/comments/assignment-head-packet/block-line-call/input.js": [
@@ -3200,7 +3254,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "result =\n  /* first */\n  // second\n  (!left)(arg);\n",
+        "swcPlugin": "result = (\n  /* first */\n  // second\n  !left\n)(arg);\n",
         "prettierNative": "result = /* first */\n// second\n(!left)(arg);\n"
       },
       {
@@ -3209,7 +3263,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "result =\n  /* first */\n  // second\n  (!left)(arg)\n",
+        "swcPlugin": "result = (\n  /* first */\n  // second\n  !left\n)(arg)\n",
         "prettierNative": "result = /* first */\n// second\n(!left)(arg)\n"
       }
     ],
@@ -3238,7 +3292,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "const {\n  /* first */\n\n  /* second */\n  value = (!left)(\n    arg,\n  ),\n} = source;\n",
+        "swcPlugin": "const {\n  value = (\n    /* first */\n\n    /* second */\n    !left\n  )(arg),\n} = source;\n",
         "prettierNative": "const {\n  value = /* first */\n\n  /* second */\n  (!left)(arg),\n} = source;\n"
       },
       {
@@ -3247,7 +3301,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const {\n  /* first */\n\n  /* second */\n  value = (!left)(\n    arg,\n  ),\n} = source\n",
+        "swcPlugin": "const {\n  value = (\n    /* first */\n\n    /* second */\n    !left\n  )(arg),\n} = source\n",
         "prettierNative": "const {\n  value = /* first */\n\n  /* second */\n  (!left)(arg),\n} = source\n"
       }
     ],
@@ -3257,7 +3311,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "const {\n  /* first */\n  /* second */\n  value = (!left)(\n    arg,\n  ),\n} = source;\n",
+        "swcPlugin": "const {\n  value = (\n    /* first */\n    /* second */\n    !left\n  )(arg),\n} = source;\n",
         "prettierNative": "const {\n  value = /* first */\n  /* second */\n  (!left)(arg),\n} = source;\n"
       },
       {
@@ -3266,7 +3320,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const {\n  /* first */\n  /* second */\n  value = (!left)(\n    arg,\n  ),\n} = source\n",
+        "swcPlugin": "const {\n  value = (\n    /* first */\n    /* second */\n    !left\n  )(arg),\n} = source\n",
         "prettierNative": "const {\n  value = /* first */\n  /* second */\n  (!left)(arg),\n} = source\n"
       }
     ],
@@ -3276,7 +3330,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "const {\n  /* first */\n  // second\n  value = (!left)(\n    arg,\n  ),\n} = source;\n",
+        "swcPlugin": "const {\n  value = (\n    /* first */\n    // second\n    !left\n  )(arg),\n} = source;\n",
         "prettierNative": "const {\n  value = /* first */\n  // second\n  (!left)(arg),\n} = source;\n"
       },
       {
@@ -3285,7 +3339,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const {\n  /* first */\n  // second\n  value = (!left)(\n    arg,\n  ),\n} = source\n",
+        "swcPlugin": "const {\n  value = (\n    /* first */\n    // second\n    !left\n  )(arg),\n} = source\n",
         "prettierNative": "const {\n  value = /* first */\n  // second\n  (!left)(arg),\n} = source\n"
       }
     ],
@@ -3333,7 +3387,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "result = (\n  /** @type {number} */ !left\n)(arg);\n",
+        "swcPlugin": "result = (\n  /** @type {number} */\n  !left\n)(arg);\n",
         "prettierNative": "result =\n  /** @type {number} */\n  (!left)(arg);\n"
       },
       {
@@ -3342,7 +3396,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "result = (\n  /** @type {number} */ !left\n)(arg)\n",
+        "swcPlugin": "result = (\n  /** @type {number} */\n  !left\n)(arg)\n",
         "prettierNative": "result =\n  /** @type {number} */\n  (!left)(arg)\n"
       }
     ],
@@ -3365,14 +3419,88 @@
         "prettierNative": "result =\n  /* prettier-ignore */\n  first  + second\n"
       }
     ],
+    "js/comments/assignment-head-packet/join-call/input.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "result =\n  /* outer */\n  (\n    /* inner */\n    !left\n  )(arg);\n",
+        "prettierNative": "result =\n  /* outer */\n  /* inner */\n  (!left)(arg);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "result =\n  /* outer */\n  (\n    /* inner */\n    !left\n  )(arg)\n",
+        "prettierNative": "result =\n  /* outer */\n  /* inner */\n  (!left)(arg)\n"
+      }
+    ],
+    "js/comments/assignment-head-packet/join-inline-head/input.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "result = /* outer */ (/* inner */ !left)(arg);\n",
+        "prettierNative": "result = /* outer */ /* inner */ (!left)(arg);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "result =\n  /* outer */\n  (\n    /* inner */ !left\n  )(arg)\n",
+        "prettierNative": "result =\n  /* outer */\n  /* inner */\n  (!left)(arg)\n"
+      }
+    ],
+    "js/comments/assignment-head-packet/join-member/input.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "result =\n  /* outer */\n  (\n    /* inner */\n    left + right\n  ).property;\n",
+        "prettierNative": "result =\n  /* outer */\n  /* inner */\n  (left + right).property;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "result =\n  /* outer */\n  (\n    /* inner */\n    left + right\n  ).property\n",
+        "prettierNative": "result =\n  /* outer */\n  /* inner */\n  (left + right)\n    .property\n"
+      }
+    ],
     "js/comments/assignment-head-packet/pure-inactive/input.js": [
       {
         "options": {
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "result = /*#__PURE__*/ (!left)(arg);\n",
+        "swcPlugin": "result = (\n  /*#__PURE__*/\n  !left\n)(arg);\n",
         "prettierNative": "result = /*#__PURE__*/\n(!left)(arg);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "result = (\n  /*#__PURE__*/\n  !left\n)(arg);\n",
+        "prettierNative": "result =\n  /*#__PURE__*/\n  (!left)(arg);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "result = (\n  /*#__PURE__*/\n  !left\n)(arg)\n",
+        "prettierNative": "result =\n  /*#__PURE__*/\n  (!left)(arg)\n"
       }
     ],
     "js/comments/assignment-head-packet/split-block-call/input.js": [
@@ -3381,7 +3509,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "result =\n  /* first */\n  /* second */\n  (!left)(arg);\n",
+        "swcPlugin": "result = (\n  /* first */\n  /* second */\n  !left\n)(arg);\n",
         "prettierNative": "result = /* first */\n/* second */\n(!left)(arg);\n"
       },
       {
@@ -3390,7 +3518,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "result =\n  /* first */\n  /* second */\n  (!left)(arg)\n",
+        "swcPlugin": "result = (\n  /* first */\n  /* second */\n  !left\n)(arg)\n",
         "prettierNative": "result = /* first */\n/* second */\n(!left)(arg)\n"
       }
     ],
@@ -4048,6 +4176,44 @@
         "prettierNative": "for (;;) continue\n\n// tail\nnext()\n"
       }
     ],
+    "js/comments/line-terminators/line-separator.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function l() {\n  return !!(te.flags &\n    (4 /* String  */ | 8 /* Number */ | 4096 /* ESSymbol */));\n}\n",
+        "prettierNative": "function l() {\n  return !!(\n    te.flags &\n    (4 /* String  */ | 8 /* Number */ | 4096) /* ESSymbol */\n  );\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function l() {\n  return !!(te.flags & (4 /* String  */ | 8 /* Number */ | 4096 /* ESSymbol */))\n}\n",
+        "prettierNative": "function l() {\n  return !!(te.flags & (4 /* String  */ | 8 /* Number */ | 4096) /* ESSymbol */)\n}\n"
+      }
+    ],
+    "js/comments/line-terminators/paragraph-separator.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function l() {\n  return !!(te.flags &\n    (4 /* String  */ | 8 /* Number */ | 4096 /* ESSymbol */));\n}\n",
+        "prettierNative": "function l() {\n  return !!(\n    te.flags &\n    (4 /* String  */ | 8 /* Number */ | 4096) /* ESSymbol */\n  );\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "function l() {\n  return !!(te.flags & (4 /* String  */ | 8 /* Number */ | 4096 /* ESSymbol */))\n}\n",
+        "prettierNative": "function l() {\n  return !!(te.flags & (4 /* String  */ | 8 /* Number */ | 4096) /* ESSymbol */)\n}\n"
+      }
+    ],
     "js/comments/released-expression-head/assignment.js": [
       {
         "options": {
@@ -4084,7 +4250,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const x =\n  // value\n  (a + b) * c;\n",
+        "swcPlugin": "const x =\n  (\n    // value\n    a + b\n  ) *\n  c;\n",
         "prettierNative": "const x =\n  // value\n  (a + b) *\n  c;\n"
       }
     ],
@@ -9109,6 +9275,59 @@
         "prettierNative": "flush()\n(\n  isReadyToSend\n  && hasConnection\n) ?\n  send()\n: retry()\n"
       }
     ],
+    "js/expressions/annotations/binary-left.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(/* @__PURE__ */ first + second) * third;\n",
+        "prettierNative": "/* @__PURE__ */ (first + second) * third;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": ";(/* @__PURE__ */ first + second) * third\n",
+        "prettierNative": ";/* @__PURE__ */ (first + second) * third\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  /* @__PURE__ */ first +\n  second\n) *\n  third;\n",
+        "prettierNative": "/* @__PURE__ */ (first +\n  second) *\n  third;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 10,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  /* @__PURE__ */ first +\n  second\n) *\n  third;\n",
+        "prettierNative": "/* @__PURE__ */ (first +\n  second) *\n  third;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "tab",
+          "indentWidth": 4
+        },
+        "swcPlugin": "(\n\t/* @__PURE__ */ first +\n\tsecond\n) *\n\tthird;\n",
+        "prettierNative": "/* @__PURE__ */ (first +\n\tsecond) *\n\tthird;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "lineEnding": "crlf"
+        },
+        "swcPlugin": "(/* @__PURE__ */ first + second) * third;\r\n",
+        "prettierNative": "/* @__PURE__ */ (first + second) * third;\r\n"
+      }
+    ],
     "js/expressions/annotations/binary-right.js": [
       {
         "options": {
@@ -13325,6 +13544,16 @@
         "prettierNative": "const x = someLongConditionName && { // c\n  aLongPropertyName: 1,\n  anotherLongPropertyName: 2,\n  third: 3,\n};\n"
       }
     ],
+    "js/expressions/binary/unary-tail/nested-operand.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function isValidIndexKeyType(type) {\n  return !!(type.flags &\n    (4 /* String */ | 8 /* Number */ | 4096 /* ESSymbol */));\n}\n",
+        "prettierNative": "function isValidIndexKeyType(type) {\n  return !!(\n    type.flags &\n    (4 /* String */ | 8 /* Number */ | 4096) /* ESSymbol */\n  );\n}\n"
+      }
+    ],
     "js/expressions/binary/unicode-operator-comment.js": [
       {
         "options": {
@@ -13616,6 +13845,26 @@
         },
         "swcPlugin": "const x = a.b(\n  // c\n  tag`a\\n${y}\n  b`,\n);\n",
         "prettierNative": "const x = a.b(// c\ntag`a\\n${y}\n  b`);\n"
+      }
+    ],
+    "js/expressions/call-prefix-ownership/optional-chain-callee-line-tail.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const x = (\n  a?.b\n  // c\n)(y)\n",
+        "prettierNative": "const x = (a?.b)(\n  // c\n  y,\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const x = (\n  a?.b\n  // c\n)(y);\n",
+        "prettierNative": "const x = (a?.b)(\n  // c\n  y,\n);\n"
       }
     ],
     "js/expressions/call-prefix-ownership/prefix-blank-line.js": [
@@ -14155,6 +14404,33 @@
         },
         "swcPlugin": "(condition\n  ? someValueWhenTrueIsHere\n  : someOtherValueWhenFalseIsHere\n)\n  /* lookup */\n  .method(first, second);\n",
         "prettierNative": "(condition\n  ? someValueWhenTrueIsHere\n  : someOtherValueWhenFalseIsHere\n)\n  /* lookup */ .method(first, second);\n"
+      }
+    ],
+    "js/expressions/call/member-continuation/ordinary-head.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "target = (/* ordinary */ value ? object : object).method(value);\n",
+        "prettierNative": "target = /* ordinary */ (value ? object : object).method(value);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "target = (/* ordinary */ value ? object : object).method(value)\n",
+        "prettierNative": "target = /* ordinary */ (value ? object : object).method(value)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "target = (\n  /* ordinary */ value ? object : object\n).method(value);\n",
+        "prettierNative": "target = /* ordinary */ (\n  value ? object : object\n).method(value);\n"
       }
     ],
     "js/expressions/call/prefix-suppression/blank-line.js": [
@@ -15081,7 +15357,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "(first, second)\n  ? /* inner */\n    /* prettier-ignore */\n    next  +last\n  : end;\n",
+        "swcPlugin": "(\n  first, second\n  /* inner */\n)\n  ? /* prettier-ignore */\n    next  +last\n  : end;\n",
         "prettierNative": "(first, second)\n  ? /* inner */ /* prettier-ignore */\n    next  +last\n  : end;\n"
       },
       {
@@ -15090,7 +15366,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": ";(first, second)\n  ? /* inner */\n    /* prettier-ignore */\n    next  +last\n  : end\n",
+        "swcPlugin": ";(\n  first, second\n  /* inner */\n)\n  ? /* prettier-ignore */\n    next  +last\n  : end\n",
         "prettierNative": ";(first, second)\n  ? /* inner */ /* prettier-ignore */\n    next  +last\n  : end\n"
       }
     ],
@@ -18886,6 +19162,25 @@
         "prettierNative": "const f =\n  /*#__NO_SIDE_EFFECTS__*/ () =>\n    sideEffect()\nf()\n"
       }
     ],
+    "js/expressions/optimizer-target-binding/binary-head.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "fourth +\n  (\n    /* @__NO_SIDE_EFFECTS__ */ first +\n    second\n  );\n",
+        "prettierNative": "fourth +\n  /* @__NO_SIDE_EFFECTS__ */ (first +\n    second);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "fourth +\n  (\n    /* @__NO_SIDE_EFFECTS__ */ first +\n    second\n  )\n",
+        "prettierNative": "fourth +\n  /* @__NO_SIDE_EFFECTS__ */ (first +\n    second)\n"
+      }
+    ],
     "js/expressions/optimizer-target-binding/cast-continuation/call.js": [
       {
         "options": {
@@ -19130,6 +19425,68 @@
         "prettierNative": "object /* receiver */ /* operator */?.[\n  /* key */ key() /* tail */\n];\n"
       }
     ],
+    "js/expressions/parentheses/array-spread.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "[...(first + second /* after */)];\n",
+        "prettierNative": "[...(first + second) /* after */];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": ";[...(first + second /* after */)]\n",
+        "prettierNative": ";[...(first + second) /* after */]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "[\n  ...(\n    first +\n    second /* after */\n  ),\n];\n",
+        "prettierNative": "[\n  ...(first +\n    second) /* after */,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 10,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "[\n  ...(\n    first +\n    second /* after */\n  ),\n];\n",
+        "prettierNative": "[\n  ...(first +\n    second) /* after */,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "tab",
+          "indentWidth": 4
+        },
+        "swcPlugin": "[\n\t...(\n\t\tfirst +\n\t\tsecond /* after */\n\t),\n];\n",
+        "prettierNative": "[\n\t...(first +\n\t\tsecond) /* after */,\n];\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "lineEnding": "crlf"
+        },
+        "swcPlugin": "[...(first + second /* after */)];\r\n",
+        "prettierNative": "[...(first + second) /* after */];\r\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "quoteStyle": "single"
+        },
+        "swcPlugin": "[...(first + second /* after */)];\n",
+        "prettierNative": "[...(first + second) /* after */];\n"
+      }
+    ],
     "js/expressions/parentheses/binary-head-own-line.js": [
       {
         "options": {
@@ -19167,21 +19524,92 @@
         "prettierNative": "/* before */\nfirst * second +\n  third;\n"
       }
     ],
-    "js/expressions/parentheses/binary-right-tail.js": [
+    "js/expressions/parentheses/binary-right-leading.js": [
       {
         "options": {
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "first + (second + third); /* after */\n",
-        "prettierNative": "first + (second + third) /* after */;\n"
+        "swcPlugin": "first * (/* before */ second + third);\n",
+        "prettierNative": "first * /* before */ (second + third);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "first * (/* before */ second + third)\n",
+        "prettierNative": "first * /* before */ (second + third)\n"
       },
       {
         "options": {
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "first +\n  (second +\n    third); /* after */\n",
+        "swcPlugin": "first *\n  (\n    /* before */ second +\n    third\n  );\n",
+        "prettierNative": "first *\n  /* before */ (second +\n    third);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 10,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "first *\n  (\n    /* before */ second +\n    third\n  );\n",
+        "prettierNative": "first *\n  /* before */ (second +\n    third);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "tab",
+          "indentWidth": 4
+        },
+        "swcPlugin": "first *\n\t(\n\t\t/* before */ second +\n\t\tthird\n\t);\n",
+        "prettierNative": "first *\n\t/* before */ (second +\n\t\tthird);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "lineEnding": "crlf"
+        },
+        "swcPlugin": "first * (/* before */ second + third);\r\n",
+        "prettierNative": "first * /* before */ (second + third);\r\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "quoteStyle": "single"
+        },
+        "swcPlugin": "first * (/* before */ second + third);\n",
+        "prettierNative": "first * /* before */ (second + third);\n"
+      }
+    ],
+    "js/expressions/parentheses/binary-right-tail.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "first + (second + third /* after */);\n",
+        "prettierNative": "first + (second + third) /* after */;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "first + (second + third /* after */)\n",
+        "prettierNative": "first + (second + third) /* after */\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "first +\n  (\n    second +\n    third /* after */\n  );\n",
         "prettierNative": "first +\n  (second +\n    third) /* after */;\n"
       },
       {
@@ -19189,7 +19617,7 @@
           "lineWidth": 10,
           "indentStyle": "space"
         },
-        "swcPlugin": "first +\n  (second +\n    third); /* after */\n",
+        "swcPlugin": "first +\n  (\n    second +\n    third /* after */\n  );\n",
         "prettierNative": "first +\n  (second +\n    third) /* after */;\n"
       },
       {
@@ -19198,7 +19626,7 @@
           "indentStyle": "tab",
           "indentWidth": 4
         },
-        "swcPlugin": "first +\n\t(second +\n\t\tthird); /* after */\n",
+        "swcPlugin": "first +\n\t(\n\t\tsecond +\n\t\tthird /* after */\n\t);\n",
         "prettierNative": "first +\n\t(second +\n\t\tthird) /* after */;\n"
       },
       {
@@ -19207,7 +19635,7 @@
           "indentStyle": "space",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "first + (second + third); /* after */\r\n",
+        "swcPlugin": "first + (second + third /* after */);\r\n",
         "prettierNative": "first + (second + third) /* after */;\r\n"
       },
       {
@@ -19216,7 +19644,7 @@
           "indentStyle": "space",
           "quoteStyle": "single"
         },
-        "swcPlugin": "first + (second + third); /* after */\n",
+        "swcPlugin": "first + (second + third /* after */);\n",
         "prettierNative": "first + (second + third) /* after */;\n"
       }
     ],
@@ -19302,6 +19730,16 @@
         },
         "swcPlugin": "(\n  /** @param {number} value */ function (\n    value,\n  ) {\n    return value;\n  }\n).name;\n",
         "prettierNative": "/** @param {number} value */ (function (\n  value,\n) {\n  return value;\n}).name;\n"
+      }
+    ],
+    "js/expressions/parentheses/bound-statement-heads/unbound/input.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  /* head */ function (value) {\n    return value;\n  }\n).name;\n",
+        "prettierNative": "/* head */ (function (value) {\n  return value;\n}).name;\n"
       }
     ],
     "js/expressions/parentheses/diagnostic-block.js": [
@@ -20885,7 +21323,7 @@
           "lineWidth": 10,
           "indentStyle": "space"
         },
-        "swcPlugin": "(\n  first +\n  second *\n    third // @ts-ignore\n);\n\nfirst +\n  /* before */ (second +\n    third);\n",
+        "swcPlugin": "(\n  first +\n  second *\n    third // @ts-ignore\n);\n\nfirst +\n  (\n    /* before */ second +\n    third\n  );\n",
         "prettierNative": "first +\n  second *\n    third; // @ts-ignore\n\nfirst +\n  /* before */ (second +\n    third);\n"
       },
       {
@@ -20893,7 +21331,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "(\n  first +\n  second * third // @ts-ignore\n);\n\nfirst +\n  /* before */ (second +\n    third);\n",
+        "swcPlugin": "(\n  first +\n  second * third // @ts-ignore\n);\n\nfirst +\n  (\n    /* before */ second +\n    third\n  );\n",
         "prettierNative": "first +\n  second * third; // @ts-ignore\n\nfirst +\n  /* before */ (second +\n    third);\n"
       }
     ],
@@ -21461,7 +21899,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "result = /** @type {number} */ (left, right).property;\n",
+        "swcPlugin": "result = (\n  /** @type {number} */\n  left, right\n).property;\n",
         "prettierNative": "result = /** @type {number} */\n(left, right).property;\n"
       },
       {
@@ -21470,8 +21908,16 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "result = /** @type {number} */ (left, right).property\n",
+        "swcPlugin": "result = (\n  /** @type {number} */\n  left, right\n).property\n",
         "prettierNative": "result = /** @type {number} */\n(left, right).property\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "result = (\n  /** @type {number} */\n  left, right\n).property;\n",
+        "prettierNative": "result =\n  /** @type {number} */\n  (left, right)\n    .property;\n"
       }
     ],
     "js/expressions/sequence/cast-head-envelopes/bound-inner-rhs/input.js": [
@@ -24616,7 +25062,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "/** @type {number} */ ((first || second) + third) * fourth;\n",
+        "swcPlugin": "((/** @type {number} */ first || second) + third) * fourth;\n",
         "prettierNative": "(/** @type {number} */ (first || second) + third) * fourth;\n"
       },
       {
@@ -24625,7 +25071,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": ";/** @type {number} */ ((first || second) + third) * fourth\n",
+        "swcPlugin": ";((/** @type {number} */ first || second) + third) * fourth\n",
         "prettierNative": ";(/** @type {number} */ (first || second) + third) * fourth\n"
       },
       {
@@ -24633,7 +25079,7 @@
           "lineWidth": 40,
           "indentStyle": "space"
         },
-        "swcPlugin": "/** @type {number} */ (\n  (first || second) + third\n) * fourth;\n",
+        "swcPlugin": "((\n  /** @type {number} */ first || second\n) +\n  third) *\n  fourth;\n",
         "prettierNative": "(/** @type {number} */ (first ||\n  second) +\n  third) *\n  fourth;\n"
       },
       {
@@ -24641,7 +25087,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "/** @type {number} */ (\n  (first ||\n    second) + third\n) * fourth;\n",
+        "swcPlugin": "((\n  /** @type {number} */ first ||\n  second\n) +\n  third) *\n  fourth;\n",
         "prettierNative": "(/** @type {number} */ (first ||\n  second) +\n  third) *\n  fourth;\n"
       },
       {
@@ -24649,7 +25095,7 @@
           "lineWidth": 10,
           "indentStyle": "space"
         },
-        "swcPlugin": "/** @type {number} */ (\n  (first ||\n    second) +\n    third\n) *\n  fourth;\n",
+        "swcPlugin": "((\n  /** @type {number} */ first ||\n  second\n) +\n  third) *\n  fourth;\n",
         "prettierNative": "(/** @type {number} */ (first ||\n  second) +\n  third) *\n  fourth;\n"
       },
       {
@@ -24658,7 +25104,7 @@
           "indentStyle": "tab",
           "indentWidth": 4
         },
-        "swcPlugin": "/** @type {number} */ (\n\t(first ||\n\t\tsecond) +\n\t\tthird\n) * fourth;\n",
+        "swcPlugin": "((\n\t/** @type {number} */ first ||\n\tsecond\n) +\n\tthird) *\n\tfourth;\n",
         "prettierNative": "(/** @type {number} */ (first ||\n\tsecond) +\n\tthird) *\n\tfourth;\n"
       },
       {
@@ -24667,7 +25113,7 @@
           "indentStyle": "space",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "/** @type {number} */ ((first || second) + third) * fourth;\r\n",
+        "swcPlugin": "((/** @type {number} */ first || second) + third) * fourth;\r\n",
         "prettierNative": "(/** @type {number} */ (first || second) + third) * fourth;\r\n"
       },
       {
@@ -24676,7 +25122,7 @@
           "indentStyle": "space",
           "quoteStyle": "single"
         },
-        "swcPlugin": "/** @type {number} */ ((first || second) + third) * fourth;\n",
+        "swcPlugin": "((/** @type {number} */ first || second) + third) * fourth;\n",
         "prettierNative": "(/** @type {number} */ (first || second) + third) * fourth;\n"
       }
     ],
@@ -24978,7 +25424,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": ";/** @type {number} */ (\n  first ||\n    second ||\n    third\n) + fourth\n",
+        "swcPlugin": ";(\n  /** @type {number} */ first ||\n  second ||\n  third\n) + fourth\n",
         "prettierNative": ";/** @type {number} */ (first ||\n  second ||\n  third) + fourth\n"
       }
     ],
@@ -24989,7 +25435,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "fourth +\n  /** @type {number} */ (\n    first ||\n      second ||\n      third\n  )\n",
+        "swcPlugin": "fourth +\n  (\n    /** @type {number} */ first ||\n    second ||\n    third\n  )\n",
         "prettierNative": "fourth +\n  /** @type {number} */ (first ||\n    second ||\n    third)\n"
       }
     ],
@@ -25331,6 +25777,292 @@
         },
         "swcPlugin": "x = - /* eslint-disable-line */ 90\n",
         "prettierNative": "x = -(/* eslint-disable-line */ 90)\n"
+      }
+    ],
+    "js/expressions/unary/operand-boundaries/contained-call.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(amount +\n  read(\n    price /* tax */,\n  ));\n",
+        "prettierNative": "!(\n  amount +\n  read(\n    price /* tax */,\n  )\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(amount +\n  read(\n    price /* tax */,\n  ))\n",
+        "prettierNative": "!(\n  amount +\n  read(\n    price /* tax */,\n  )\n)\n"
+      }
+    ],
+    "js/expressions/unary/operand-boundaries/nested-release.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  (\n    x =\n      y /* inner */\n  )\n);\n",
+        "prettierNative": "!(x =\n  y /* inner */);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(\n  (\n    x =\n      y /* inner */\n  )\n)\n",
+        "prettierNative": "!(x = y /* inner */)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!((x = y /* inner */));\n",
+        "prettierNative": "!(x = y /* inner */);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!((x = y /* inner */))\n",
+        "prettierNative": "!(x = y /* inner */)\n"
+      }
+    ],
+    "js/expressions/unary/operand-boundaries/nested-sequence.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  (\n    a, b\n    // inner\n  ) /* outer */\n);\n",
+        "prettierNative": "!(\n  (\n    a,\n    b\n    // inner\n  ) /* outer */\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(\n  (\n    a, b\n    // inner\n  ) /* outer */\n)\n",
+        "prettierNative": "!(\n  (\n    a,\n    b\n    // inner\n  ) /* outer */\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  (\n    a, b\n    // inner\n  ) /* outer */\n);\n",
+        "prettierNative": "!(\n  (\n    a,\n    b\n    // inner\n  ) /* outer */\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(\n  (\n    a, b\n    // inner\n  ) /* outer */\n)\n",
+        "prettierNative": "!(\n  (\n    a,\n    b\n    // inner\n  ) /* outer */\n)\n"
+      }
+    ],
+    "js/expressions/unary/operand-boundaries/released-assignment.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  (x = y) /* foo */\n);\n",
+        "prettierNative": "!(x = y /* foo */);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!((x = y) /* foo */)\n",
+        "prettierNative": "!(x = y /* foo */)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!((x = y) /* foo */);\n",
+        "prettierNative": "!(x = y /* foo */);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!((x = y) /* foo */)\n",
+        "prettierNative": "!(x = y /* foo */)\n"
+      }
+    ],
+    "js/expressions/unary/operand-boundaries/released-sequence.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  (\n    first,\n    second\n  ) /* tail */\n);\n",
+        "prettierNative": "!(\n  first,\n  second /* tail */\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(\n  (\n    first,\n    second\n  ) /* tail */\n)\n",
+        "prettierNative": "!(\n  first,\n  second /* tail */\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!((first, second) /* tail */);\n",
+        "prettierNative": "!(first, second /* tail */);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!((first, second) /* tail */)\n",
+        "prettierNative": "!(first, second /* tail */)\n"
+      }
+    ],
+    "js/expressions/unary/operand-boundaries/released-tail.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  (\n    x = y\n    // inner\n  ) /* outer */\n);\n",
+        "prettierNative": "!(\n  (x =\n    y) /* outer */\n    // inner\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(\n  (\n    x = y\n    // inner\n  ) /* outer */\n)\n",
+        "prettierNative": "!(\n  (x =\n    y) /* outer */\n    // inner\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  (\n    x = y\n    // inner\n  ) /* outer */\n);\n",
+        "prettierNative": "!(\n  (x = y) /* outer */\n  // inner\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(\n  (\n    x = y\n    // inner\n  ) /* outer */\n)\n",
+        "prettierNative": "!(\n  (x = y) /* outer */\n  // inner\n)\n"
+      }
+    ],
+    "js/expressions/unary/operand-boundaries/retained-comments.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  (\n    x =\n      y /* inner */\n  ) /* outer */\n);\n",
+        "prettierNative": "!(\n  (x =\n    y) /* inner */ /* outer */\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(\n  (\n    x =\n      y /* inner */\n  ) /* outer */\n)\n",
+        "prettierNative": "!(\n  (x =\n    y) /* inner */ /* outer */\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!((x = y /* inner */) /* outer */);\n",
+        "prettierNative": "!((x = y) /* inner */ /* outer */);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!((x = y /* inner */) /* outer */)\n",
+        "prettierNative": "!((x = y) /* inner */ /* outer */)\n"
+      }
+    ],
+    "js/expressions/unary/operand-boundaries/retained-heads.js": [
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(\n  /* outer */ (\n    /* inner */ a\n      ? b\n      : c\n  )\n);\n",
+        "prettierNative": "!(\n  /* outer */ /* inner */ (a\n    ? b\n    : c)\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(\n  /* outer */ (\n    /* inner */ a\n      ? b\n      : c\n  )\n)\n",
+        "prettierNative": "!(\n  /* outer */ /* inner */ (a\n    ? b\n    : c)\n)\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "!(/* outer */ (/* inner */ a ? b : c));\n",
+        "prettierNative": "!(/* outer */ /* inner */ (a ? b : c));\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "!(/* outer */ (/* inner */ a ? b : c))\n",
+        "prettierNative": "!(/* outer */ /* inner */ (a ? b : c))\n"
       }
     ],
     "js/expressions/unary/prepared-comment-frame/exterior-binary-shared-pair/input.js": [
@@ -31815,6 +32547,33 @@
         "prettierNative": "target = {\n\tlongPropertyName:\n\t\tobject /* tail */\n\t\t\t.method(\n\t\t\t\tsecond(),\n\t\t\t),\n};\n"
       }
     ],
+    "js/operation-head-layout/comment-boundary.js": [
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = (\n  await /* before */ loadSomething(\n    param,\n  ) /* after */\n).value;\n",
+        "prettierNative": "const result = (\n  await /* before */ loadSomething(\n    param,\n  )\n) /* after */.value;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result = (await /* before */ loadSomething(param) /* after */).value;\n",
+        "prettierNative": "const result = (await /* before */ loadSomething(param)) /* after */.value;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 40,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result = (\n  await /* before */ loadSomething(\n    param,\n  ) /* after */\n).value\n",
+        "prettierNative": "const result = (\n  await /* before */ loadSomething(\n    param,\n  )\n) /* after */.value\n"
+      }
+    ],
     "js/optimizer-tail-bindings/active-member.js": [
       {
         "options": {
@@ -31832,6 +32591,44 @@
         },
         "swcPlugin": "/* @__PURE__ */ object /* #__PURE__ */.method();\n",
         "prettierNative": "/* @__PURE__ */ object /* #__PURE__ */\n  .method();\n"
+      }
+    ],
+    "js/optimizer-tail-bindings/array-required.js": [
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": ";[\n  fourth +\n    (\n      first +\n      second /* #__PURE__ */\n    ),\n  other,\n]\n",
+        "prettierNative": ";[\n  fourth +\n    (first +\n      second) /* #__PURE__ */,\n  other,\n]\n"
+      },
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "[\n  fourth +\n    (\n      first +\n      second /* #__PURE__ */\n    ),\n  other,\n];\n",
+        "prettierNative": "[\n  fourth +\n    (first +\n      second) /* #__PURE__ */,\n  other,\n];\n"
+      }
+    ],
+    "js/optimizer-tail-bindings/binary-left.js": [
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": ";(\n  first ||\n  second /* @__PURE__ */\n) + third\n",
+        "prettierNative": ";(first ||\n  second) /* @__PURE__ */ +\n  third\n"
+      },
+      {
+        "options": {
+          "lineWidth": 30,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  first ||\n  second /* @__PURE__ */\n) + third;\n",
+        "prettierNative": "(first ||\n  second) /* @__PURE__ */ +\n  third;\n"
       }
     ],
     "js/optimizer-tail-bindings/list-mixed-optimizer.js": [
@@ -37322,7 +38119,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  );\n}\n",
+        "swcPlugin": "function* gen() {\n  yield (\n    first, second // two\n  );\n}\n",
         "prettierNative": "function* gen() {\n  yield (\n    first,\n    second\n  ); // two\n}\n"
       },
       {
@@ -37331,7 +38128,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  )\n}\n",
+        "swcPlugin": "function* gen() {\n  yield (\n    first, second // two\n  )\n}\n",
         "prettierNative": "function* gen() {\n  yield (\n    first,\n    second\n  ) // two\n}\n"
       },
       {
@@ -37339,7 +38136,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "function* gen() {\n  yield (\n    first,\n    second // two\n  );\n}\n",
+        "swcPlugin": "function* gen() {\n  yield (\n    first, second // two\n  );\n}\n",
         "prettierNative": "function* gen() {\n  yield (first, second); // two\n}\n"
       }
     ],
@@ -38736,6 +39533,268 @@
         "prettierNative": "const select = (\n  value  :Entry // prettier-ignore\n): Promise<Entry> => value\n"
       }
     ],
+    "ts/assertion-comment-boundaries/nested-breakable-argument.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* g() {\n  x = (\n    /* outer */ yield (\n      other && value\n      // tail\n    )\n  ) as T;\n}\n",
+        "prettierNative": "function* g() {\n  x = /* outer */ (yield (\n    other &&\n    value\n    // tail\n  )) as T;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* g() {\n  x = (\n    /* outer */ yield (\n      other && value\n      // tail\n    )\n  ) as T;\n}\n",
+        "prettierNative": "function* g() {\n  x =\n    /* outer */ (yield (\n      other &&\n      value\n      // tail\n    )) as T;\n}\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-breakable-inline.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* g() {\n  x = (/* outer */ yield other && value /* tail */) as T;\n}\n",
+        "prettierNative": "function* g() {\n  x = /* outer */ (yield other && value /* tail */) as T;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* g() {\n  x = (\n    /* outer */ yield (\n      other &&\n      value /* tail */\n    )\n  ) as T;\n}\n",
+        "prettierNative": "function* g() {\n  x =\n    /* outer */ (yield (\n      other &&\n      value /* tail */\n    )) as T;\n}\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-breakable-operand.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  /* outer */ <U>value\n  // tail\n) as T;\n",
+        "prettierNative": "x = /* outer */ (<U>value) as T;\n// tail\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  /* outer */ <\n    U\n  >value\n  // tail\n) as T;\n",
+        "prettierNative": "x = /* outer */ (<\n  U\n>value) as T;\n// tail\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-conditional-head.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  /* outer */ // inner\n  a + b ? y : z\n) as T;\n",
+        "prettierNative": "x = /* outer */ (\n  // inner\n  a + b\n    ? y\n    : z\n) as T;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  /* outer */ // inner\n  a + b ? y : z\n) as T;\n",
+        "prettierNative": "x = /* outer */ (\n  // inner\n  a + b\n    ? y\n    : z\n) as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-continuation.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (/* outer */ left * (first + second /* tail */)) as T;\n",
+        "prettierNative": "x = /* outer */ (left * (first + second /* tail */)) as T;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  /* outer */ left *\n  (\n    first +\n    second /* tail */\n  )\n) as T;\n",
+        "prettierNative": "x =\n  /* outer */ (left *\n    (first +\n      second /* tail */)) as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-inline-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  left | value // tail\n) satisfies T;\n",
+        "prettierNative": "(left |\n  value) satisfies T; // tail\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  left | value // tail\n) satisfies T;\n",
+        "prettierNative": "(left |\n  value) satisfies T; // tail\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-line-separator.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = !(\n  a + b\n  // tail\n) as T;\n",
+        "prettierNative": "x = !(\n  a +\n  b\n  // tail\n) as T;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = !(\n  a + b\n  // tail\n) as T;\n",
+        "prettierNative": "x = !(\n  a +\n  b\n  // tail\n) as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-merged-head.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x =\n  /* outer */ // inner\n  b.p as T;\n",
+        "prettierNative": "x = /* outer */ // inner\nb.p as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-receiver.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = /* outer */ (\n  // inner\n  left + right\n  // tail\n).value as T;\n",
+        "prettierNative": "x = /* outer */ // inner\n(\n  left +\n  right\n  // tail\n).value as T;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = /* outer */ (\n  // inner\n  left + right\n  // tail\n).value as T;\n",
+        "prettierNative": "x =\n  /* outer */ // inner\n  (\n    left +\n    right\n    // tail\n  ).value as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-released-head.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  /* outer */ a *\n  (\n    // inner\n    a + b + c\n  )\n) as T;\n",
+        "prettierNative": "x = /* outer */ (a *\n  (// inner\n  a +\n    b +\n    c)) as T;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  /* outer */ a *\n  (\n    // inner\n    a + b + c\n  )\n) as T;\n",
+        "prettierNative": "x = /* outer */ (a *\n  (// inner\n  a +\n    b +\n    c)) as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-released-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    /* outer */ a +\n    (\n      await value\n      // tail\n    )\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x = /* outer */ (a +\n    (await value)) as T;\n    // tail\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    /* outer */ a +\n    (\n      await value\n      // tail\n    )\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x =\n    /* outer */ (a +\n      (await value)) as T;\n      // tail\n}\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/nested-source-heads.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    /* outer */ a +\n    (\n      /* inner */ await value\n      // tail\n    )\n  ) satisfies T;\n}\n",
+        "prettierNative": "async function g() {\n  x = /* outer */ (a +\n    /* inner */ (await value)) satisfies T;\n    // tail\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    /* outer */ a +\n    (\n      /* inner */ await value\n      // tail\n    )\n  ) satisfies T;\n}\n",
+        "prettierNative": "async function g() {\n  x =\n    /* outer */ (a +\n      /* inner */ (await value)) satisfies T;\n      // tail\n}\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/operand-inline-comments.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (/* head */ a + b /* tail */) as T;\n",
+        "prettierNative": "x = /* head */ (a + b /* tail */) as T;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  /* head */ a +\n  b /* tail */\n) as T;\n",
+        "prettierNative": "x = /* head */ (a +\n  b /* tail */) as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-argument-satisfies.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "f(\n  (\n    a * b\n    // c\n  ) satisfies number,\n);\n",
+        "prettierNative": "f(\n  (a *\n    b) satisfies number,\n    // c\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "f(\n  (\n    a * b\n    // c\n  ) satisfies number,\n);\n",
+        "prettierNative": "f(\n  (a *\n    b) satisfies number,\n    // c\n);\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-assertion-as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  <U>a\n  // c\n) as T;\n",
+        "prettierNative": "x = (<U>a) as T;\n// c\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  <U>a\n  // c\n) as T;\n",
+        "prettierNative": "x = (<U>a) as T;\n// c\n"
+      }
+    ],
     "ts/assertion-comment-boundaries/released-tail-assignment-as.ts": [
       {
         "options": {
@@ -38754,6 +39813,24 @@
         "prettierNative": "(x = value) as T;\n/* tail */\n"
       }
     ],
+    "ts/assertion-comment-boundaries/released-tail-await-as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    await a\n    // c\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x = (await a) as T;\n  // c\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    await a\n    // c\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x =\n    (await a) as T;\n    // c\n}\n"
+      }
+    ],
     "ts/assertion-comment-boundaries/released-tail-binary-as.ts": [
       {
         "options": {
@@ -38770,6 +39847,60 @@
         },
         "swcPlugin": "(\n  a | b\n  // tail\n) as T;\n",
         "prettierNative": "(a |\n  b) as T;\n  // tail\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-block-as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  a + b\n  /* c */\n) as T;\n",
+        "prettierNative": "x = (a +\n  b) as T;\n  /* c */\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  a + b\n  /* c */\n) as T;\n",
+        "prettierNative": "x = (a +\n  b) as T;\n  /* c */\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-callback-as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "items.reduce(\n  (sum, item) =>\n    (\n      sum + item.price\n      // discounted\n    ) as number,\n  0,\n);\n",
+        "prettierNative": "items.reduce(\n  (sum, item) =>\n    (sum +\n      item.price) as number,\n      // discounted\n  0,\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "items.reduce(\n  (sum, item) =>\n    (\n      sum +\n      item.price\n      // discounted\n    ) as number,\n  0,\n);\n",
+        "prettierNative": "items.reduce(\n  (sum, item) =>\n    (sum +\n      item.price) as number,\n      // discounted\n  0,\n);\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-chain-const.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  a + b + c\n  // first\n  // second\n) as const;\n",
+        "prettierNative": "x = (a +\n  b +\n  c) as const;\n  // first\n  // second\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  a + b + c\n  // first\n  // second\n) as const;\n",
+        "prettierNative": "x = (a +\n  b +\n  c) as const;\n  // first\n  // second\n"
       }
     ],
     "ts/assertion-comment-boundaries/released-tail-non-null-member.ts": [
@@ -38808,6 +39939,24 @@
         "prettierNative": "x = `before${\n  (left |\n    right)!.member()\n    // operand\n  // slot\n}after${1}`;\n"
       }
     ],
+    "ts/assertion-comment-boundaries/released-tail-parenthesized-await-as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    await a\n    // c\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x = (await a) as T;\n  // c\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    await a\n    // c\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x =\n    (await a) as T;\n    // c\n}\n"
+      }
+    ],
     "ts/assertion-comment-boundaries/released-tail-sequence-satisfies.ts": [
       {
         "options": {
@@ -38824,6 +39973,276 @@
         },
         "swcPlugin": "(\n  a, b\n  // tail\n) satisfies T;\n",
         "prettierNative": "(a,\nb) satisfies T;\n// tail\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-source-head-assertion.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  // head\n  <U>a\n  // tail\n) as T;\n",
+        "prettierNative": "x = // head\n(<U>a) as T;\n// tail\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  // head\n  <U>a\n  // tail\n) as T;\n",
+        "prettierNative": "x = // head\n(<U>a) as T;\n// tail\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-source-head-await.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    // head\n    await a\n    // tail\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x = // head\n  (await a) as T;\n  // tail\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    // head\n    await a\n    // tail\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x = // head\n  (await a) as T;\n  // tail\n}\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-source-head-yield.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* g() {\n  x = (\n    // head\n    yield a\n    // tail\n  ) as T;\n}\n",
+        "prettierNative": "function* g() {\n  x = // head\n  (yield a) as T;\n  // tail\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* g() {\n  x = (\n    // head\n    yield a\n    // tail\n  ) as T;\n}\n",
+        "prettierNative": "function* g() {\n  x = // head\n  (yield a) as T;\n  // tail\n}\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-source-head.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  // sum\n  a + b\n  // tail\n) as T;\n",
+        "prettierNative": "x = // sum\n(a +\n  b) as T;\n  // tail\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  // sum\n  a + b\n  // tail\n) as T;\n",
+        "prettierNative": "x = // sum\n(a +\n  b) as T;\n  // tail\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-sum-as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  a + b\n  // c\n) as T;\n",
+        "prettierNative": "x = (a +\n  b) as T;\n  // c\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  a + b\n  // c\n) as T;\n",
+        "prettierNative": "x = (a +\n  b) as T;\n  // c\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/released-tail-yield-as.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* g() {\n  x = (\n    yield a\n    // c\n  ) as T;\n}\n",
+        "prettierNative": "function* g() {\n  x = (yield a) as T;\n  // c\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "function* g() {\n  x = (\n    yield a\n    // c\n  ) as T;\n}\n",
+        "prettierNative": "function* g() {\n  x =\n    (yield a) as T;\n    // c\n}\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/source-head-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "returnValue(\n  (\n    // outer\n    a + val // tt\n  ) as T,\n);\n",
+        "prettierNative": "returnValue(\n  // outer\n  (a +\n    val) as T, // tt\n);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "returnValue(\n  (\n    // outer\n    a + val // tt\n  ) as T,\n);\n",
+        "prettierNative": "returnValue(\n  // outer\n  (a +\n    val) as T, // tt\n);\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/source-head-continuation-line.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  // outer\n  a + val // tt\n) as T;\n",
+        "prettierNative": "x = // outer\n(a +\n  val) as T; // tt\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  // outer\n  a + val // tt\n) as T;\n",
+        "prettierNative": "x = // outer\n(a +\n  val) as T; // tt\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/source-head-continuation.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  // outer\n  a + val /* tt */\n) as T;\n",
+        "prettierNative": "x = // outer\n(a + val /* tt */) as T;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "x = (\n  // outer\n  a + val /* tt */\n) as T;\n",
+        "prettierNative": "x = // outer\n(a +\n  val /* tt */) as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/source-head-inline-block.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const f = () =>\n  (\n    // outer\n    a + val /* tt */\n  ) as T;\n",
+        "prettierNative": "const f = () =>\n  // outer\n  (a + val /* tt */) as T;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const f = () =>\n  (\n    // outer\n    a + val /* tt */\n  ) as T;\n",
+        "prettierNative": "const f = () =>\n  // outer\n  (a +\n    val /* tt */) as T;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/source-head-inline-line.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  // outer\n  a + val // tt\n) satisfies Type;\n",
+        "prettierNative": "// outer\n(a +\n  val) satisfies Type; // tt\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  // outer\n  a + val // tt\n) satisfies Type;\n",
+        "prettierNative": "// outer\n(a +\n  val) satisfies Type; // tt\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/source-head-nested-call.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  // outer\n  a +\n  f(\n    val,\n    // tt\n  )\n) satisfies Type;\n",
+        "prettierNative": "// outer\n(a +\n  f(\n    val,\n    // tt\n  )) satisfies Type;\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  // outer\n  a +\n  f(\n    val,\n    // tt\n  )\n) satisfies Type;\n",
+        "prettierNative": "// outer\n(a +\n  f(\n    val,\n    // tt\n  )) satisfies Type;\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/source-head-own-line-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  // outer\n  a + val\n  // tt\n) satisfies Type;\n",
+        "prettierNative": "// outer\n(a +\n  val) satisfies Type;\n  // tt\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "(\n  // outer\n  a + val\n  // tt\n) satisfies Type;\n",
+        "prettierNative": "// outer\n(a +\n  val) satisfies Type;\n  // tt\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/source-head-released-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    /* head */ await value\n    // tail\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x = /* head */ (await value) as T;\n  // tail\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = (\n    /* head */ await value\n    // tail\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x =\n    /* head */ (await value) as T;\n    // tail\n}\n"
+      }
+    ],
+    "ts/assertion-comment-boundaries/unary-released-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = !(\n    (await // head\n    value)\n    // tail\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x = !(await // head\n  value) as T;\n  // tail\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function g() {\n  x = !(\n    (await // head\n    value)\n    // tail\n  ) as T;\n}\n",
+        "prettierNative": "async function g() {\n  x =\n    !(await // head\n    value) as T;\n    // tail\n}\n"
       }
     ],
     "ts/assertion-head-ownership/block-member.ts": [
@@ -39543,6 +40962,42 @@
         },
         "swcPlugin": "async function run() {\n\tawait (\n\t\t// @ts-ignore\n\t\tawait source.load(request)\n\t)\n\t\t.select(options)\n\t\t.finish();\n}\n",
         "prettierNative": "async function run() {\n\tawait // @ts-ignore\n\t(\n\t\tawait source.load(request)\n\t)\n\t\t.select(options)\n\t\t.finish();\n}\n"
+      }
+    ],
+    "ts/await-chain-frames/receiver-tail.ts": [
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function run() {\n  await (\n    await source.load(request) /* receiver */\n  )\n    .select(options)\n    .finish();\n}\n",
+        "prettierNative": "async function run() {\n  await (\n    await source.load(request)\n  ) /* receiver */\n    .select(options)\n    .finish();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 90,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "async function run() {\n  await (await source.load(request) /* receiver */).select(options).finish();\n}\n",
+        "prettierNative": "async function run() {\n  await (\n    await source.load(request)\n  ) /* receiver */\n    .select(options)\n    .finish();\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "async function run() {\n  await (\n    await source.load(request) /* receiver */\n  )\n    .select(options)\n    .finish()\n}\n",
+        "prettierNative": "async function run() {\n  await (\n    await source.load(request)\n  ) /* receiver */\n    .select(options)\n    .finish()\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 50,
+          "indentStyle": "tab",
+          "indentWidth": 4
+        },
+        "swcPlugin": "async function run() {\n\tawait (\n\t\tawait source.load(request) /* receiver */\n\t)\n\t\t.select(options)\n\t\t.finish();\n}\n",
+        "prettierNative": "async function run() {\n\tawait (\n\t\tawait source.load(request)\n\t) /* receiver */\n\t\t.select(options)\n\t\t.finish();\n}\n"
       }
     ],
     "ts/binary-type-internal-head/covered.ts": [
@@ -42401,8 +43856,25 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const result: unknown = /* own */ (!left)(arg);\n",
+        "swcPlugin": "const result: unknown = (\n  /* own */\n  !left\n)(arg);\n",
         "prettierNative": "const result: unknown = /* own */\n(!left)(arg);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const result: unknown =\n  (\n    /* own */\n    !left\n  )(arg);\n",
+        "prettierNative": "const result: unknown =\n  /* own */\n  (!left)(arg);\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const result: unknown =\n  (\n    /* own */\n    !left\n  )(arg)\n",
+        "prettierNative": "const result: unknown =\n  /* own */\n  (!left)(arg)\n"
       }
     ],
     "ts/comments/comma-comment-ties/type-list-gaps/diagnostic-source/input.ts": [
@@ -47622,7 +49094,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const value = (\n  /** @type {any} */ <LongType>receiver.method(firstArgument, secondArgument)\n) /* inside */ /* outside */.next;\n",
+        "swcPlugin": "const value = (\n  /** @type {any} */ <LongType>receiver.method(\n    firstArgument,\n    secondArgument,\n  ) /* inside */\n) /* outside */.next;\n",
         "prettierNative": "const value = /** @type {any} */ (<LongType>(\n  receiver.method(firstArgument, secondArgument) /* inside */\n)) /* outside */.next;\n"
       },
       {
@@ -47630,7 +49102,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "const value = (\n  /** @type {any} */ <\n    LongType\n  >receiver.method(\n    firstArgument,\n    secondArgument,\n  )\n) /* inside */ /* outside */\n  .next;\n",
+        "swcPlugin": "const value = (\n  /** @type {any} */ <\n    LongType\n  >receiver.method(\n    firstArgument,\n    secondArgument,\n  ) /* inside */\n) /* outside */\n  .next;\n",
         "prettierNative": "const value =\n  /** @type {any} */ (<\n    LongType\n  >receiver.method(\n    firstArgument,\n    secondArgument,\n  ) /* inside */) /* outside */\n    .next;\n"
       },
       {
@@ -47639,7 +49111,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const value =\n  (\n    /** @type {any} */ <\n      LongType\n    >receiver.method(\n      firstArgument,\n      secondArgument,\n    )\n  ) /* inside */ /* outside */\n    .next\n",
+        "swcPlugin": "const value =\n  (\n    /** @type {any} */ <\n      LongType\n    >receiver.method(\n      firstArgument,\n      secondArgument,\n    ) /* inside */\n  ) /* outside */\n    .next\n",
         "prettierNative": "const value =\n  /** @type {any} */ (<\n    LongType\n  >receiver.method(\n    firstArgument,\n    secondArgument,\n  ) /* inside */) /* outside */\n    .next\n"
       },
       {
@@ -47648,7 +49120,7 @@
           "indentStyle": "tab",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "const value = (\r\n\t/** @type {any} */ <\r\n\t\tLongType\r\n\t>receiver.method(\r\n\t\tfirstArgument,\r\n\t\tsecondArgument,\r\n\t)\r\n) /* inside */ /* outside */\r\n\t.next;\r\n",
+        "swcPlugin": "const value = (\r\n\t/** @type {any} */ <\r\n\t\tLongType\r\n\t>receiver.method(\r\n\t\tfirstArgument,\r\n\t\tsecondArgument,\r\n\t) /* inside */\r\n) /* outside */\r\n\t.next;\r\n",
         "prettierNative": "const value =\r\n\t/** @type {any} */ (<\r\n\t\tLongType\r\n\t>receiver.method(\r\n\t\tfirstArgument,\r\n\t\tsecondArgument,\r\n\t) /* inside */) /* outside */\r\n\t\t.next;\r\n"
       }
     ],
@@ -47658,7 +49130,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const value = (<LongType>(\n  receiver.method(firstArgument, secondArgument)\n)) /* inside */ /* outside */.next;\n",
+        "swcPlugin": "const value = (\n  <LongType>receiver.method(firstArgument, secondArgument) /* inside */\n) /* outside */.next;\n",
         "prettierNative": "const value = (<LongType>(\n  receiver.method(firstArgument, secondArgument) /* inside */\n)) /* outside */.next;\n"
       },
       {
@@ -47666,7 +49138,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "const value = (<\n  LongType\n>receiver.method(\n  firstArgument,\n  secondArgument,\n)) /* inside */ /* outside */\n  .next;\n",
+        "swcPlugin": "const value = (\n  <\n    LongType\n  >receiver.method(\n    firstArgument,\n    secondArgument,\n  ) /* inside */\n) /* outside */\n  .next;\n",
         "prettierNative": "const value = (<\n  LongType\n>receiver.method(\n  firstArgument,\n  secondArgument,\n) /* inside */) /* outside */\n  .next;\n"
       },
       {
@@ -47675,7 +49147,7 @@
           "indentStyle": "space",
           "semicolons": "as-needed"
         },
-        "swcPlugin": "const value =\n  (<\n    LongType\n  >receiver.method(\n    firstArgument,\n    secondArgument,\n  )) /* inside */ /* outside */\n    .next\n",
+        "swcPlugin": "const value =\n  (\n    <\n      LongType\n    >receiver.method(\n      firstArgument,\n      secondArgument,\n    ) /* inside */\n  ) /* outside */\n    .next\n",
         "prettierNative": "const value =\n  (<\n    LongType\n  >receiver.method(\n    firstArgument,\n    secondArgument,\n  ) /* inside */) /* outside */\n    .next\n"
       },
       {
@@ -47684,7 +49156,7 @@
           "indentStyle": "tab",
           "lineEnding": "crlf"
         },
-        "swcPlugin": "const value = (<\r\n\tLongType\r\n>receiver.method(\r\n\tfirstArgument,\r\n\tsecondArgument,\r\n)) /* inside */ /* outside */\r\n\t.next;\r\n",
+        "swcPlugin": "const value = (\r\n\t<\r\n\t\tLongType\r\n\t>receiver.method(\r\n\t\tfirstArgument,\r\n\t\tsecondArgument,\r\n\t) /* inside */\r\n) /* outside */\r\n\t.next;\r\n",
         "prettierNative": "const value = (<\r\n\tLongType\r\n>receiver.method(\r\n\tfirstArgument,\r\n\tsecondArgument,\r\n) /* inside */) /* outside */\r\n\t.next;\r\n"
       }
     ],
@@ -61397,7 +62869,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const y = typeof (/* c */ (a as any).b);\n",
+        "swcPlugin": "const y = typeof (/* c */ a as any).b;\n",
         "prettierNative": "const y = typeof /* c */ (a as any).b;\n"
       }
     ],
@@ -61417,7 +62889,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "const y = typeof (\n  // c\n  (a as any)[key]\n);\n",
+        "swcPlugin": "const y = typeof (\n  // c\n  a as any\n)[key];\n",
         "prettierNative": "const y = typeof // c\n(a as any)[key];\n"
       }
     ],

@@ -1,0 +1,25 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+x = (/* outer */ (// inner
+left + (right
+// tail
+)).value) as T;
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+x = /* outer */ (
+  // inner
+  left + right
+  // tail
+).value as T;
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":20}
+---------- Output ----------
+x = /* outer */ (
+  // inner
+  left + right
+  // tail
+).value as T;

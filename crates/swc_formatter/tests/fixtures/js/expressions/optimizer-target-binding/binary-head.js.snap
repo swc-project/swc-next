@@ -7,12 +7,16 @@ fourth + (/* @__NO_SIDE_EFFECTS__ */ first + second);
 {"indentStyle":"space","lineWidth":20}
 ---------- Output ----------
 fourth +
-  /* @__NO_SIDE_EFFECTS__ */ (first +
-    second);
+  (
+    /* @__NO_SIDE_EFFECTS__ */ first +
+    second
+  );
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 fourth +
-  /* @__NO_SIDE_EFFECTS__ */ (first +
-    second)
+  (
+    /* @__NO_SIDE_EFFECTS__ */ first +
+    second
+  )

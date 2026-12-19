@@ -9,5 +9,5 @@ a as any)[key];
 ---------- Output ----------
 const y = typeof (
   // c
-  (a as any)[key]
-);
+  a as any
+)[key];

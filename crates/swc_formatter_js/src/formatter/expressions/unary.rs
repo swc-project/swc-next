@@ -12,7 +12,7 @@ use super::parentheses::{
 use super::targets::SourceTarget;
 use super::{
     CoveredItemEnd, EmittedHeadBinding, ExpressionContext, ExpressionOutput, ExpressionPosition,
-    Formatter, OperandIndent, ParenthesesOwner, ResolvedExpressionHead,
+    Formatter, OperandIndent, ParenthesesOwner, ResolvedExpressionHead, SourceTailOwner,
 };
 use crate::formatter::comments::{
     CommentBinding, CommentRoles, CommentRunLayout, ExpressionTail, NodeHead,
@@ -38,7 +38,8 @@ struct UnaryOperandSource<'ast> {
     argument_span: Span,
     leading: &'ast [Comment],
     trailing: &'ast [Comment],
-    comment_edges: Span,
+    leading_end: u32,
+    has_boundary_comments: bool,
     preserve_signed_operand_lines: bool,
 }
 
@@ -186,10 +187,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let source_argument = unary.argument(self.ast);
         let content = self.expression_content(source_argument);
         let span = unary.span(self.ast);
-        let argument_span = content.expression.span(self.ast);
+        let body = content.expression.span(self.ast);
         let operator_end = span.start + operator.as_str().len() as u32;
-        let leading = self.source_comments_in_range(Span::new(operator_end, argument_span.start));
-        let trailing = self.source_comments_in_range(Span::new(argument_span.end, span.end));
+        let leading = self.source_comments_in_range(Span::new(operator_end, body.start));
+        let trailing = self.source_comments_in_range(Span::new(body.end, span.end));
+        let has_boundary_comments = !leading.is_empty() || !trailing.is_empty();
+        // An existing grammar pair limits the unary frame to its exterior
+        // gaps. An ordinary comment within the body belongs to neither gap.
+        let inner = self.unary_grammar_pair(unary, &content);
+        let argument_span = inner.map_or(body, |pair| pair.span(self.ast));
+        let (content, leading, trailing) = if let Some(pair) = inner {
+            let before = leading.partition_point(|comment| comment.span.end <= argument_span.start);
+            let after = trailing.partition_point(|comment| comment.span.start < argument_span.end);
+            let content = if before != leading.len() || after != 0 {
+                ExpressionContent::bare(pair, self.ast.expr_data(pair))
+            } else {
+                content
+            };
+            (content, &leading[..before], &trailing[after..])
+        } else {
+            (content, leading, trailing)
+        };
         let preserve_signed_operand_lines =
             matches!(operator, UnaryOperator::Positive | UnaryOperator::Negate)
                 && self.has_line_directive_in(span)
@@ -199,11 +217,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     source_argument.span(self.ast),
                 );
         let mode = self.content_mode(leading);
-        let context = self.with_head_scope(
-            ExpressionContext::at(ExpressionPosition::UnaryArgument(operator))
-                .with_content_mode(mode),
-            &content,
-        );
+        let mut context = ExpressionContext::at(ExpressionPosition::UnaryArgument(operator))
+            .with_content_mode(mode);
+        if inner.is_some() {
+            context.source_tail_owner = SourceTailOwner::Enclosure;
+        }
+        let context = self.with_head_scope(context, &content);
         let leading_end = match content.parentheses.map(|removed| removed.source) {
             Some(boundary)
                 if mode == ContentMode::Verbatim
@@ -215,34 +234,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             _ => argument_span.start,
         };
-        let mut comment_edges = Span::new(leading_end, argument_span.end);
-        // The unary comment frame surrounds the sequence's own grammar pair.
-        // Exterior comments follow that pair's edges when it breaks across lines.
-        if mode == ContentMode::Formatted
-            && matches!(content.data, ExprData::SequenceExpression(_))
-            && let ExprData::ParenthesizedExpression(frame) = self.ast.expr_data(source_argument)
-        {
-            let pair = frame.expression(self.ast).span(self.ast);
-            if leading
-                .last()
-                .is_some_and(|comment| comment.span.end <= pair.start)
-            {
-                comment_edges.start = pair.start;
-            }
-            if trailing
-                .first()
-                .is_some_and(|comment| comment.span.start >= pair.end)
-            {
-                comment_edges.end = pair.end;
-            }
-        }
         UnaryOperandSource {
             content,
             context,
             argument_span,
             leading,
             trailing,
-            comment_edges,
+            leading_end,
+            has_boundary_comments,
             preserve_signed_operand_lines,
         }
     }
@@ -390,18 +389,15 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         framed: bool,
     ) -> ExpressionContext<'ast> {
         let context = if framed {
-            let position = ExpressionPosition::ParenthesizedUnaryArgument(unary.operator(self.ast));
-            let mut context = ExpressionContext::at(position)
-                .with_content_mode(source.context.content_mode)
-                .inside_parentheses();
-            if self.expression_needs_parentheses(
-                source.content.data,
-                position,
-                ContentMode::Formatted,
-            ) == Some(true)
-                && !self.optimizer_operand_uses_unary_frame(unary, source)
-            {
-                context.parentheses_owner = ParenthesesOwner::Expression;
+            let mut context = self
+                .unary_frame_body_context(
+                    unary.operator(self.ast),
+                    source.content.data,
+                    source.context.content_mode,
+                )
+                .with_source_tail_owner(source.context.source_tail_owner);
+            if self.optimizer_operand_uses_unary_frame(unary, source) {
+                context.parentheses_owner = ParenthesesOwner::Parent;
             }
             context
         } else {
@@ -801,7 +797,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     self.comments.claim(trailing)?;
                     self.format_comment_run_after(
                         trailing,
-                        CommentRunLayout::SourceAfter(tail_end.max(source.comment_edges.end)),
+                        CommentRunLayout::SourceAfter(tail_end),
                         adjacency,
                         writer,
                     )
@@ -833,7 +829,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         } else {
             None
         };
-        if source.leading.is_empty() && source.trailing.is_empty() && exposed.is_none() {
+        if !source.has_boundary_comments && exposed.is_none() {
             return Ok(None);
         }
         Ok(Some(PreparedUnaryOperandHead {
@@ -841,7 +837,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 head: NodeHead {
                     comments: source.leading,
                     content_start: argument.span(self.ast).start,
-                    layout: CommentRunLayout::GroupedLeading(source.comment_edges.start),
+                    layout: CommentRunLayout::GroupedLeading(source.leading_end),
                     gap_end: None,
                 },
                 binding: self.expression_head_binding(source.leading, argument),

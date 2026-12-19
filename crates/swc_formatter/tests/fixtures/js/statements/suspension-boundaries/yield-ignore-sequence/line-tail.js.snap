@@ -13,8 +13,7 @@ function* gen() {
 ---------- Output ----------
 function* gen() {
   yield (
-    first,
-    second // two
+    first, second // two
   );
 }
 
@@ -23,8 +22,7 @@ function* gen() {
 ---------- Output ----------
 function* gen() {
   yield (
-    first,
-    second // two
+    first, second // two
   )
 }
 
@@ -33,7 +31,6 @@ function* gen() {
 ---------- Output ----------
 function* gen() {
   yield (
-    first,
-    second // two
+    first, second // two
   );
 }

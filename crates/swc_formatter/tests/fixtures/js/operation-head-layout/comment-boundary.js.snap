@@ -9,13 +9,13 @@ const result = (await /* before */ loadSomething(param) /* after */).value;
 const result = (
   await /* before */ loadSomething(
     param,
-  )
-) /* after */.value;
+  ) /* after */
+).value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-const result = (await /* before */ loadSomething(param)) /* after */.value;
+const result = (await /* before */ loadSomething(param) /* after */).value;
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":40,"semicolons":"as-needed"}
@@ -23,5 +23,5 @@ const result = (await /* before */ loadSomething(param)) /* after */.value;
 const result = (
   await /* before */ loadSomething(
     param,
-  )
-) /* after */.value
+  ) /* after */
+).value

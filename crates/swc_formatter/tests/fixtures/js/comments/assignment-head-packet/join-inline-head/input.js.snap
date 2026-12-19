@@ -8,12 +8,13 @@ result = /* outer */
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
-result = /* outer */ /* inner */ (!left)(arg);
+result = /* outer */ (/* inner */ !left)(arg);
 
 ---------- Options ----------
 {"indentStyle":"space","lineWidth":20,"semicolons":"as-needed"}
 ---------- Output ----------
 result =
   /* outer */
-  /* inner */
-  (!left)(arg)
+  (
+    /* inner */ !left
+  )(arg)

@@ -8,5 +8,8 @@ const x = (// value
 {"indentStyle":"space","lineWidth":80}
 ---------- Output ----------
 const x =
-  // value
-  (a + b) * c;
+  (
+    // value
+    a + b
+  ) *
+  c;
