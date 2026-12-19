@@ -39,7 +39,7 @@ Visitor hooks must be synchronous. Use `ctx` methods (`replace`, `remove`, `inse
 Set `stage` to control whether your plugin runs before or after SWC Next's built-in transforms:
 
 - **`"afterParse"` (default)** — runs right after parsing, before TypeScript erasure, JSX lowering, and syntax downleveling. Use this when you need to inspect or rewrite original source syntax (JSX elements, TypeScript annotations, ES imports, or user-authored statements).
-- **`"beforeCodegen"`** — runs after all built-in transforms, right before code generation. Use this to post-process the final JavaScript output (for example, adding a header or rewriting lowered output).
+- **`"beforeCodegen"`** — runs after all built-in transforms, right before code generation. Use this to post-process the post-transform AST (for example, adding a header or rewriting lowered output; TypeScript or JSX syntax remains if those transforms are disabled).
 
 ```js
 const addBanner = {
