@@ -4,7 +4,7 @@ import "monaco-editor/features/register.all.js";
 import "monaco-editor/languages/definitions/typescript/register.js";
 import "monaco-editor/languages/definitions/javascript/register.js";
 import type { Diagnostic } from "@swc-next/protocol/ast/decode";
-import type { SourceRange } from "../types";
+import type { EditorHighlight, SourceRange } from "../types";
 
 globalThis.MonacoEnvironment = {
   getWorker: () =>
@@ -56,6 +56,7 @@ interface Props {
   onCursor?: (offset: number, line: number, column: number) => void;
   diagnostics?: Diagnostic[];
   selection?: SourceRange;
+  highlights?: EditorHighlight[];
 }
 
 export default function CodeEditor({
@@ -67,9 +68,13 @@ export default function CodeEditor({
   onCursor,
   diagnostics = [],
   selection,
+  highlights = [],
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const decorations = useRef<monaco.editor.IEditorDecorationsCollection | null>(
+    null,
+  );
   const callbacks = useRef({ onChange, onCursor });
   callbacks.current = { onChange, onCursor };
 
@@ -101,6 +106,7 @@ export default function CodeEditor({
       ariaLabel: readOnly ? "Generated code" : "Source code",
     });
     instance.current = editor;
+    decorations.current = editor.createDecorationsCollection();
     const content = editor.onDidChangeModelContent(() =>
       callbacks.current.onChange?.(model.getValue()),
     );
@@ -112,6 +118,8 @@ export default function CodeEditor({
       ),
     );
     return () => {
+      decorations.current?.clear();
+      decorations.current = null;
       content.dispose();
       cursor.dispose();
       editor.dispose();
@@ -173,6 +181,40 @@ export default function CodeEditor({
     editor.setSelection(range);
     editor.revealRangeInCenterIfOutsideViewport(range);
   }, [selection]);
+  useEffect(() => {
+    const collection = decorations.current;
+    const model = instance.current?.getModel();
+    if (!collection || !model) return;
+    if (highlights.length === 0) {
+      collection.clear();
+      return;
+    }
+    collection.set(
+      highlights.map((item) => {
+        const start = model.getPositionAt(item.range.start);
+        const end = model.getPositionAt(
+          Math.max(item.range.end, item.range.start),
+        );
+        return {
+          range: new monaco.Range(
+            start.lineNumber,
+            start.column,
+            end.lineNumber,
+            end.column,
+          ),
+          options: {
+            inlineClassName:
+              item.kind === "scope"
+                ? undefined
+                : `semantic-hl-${item.kind}`,
+            className:
+              item.kind === "scope" ? "semantic-hl-scope" : undefined,
+            hoverMessage: item.label ? { value: item.label } : undefined,
+          },
+        };
+      }),
+    );
+  }, [highlights, value]);
 
   return (
     <div
