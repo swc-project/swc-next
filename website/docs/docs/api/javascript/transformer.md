@@ -18,7 +18,7 @@ declare function transformSync(
 
 `source` is the complete source text. Omitting `options` or passing `null` uses the defaults below. Transformation is synchronous.
 
-Unlike [`parseSync`](/api/javascript/parser), `transformSync` does not throw on syntax, semantic, configuration, or transform diagnostics; they are returned in `output.diagnostics`. Invalid option types or unknown option fields throw a `TypeError`.
+Syntax, semantic, configuration, and transform errors throw a `SyntaxError`. Invalid option types or unknown option fields throw a `TypeError`.
 
 Options encoding is not reentrant. Option getters and `Proxy` traps must not call `transformSync` again while it is encoding options.
 
@@ -438,14 +438,10 @@ interface SourceMap {
 interface JsOutput {
   code: string;
   map?: SourceMap;
-  diagnostics: Diagnostic[];
 }
 ```
 
 | Field | Contents |
 | --- | --- |
-| `code` | Transformed JavaScript (or TypeScript/JSX when preserved). Empty string when parsing, semantic checks, or transformer configuration reports an error diagnostic. |
+| `code` | Transformed JavaScript (or TypeScript/JSX when preserved). |
 | `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. |
-| `diagnostics` | Syntax, semantic (when `parser.semanticErrors` is enabled), configuration, and transform diagnostics. |
-
-See [Diagnostics and positions](/api/javascript/parser#diagnostics-and-positions) for the `Diagnostic` and `DiagnosticLabel` shapes.

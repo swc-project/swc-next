@@ -30,19 +30,19 @@ test("transformSync plugins remove debugger and lower TypeScript", () => {
       filename: "input.ts",
       plugins: [removeDebuggerPlugin],
     });
-    assert.deepEqual(result, { code: "const answer = 42;\n", diagnostics: [] });
+    assert.deepEqual(result, { code: "const answer = 42;\n" });
 
     const singleSlot = transformSync("if (ok) debugger;", {
       plugins: [removeDebuggerPlugin],
     });
-    assert.deepEqual(singleSlot, { code: "if (ok) ;\n", diagnostics: [] });
+    assert.deepEqual(singleSlot, { code: "if (ok) ;\n" });
   }
 });
 
 test("transformSync runs afterParse, built-in transforms, and beforeCodegen in order", () => {
   for (const [, transformSync] of transforms) {
     const events = [];
-    const { code, diagnostics } = transformSync("const x: number = <div />;", {
+    const { code } = transformSync("const x: number = <div />;", {
       filename: "App.tsx",
       plugins: [
         {
@@ -79,7 +79,6 @@ test("transformSync runs afterParse, built-in transforms, and beforeCodegen in o
         },
       ],
     });
-    assert.deepEqual(diagnostics, []);
     assert.deepEqual(events, [
       "afterParse:TSTypeAnnotation",
       "afterParse:JSXElement:div",
@@ -272,7 +271,7 @@ test("semanticErrors checks input, rechecks afterParse edits, and accepts valid 
         parser: { semanticErrors: true },
         plugins: [{ name: "noop", visitor: {} }],
       });
-      assert.deepEqual(result.diagnostics, []);
+      assert.equal(typeof result.code, "string");
     }
 
     // TypeScript nested namespace passes semantic recheck.
@@ -281,7 +280,7 @@ test("semanticErrors checks input, rechecks afterParse edits, and accepts valid 
       parser: { semanticErrors: true },
       plugins: [{ name: "noop", visitor: {} }],
     });
-    assert.deepEqual(ns.diagnostics, []);
+    assert.equal(typeof ns.code, "string");
 
     // Strict-mode assignment to eval inside destructuring is caught after roundtrip.
     assert.throws(
@@ -375,7 +374,6 @@ test("transformSync preserves comments across plugin stages", () => {
       const result = transformSync(source, {
         plugins: [{ name: `noop-${stage}`, stage, visitor: {} }],
       });
-      assert.deepEqual(result.diagnostics, []);
       assert.equal(result.code, expected);
     }
     const bothStages = transformSync(source, {
@@ -544,14 +542,12 @@ test("plugin validation, cross-realm objects, and inherited options", () => {
     const inherited = Object.assign(Object.create({ filename: "input.ts" }), { plugins: [] });
     assert.deepEqual(transformSync("let x: number = 1;", inherited), {
       code: "let x = 1;\n",
-      diagnostics: [],
     });
 
     // Cross-realm plain plugin object is accepted.
     const realmPlugin = vm.runInNewContext('({ name: "realm", visitor: {} })');
     assert.deepEqual(transformSync("const x = 1;", { plugins: [realmPlugin] }), {
       code: "const x = 1;\n",
-      diagnostics: [],
     });
 
     // Invalid plugin definitions throw TypeError.

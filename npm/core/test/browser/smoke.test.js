@@ -41,7 +41,7 @@ test("core-wasm exposes parsing, walking, generation, and transformation", async
       },
     }],
   });
-  expect(transformed).toEqual({ code: "const answer = 42;\n", diagnostics: [] });
+  expect(transformed).toEqual({ code: "const answer = 42;\n" });
 });
 
 test("focused *-wasm packages work in the browser", async () => {

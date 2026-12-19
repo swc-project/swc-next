@@ -24,19 +24,17 @@ test("minify transports nested configurations", () => {
   const source = "/* comment */ export function add(first, second) { return first + second; }";
   for (const minify of minifiers) {
     const defaults = minify(source);
-    assert.deepEqual(defaults.diagnostics, []);
+    assert.equal("diagnostics" in defaults, false);
     assert.match(defaults.code, /^export function add\(\w, \w\) \{\n/);
 
     const comments = minify(source, { ...compact, comments: "all", minifier: { mangle: false } });
     assert.deepEqual(comments, {
       code: "/* comment */export function add(first,second){return first+second}",
-      diagnostics: [],
     });
 
     const disabled = minify(source, { ...compact, minifier: { compress: false, mangle: false } });
     assert.deepEqual(disabled, {
       code: "export function add(first,second){return first+second}",
-      diagnostics: [],
     });
 
     const ascii = minify('export const value = "雪";', { generator: { asciiOnly: true } });
@@ -127,20 +125,32 @@ test("minify transports source maps and diagnostics", () => {
     assert.deepEqual(output.map.sourcesContent, [source]);
     assert.deepEqual(output.map.names, ["value"]);
     assert.equal(typeof output.map.mappings, "string");
-    assert.deepEqual(output.diagnostics, []);
+    assert.equal("diagnostics" in output, false);
 
-    const invalid = minify("/* 雪🌍 */ const = 1;");
-    assert.equal(invalid.code, "");
-    assert.equal(invalid.diagnostics[0].severity, "error");
-    assert.equal(invalid.diagnostics[0].start, 16);
-    assert.equal(invalid.diagnostics[0].end, 17);
+    assert.throws(
+      () => minify("/* 雪🌍 */ const = 1;", { filename: "broken.js" }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.match(error.message, /^broken\.js:1:17:/);
+        assert.equal(error.diagnostics[0].severity, "error");
+        assert.equal(error.diagnostics[0].start, 16);
+        assert.equal(error.diagnostics[0].end, 17);
+        return true;
+      },
+    );
 
-    const regex = minify("export const a = { _b: 1 };", {
-      minifier: { mangle: { props: { regex: "(?=_)" } } },
-    });
-    assert.equal(regex.code, "");
-    assert.equal(regex.diagnostics[0].severity, "error");
-    assert.equal(typeof regex.diagnostics[0].help, "string");
+    assert.throws(
+      () =>
+        minify("export const a = { _b: 1 };", {
+          minifier: { mangle: { props: { regex: "(?=_)" } } },
+        }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.equal(error.diagnostics[0].severity, "error");
+        assert.equal(typeof error.diagnostics[0].help, "string");
+        return true;
+      },
+    );
   }
 
   const packed = minifyNative(
@@ -202,7 +212,6 @@ test("standalone minify loads without runtime protocol dependencies", () => {
     const { minifySync } = await import(${JSON.stringify(entry)});
     assert.deepEqual(minifySync("export const value = 1;", { generator: { minify: true } }), {
       code: "export const value=1;",
-      diagnostics: [],
     });
   `], { stdio: "pipe" });
 });

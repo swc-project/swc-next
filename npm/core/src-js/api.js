@@ -40,22 +40,21 @@ export function createApi(binding) {
     if (typeof source !== "string")
       throw new TypeError("source must be a string");
     const config = encodeTransformApiOptions(options, true);
+    let output;
     if (options?.plugins !== undefined) {
       const runner = createJsPluginRunner(options.plugins);
       if (runner !== null) {
-        const filename = options.filename;
-        const output = runner.run(
+        output = runner.run(
           __transformSync,
           source,
           encodeSource(source),
           config.slice(),
         );
-        const result = decodeJsOutput(output, source, filename);
-        runner.throwIfErrors(result.diagnostics, source, filename);
-        return result;
       }
     }
-    const output = __transformSync(encodeSource(source), source.length, config);
+    if (output === undefined) {
+      output = __transformSync(encodeSource(source), source.length, config);
+    }
     return decodeJsOutput(output, source, options?.filename);
   }
 

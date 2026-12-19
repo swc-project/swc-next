@@ -109,7 +109,6 @@ export interface JsOutput {
   code: string
   /** Source map object. Absent when source maps are disabled. */
   map?: SourceMap
-  diagnostics: Array<Diagnostic>
 }
 
 /** JSX options targeting Babel 8. `useSpread` and `useBuiltIns` are not supported. */

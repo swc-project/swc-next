@@ -17,8 +17,9 @@ export type {
 
 /** Minify JavaScript source synchronously without lowering TypeScript or JSX
  * syntax. Compact printing is controlled by `generator.minify` and defaults to
- * false. Syntax diagnostics and an invalid `minifier.mangle.props.regex` are
- * returned in `diagnostics`.
+ * false. Error diagnostics (including syntax errors and an invalid
+ * `minifier.mangle.props.regex`) throw a `SyntaxError` with `diagnostics`
+ * attached.
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this minifySync again while it is encoding options.
  */

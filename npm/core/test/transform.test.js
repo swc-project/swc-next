@@ -26,7 +26,7 @@ test("transform transports nested configurations", () => {
   };
   for (const transform of [transformSync, transformStandalone, transformProtocol]) {
     const output = transform('/* comment */ const value: string = "雪🌍";', options);
-    assert.deepEqual(output, { code: 'const value="\\u96EA\\u{1F30D}";', diagnostics: [] });
+    assert.deepEqual(output, { code: 'const value="\\u96EA\\u{1F30D}";' });
 
     const preserved = transform('/* comment */ const value: string = "雪🌍";', {
       ...options,
@@ -34,11 +34,10 @@ test("transform transports nested configurations", () => {
     });
     assert.deepEqual(preserved, {
       code: 'const value:string="\\u96EA\\u{1F30D}";',
-      diagnostics: [],
     });
 
     const defaults = transform("const value = 1;");
-    assert.deepEqual(defaults, { code: "const value = 1;\n", diagnostics: [] });
+    assert.deepEqual(defaults, { code: "const value = 1;\n" });
   }
 });
 
@@ -51,7 +50,6 @@ test("transform forwards transformer v1 options", () => {
         module: { type: "commonjs" },
       },
     });
-    assert.equal(tsx.diagnostics.length, 0);
     assert.match(tsx.code, /Object\.defineProperty\(exports, "App"/);
     assert.match(tsx.code, /h\("div", props\)/);
 
@@ -61,13 +59,11 @@ test("transform forwards transformer v1 options", () => {
         assumptions: { setPublicClassFields: true },
       },
     });
-    assert.equal(lowered.diagnostics.length, 0);
     assert.doesNotMatch(lowered.code, /static \{/);
 
     const feature = transform("try {} catch {}", {
       transformer: { features: { "optional-catch-binding": true } },
     });
-    assert.equal(feature.diagnostics.length, 0);
     assert.match(feature.code, /catch \([^)]+\)/);
 
     const lowAndHighFeature = transform("a ** b; /a/v;", {
@@ -78,7 +74,6 @@ test("transform forwards transformer v1 options", () => {
         },
       },
     });
-    assert.equal(lowAndHighFeature.diagnostics.length, 0);
     assert.match(lowAndHighFeature.code, /Math\.pow\(a, b\)/);
     assert.match(lowAndHighFeature.code, /RegExp\("a", "v"\)/);
 
@@ -88,32 +83,27 @@ test("transform forwards transformer v1 options", () => {
         features: { "nullish-coalescing-operator": false },
       },
     });
-    assert.equal(featureDisable.diagnostics.length, 0);
     assert.match(featureDisable.code, /\?\?/);
     assert.doesNotMatch(featureDisable.code, /\?\./);
 
     const engineTarget = transform("a ?? b;", {
       transformer: { target: { node: "12" } },
     });
-    assert.equal(engineTarget.diagnostics.length, 0);
     assert.doesNotMatch(engineTarget.code, /\?\?/);
 
     const queryList = transform("a?.b;", {
       transformer: { target: ["chrome 70", "chrome 120"] },
     });
-    assert.equal(queryList.diagnostics.length, 0);
     assert.doesNotMatch(queryList.code, /\?\./);
 
     const decorators = transform("@dec class A {}", {
       transformer: { decorators: { version: "legacy" } },
     });
-    assert.equal(decorators.diagnostics.length, 0);
     assert.doesNotMatch(decorators.code, /@dec/);
 
     const moduleShorthand = transform("export const x = 1;\nexport const y = 2;", {
       transformer: { module: "commonjs" },
     });
-    assert.equal(moduleShorthand.diagnostics.length, 0);
     assert.match(moduleShorthand.code, /0 && \(module\.exports = \{/);
 
     const moduleOptions = transform("import foo from 'foo';\nimport('bar');\nexport const x = foo;", {
@@ -121,7 +111,6 @@ test("transform forwards transformer v1 options", () => {
         module: { type: "commonjs", interop: "none", dynamicImport: "preserve" },
       },
     });
-    assert.equal(moduleOptions.diagnostics.length, 0);
     assert.doesNotMatch(moduleOptions.code, /__esModule/);
     assert.match(moduleOptions.code, /import\("bar"\)/);
 
@@ -133,11 +122,17 @@ test("transform forwards transformer v1 options", () => {
       TypeError,
     );
 
-    const invalidTarget = transform("const x = 1;", {
-      transformer: { target: "not-a-browser 1" },
-    });
-    assert.equal(invalidTarget.code, "");
-    assert.equal(invalidTarget.diagnostics[0].severity, "error");
+    assert.throws(
+      () =>
+        transform("const x = 1;", {
+          transformer: { target: "not-a-browser 1" },
+        }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.equal(error.diagnostics[0].severity, "error");
+        return true;
+      },
+    );
   }
 });
 
@@ -153,34 +148,42 @@ test("transform transports source maps and diagnostics", () => {
     assert.deepEqual(output.map.sourcesContent, [source]);
     assert.deepEqual(output.map.names, ["value"]);
     assert.equal(typeof output.map.mappings, "string");
-    assert.deepEqual(output.diagnostics, []);
+    assert.equal("diagnostics" in output, false);
 
-    const invalid = transform("const = 1;");
-    assert.equal(invalid.code, "");
-    assert.equal(invalid.diagnostics[0].severity, "error");
-    assert.equal(invalid.diagnostics[0].start, 6);
-    assert.equal(invalid.diagnostics[0].end, 7);
-    assert.equal(typeof invalid.diagnostics[0].message, "string");
+    assert.throws(
+      () => transform("const = 1;", { filename: "broken.js" }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.match(error.message, /^broken\.js:1:7:/);
+        assert.equal(error.diagnostics[0].severity, "error");
+        assert.equal(error.diagnostics[0].start, 6);
+        assert.equal(error.diagnostics[0].end, 7);
+        assert.equal(typeof error.diagnostics[0].message, "string");
+        return true;
+      },
+    );
 
     const jsxSource = "const value = <a:b />;";
     const jsxFilename = "雪🌍.jsx";
-    const withDiag = transform(jsxSource, { sourceMap: true, filename: jsxFilename });
-    assert.ok(withDiag.code.length > 0);
-    assert.equal(withDiag.map.version, 3);
-    assert.deepEqual(withDiag.map.sources, [jsxFilename]);
-    assert.deepEqual(withDiag.map.sourcesContent, [jsxSource]);
-    assert.ok(withDiag.map.names.includes("value"));
-    assert.equal(typeof withDiag.map.mappings, "string");
-    assert.ok(withDiag.map.mappings.length > 0);
-    assert.equal(withDiag.diagnostics[0].severity, "error");
+    assert.throws(
+      () => transform(jsxSource, { sourceMap: true, filename: jsxFilename }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.equal(error.diagnostics[0].severity, "error");
+        return true;
+      },
+    );
   }
 
+  const jsxSource = "const value = <a:b />;";
+  const jsxFilename = "雪🌍.jsx";
   const packed = transformNative(
-    encodeSource("const value = <a:b />;"),
-    "const value = <a:b />;".length,
-    encodeTransformApiOptions({ sourceMap: true, filename: "雪🌍.jsx" }),
+    encodeSource(jsxSource),
+    jsxSource.length,
+    encodeTransformApiOptions({ sourceMap: true, filename: jsxFilename }),
   );
   assert.ok(packed instanceof Uint8Array);
+  assert.throws(() => decodeJsOutput(packed, jsxSource, jsxFilename), SyntaxError);
 });
 
 test("transform validates configuration values", () => {
@@ -214,7 +217,7 @@ test("transform borrows overlapping source and configuration views", () => {
   const bytes = new Uint8Array(config);
   const sourceBytes = bytes.subarray(20);
   const output = decodeJsOutput(transformNative(sourceBytes, source.length, bytes));
-  assert.deepEqual(output, { code: "const value = 1;\n", diagnostics: [] });
+  assert.deepEqual(output, { code: "const value = 1;\n" });
 });
 
 test("standalone transform loads without runtime protocol dependencies", () => {
@@ -231,7 +234,6 @@ test("standalone transform loads without runtime protocol dependencies", () => {
     const { transformSync } = await import(${JSON.stringify(entry)});
     assert.deepEqual(transformSync("const value = 1;", { generator: { minify: true } }), {
       code: "const value=1;",
-      diagnostics: [],
     });
   `], { stdio: "pipe" });
 });
