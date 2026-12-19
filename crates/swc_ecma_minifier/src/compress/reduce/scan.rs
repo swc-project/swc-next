@@ -78,8 +78,8 @@ const PROTO_GLOBAL_MASK: u32 =
 /// Bitmask of property-name byte lengths still needed by `track_globals` in
 /// `walk_member_expression`: bits 4..=7 cover unpatched `STABLE_NAMESPACES`
 /// names (`Math`/`JSON`=4, `Array`=5, `Object`/`Number`/`String`/`Symbol`=6,
-/// `Reflect`/`Promise`=7) and bit 9 covers `"prototype"` while `String` or
-/// `Array` is unpatched.
+/// `Reflect`/`Promise`/`console`=7) and bit 9 covers `"prototype"` while
+/// `String` or `Array` is unpatched.
 #[inline]
 const fn member_len_mask(patched: u32) -> u16 {
     let missing = !patched;
@@ -93,7 +93,7 @@ const fn member_len_mask(patched: u32) -> u16 {
     if missing & ((1 << 0) | (1 << 4) | (1 << 5) | (1 << 6)) != 0 {
         mask |= 1 << 6;
     }
-    if missing & ((1 << 7) | (1 << 8)) != 0 {
+    if missing & ((1 << 7) | (1 << 8) | crate::compress::collapse::CONSOLE_PATCHED) != 0 {
         mask |= 1 << 7;
     }
     if missing & PROTO_GLOBAL_MASK != 0 {
@@ -254,6 +254,9 @@ impl Scan<'_, '_> {
         {
             self.declarations.patched_globals |= 1 << index;
             self.sync_member_len_mask();
+        } else if check_namespace && bytes == b"console" {
+            self.declarations.patched_globals |= crate::compress::collapse::CONSOLE_PATCHED;
+            self.sync_member_len_mask();
         } else if bytes == b"prototype" {
             self.record_prototype_patch(object);
             self.sync_member_len_mask();
@@ -409,6 +412,7 @@ impl Scan<'_, '_> {
                             let bytes = ast.get_utf8(name).as_bytes();
                             let first = bytes[0];
                             if (len <= 7 && (b'A'..=b'W').contains(&first))
+                                || (len == 7 && first == b'c')
                                 || (len == 9 && first == b'p')
                             {
                                 self.record_member_global_bytes(bytes, object, !is_member_object);
@@ -472,7 +476,10 @@ impl Scan<'_, '_> {
             if len <= 9 && (mask & (1u16 << len)) != 0 {
                 let bytes = ast.get_wtf8(value).as_bytes();
                 let first = bytes[0];
-                if (len <= 7 && (b'A'..=b'W').contains(&first)) || (len == 9 && first == b'p') {
+                if (len <= 7 && (b'A'..=b'W').contains(&first))
+                    || (len == 7 && first == b'c')
+                    || (len == 9 && first == b'p')
+                {
                     self.record_member_global_bytes(bytes, object, !is_member_object);
                 }
             }
@@ -2032,8 +2039,15 @@ impl Scan<'_, '_> {
                             if self.flag(SCAN_REDUCE_FUNCS) {
                                 self.declarations.deleted.insert(argument.node_id());
                             }
+                            // `delete a?.b` deletes `a.b` when `a` is not nullish.
+                            let target = match ast.expr_data(argument) {
+                                ExprData::ChainExpression(chain) => {
+                                    unwrap_parens(ast, chain.expression(ast))
+                                }
+                                _ => argument,
+                            };
                             if self.flag(SCAN_TRACK_GLOBALS)
-                                && let ExprData::MemberExpression(member) = ast.expr_data(argument)
+                                && let ExprData::MemberExpression(member) = ast.expr_data(target)
                             {
                                 self.declarations.unmark_member_global(ast, member);
                                 self.sync_member_len_mask();

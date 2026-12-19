@@ -1,1 +1,1 @@
-export function a(t){return Object.assign({f:t.d||"e"},t)}export function g(t){return Math.max(t.d,1)}export function h(t){let n=t.d;return foo(n)}export function i(t){let n=t.d;return RegExp.$1+n}export function j(t){let n=t.d;return Object[t.e](n)}
+export function a(t){return Object.assign({f:t.d||"e"},t)}export function g(t){return Math.max(t.d,1)}export function h(t){return foo(t.d)}export function i(t){let n=t.d;return RegExp.$1+n}export function j(t){let n=t.d;return Object[t.e](n)}

@@ -1,1 +1,1 @@
-Math.max=x;export function a(t){let n=t.d;return Math.max(n)}export function e(t){return Object.keys(t.d)}
+Math.max=x;export function a(o){let r=o.d;return Math.max(r)}export function e(o){return Object.keys(o.d)}console.error=x;export function f(o){let r=g(o);return console.error(r)}

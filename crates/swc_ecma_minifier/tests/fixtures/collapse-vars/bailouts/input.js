@@ -3,10 +3,6 @@ export function between(f) {
   g();
   return a;
 }
-export function global(f) {
-  var a = f();
-  return g(a);
-}
 export function getter(f, o) {
   var a = f();
   return o.m(a);

@@ -153,6 +153,7 @@ pub struct JsCompressConfig {
     /// conditionals.
     pub booleans: Option<bool>,
     /// Move single-use local values and assignments into their next read.
+    /// Assumes that reads of global variables have no side effects.
     pub collapse_vars: Option<bool>,
     /// Shorten comparisons whose operand types permit it. Assumes that no
     /// value is `document.all`.
@@ -222,11 +223,12 @@ pub struct JsCompressConfig {
     pub loops: Option<bool>,
     /// Negate immediately invoked function expressions in statement position.
     pub negate_iife: Option<bool>,
-    /// Assume standard global constructors, built-in namespaces, and built-in
-    /// prototypes are unmodified to simplify builtin calls, remove unused
-    /// `new Map()`, `new Set()`, `new WeakMap()`, and `new WeakSet()` without
-    /// arguments (with a `target` of ES2015 or later), and move values past
-    /// standard global reads.
+    /// Assume standard global constructors, built-in namespaces including
+    /// `console`, and built-in prototypes are unmodified to simplify builtin
+    /// calls, remove unused `new Map()`, `new Set()`, `new WeakMap()`, and
+    /// `new WeakSet()` without arguments (with a `target` of ES2015 or later),
+    /// and move values past reads of static properties of built-in namespaces,
+    /// such as `Math.max`, and of `console` methods, such as `console.log`.
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,
@@ -609,7 +611,12 @@ mod tests {
         );
 
         let source = "function logError() {\n  const error = new Error('ssr-error-log')\n  console.error(error)\n}\n\nexport default function Page() {\n  logError()\n  return null\n}";
-        let output = minify_mapped(source, None);
+        // Keep the moved function body as a call, which `collapse_vars` would remove.
+        let keep_call = JsCompressConfig {
+            collapse_vars: Some(false),
+            ..JsCompressConfig::default()
+        };
+        let output = minify_mapped(source, Some(keep_call));
         assert_eq!(
             output.code,
             "export default function Page(){return(()=>{let r=Error(\"ssr-error-log\");console.error(r)})(),null}"

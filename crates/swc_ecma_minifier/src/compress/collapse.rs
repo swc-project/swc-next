@@ -15,14 +15,15 @@
 
 use std::cell::RefCell;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, Ast,
     AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BlockStatement, Class, Expr, ExprData,
     ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, IdentifierReference,
-    LogicalOperator, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, ScopeId, SequenceExpression, Stmt, SubRange, SymbolId, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
+    LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, ScopeId, SequenceExpression, Stmt, SubRange, SymbolId,
+    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    YieldExpression,
 };
 use swc_next_ecma_semantic::{Declaration, Reference, Semantic, SymbolFlags};
 
@@ -74,6 +75,10 @@ pub(super) struct Collapse {
     /// static properties, such as `Object.assign`, are data that no value
     /// changes; see `CompressOptions::pristine_globals`.
     namespaces: IdSet<NodeId>,
+    /// Reads of unresolved names that the program does not assign, which a
+    /// moved value can pass: reads of global variables have no side effects,
+    /// as in the SWC v1 minifier assumptions.
+    unassigned_globals: IdSet<NodeId>,
     /// Uninitialized local `var`/`let` bindings with one live read and only
     /// plain assignments, tracked across conditional assignment hoisting so
     /// the final assignment and its declarator can drop together.
@@ -228,6 +233,38 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
 /// properties are data.
 pub(super) const STABLE_NAMESPACES: usize = 9;
 
+/// The bit of `console` in `Declarations::patched_globals`, set when a
+/// program reads it through a property as a value, as in
+/// `const logger = globalThis.console`.
+pub(super) const CONSOLE_PATCHED: u32 = 1 << 31;
+
+/// Whether `name` is a method of the `console` namespace in the Console
+/// Standard.
+fn is_console_method(name: &str) -> bool {
+    matches!(
+        name,
+        "assert"
+            | "clear"
+            | "count"
+            | "countReset"
+            | "debug"
+            | "dir"
+            | "dirxml"
+            | "error"
+            | "group"
+            | "groupCollapsed"
+            | "groupEnd"
+            | "info"
+            | "log"
+            | "table"
+            | "time"
+            | "timeEnd"
+            | "timeLog"
+            | "trace"
+            | "warn"
+    )
+}
+
 impl Collapse {
     /// Records the read of each binding whose initializer can move into it,
     /// the bindings with a second read that the traversal can remove, and
@@ -281,7 +318,7 @@ struct BlockScopedRule {
 
 /// Collects `Collapse` within the symbol and reference scans of the analysis.
 #[derive(Default)]
-pub(super) struct Builder {
+pub(super) struct Builder<'a> {
     /// Per-symbol stability rule indexed by `SymbolId`:
     /// - `RULE_NONE` (`0`): not eligible or written
     /// - `RULE_ALWAYS_STABLE` (`1`): always stable (`Plain` or `Parameter` with `start == 0`)
@@ -304,9 +341,14 @@ pub(super) struct Builder {
     global_reads: Vec<(NodeId, usize)>,
     /// The [`stable_global_index`] globals that the program assigns.
     written_globals: u32,
+    /// Reads of unresolved names, with the name, when no `with` statement
+    /// or direct `eval` can assign globals.
+    unresolved_reads: Vec<(NodeId, &'a str)>,
+    /// The unresolved names that the program assigns.
+    written_names: FxHashSet<&'a str>,
 }
 
-impl Builder {
+impl<'a> Builder<'a> {
     pub(super) fn new(pristine_globals: bool, symbol_count: usize) -> Self {
         Self {
             rules: vec![RULE_NONE; symbol_count],
@@ -425,6 +467,27 @@ impl Builder {
         collapse.dynamic.insert(node);
     }
 
+    /// Records an unresolved reference for [`Collapse::unassigned_globals`].
+    #[inline]
+    pub(super) fn record_global(
+        &mut self,
+        ast: &Ast<'_>,
+        dynamic: &DynamicScopes,
+        reference: Reference,
+        name: &'a str,
+    ) {
+        if !dynamic.is_empty() {
+            return;
+        }
+        // The operand of `delete a` is neither a read nor a write reference,
+        // but it removes `a`.
+        if !reference.flags.is_read_only() {
+            self.written_names.insert(name);
+        } else if ast.node_kind(reference.node) == NodeKind::IdentifierReference {
+            self.unresolved_reads.push((reference.node, name));
+        }
+    }
+
     /// Records an unresolved reference against `stable_global_index`.
     #[inline]
     pub(super) fn record_unresolved(
@@ -507,6 +570,29 @@ impl Builder {
                         }
                         collapse.namespaces.insert(node);
                     }
+                }
+            }
+        }
+        if !self.unresolved_reads.is_empty() {
+            collapse.unassigned_globals.grow_to(node_count);
+            // Like the standard namespaces, `console` has data properties
+            // unless the program assigns or passes it.
+            let mut console_safe = self.pristine_globals && patched_globals & CONSOLE_PATCHED == 0;
+            let mut console_reads = Vec::new();
+            for (node, name) in self.unresolved_reads {
+                if self.written_names.contains(name) {
+                    continue;
+                }
+                collapse.unassigned_globals.insert(node);
+                if console_safe && name == "console" {
+                    console_safe = safe_global_reads.contains(node);
+                    console_reads.push(node);
+                }
+            }
+            if console_safe && !console_reads.is_empty() {
+                collapse.namespaces.grow_to(node_count);
+                for node in console_reads {
+                    collapse.namespaces.insert(node);
                 }
             }
         }
@@ -2318,15 +2404,50 @@ impl Compressor {
         result
     }
 
+    /// Whether the identifier reference `read` has no effects that a moved
+    /// value can observe or change, for a value that `suspends` its function
+    /// or not. In a `try` block with a `catch` clause, also in a function in
+    /// it, a global read stays in order: a missing global throws, and the
+    /// handler can observe whether the value ran.
+    #[inline]
+    fn is_clean_read(&self, read: Expr, suspends: bool) -> bool {
+        let id = read.node_id();
+        self.candidates
+            .flags
+            .is_collapse_stable_or_captured(id, suspends)
+            || (!self.in_try() && self.candidates.collapse.unassigned_globals.contains(id))
+    }
+
+    /// Whether `member` is a static property of a namespace in
+    /// [`Collapse::namespaces`] that is data, such as `Object.assign` or
+    /// `console.log`.
+    fn is_namespace_data(&self, ast: &Ast<'_>, member: MemberExpression) -> bool {
+        let namespaces = &self.candidates.collapse.namespaces;
+        if member.computed(ast) || namespaces.is_known_empty() {
+            return false;
+        }
+        let object = skip_parentheses(ast, member.object(ast));
+        if !namespaces.contains(object.node_id()) {
+            return false;
+        }
+        match ast.expr_data(object) {
+            // Hosts can also give `console` accessors, such as `_stdout` in
+            // Node.js, so only the methods of the Console Standard are data.
+            ExprData::IdentifierReference(reference)
+                if ast.get_utf8(reference.name(ast)) == "console" =>
+            {
+                super::calls::property_name(ast, member).is_some_and(is_console_method)
+            }
+            _ => true,
+        }
+    }
+
     /// Whether `expr` has no effects that a moved value can observe or
     /// change, for a value that `suspends` its function or not. Nothing is
     /// replaced.
     fn is_clean(&self, ast: &Ast<'_>, expr: Expr, suspends: bool) -> bool {
         match ast.expr_data(expr) {
-            ExprData::IdentifierReference(_) => self
-                .candidates
-                .flags
-                .is_collapse_stable_or_captured(expr.node_id(), suspends),
+            ExprData::IdentifierReference(_) => self.is_clean_read(expr, suspends),
             ExprData::StringLiteral(_)
             | ExprData::NumericLiteral(_)
             | ExprData::BigIntLiteral(_)
@@ -2371,18 +2492,9 @@ impl Compressor {
                     && self.is_clean(ast, conditional.alternate(ast), suspends)
             }
             ExprData::MemberExpression(member) => {
-                if member.optional(ast)
-                    || member.computed(ast)
-                    || self.candidates.collapse.namespaces.is_known_empty()
-                {
-                    return false;
-                }
-                let object = member.object(ast);
-                self.candidates
-                    .collapse
-                    .namespaces
-                    .contains(skip_parentheses(ast, object).node_id())
-                    && self.is_clean(ast, object, suspends)
+                !member.optional(ast)
+                    && self.is_namespace_data(ast, member)
+                    && self.is_clean(ast, member.object(ast), suspends)
             }
             ExprData::TemplateLiteral(template) => template.expressions(ast).iter().all(|id| {
                 let item = ast.get_node_in_sub_range(id);
@@ -2446,12 +2558,7 @@ impl Compressor {
                     self.collapse_depth -= 1;
                     return Walk::Found(Some(moved));
                 }
-                if !search.strict
-                    || self
-                        .candidates
-                        .flags
-                        .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
-                {
+                if !search.strict || self.is_clean_read(expr, search.suspends) {
                     Walk::Clean
                 } else {
                     Walk::Dirty
@@ -2731,15 +2838,7 @@ impl Compressor {
                 }
                 // A static property of a standard global object, such as
                 // `Object.assign`, is data.
-                if !computed
-                    && search.strict
-                    && !self.candidates.collapse.namespaces.is_known_empty()
-                    && self
-                        .candidates
-                        .collapse
-                        .namespaces
-                        .contains(skip_parentheses(ast, member.object(ast)).node_id())
-                {
+                if search.strict && self.is_namespace_data(ast, member) {
                     return Walk::Clean;
                 }
                 // A getter can run.
@@ -3039,12 +3138,7 @@ impl Compressor {
                     };
                     return Walk::Found(Some(replacement));
                 }
-                if !search.strict
-                    || self
-                        .candidates
-                        .flags
-                        .is_collapse_stable_or_captured(expr.node_id(), search.suspends)
-                {
+                if !search.strict || self.is_clean_read(expr, search.suspends) {
                     Walk::Clean
                 } else {
                     Walk::Dirty
@@ -3583,10 +3677,7 @@ mod tests {
             "function f(x,a,b){var y;if(x)y=a();else y=b();use(y);return y}",
             &no_mangle,
         );
-        assert_eq!(
-            output,
-            "function f(x,a,b){var y;return y=x?a():b(),use(y),y}"
-        );
+        assert_eq!(output, "function f(x,a,b){var y;return use(y=x?a():b()),y}");
 
         let output = minify_stable(
             "function f(x,a,b){var y;if(x)y=a();else y=b();return()=>y}",

@@ -123,7 +123,8 @@ pub struct CompressOptions {
     pub booleans: bool,
     /// Move single-use local variable initializers and assignments into the
     /// following read (`var a = f(); return a.b` -> `return f().b`). Respects
-    /// side effects, comments, and `/* #__NOINLINE__ */`. Enabled by default.
+    /// side effects, comments, and `/* #__NOINLINE__ */`, and assumes that
+    /// reads of global variables have no side effects. Enabled by default.
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` for same-type operands, `!(a == b)`
     /// to `a != b`, `a === null || a === void 0` to `a == null`, and `typeof`
@@ -211,11 +212,13 @@ pub struct CompressOptions {
     /// `!function(){}()`). Enabled by default.
     pub negate_iife: bool,
     /// Assume standard global constructors, built-in namespaces (`Math`,
-    /// `Number`, `String`, `RegExp`), and built-in prototypes are unmodified
-    /// to simplify builtin calls, remove unused `new Map()`, `new Set()`,
-    /// `new WeakMap()`, and `new WeakSet()` without arguments (with a
-    /// `target` of ES2015 or later), and allow `collapse_vars` to move values
-    /// past standard global reads. Enabled by default.
+    /// `Number`, `String`, `RegExp`, `console`), and built-in prototypes are
+    /// unmodified to simplify builtin calls, remove unused `new Map()`,
+    /// `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments
+    /// (with a `target` of ES2015 or later), and allow `collapse_vars` to move
+    /// values past reads of the static properties of `Object`, `Array`, `Math`,
+    /// `JSON`, `Number`, `String`, `Symbol`, `Reflect`, and `Promise`, and of
+    /// the Console Standard methods of `console`. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten ASCII string, canonical integer, and constant computed property
     /// keys (`a["b"]` -> `a.b`, `a["404"]` -> `a[404]`, `{ ["a"]: b }` ->
