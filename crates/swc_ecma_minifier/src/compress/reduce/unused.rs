@@ -47,7 +47,7 @@ use crate::{
     compress::{
         builtins::creates_empty_collection,
         effects::{
-            class_members, computed_keys, heritage_runs_code, may_have_side_effects,
+            class_members, class_part_runs_code, computed_keys, may_have_side_effects,
             may_have_side_effects_with, may_have_side_effects_with_calls, pure_arguments,
         },
         order::Extent,
@@ -909,7 +909,7 @@ fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
 
 /// Whether the heritage or the computed keys of `class` keep the class:
 /// removing the class would move code other than reads out of strict code,
-/// see `effects::heritage_runs_code`, would leave a read of the name of the
+/// see `effects::class_part_runs_code`, would leave a read of the name of the
 /// class, as in `class C extends f(() => C) {}` or
 /// `class C { [f(() => C)]() {} }`, or would leave a key that names a
 /// private member of the class, as in `class { [a.#b]() {} #b }`. A direct
@@ -927,7 +927,7 @@ pub(in crate::compress) fn keeps_class(
         && heritage
             .into_iter()
             .chain(computed_keys(ast, class))
-            .any(|part| heritage_runs_code(ast, part))
+            .any(|part| class_part_runs_code(ast, part))
     {
         return true;
     }

@@ -275,31 +275,31 @@ pub(super) fn computed_keys<'b>(
     })
 }
 
-/// Whether the side effects that removing a class keeps from its
-/// `heritage` run code other than reads. A class runs its heritage as
-/// strict code, so such code can run differently outside the class in code
-/// that is not strict, as the function in
+/// Whether the side effects that removing a class keeps from `part`, its
+/// heritage or one of its computed keys, run code other than reads. A class
+/// runs these parts as strict code, so such code can run differently
+/// outside the class in code that is not strict, as the function in
 /// `class extends f(function () { return this; }) {}`.
-pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
-    match ast.expr_data(heritage) {
+pub(super) fn class_part_runs_code(ast: &Ast<'_>, part: Expr) -> bool {
+    match ast.expr_data(part) {
         ExprData::IdentifierReference(_) => false,
         ExprData::ParenthesizedExpression(parenthesized) => {
-            heritage_runs_code(ast, parenthesized.expression(ast))
+            class_part_runs_code(ast, parenthesized.expression(ast))
         }
         ExprData::MemberExpression(member) => {
             let object = member.object(ast);
             // A read can call a getter that an object created in the
-            // heritage defines, as in `({ get a() {} }).a`.
+            // part defines, as in `({ get a() {} }).a`.
             !matches!(
                 ast.expr_data(skip_parentheses(ast, object)),
                 ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
-            ) || heritage_runs_code(ast, object)
+            ) || class_part_runs_code(ast, object)
                 || match ast.property_key_data(member.property(ast)) {
                     PropertyKeyData::IdentifierName(_) => false,
                     // `ToPropertyKey` can call a method that an object
                     // created in the key defines, as in `a[{ toString() {} }]`.
                     PropertyKeyData::Expr(key) => {
-                        heritage_runs_code(ast, key)
+                        class_part_runs_code(ast, key)
                             || !matches!(
                                 ast.expr_data(key),
                                 ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
@@ -310,8 +310,8 @@ pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)
             .iter()
-            .any(|id| heritage_runs_code(ast, ast.get_node_in_sub_range(id))),
-        _ => may_have_side_effects(ast, heritage),
+            .any(|id| class_part_runs_code(ast, ast.get_node_in_sub_range(id))),
+        _ => may_have_side_effects(ast, part),
     }
 }
 
