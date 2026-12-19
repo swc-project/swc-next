@@ -184,7 +184,8 @@ const FUNCTION_ASYNC_GENERATOR: u8 = 1;
 /// Bit in `Compressor::function_flags`: current context can contain `await` or `yield`.
 const FUNCTION_CAN_SUSPEND: u8 = 2;
 /// Bit in `Compressor::function_flags`: current context is in the block of a
-/// `try` statement with a `catch` clause, outside nested functions.
+/// `try` statement with a `catch` clause. Nested functions and static blocks
+/// keep it, because the block can run them, as in an IIFE.
 const FUNCTION_IN_TRY: u8 = 4;
 
 /// `Compressor::arrow_track` states for tracking whether an IIFE candidate's
@@ -1071,8 +1072,8 @@ impl Compressor {
         self.function_flags & FUNCTION_CAN_SUSPEND != 0
     }
 
-    /// Whether the current execution context is in the block of a `try`
-    /// statement with a `catch` clause, outside nested functions.
+    /// Whether the current code is in the block of a `try` statement with a
+    /// `catch` clause, also in a nested function or static block.
     #[inline(always)]
     pub(super) fn in_try(&self) -> bool {
         self.function_flags & FUNCTION_IN_TRY != 0
@@ -2363,7 +2364,7 @@ impl Compressor {
         if is_async || is_generator {
             flags |= FUNCTION_CAN_SUSPEND;
         }
-        self.function_flags = flags;
+        self.function_flags = flags | (prev_function_flags & FUNCTION_IN_TRY);
         self.arrow_track = if track_arrow
             && node.id(ast).is_none()
             && !is_generator
@@ -2482,7 +2483,7 @@ impl Compressor {
                     let hoisted_start = self.enter_function_scope(false);
                     let prev_function_flags = self.function_flags;
                     let prev_arrow_track = self.arrow_track;
-                    self.function_flags = 0;
+                    self.function_flags = prev_function_flags & FUNCTION_IN_TRY;
                     self.arrow_track = ARROW_TRACK_OFF;
                     self.nesting.push(block.node_id());
                     self.walk_stmt_list(ast, block.body(ast));
@@ -4091,11 +4092,12 @@ impl Compressor {
         }
         let hoisted_start = self.enter_function_scope(true);
         let prev_function_flags = self.function_flags;
-        self.function_flags = if arrow.r#async(ast) {
-            FUNCTION_CAN_SUSPEND
-        } else {
-            0
-        };
+        self.function_flags = (prev_function_flags & FUNCTION_IN_TRY)
+            | if arrow.r#async(ast) {
+                FUNCTION_CAN_SUSPEND
+            } else {
+                0
+            };
         self.nesting.push(arrow.node_id());
         if self.has_complex_params || self.arrow_track == ARROW_TRACK_CLEAN {
             let params = arrow.params(ast);

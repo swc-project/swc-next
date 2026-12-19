@@ -2406,9 +2406,9 @@ impl Compressor {
 
     /// Whether the identifier reference `read` has no effects that a moved
     /// value can observe or change, for a value that `suspends` its function
-    /// or not. In a `try` block with a `catch` clause, a global read stays in
-    /// order: a missing global throws, and the handler can observe whether
-    /// the value ran.
+    /// or not. In a `try` block with a `catch` clause, also in a function in
+    /// it, a global read stays in order: a missing global throws, and the
+    /// handler can observe whether the value ran.
     #[inline]
     fn is_clean_read(&self, read: Expr, suspends: bool) -> bool {
         let id = read.node_id();

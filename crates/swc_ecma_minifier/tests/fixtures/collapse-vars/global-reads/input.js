@@ -42,6 +42,20 @@ export function caught(q) {
     h(e);
   } catch {}
 }
+export function caughtNested(q, r) {
+  try {
+    r.forEach(() => {
+      const e = q.shift();
+      h(e);
+    });
+    class C {
+      static {
+        const e = q.shift();
+        h(e);
+      }
+    }
+  } catch {}
+}
 export function finalized(q) {
   try {
     const e = q.shift();
