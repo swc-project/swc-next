@@ -52,7 +52,8 @@ cargo bench --locked -p benchmark --bench yaml
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
 `parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `graphql`, `json`,
-`markdown`, and `yaml` benchmarks on CodSpeed Macro Runners. Pushes to `main` run on arm64. Manual
+`markdown`, and `yaml` benchmarks on CodSpeed Macro Runners. GitHub-hosted runners build the
+benchmarks, so the Macro Runners only run them. Pushes to `main` run on arm64. Manual
 dispatches and pull requests with the `Codspeed` label run on x86_64 and arm64.
 CodSpeed must be enabled for the repository, and the organization's runner
 group must allow this public repository to use Macro Runners.
