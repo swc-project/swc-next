@@ -52,10 +52,10 @@ export function mergePlugins(plugins) {
 }
 
 /**
- * Validate plugins, partition each stage into passes (grouping consecutive
- * non-semantic plugins into one AST transfer pass where each plugin runs its
- * own walk, and isolating each `semantic: true` plugin into its own pass),
- * and encode the pass plan for Rust.
+ * Validate plugins, partition each stage into passes (starting a new pass
+ * whenever a `semantic: true` plugin needs fresh scope analysis, while letting
+ * following non-semantic plugins in the same stage share that pass), and encode
+ * the pass plan for Rust.
  *
  * Returns `null` when `plugins` is absent or empty, allowing callers to take
  * the direct Rust fast path with zero AST transfer.
@@ -132,11 +132,10 @@ class JsPluginRunner {
           metadata,
         });
         if (pass.semantic) {
-          pass.walker.walk(program, undefined, createUserContext);
-        } else {
-          for (let i = 0; i < pass.walkers.length; i++) {
-            pass.walkers[i].walk(program);
-          }
+          pass.semanticWalker.walk(program, undefined, createUserContext);
+        }
+        for (let i = 0; i < pass.walkers.length; i++) {
+          pass.walkers[i].walk(program);
         }
         return encodeBuffer(program, {
           source,
@@ -275,24 +274,32 @@ function resolveCurrentScope(semantic, node, ctx) {
 
 function compileStagePasses(plugins, stage) {
   const passes = [];
-  let pending = [];
+  let current = null;
 
   for (let i = 0; i < plugins.length; i++) {
     const plugin = plugins[i];
     if (plugin.semantic === true) {
-      if (pending.length > 0) {
-        passes.push({ stage, semantic: false, walkers: pending });
-        pending = [];
-      }
-      passes.push({ stage, semantic: true, walker: createContextWalker(plugin.visitor) });
+      current = {
+        stage,
+        semantic: true,
+        semanticWalker: createContextWalker(plugin.visitor),
+        walkers: [],
+      };
+      passes.push(current);
     } else {
-      pending.push(createWalker(plugin.visitor));
+      if (current === null) {
+        current = {
+          stage,
+          semantic: false,
+          semanticWalker: null,
+          walkers: [],
+        };
+        passes.push(current);
+      }
+      current.walkers.push(createWalker(plugin.visitor));
     }
   }
 
-  if (pending.length > 0) {
-    passes.push({ stage, semantic: false, walkers: pending });
-  }
   return passes;
 }
 

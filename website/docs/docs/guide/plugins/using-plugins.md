@@ -34,24 +34,24 @@ source ─▶ parse ─▶ [afterParse plugins] ─▶ built-in transforms ─�
 
 Because SWC Next's compiler runs in Rust while JavaScript plugins run in JS, moving the AST across the Rust ↔ JS boundary has a cost. SWC Next groups plugins into **passes** automatically:
 
-- **Consecutive non-semantic plugins** in the same stage share **one** Rust ↔ JS transfer. Each plugin still runs its own AST walk in order, so one plugin's edits are visible to the next without sharing `skip()` or `stop()`.
-- **Each `semantic: true` plugin** runs in its **own** pass so SWC Next can recompute fresh scope and binding information after earlier edits.
+- **Non-semantic plugins** in the same stage stay in the current pass and share **one** Rust ↔ JS transfer. Each plugin still runs its own AST walk in order, so one plugin's edits are visible to the next without sharing `skip()` or `stop()`.
+- **Each `semantic: true` plugin** starts a **new** pass so SWC Next can recompute fresh scope and binding information after earlier edits. Any non-semantic plugins that immediately follow it in the same stage share that pass and reuse the AST already in JavaScript.
 
 This means plugin order affects how many times the AST crosses the Rust ↔ JS boundary. For example, suppose `plainA` and `plainC` are regular plugins and `semanticB` sets `semantic: true` (all in `"afterParse"`):
 
 ```js
-// 3 Rust ↔ JS transfers: [plainA] → [semanticB] → [plainC]
+// 2 Rust ↔ JS transfers: [plainA] → [semanticB, plainC]
 transformSync(source, {
   plugins: [plainA, semanticB, plainC],
 });
 
-// 2 Rust ↔ JS transfers: [plainA, plainC] → [semanticB]
+// 1 Rust ↔ JS transfer: [semanticB, plainA, plainC]
 transformSync(source, {
-  plugins: [plainA, plainC, semanticB],
+  plugins: [semanticB, plainA, plainC],
 });
 ```
 
-When two plugins do not depend on each other's relative order, grouping non-semantic plugins together avoids an extra AST transfer.
+When a `semantic: true` plugin does not depend on earlier non-semantic edits, placing it before non-semantic plugins in the same stage avoids an extra AST transfer.
 
 ## Reducing traversal overhead with `mergePlugins`
 
