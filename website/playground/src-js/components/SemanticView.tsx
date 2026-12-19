@@ -248,11 +248,48 @@ function summarizeRefs(
   for (const refId of binding.referenceIds) {
     const ref = references[refId];
     if (!ref) continue;
-    if (ref.isType) types++;
-    else if (ref.isWrite) writes++;
-    else reads++;
+    if (ref.isType) {
+      types++;
+      continue;
+    }
+    if (ref.isRead || !ref.isWrite) reads++;
+    if (ref.isWrite) writes++;
   }
   return { reads, writes, types, total: binding.referenceIds.length };
+}
+
+function matchBindingInSnapshot(
+  prevBinding: SemanticBinding,
+  prevSemantic: SemanticSnapshot,
+  nextSemantic: SemanticSnapshot,
+): SemanticBinding | undefined {
+  const byNameAndKind = nextSemantic.bindings.filter(
+    (b) => b.name === prevBinding.name && b.kind === prevBinding.kind,
+  );
+  if (byNameAndKind.length === 1) return byNameAndKind[0];
+  if (byNameAndKind.length === 0) return undefined;
+
+  const prevScopePath = scopeChainOf(prevSemantic, prevBinding.scopeId)
+    .map((s) => s.kind)
+    .join("/");
+  const byScopePath = byNameAndKind.filter(
+    (b) =>
+      scopeChainOf(nextSemantic, b.scopeId)
+        .map((s) => s.kind)
+        .join("/") === prevScopePath,
+  );
+  if (byScopePath.length === 1) return byScopePath[0];
+
+  const candidates = byScopePath.length > 0 ? byScopePath : byNameAndKind;
+  if (prevBinding.range) {
+    const byRange = candidates.filter(
+      (b) =>
+        b.range?.start === prevBinding.range?.start &&
+        b.range?.end === prevBinding.range?.end,
+    );
+    if (byRange.length === 1) return byRange[0];
+  }
+  return undefined;
 }
 
 function targetKey(target: InspectedTarget | null): string | null {
@@ -273,16 +310,29 @@ export default function SemanticView() {
   const [selected, setSelected] = useState<InspectedTarget | null>(null);
   const [hovered, setHovered] = useState<HoverOverride | null>(null);
   const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const prevSemanticRef = useRef<SemanticSnapshot | undefined>(semantic);
 
   const lineStarts = useMemo(() => buildLineStarts(source), [source]);
 
-  // Reset stale selection if the semantic snapshot changes and the selected ID no longer exists
+  // Revalidate selection when the semantic snapshot changes so reassigned IDs don't jump to another symbol
   useEffect(() => {
+    const prevSemantic = prevSemanticRef.current;
+    prevSemanticRef.current = semantic;
     setHovered(null);
     setSelected((prev) => {
       if (!prev || !semantic) return null;
       if (prev.type === "binding") {
-        return prev.id < semantic.bindings.length ? prev : null;
+        if (prevSemantic === semantic) {
+          return prev.id < semantic.bindings.length ? prev : null;
+        }
+        const prevBinding = prevSemantic?.bindings[prev.id];
+        if (!prevBinding || !prevSemantic) return null;
+        const matched = matchBindingInSnapshot(
+          prevBinding,
+          prevSemantic,
+          semantic,
+        );
+        return matched ? { type: "binding", id: matched.id } : null;
       }
       return semantic.references.some(
         (r) => r.bindingId === null && r.name === prev.name,
