@@ -888,7 +888,12 @@ impl GroupSearch {
         let covers = |blocked: &[bool], cover: u32| {
             !blocked[cover as usize] && (!*updating || reduction.is_lazy(members[cover as usize].0))
         };
-        let searched = searched_covers.enclosing(position, |cover| covers(blocked, cover));
+        // The extent of a class declaration is its body. The traversal keeps
+        // the side effects of its computed keys, so a use in them stays.
+        let searched = searched_covers.enclosing(position, |cover| {
+            covers(blocked, cover)
+                && !declarations.in_class_key(members[cover as usize].1, position)
+        });
         while let Some(variable) =
             variable_covers.enclosing(position, |cover| covers(blocked, cover))
         {

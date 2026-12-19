@@ -12,3 +12,5 @@ export function h(d) { class C { [d]() {} [d.k] = 1; } let D = class { static [d
 export function i(d) { class C { [d(() => C)]() {} } return 1; }
 export function j(d) { var k = d.k; class C { [k]() {} } return 1; }
 export function k(o) { class C { [o.#b]() {} #b; } let D = class { [#c in o]() {} #c; }; return 1; }
+export function l(d) { function key(name) { d(name); return name; } class A { m() { return B; } } class B { [key("b")]() {} m() { return A; } } return 1; }
+export function m(d) { class A { static k = d(); m() { return B; } } class B { [A.k]() {} } return 1; }
