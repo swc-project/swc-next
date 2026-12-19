@@ -504,6 +504,7 @@ impl Reduction {
             let mut output = parameters::InlinedOutput {
                 values: &mut self.inlined,
                 nodes: &mut self.inlined_set,
+                order: &mut self.inlined_order,
                 recheck_extents: context
                     .options
                     .dead_code
@@ -561,6 +562,7 @@ impl Reduction {
             &mut parameters::InlinedOutput {
                 values: &mut self.inlined,
                 nodes: &mut self.inlined_set,
+                order: &mut self.inlined_order,
                 recheck_extents: context
                     .options
                     .dead_code

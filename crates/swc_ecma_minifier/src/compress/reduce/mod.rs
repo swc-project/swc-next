@@ -23,6 +23,7 @@ mod collapse;
 mod dead_code;
 mod declarations;
 mod eval;
+mod groups;
 mod inline;
 mod pure_calls;
 mod records;
@@ -52,6 +53,7 @@ pub(super) use self::{
 use self::{
     declarations::{DECL_EMPTY, Write},
     eval::ConstantCallsState,
+    groups::{GroupSearch, is_function_or_class},
     inline::{DormantWrittenInline, InlineCandidate},
     records::RecordCandidate,
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
@@ -138,6 +140,9 @@ pub(super) struct Reduction {
     pub(super) removable: IdSet<SymbolId>,
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
+    /// The nodes in `inlined`, in the order they were added, so that the
+    /// group search checks only the declarations around new ones.
+    inlined_order: Vec<NodeId>,
     /// Keys of `inlined`, tested before hashing during constant evaluation.
     pub(super) inlined_set: IdSet<NodeId>,
     /// Whether `inlined` contains any `MemberExpression` nodes (from constant
@@ -226,6 +231,17 @@ pub(super) struct Reduction {
     /// when `pending` was last checked, to skip redundant re-scans when
     /// nothing that affects `container()` / `effects_container()` changed.
     pending_checked: Option<(usize, u32, usize)>,
+    /// The trackable declarations that `queue_unused_groups` can remove
+    /// together, in tree order, with whether the search starts from them:
+    /// function and class declarations, and declarators of functions and
+    /// classes. Other declarators with references join the search when they
+    /// cover a use of a declaration in it.
+    group_members: Vec<(SymbolId, Extent, bool)>,
+    /// The state of the group search after `queue_unused_groups` last ran.
+    groups: Option<Box<GroupSearch>>,
+    /// The declarations in `UnusedState::Lazy` that lost a use outside their
+    /// extents since `queue_unused_groups` last ran.
+    groups_lost: Vec<SymbolId>,
     /// Symbols whose live outside uses reached zero outside `remove_unused`.
     ready: Vec<SymbolId>,
     /// Bindings that may be inlined, in tree order.
@@ -285,6 +301,11 @@ pub(super) struct Reduction {
     dead: IdSet<NodeId>,
     /// Incremented whenever `remove_dead` marks skipped code.
     dead_revision: u32,
+    /// Incremented whenever `remove_dead` marks a skipped statement.
+    dead_statements: u32,
+    /// The skipped expressions that `remove_dead` marked, in order, so that
+    /// the group search checks only the declarations around and in them.
+    dead_expressions: Vec<NodeId>,
     /// The number of inlined reads when branches were last decided, plus
     /// one. Tests read only constants, so they change only with new ones.
     decided_with: usize,
@@ -401,6 +422,7 @@ impl Reduction {
                 &mut parameters::InlinedOutput {
                     values: &mut reduction.inlined,
                     nodes: &mut reduction.inlined_set,
+                    order: &mut reduction.inlined_order,
                     recheck_extents: None,
                 },
             );
@@ -451,6 +473,7 @@ impl Reduction {
                 match kind {
                     RemovableKind::Trackable { extent } => {
                         reduction.trackable.push((symbol, extent));
+                        reduction.group_members.push((symbol, extent, true));
                     }
                     RemovableKind::TrackableVar {
                         declaration,
@@ -462,6 +485,10 @@ impl Reduction {
                             declarator.extent
                         };
                         reduction.trackable.push((symbol, extent));
+                        let searched = is_function_or_class(ast, declarator.init);
+                        if searched || extent.end != 0 {
+                            reduction.group_members.push((symbol, extent, searched));
+                        }
                         if check_write_only
                             && matches!(declarator.kind, VariableKind::Var | VariableKind::Let)
                         {
@@ -481,6 +508,10 @@ impl Reduction {
                     RemovableKind::LoopHead => {}
                 }
             }
+            reduction
+                .group_members
+                .sort_unstable_by_key(|&(_, extent, _)| extent.start);
+            reduction.collect_initialized_function_reads(ast, context, declarations);
             if check_write_only {
                 reduction.collect_write_only(context, &write_only_candidates, &declarations.writes);
             }

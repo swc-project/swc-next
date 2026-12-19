@@ -470,6 +470,8 @@ impl Iife {
 pub(super) struct InlinedOutput<'a> {
     pub(super) values: &'a mut FxHashMap<NodeId, Constant>,
     pub(super) nodes: &'a mut IdSet<NodeId>,
+    /// The nodes added to `nodes`, in order.
+    pub(super) order: &'a mut Vec<NodeId>,
     pub(super) recheck_extents: Option<&'a mut Vec<Extent>>,
 }
 
@@ -573,7 +575,10 @@ pub(super) fn apply_undefined(
         for id in context.semantic.uses(symbol) {
             let node = context.semantic.reference(*id).node;
             inlined.values.insert(node, Constant::Undefined);
-            added |= inlined.nodes.insert(node);
+            if inlined.nodes.insert(node) {
+                inlined.order.push(node);
+                added = true;
+            }
         }
         if added && let Some(extents) = inlined.recheck_extents.as_deref_mut() {
             let extent = context.order.extent(function);

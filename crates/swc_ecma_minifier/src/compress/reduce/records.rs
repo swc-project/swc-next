@@ -702,7 +702,7 @@ impl Reduction {
                 };
                 total_read_cost = total_read_cost.saturating_add(name_len + 1 + key.len());
                 total_inlined_cost = total_inlined_cost.saturating_add(val_cost);
-                resolved.push((member, val));
+                resolved.push((member, val, ref_id));
             }
             match read_state {
                 PropEval::Pending => {
@@ -747,7 +747,7 @@ impl Reduction {
             changed = true;
 
             let mut ready = std::mem::take(&mut self.ready);
-            for (member, val) in resolved {
+            for (member, val, ref_id) in resolved {
                 let constant = match val {
                     Value::Undefined => Constant::Undefined,
                     Value::Null => Constant::Null,
@@ -758,7 +758,11 @@ impl Reduction {
                 };
                 let node = member.node_id();
                 self.inlined.insert(node, constant);
-                self.inlined_set.insert(node);
+                if self.inlined_set.insert(node) {
+                    // The tree order numbers the read of the receiver.
+                    self.inlined_order
+                        .push(context.semantic.reference(ref_id).node);
+                }
                 if member.computed(ast)
                     && let PropertyKeyData::Expr(key_expr) =
                         ast.property_key_data(member.property(ast))

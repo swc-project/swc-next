@@ -1,7 +1,9 @@
 //! Unused declaration, write-only assignment, and dropped-effect analysis (`unused`).
 //!
 //! Eliminates unreferenced declarations and write-only assignments while
-//! preserving observable initializer and right-hand-side effects.
+//! preserving observable initializer and right-hand-side effects. Groups of
+//! declarations that only reference each other go away together; see
+//! `groups`.
 //!
 //! ```js
 //! // Before
@@ -23,8 +25,8 @@ use std::cell::Cell;
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, CallExpression, Class, Expr, ExprData, Function, IdentifierReference,
-    JsxIdentifier, NodeId, NodeKind, ObjectPropertyKindData, PropertyKeyData, PropertyKind, Stmt,
-    SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
+    JsxIdentifier, NodeId, NodeKind, ObjectPropertyKindData, PropertyKeyData, PropertyKind,
+    ScopeId, Stmt, SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, ReferenceId, Semantic, SymbolFlags,
@@ -80,7 +82,8 @@ pub(super) enum UnusedState {
     /// yet; otherwise `outside` is the exact remaining count.
     Lazy { extent: Extent, outside: u32 },
     /// Has zero live uses outside its declaration extent (and not dropped
-    /// writes), waiting for its container to be evaluated.
+    /// writes), or only uses in other declarations that `queue_unused_groups`
+    /// queued with it, waiting for its container to be evaluated.
     Pending,
     /// Materialized as `Container::Effects(declarator)` (whose extent is
     /// empty), still waiting for `outside` live uses to be removed.
@@ -118,8 +121,9 @@ pub(super) enum RemovableKind {
 
 impl Reduction {
     /// Removes declarations without uses, and declarations whose uses are
-    /// all in removed code or in the declaration itself, iterated to a fixed
-    /// point. Each reference in removed code is visited once.
+    /// all in removed code, in the declaration itself, or in other
+    /// declarations removed with it, iterated to a fixed point. Each
+    /// reference in removed code is visited once.
     pub(super) fn remove_unused(
         &mut self,
         ast: &Ast<'_>,
@@ -205,25 +209,49 @@ impl Reduction {
             worklist.append(&mut self.ready);
             (worklist, Vec::new())
         } else {
-            if self.ready.is_empty() {
+            if self.ready.is_empty() && !self.groups_stale(ast, context, declarations, pending_key)
+            {
                 return;
             }
             let worklist = std::mem::take(&mut self.ready);
             let next_pending = std::mem::take(&mut self.pending);
             (worklist, next_pending)
         };
+        loop {
+            self.remove_queued(ast, context, declarations, &mut worklist, &mut next_pending);
+            if !self.queue_unused_groups(ast, context, declarations, pending_key, &mut worklist) {
+                break;
+            }
+        }
+        self.pending = next_pending;
+        self.pending_checked = Some(pending_key);
+    }
+
+    /// Removes the declarations in `worklist`, and the declarations whose
+    /// last uses they remove. Declarations whose containers are not ready
+    /// go to `next_pending`.
+    fn remove_queued(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        worklist: &mut Vec<SymbolId>,
+        next_pending: &mut Vec<SymbolId>,
+    ) {
+        let semantic = context.semantic;
         while let Some(symbol) = worklist.pop() {
             let container = match self.unused_states[symbol.index()] {
-                UnusedState::None
-                | UnusedState::Lazy { .. }
-                | UnusedState::EffectsPending { .. } => {
+                UnusedState::None | UnusedState::Lazy { .. } => {
                     continue;
                 }
                 UnusedState::EffectsReady(declarator) => {
                     (!self.dead.contains(declarator.node_id()))
                         .then_some(Container::Effects(declarator))
                 }
-                UnusedState::Pending => {
+                // A declarator that waits for its uses in the dropped parts
+                // of its initializer can go away whole after a reduction
+                // removes the side effects of the initializer.
+                UnusedState::Pending | UnusedState::EffectsPending { .. } => {
                     let Some((container, _)) = self
                         .container(ast, context, declarations, symbol)
                         .or_else(|| self.effects_container(ast, context, declarations, symbol))
@@ -241,6 +269,7 @@ impl Reduction {
                             })
                             .count();
                         if live > 0 {
+                            next_pending.push(symbol);
                             self.unused_states[symbol.index()] = UnusedState::EffectsPending {
                                 declarator,
                                 outside: live as u32,
@@ -265,14 +294,12 @@ impl Reduction {
                 continue;
             }
             if let Some(container) = container {
-                self.remove_references(ast, context, container, &mut worklist);
+                self.remove_references(ast, context, container, worklist);
             }
             if self.write_only.contains(symbol) {
-                self.drop_writes(ast, context, symbol, &mut worklist);
+                self.drop_writes(ast, context, symbol, worklist);
             }
         }
-        self.pending = next_pending;
-        self.pending_checked = Some(pending_key);
     }
 
     /// Collects the removable bindings that `write_only` holds: `var` and
@@ -318,6 +345,57 @@ impl Reduction {
         }
         for symbol in used_writes.iter() {
             self.write_only.remove(symbol);
+        }
+    }
+
+    /// Records the reads of the lexical bindings of functions and classes
+    /// that the group search starts from, after their initialization and
+    /// outside nested functions, as reads that cannot throw. A table that holds
+    /// such a function or class, as in `const f = () => g(); const t = { f }`,
+    /// can then go away with its group.
+    pub(super) fn collect_initialized_function_reads(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let semantic = context.semantic;
+        for &(symbol, _, searched) in &self.group_members {
+            if !searched || context.not_read_only.contains(symbol) {
+                continue;
+            }
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
+            let initialized = if declaration.flags.contains(SymbolFlags::CLASS) {
+                // A class declaration binds its name after its body, unless a
+                // switch jumps past it.
+                match declarations.class(symbol, declaration.node) {
+                    Some(class)
+                        if ast.node_kind(semantic.scope(declaration.scope).node)
+                            != NodeKind::SwitchStatement =>
+                    {
+                        context.order.extent(class.node_id()).end
+                    }
+                    _ => continue,
+                }
+            } else if declaration.flags.contains(SymbolFlags::BLOCK_SCOPED_VAR)
+                && ast.node_kind(semantic.scope(declaration.scope).node)
+                    != NodeKind::SwitchStatement
+                && let Some(declarator) = declarations.statement(symbol, declaration.node)
+            {
+                // The group search starts from declarators of functions and
+                // classes only.
+                declarator.extent.end
+            } else {
+                continue;
+            };
+            for &id in semantic.uses(symbol) {
+                let reference = semantic.reference(id);
+                if context.order.start(reference.node) >= initialized
+                    && !in_nested_function(semantic, reference.scope, declaration.scope)
+                {
+                    self.initialized_function_reads.insert(reference.node);
+                }
+            }
         }
     }
 
@@ -381,7 +459,8 @@ impl Reduction {
     }
 
     /// Whether `node` reads a local binding that is initialized whenever it
-    /// can run: a lexical function checked by `collect_property_writes`, a
+    /// can run: a lexical function or class checked by
+    /// `collect_initialized_function_reads` or `collect_property_writes`, a
     /// `var` binding, a function declaration, or a parameter or a
     /// `catch` binding read after the parameter list or the binding pattern.
     pub(super) fn pure_local_read(
@@ -624,6 +703,7 @@ impl Reduction {
                 {
                     return;
                 }
+                self.groups_lost.push(target);
                 // The count is taken when a use is first removed, after this one.
                 let remaining = if outside == 0 {
                     let live = self.live_uses[target.index()];
@@ -712,8 +792,16 @@ impl Reduction {
         };
         if flags.contains(SymbolFlags::CLASS) {
             let class = declarations.class(symbol, declaration.node)?;
+            // The traversal removes the body of a removed class whole, with
+            // the side effects in code that a decided branch skips and the
+            // reads of local bindings that cannot throw.
+            let skipped = |node: NodeId| {
+                replaced(node)
+                    || self.dead.contains(node)
+                    || self.pure_local_read(ast, context, node)
+            };
             let effects =
-                |expr: Expr| may_have_side_effects_with_calls(ast, expr, &replaced, &collection);
+                |expr: Expr| may_have_side_effects_with_calls(ast, expr, &skipped, &collection);
             return (!class_members(ast, class, &effects)
                 && !keeps_heritage(ast, context.semantic, class))
             .then_some((Container::Class(class), false));
@@ -750,8 +838,21 @@ impl Reduction {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it
                     // removes the skipped code, so that `hoist_vars` does not
-                    // declare the name.
-                    let removed = self.constant(ast, context, declarations, init).is_some();
+                    // declare the name. So it does a declarator whose side
+                    // effects are all in code that a decided branch skips.
+                    let skipped = |node: NodeId| pure(node) || self.dead.contains(node);
+                    let removed = self.constant(ast, context, declarations, init).is_some()
+                        || !self.dead.is_known_empty()
+                            && !may_have_side_effects_with_calls(ast, init, &skipped, &|expr| {
+                                match ast.expr_data(expr) {
+                                    ExprData::CallExpression(call)
+                                        if context.options.side_effects =>
+                                    {
+                                        self.is_pure_call(ast, context, declarations, call)
+                                    }
+                                    _ => collection(expr),
+                                }
+                            });
                     return removed.then_some((container, true));
                 }
                 used_pure_call.get()
@@ -760,6 +861,25 @@ impl Reduction {
         };
         Some((container, constant))
     }
+}
+
+/// Whether `scope` is in a function that is nested in `declared`. Such a
+/// function can run before the code of `declared` that precedes it, but the
+/// code of a class runs only after the code of `declared` reaches the class,
+/// as `static b = a` in `const a = () => {}; class C { static b = a }`.
+fn in_nested_function(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        if id == declared {
+            return false;
+        }
+        let scope = semantic.scope(id);
+        if scope.kind == ScopeKind::Function {
+            return true;
+        }
+        ancestor = scope.parent;
+    }
+    false
 }
 
 /// Whether the class created at `node` is outside strict code.

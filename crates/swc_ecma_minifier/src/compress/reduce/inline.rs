@@ -826,7 +826,9 @@ impl Reduction {
             for &id in live {
                 let node = semantic.reference(id).node;
                 self.inlined.insert(node, constant);
-                self.inlined_set.insert(node);
+                if self.inlined_set.insert(node) {
+                    self.inlined_order.push(node);
+                }
             }
             if keep {
                 continue;
