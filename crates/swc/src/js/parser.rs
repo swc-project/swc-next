@@ -115,7 +115,7 @@ pub struct JsParserConfig {
     ///
     /// @default true
     pub preserve_parens: Option<bool>,
-    /// Comment policy.
+    /// Comment policy. Overrides the shared `comments` option when used in `transformSync`.
     ///
     /// @default "all"
     pub comments: Option<CommentsOption>,

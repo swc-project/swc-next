@@ -57,7 +57,9 @@ pub struct JsTransformApiOptions {
     pub source_map: Option<bool>,
     // Override the shared target for all JavaScript stages.
     // pub target: Option<Target>,
-    /// Comment policy.
+    /// Comment policy for generated output. Also sets `parser.comments` when omitted.
+    ///
+    /// @default "all"
     pub comments: Option<CommentsOption>,
     /// Parser configuration.
     #[cfg(feature = "js_parser")]
@@ -87,7 +89,9 @@ pub struct JsMinifyApiOptions {
     /// Newest syntax compression can introduce. Defaults to ES2019.
     #[cfg(feature = "js_minifier")]
     pub target: Option<minifier::JsMinifyTarget>,
-    /// Comment policy.
+    /// Comment policy for generated output.
+    ///
+    /// @default "none"
     pub comments: Option<CommentsOption>,
     /// Minifier configuration.
     #[cfg(feature = "js_minifier")]
