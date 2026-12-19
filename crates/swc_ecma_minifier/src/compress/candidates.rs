@@ -909,7 +909,10 @@ impl Candidates {
                 }
                 None => {
                     let ref_name = semantic.reference_names()[entry.id];
-                    if let Some(collapse) = &mut collapse {
+                    // Only `collapse_vars` reads the unassigned globals.
+                    if options.collapse_vars
+                        && let Some(collapse) = &mut collapse
+                    {
                         collapse.record_global(ast, &dynamic, reference, ast.get_utf8(ref_name));
                     }
                     let name_len = ref_name.len() as usize;
