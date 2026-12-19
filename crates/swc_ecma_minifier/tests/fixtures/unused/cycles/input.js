@@ -40,3 +40,4 @@ export function guarded(e) { const DEBUG = false; function retry() { return job.
 export function pending(e) { const DEBUG = false; const Job = class { static trace = DEBUG && e(); next() { return new Job() } }; class A { a() { return new B(Job) } } class B { b() { return new A() } } return 1 }
 export function skipped(e) { const DEBUG = false; class A { static debug = DEBUG && e(); a() { return new B() } } class B { b() { return new A() } } return 1 }
 export function stale(log) { let debug = false; const prod = true; if (!prod) log(enable); function enable() { debug = true; return [disable, Job] } function disable() { return enable } function ping() { return process } class Job { static trace = debug && log(); run() { if (debug) log(ping); return process } } function process() { return ping } return 1 }
+export function field(e) { function retry() { return Job } class Job { static run = retry } return e }
