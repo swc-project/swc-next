@@ -888,15 +888,15 @@ impl GroupSearch {
             !blocked[cover as usize] && (!*updating || reduction.is_lazy(members[cover as usize].0))
         };
         let searched = searched_covers.enclosing(position, |cover| covers(blocked, cover));
-        // A variable in the function or class is closer to the use.
-        let inside = |variable: u32| {
-            searched.is_none_or(|searched| {
-                members[searched as usize].1.start < members[variable as usize].1.start
-            })
-        };
         while let Some(variable) =
-            variable_covers.enclosing(position, |cover| covers(blocked, cover) && inside(cover))
+            variable_covers.enclosing(position, |cover| covers(blocked, cover))
         {
+            // Only a variable in the function or class is closer to the use.
+            if searched.is_some_and(|searched| {
+                members[variable as usize].1.start < members[searched as usize].1.start
+            }) {
+                break;
+            }
             if active[variable as usize]
                 || reduction
                     .container(ast, context, declarations, members[variable as usize].0)
