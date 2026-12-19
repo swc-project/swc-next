@@ -36,6 +36,19 @@ const guide = [
         "link": "/guide/transformer"
       }
     ]
+  },
+  {
+    "text": "Plugins",
+    "items": [
+      {
+        "text": "Using plugins",
+        "link": "/guide/plugins/using-plugins"
+      },
+      {
+        "text": "JavaScript plugins",
+        "link": "/guide/plugins/javascript"
+      }
+    ]
   }
 ];
 
@@ -82,6 +95,10 @@ export const sidebar = {
         {
           "text": "AST types",
           "link": "/api/javascript/types"
+        },
+        {
+          "text": "Semantic",
+          "link": "/api/javascript/semantic"
         }
       ]
     },

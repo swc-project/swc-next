@@ -28,6 +28,7 @@ declare function parseSync(
 | [`comments`](#comments) | `"all" \| "none"` | `"all"` | Collect comments in a separate list, or skip collection. |
 | [`errorRecovery`](#errorrecovery) | `boolean` | `false` | Return diagnostics and a recovered AST instead of throwing the first diagnostic. |
 | [`semanticErrors`](#semanticerrors) | `boolean` | `false` | Also check semantic early errors that require an AST pass. |
+| [`semantic`](#semantic) | `boolean` | `false` | Attach a read-only `semantic` snapshot (`scopes`, `bindings`, `references`) to the result. |
 
 Omitted fields use their defaults. Invalid option values, such as `lang: "javascript"` or `preserveParens: 1`, throw a `TypeError`.
 
@@ -169,7 +170,31 @@ parseSync(source, { semanticErrors: true, errorRecovery: true }).diagnostics.len
 // 1
 ```
 
-Enabling this option adds diagnostics without changing the AST. It does not expose the full [semantic model](/api/components/semantic) or perform TypeScript type checking, such as checking whether a value matches its annotated type.
+Enabling this option adds diagnostics without changing the AST. Use [`semantic`](#semantic) to inspect scopes, bindings, and references. 
+
+### semantic
+
+Type: `boolean`
+
+Default: `false`
+
+Analyze scopes, declarations, and identifier references and attach a read-only `semantic` snapshot to the returned result:
+
+```js
+import { parseSync } from "@swc-next/core";
+
+const { semantic } = parseSync("const a = 1; console.log(a);", {
+  semantic: true,
+});
+
+const binding = semantic.rootScope.getOwnBinding("a");
+const globals = semantic.references
+  .filter((ref) => ref.binding === null)
+  .map((ref) => ref.node?.name);
+// ["console"]
+```
+
+See [Semantic](/api/javascript/semantic) for the returned `Semantic` interface. Combining `semantic: true` with `semanticErrors: true` runs semantic analysis once to produce both diagnostics and the snapshot.
 
 ## ParseResult
 
@@ -179,6 +204,10 @@ interface ParseResult {
   readonly comments: Comment[];
   readonly diagnostics: Diagnostic[];
 }
+
+interface SemanticParseResult extends ParseResult {
+  readonly semantic: Semantic;
+}
 ```
 
 | Field | Contents |
@@ -186,6 +215,7 @@ interface ParseResult {
 | `program` | The ESTree-based program. Its nodes can be inspected and edited. |
 | `comments` | Flat comments with `type: "Line" \| "Block"`, delimiter-free `value`, `start`, and `end`. Empty when collection is disabled. |
 | `diagnostics` | Syntax diagnostics and, with `semanticErrors`, semantic early errors. Check these before using recovered output. |
+| `semantic` | Present when `semantic: true`. Read-only snapshot of scopes, bindings, and references. |
 
 The program and comments are decoded lazily when accessed. Diagnostics are decoded lazily when `errorRecovery` is enabled. See [AST types](/api/javascript/types) for node declarations.
 

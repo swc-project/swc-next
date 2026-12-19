@@ -66,7 +66,7 @@ const output = transformSync("const answer: number = 42; debugger;", {
 console.log(output.code); // const answer = 42;
 ```
 
-By default, plugins run at `stage: "afterParse"`, before built-in transforms such as TypeScript erasure and JSX lowering. Set `stage: "beforeCodegen"` to run after built-in transforms, just before code generation. See [`plugins`](/api/javascript/transformer#plugins) in the Transformer API for traversal order, visitor hooks, and error behavior.
+By default, plugins run at `stage: "afterParse"`, before built-in transforms such as TypeScript erasure and JSX lowering. Set `stage: "beforeCodegen"` to run after built-in transforms, just before code generation. See [Using plugins](/guide/plugins/using-plugins) for scheduling and `mergePlugins`, and [JavaScript plugins](/guide/plugins/javascript) for authoring plugins and semantic scope access.
 
 ## Source maps and diagnostics
 

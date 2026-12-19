@@ -1,0 +1,95 @@
+---
+title: Using plugins
+description: Configure plugins in transformSync, understand pass scheduling, and combine plugins with mergePlugins.
+---
+
+# Using plugins
+
+Pass plugins to `transformSync` via the `plugins` option to customize how SWC Next transforms your code:
+
+```js
+import { transformSync } from "@swc-next/core";
+import { removeDebugger, stripConsole, addBanner } from "./my-plugins.js";
+
+const output = transformSync(source, {
+  filename: "app.tsx",
+  plugins: [removeDebugger, stripConsole, addBanner],
+});
+```
+
+Plugins run synchronously and in array order within their stage.
+
+## How plugins are scheduled
+
+Every plugin declares a **stage**—either `"afterParse"` (the default) or `"beforeCodegen"`—and whether it needs **semantic** scope and binding information (`semantic: true`).
+
+```text
+source ─▶ parse ─▶ [afterParse plugins] ─▶ built-in transforms ─▶ [beforeCodegen plugins] ─▶ codegen
+```
+
+- **`"afterParse"`** plugins see the original AST before built-in transforms (TypeScript erasure, JSX lowering, target downleveling).
+- **`"beforeCodegen"`** plugins see the lowered JavaScript AST right before printing.
+
+### Passes and Rust ↔ JS transfers
+
+Because SWC Next's compiler runs in Rust while JavaScript plugins run in JS, moving the AST across the Rust ↔ JS boundary has a cost. SWC Next groups plugins into **passes** automatically:
+
+- **Consecutive non-semantic plugins** in the same stage share **one** Rust ↔ JS transfer. Each plugin still runs its own AST walk in order, so one plugin's edits are visible to the next without sharing `skip()` or `stop()`.
+- **Each `semantic: true` plugin** runs in its **own** pass so SWC Next can recompute fresh scope and binding information after earlier edits.
+
+This means plugin order affects how many times the AST crosses the Rust ↔ JS boundary. For example, suppose `plainA` and `plainC` are regular plugins and `semanticB` sets `semantic: true` (all in `"afterParse"`):
+
+```js
+// 3 Rust ↔ JS transfers: [plainA] → [semanticB] → [plainC]
+transformSync(source, {
+  plugins: [plainA, semanticB, plainC],
+});
+
+// 2 Rust ↔ JS transfers: [plainA, plainC] → [semanticB]
+transformSync(source, {
+  plugins: [plainA, plainC, semanticB],
+});
+```
+
+When two plugins do not depend on each other's relative order, grouping non-semantic plugins together avoids an extra AST transfer.
+
+## Reducing traversal overhead with `mergePlugins`
+
+Consecutive non-semantic plugins already share a single Rust ↔ JS transfer, **but each plugin still walks the entire AST from top to bottom on its own**.
+
+Even if a plugin only handles one node type (like `DebuggerStatement`), it still has to traverse every node in the file to find matches. With 4 plugins on a 5,000-node file, SWC Next visits **20,000 nodes** (4 full walks). As you add more plugins or transform thousands of files in a build, those repeated JavaScript traversals add up quickly.
+
+`mergePlugins` combines multiple non-semantic plugins from the same stage into **one shared walk**, so every AST node is visited **only once** (5,000 node visits instead of 20,000), dispatching only the hooks registered for that node type:
+
+```js
+import { mergePlugins, transformSync } from "@swc-next/core";
+
+// Merge once and reuse across files in a build
+const fastPlugins = mergePlugins([
+  removeDebugger,
+  replaceEnv,
+  stripTestIds,
+  rewriteImports,
+]);
+
+for (const file of files) {
+  // 1 AST transfer, 1 shared walk instead of 4 separate walks
+  transformSync(file.source, {
+    filename: file.path,
+    plugins: [fastPlugins, stripConsole],
+  });
+}
+```
+
+Calling `mergePlugins` once outside your transform loop also avoids re-validating and re-merging the visitor table on every file. `mergePlugins` is exported by `@swc-next/core`, `@swc-next/transformer`, and their WebAssembly packages.
+
+### When not to merge
+
+- **Different stages or `semantic: true`**: `mergePlugins` only accepts non-semantic plugins from the same stage; mixing stages or passing a `semantic: true` plugin throws a `TypeError`.
+- **Order-dependent rewrites**: In a merged walk, hooks from all plugins interleave on each node rather than finishing one plugin's full pass before starting the next. Keep plugins separate if the second plugin expects the first plugin's edits to be completely finished.
+- **Traversal controls**: Merged plugins share one walk context, so `ctx.skip()` or `ctx.stop()` in one plugin affects the other merged plugins too.
+
+## Next steps
+
+- Ready to write your own plugin? See [JavaScript plugins](/guide/plugins/javascript).
+- See the [Transformer API](/api/javascript/transformer#plugins) for the `JsPlugin` and `mergePlugins` signatures.
