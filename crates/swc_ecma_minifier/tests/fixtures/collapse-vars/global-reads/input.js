@@ -36,3 +36,17 @@ export function accessor(f) {
   const o = f();
   return console._stdout === o;
 }
+export function caught(q) {
+  try {
+    const e = q.shift();
+    h(e);
+  } catch {}
+}
+export function finalized(q) {
+  try {
+    const e = q.shift();
+    h(e);
+  } finally {
+    k();
+  }
+}

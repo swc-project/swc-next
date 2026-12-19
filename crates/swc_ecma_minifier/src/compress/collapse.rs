@@ -2406,14 +2406,16 @@ impl Compressor {
 
     /// Whether the identifier reference `read` has no effects that a moved
     /// value can observe or change, for a value that `suspends` its function
-    /// or not.
+    /// or not. In a `try` block with a `catch` clause, a global read stays in
+    /// order: a missing global throws, and the handler can observe whether
+    /// the value ran.
     #[inline]
     fn is_clean_read(&self, read: Expr, suspends: bool) -> bool {
         let id = read.node_id();
         self.candidates
             .flags
             .is_collapse_stable_or_captured(id, suspends)
-            || self.candidates.collapse.unassigned_globals.contains(id)
+            || (!self.in_try() && self.candidates.collapse.unassigned_globals.contains(id))
     }
 
     /// Whether `member` is a static property of a namespace in

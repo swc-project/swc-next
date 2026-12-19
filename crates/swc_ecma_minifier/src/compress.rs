@@ -183,6 +183,9 @@ pub(super) fn compress(
 const FUNCTION_ASYNC_GENERATOR: u8 = 1;
 /// Bit in `Compressor::function_flags`: current context can contain `await` or `yield`.
 const FUNCTION_CAN_SUSPEND: u8 = 2;
+/// Bit in `Compressor::function_flags`: current context is in the block of a
+/// `try` statement with a `catch` clause, outside nested functions.
+const FUNCTION_IN_TRY: u8 = 4;
 
 /// `Compressor::arrow_track` states for tracking whether an IIFE candidate's
 /// own arrow context is free of `this`, `super`, `MetaProperty`, `eval`,
@@ -267,7 +270,8 @@ struct Compressor {
     /// Buffer of `compress_tail`.
     function_tail: Vec<Stmt>,
     /// Flags for the current execution context (program root, open function,
-    /// or static block): `FUNCTION_ASYNC_GENERATOR`, `FUNCTION_CAN_SUSPEND`.
+    /// or static block): `FUNCTION_ASYNC_GENERATOR`, `FUNCTION_CAN_SUSPEND`,
+    /// `FUNCTION_IN_TRY`.
     function_flags: u8,
     /// Whether the innermost open non-arrow function is a derived class
     /// constructor (where `this` may be uninitialized before `super()`).
@@ -1065,6 +1069,13 @@ impl Compressor {
     #[inline(always)]
     pub(super) fn can_suspend(&self) -> bool {
         self.function_flags & FUNCTION_CAN_SUSPEND != 0
+    }
+
+    /// Whether the current execution context is in the block of a `try`
+    /// statement with a `catch` clause, outside nested functions.
+    #[inline(always)]
+    pub(super) fn in_try(&self) -> bool {
+        self.function_flags & FUNCTION_IN_TRY != 0
     }
 
     /// Whether `this` is guaranteed to be initialized in the current function
@@ -1955,7 +1966,15 @@ impl Compressor {
         statement: TryStatement,
     ) -> Option<Stmt> {
         let block = statement.block(ast);
+        let prev_function_flags = self.function_flags;
+        let block_flags = if statement.handler(ast).is_some() {
+            prev_function_flags | FUNCTION_IN_TRY
+        } else {
+            prev_function_flags
+        };
+        self.function_flags = block_flags;
         self.walk_block_statement(ast, block);
+        self.function_flags = prev_function_flags;
         if let Some(handler) = statement.handler(ast) {
             // `catch (a) {}` becomes `catch {}` when `a` is unused. A pattern
             // can run code, so it is kept.
@@ -1986,7 +2005,9 @@ impl Compressor {
             self.walk_block_statement(ast, finalizer);
         }
         if self.options.blocks {
+            self.function_flags = block_flags;
             self.compress_held_block(ast, block);
+            self.function_flags = prev_function_flags;
             if let Some(handler) = statement.handler(ast) {
                 self.compress_held_block(ast, handler.body(ast));
             }
