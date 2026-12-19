@@ -47,6 +47,15 @@ impl<'a> TemplateSite<'a> {
         }
     }
 
+    fn request(&self) -> TemplateRequest<'a, '_> {
+        TemplateRequest {
+            language: self.language.name(),
+            start: self.span.start,
+            end: self.span.end,
+            quasis: &self.quasis,
+        }
+    }
+
     fn dispatch<'c>(
         &self,
         context: FormatContext<'a, '_>,
@@ -55,12 +64,7 @@ impl<'a> TemplateSite<'a> {
         use std::collections::hash_map::Entry;
         Ok(match guests.entry(self.span.start) {
             Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(context.embed_template(TemplateRequest {
-                language: self.language.name(),
-                start: self.span.start,
-                end: self.span.end,
-                quasis: &self.quasis,
-            })?),
+            Entry::Vacant(entry) => entry.insert(context.embed_template(self.request())?),
         })
     }
 }
@@ -310,6 +314,7 @@ impl<'a> EmbeddedTemplates<'a> {
         &self,
         doc: Doc<'a>,
         range_record: Option<[u8; 8]>,
+        template_data: fn(TemplateRequest<'_, '_>, &mut Vec<u8>),
     ) -> Result<Vec<u8>, FormatError> {
         let mut fragments = Vec::new();
         let mut export = |fragment| {
@@ -320,15 +325,12 @@ impl<'a> EmbeddedTemplates<'a> {
             .records
             .iter()
             .map(|record| match record {
-                Record::Template {
-                    site:
-                        TemplateSite {
-                            language,
-                            span,
-                            quasis,
-                        },
-                    holes,
-                } => {
+                Record::Template { site, holes } => {
+                    let TemplateSite {
+                        language,
+                        span,
+                        quasis,
+                    } = site;
                     let needs_call_layout = self.call_arguments.borrow().contains(&span.start);
                     let mut data = vec![0, *language as u8 | (u8::from(needs_call_layout) << 7)];
                     data.extend((quasis.len() as u32).to_le_bytes());
@@ -348,6 +350,7 @@ impl<'a> EmbeddedTemplates<'a> {
                             data.extend(export(hole).to_le_bytes());
                         }
                     }
+                    template_data(site.request(), &mut data);
                     data
                 }
                 Record::Parent {

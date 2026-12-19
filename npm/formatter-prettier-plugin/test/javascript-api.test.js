@@ -222,6 +222,25 @@ test("range binding selects complete statements at UTF-16 offsets", () => {
   assert.equal(printDocBufferSync(buffer), "const xs = get();");
 });
 
+test("range records distinguish Markdown margins with the same prefix", async () => {
+  const source =
+    "const a=1;\nshow(md`\n  ~~~\n    x\n  ~~~\n`, markdown`  Example:\n\n    x\n`);";
+  const parser = javascript.parsers.swc;
+  const swcPrinter = javascript.printers[parser.astFormat];
+  const start = source.indexOf("show");
+  const options = { rangeStart: start, rangeEnd: start + 1, useTabs: true };
+  const root = parser.parse(source, options);
+  const { startNode } = swcPrinter.getRangeNodes([root], [root], options);
+  const { embeds } = await swcPrinter.preprocess(startNode, options);
+  assert.deepEqual(
+    embeds.map((site) => site.margin),
+    [
+      { prefix: "  ", fixed: true },
+      { prefix: "  ", fixed: false },
+    ],
+  );
+});
+
 test("both parser calls only wrap the source and print uses the requested range", async () => {
   const source = 'const text="😀";\nconst  xs=get();\n[0].forEach(log);\n\n';
   const parser = javascript.parsers.swc;

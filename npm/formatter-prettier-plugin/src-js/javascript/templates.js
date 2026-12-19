@@ -72,9 +72,19 @@ export function decodeTemplates(records, fragments, source) {
       previous = end;
       if (i + 1 < count) holes.push(fragment());
     }
-    if (offset !== bytes.length) throw invalid();
+    let margin;
+    if (language === "markdown") {
+      // Markdown has one quasi. Rust supplies its layout and common prefix.
+      if (count !== 1 || offset >= bytes.length || bytes[offset] > 1)
+        throw invalid();
+      const fixed = bytes[offset++] === 1;
+      const prefix = utf8.decode(bytes.subarray(offset));
+      if (/[^\t ]/u.test(prefix)) throw invalid();
+      margin = { fixed, prefix };
+    } else if (offset !== bytes.length) throw invalid();
     return {
       language,
+      margin,
       ranges,
       holes,
       callArgument: flags & 0x80 ? ranges[0].start - 1 : undefined,
@@ -107,6 +117,7 @@ export function decodeTemplates(records, fragments, source) {
     embeds.push({
       type: "embedded-template",
       language,
+      margin: record.margin,
       start: start - 1,
       end: positions.get(ranges.at(-1).end) + 1,
       quasis,

@@ -4,6 +4,7 @@ import { frontMatterCloser } from "../markdown/front-matter.js";
 import { interpolationSlot } from "./templates.js";
 
 const {
+  align,
   dedentToRoot,
   group,
   hardline,
@@ -163,29 +164,13 @@ function graphql({ quasis }, options) {
   };
 }
 
-function commonIndent(lines) {
-  let indent;
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    if (indent === undefined) {
-      indent = /^[\t ]*/u.exec(line)[0];
-    } else {
-      let width = 0;
-      while (width < indent.length && indent[width] === line[width]) width++;
-      indent = indent.slice(0, width);
-    }
-    if (!indent) break;
-  }
-  return indent ?? "";
-}
-
-function markdown({ quasis }) {
+function markdown({ quasis, margin }) {
   const { raw, cooked } = quasis[0];
   // A tag can read raw escape spellings as well as its cooked Markdown.
   if (raw !== cooked && raw.replace(/\\([\\`]|\$\{)/gu, "$1") !== cooked)
     return;
   const lines = cooked.split("\n");
-  const indentation = commonIndent(lines);
+  const { prefix: indentation, fixed } = margin;
   // Check both sides of the margin. A second pass could strip residual
   // code indentation as a new template margin.
   const codeIndent = /^(?: {4}| {0,3}\t)/u;
@@ -219,7 +204,13 @@ function markdown({ quasis }) {
         source.endsWith("\n") ? literalline : "",
         "`",
       ];
-    if (indentation) return ["`", indent([hardline, content]), hardline, "`"];
+    if (indentation) {
+      const body = [hardline, content];
+      const aligned = fixed
+        ? dedentToRoot(align(indentation, body))
+        : indent(body);
+      return ["`", aligned, hardline, "`"];
+    }
     return ["`", literalline, dedentToRoot(content), softline, "`"];
   };
 }
