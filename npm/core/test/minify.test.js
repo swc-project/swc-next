@@ -4,19 +4,17 @@ import test from "node:test";
 
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeMinifyApiOptions } from "@swc-next/protocol/minify";
-import { decodeJsOutput, throwIfErrors } from "@swc-next/protocol/output";
+import { decodeJsOutput } from "@swc-next/protocol/output";
 import { minifySync } from "@swc-next/minifier";
 import { minifySync as minifyNative } from "../../minifier/dist/binding.js";
 
 function minifyProtocol(source, options) {
   const config = encodeMinifyApiOptions(options);
-  const result = decodeJsOutput(
+  return decodeJsOutput(
     minifyNative(encodeSource(source), source.length, config),
     source,
     options?.filename,
   );
-  throwIfErrors(result.diagnostics, source, options?.filename);
-  return result;
 }
 
 const minifiers = [minifySync, minifyProtocol];
@@ -26,19 +24,17 @@ test("minify transports nested configurations", () => {
   const source = "/* comment */ export function add(first, second) { return first + second; }";
   for (const minify of minifiers) {
     const defaults = minify(source);
-    assert.deepEqual(defaults.diagnostics, []);
+    assert.equal("diagnostics" in defaults, false);
     assert.match(defaults.code, /^export function add\(\w, \w\) \{\n/);
 
     const comments = minify(source, { ...compact, comments: "all", minifier: { mangle: false } });
     assert.deepEqual(comments, {
       code: "/* comment */export function add(first,second){return first+second}",
-      diagnostics: [],
     });
 
     const disabled = minify(source, { ...compact, minifier: { compress: false, mangle: false } });
     assert.deepEqual(disabled, {
       code: "export function add(first,second){return first+second}",
-      diagnostics: [],
     });
 
     const ascii = minify('export const value = "雪";', { generator: { asciiOnly: true } });
@@ -129,7 +125,7 @@ test("minify transports source maps and diagnostics", () => {
     assert.deepEqual(output.map.sourcesContent, [source]);
     assert.deepEqual(output.map.names, ["value"]);
     assert.equal(typeof output.map.mappings, "string");
-    assert.deepEqual(output.diagnostics, []);
+    assert.equal("diagnostics" in output, false);
 
     assert.throws(
       () => minify("/* 雪🌍 */ const = 1;", { filename: "broken.js" }),
@@ -216,7 +212,6 @@ test("standalone minify loads without runtime protocol dependencies", () => {
     const { minifySync } = await import(${JSON.stringify(entry)});
     assert.deepEqual(minifySync("export const value = 1;", { generator: { minify: true } }), {
       code: "export const value=1;",
-      diagnostics: [],
     });
   `], { stdio: "pipe" });
 });

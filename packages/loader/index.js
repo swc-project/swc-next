@@ -19,16 +19,6 @@ export function createLoader(customize) {
       }
 
       const output = transformSync(input, options);
-      const diagnosticError = reportDiagnostics(
-        this,
-        output.diagnostics,
-        input,
-        options.filename,
-      );
-      if (diagnosticError) {
-        callback(diagnosticError);
-        return;
-      }
 
       const map = output.map;
       const result = customize?.result

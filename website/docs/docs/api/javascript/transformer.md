@@ -438,7 +438,6 @@ interface SourceMap {
 interface JsOutput {
   code: string;
   map?: SourceMap;
-  diagnostics: Diagnostic[];
 }
 ```
 
@@ -446,6 +445,3 @@ interface JsOutput {
 | --- | --- |
 | `code` | Transformed JavaScript (or TypeScript/JSX when preserved). |
 | `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. |
-| `diagnostics` | Syntax, semantic (when `parser.semanticErrors` is enabled), configuration, and transform diagnostics. |
-
-See [Diagnostics and positions](/api/javascript/parser#diagnostics-and-positions) for the `Diagnostic` and `DiagnosticLabel` shapes.

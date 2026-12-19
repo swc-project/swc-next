@@ -23,10 +23,10 @@ export interface SourceMap {
 export interface JsOutput {
   code: string;
   map?: SourceMap;
-  diagnostics: Diagnostic[];
 }
 
 /** Decode a native fast-path result or a packed native/Wasm buffer.
+ * Throws a SyntaxError (with `diagnostics` attached) if any error diagnostic is present.
  * Internal API/format, not covered by semver. Use a matching SWC Next binding.
  */
 export declare function decodeJsOutput(
@@ -34,10 +34,3 @@ export declare function decodeJsOutput(
   source?: string,
   filename?: string,
 ): JsOutput;
-
-/** Throw a SyntaxError for the first error diagnostic, attaching all diagnostics. */
-export declare function throwIfErrors(
-  diagnostics: Diagnostic[],
-  source?: string,
-  filename?: string,
-): void;

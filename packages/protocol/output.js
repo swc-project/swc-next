@@ -8,7 +8,7 @@ const severities = ["error", "warning", "hint", "info"];
 
 /** Decode a native fast-path result or a packed native/Wasm buffer. */
 export function decodeJsOutput(buffer, source = "", filename) {
-  if (typeof buffer === "string") return { code: buffer, diagnostics: [] };
+  if (typeof buffer === "string") return { code: buffer };
   if (Array.isArray(buffer)) {
     return {
       code: buffer[0],
@@ -19,7 +19,6 @@ export function decodeJsOutput(buffer, source = "", filename) {
         names: buffer[2],
         mappings: buffer[1],
       },
-      diagnostics: [],
     };
   }
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
@@ -62,7 +61,8 @@ export function decodeJsOutput(buffer, source = "", filename) {
     for (let j = 0; j < labels.length; j++) labels[j] = { start: readU32(), end: readU32(), message: readString() };
     diagnostics[i] = help === undefined ? { severity, message, start, end, labels } : { severity, message, start, end, help, labels };
   }
-  return map === undefined ? { code, diagnostics } : { code, map, diagnostics };
+  throwIfErrors(diagnostics, source, filename);
+  return map === undefined ? { code } : { code, map };
 }
 
 function utf16OffsetToLineColumn(source, offset) {
@@ -84,7 +84,7 @@ function utf16OffsetToLineColumn(source, offset) {
 }
 
 /** Throw a SyntaxError for the first error diagnostic, attaching all diagnostics. */
-export function throwIfErrors(diagnostics, source = "", filename) {
+function throwIfErrors(diagnostics, source = "", filename) {
   const diagnostic = diagnostics.find((item) => item.severity === "error");
   if (diagnostic === undefined) return;
   const { line, column } = utf16OffsetToLineColumn(source, diagnostic.start);

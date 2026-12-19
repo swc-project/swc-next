@@ -89,7 +89,6 @@ export declare function generateSync(
 
 /** Transform JavaScript or TypeScript source synchronously.
  * Error diagnostics throw a `SyntaxError` with `diagnostics` attached.
- * Non-error diagnostics are returned in `diagnostics`.
  * Source maps and preserved comments use positions in the original source.
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.

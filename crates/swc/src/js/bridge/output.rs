@@ -16,7 +16,6 @@ use swc_next_bridge::{
 };
 use swc_next_ecma_ast::ffi::ast as ast_ffi;
 
-use super::Diagnostic;
 use crate::js::JsOutput;
 
 /// Source map v3 object.
@@ -34,7 +33,6 @@ pub struct OutputObject {
     pub code: String,
     /// Source map object. Absent when source maps are disabled.
     pub map: Option<SourceMap>,
-    pub diagnostics: Vec<Diagnostic>,
 }
 
 /// Serialize into a buffer allocated after its exact size is known.

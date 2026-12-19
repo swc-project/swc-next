@@ -146,4 +146,3 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 | --- | --- |
 | `code` | Minified JavaScript. |
 | `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. |
-| `diagnostics` | Syntax, semantic, and minifier configuration diagnostics. |
