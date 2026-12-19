@@ -28,7 +28,7 @@ source ─▶ parse ─▶ [afterParse plugins] ─▶ built-in transforms ─�
 ```
 
 - **`"afterParse"`** plugins see the original AST before built-in transforms (TypeScript erasure, JSX lowering, target downleveling).
-- **`"beforeCodegen"`** plugins see the lowered JavaScript AST right before printing.
+- **`"beforeCodegen"`** plugins see the post-transform AST right before printing (TypeScript or JSX syntax remains if those transforms are disabled).
 
 ### Passes and Rust ↔ JS transfers
 

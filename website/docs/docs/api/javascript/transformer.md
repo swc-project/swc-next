@@ -83,7 +83,7 @@ Controls whether comments are emitted in the generated output. When `parser.comm
 
 Type: `ParserConfig`
 
-Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapioptions) except `errorRecovery`: `lang`, `sourceType`, `preserveParens`, `comments`, and `semanticErrors`.
+Accepts the same fields as [`ParseApiOptions`](/api/javascript/parser#parseapioptions) except `errorRecovery` and `semantic`: `lang`, `sourceType`, `preserveParens`, `comments`, and `semanticErrors`.
 
 Explicit `parser.lang` and `parser.sourceType` values take precedence over values inferred from `filename`. When `parser.semanticErrors` is `true`, semantic early errors are appended to `output.diagnostics`; if any error diagnostics are reported during parsing or semantic checks, transformation and code generation are skipped.
 

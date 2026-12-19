@@ -18,6 +18,10 @@ declare function parseSync(
   source: string,
   options?: (ParseApiOptions & { semantic?: false }) | null,
 ): ParseResult;
+declare function parseSync(
+  source: string,
+  options?: ParseApiOptions | null,
+): ParseResult & { readonly semantic?: Semantic };
 ```
 
 `source` is the complete source text. Omitting `options` or passing `null` uses the defaults below. Parsing is synchronous. By default, the first diagnostic is thrown; enable `errorRecovery` to return diagnostics and a recovered AST.
