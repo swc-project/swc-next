@@ -44,7 +44,7 @@ console.log(code);
 
 ## Roadmap
 
-As a ground-up rewrite, SWC Next is being developed in a separate repository and published as separate packages. We are gradually bringing its capabilities in line with SWC, with the long-term goal of becoming SWC's next major version and merging back into the SWC repository.
+As a ground-up rewrite, SWC Next is being developed in a separate repository and published as separate packages (`@swc-next/*`). The long-term goal is for SWC Next to replace SWC once its functionality is complete, reliable, and widely adopted by the community; until then, it will remain a separate set of packages in the long term.
 
 See the [project roadmap](https://github.com/swc-project/swc-next/issues/181) for planned milestones and progress.
 
@@ -54,9 +54,9 @@ See the [Flattening AST design](https://next.swc.rs/architecture/flat-ast) and o
 
 ## Compatibility
 
-SWC Next plans to support selected SWC [`.swcrc` options](https://swc.rs/docs/configuration/swcrc). Its Rust and JavaScript APIs will not be compatible with SWC's.
+SWC Next is not a drop-in replacement for SWC. Its Rust APIs, JavaScript APIs, AST format, configuration, and plugin format are not compatible with SWC's.
 
-Configuration compatibility has not been implemented yet.
+SWC Next focuses on providing equivalent, modern implementations of commonly used SWC capabilities (such as TypeScript and React transforms) in core, while older or specialized transforms (such as ES6-to-ES5 lowering and Jest transforms) will be provided through official plugins. Comprehensive migration documentation is planned. See the [Compatibility guide](https://next.swc.rs/guide/compatibility) for details.
 
 ## Rust API Safety
 

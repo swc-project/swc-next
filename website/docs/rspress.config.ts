@@ -1,6 +1,5 @@
 import { defineConfig } from "@rspress/core";
 import { pluginOpenGraph } from "rsbuild-plugin-open-graph";
-import { loadConformanceReport } from "./conformance-report";
 import { sidebar } from "./navigation";
 
 export default defineConfig({
@@ -20,11 +19,6 @@ export default defineConfig({
         },
       }),
     ],
-    source: {
-      define: {
-        CONFORMANCE_REPORT: JSON.stringify(loadConformanceReport()),
-      },
-    },
   },
   title: "SWC Next",
   description: "A fast, extensible JavaScript and TypeScript toolchain, written in Rust.",

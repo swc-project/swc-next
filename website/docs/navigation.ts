@@ -7,10 +7,6 @@ const guide = [
         "link": "/"
       },
       {
-        "text": "Project status",
-        "link": "/guide/status"
-      },
-      {
         "text": "Compatibility",
         "link": "/guide/compatibility"
       }
@@ -40,10 +36,6 @@ const guide = [
         "link": "/guide/transformer"
       }
     ]
-  },
-  {
-    "text": "Testing",
-    "link": "/guide/testing"
   }
 ];
 

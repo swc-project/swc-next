@@ -1,17 +1,27 @@
 ---
 title: Compatibility
-description: Compatibility with SWC APIs, configuration, plugins, and ESTree tooling.
+description: Compatibility with SWC APIs, configuration, plugins, capabilities, and ESTree tooling.
 ---
 
 # Compatibility
 
-SWC Next has its own JavaScript packages and API surface. Integrations built for SWC need to account for differences in the available APIs, configuration, and AST format.
+SWC Next is a ground-up rewrite with its own Rust crates, JavaScript packages, configuration model, AST format, and plugin system. It is not a drop-in replacement for SWC.
+
+## Relationship with SWC
+
+The long-term goal is for SWC Next to replace SWC. Reaching that point requires complete, reliable functionality and broad community adoption and migration, so SWC Next will remain a separate set of packages (`@swc-next/*`) in the long term.
+
+## Capabilities
+
+SWC Next selects modern, commonly used capabilities from SWC and provides equivalent implementations aligned with modern standards and defaults (for example, TypeScript, React/JSX, decorators, and module transforms).
+
+Older or specialized transforms—such as ES6-to-ES5 lowering, Jest transforms, and other legacy or framework-specific transforms—are not built into core and will be provided through official plugins.
 
 ## SWC
 
-### JavaScript APIs
+### APIs
 
-`@swc-next/core` is a separate package from [`@swc/core`](https://swc.rs/docs/usage/core). Its public APIs cover parsing, AST traversal and editing, code generation, and source transformation.
+SWC Next's Rust crates and JavaScript packages (`@swc-next/core`) are separate from SWC's crates and [`@swc/core`](https://swc.rs/docs/usage/core). Their public APIs and AST types are not compatible.
 
 | Capability | SWC Next API |
 | --- | --- |
@@ -19,17 +29,17 @@ SWC Next has its own JavaScript packages and API surface. Integrations built for
 | AST traversal and editing | [`walk`](/api/javascript/walk) visits and modifies AST nodes. |
 | Code generation | [`generateSync`](/api/javascript/generator) prints an AST as source code. |
 | Transformation | [`transformSync`](/api/javascript/transformer) compiles TypeScript, JSX, decorators, modules, and modern JavaScript syntax with optional source maps. |
-| Minification | The JavaScript packages do not currently expose `minify` or `minifySync`. |
+| Minification | [`minifySync`](/api/javascript/minifier) compresses and mangles JavaScript via `@swc-next/minifier`. |
 
 ### Configuration
 
-SWC Next exposes parser, code generation, and transformer options. It does not load [`.swcrc` files](https://swc.rs/docs/configuration/swcrc). Compatibility with selected SWC configuration options is planned.
+SWC Next uses its own component-based options for parser, transformer, minifier, and generator stages. It does not load [`.swcrc` files](https://swc.rs/docs/configuration/swcrc) and is not configuration-compatible with SWC.
 
-Available options are documented in the [Parser](/api/javascript/parser), [Generator](/api/javascript/generator), and [Transformer](/api/javascript/transformer) references.
+Comprehensive migration documentation is planned to help users move from SWC configurations. Available options are documented in the [Parser](/api/javascript/parser), [Generator](/api/javascript/generator), [Transformer](/api/javascript/transformer), and [Minifier](/api/javascript/minifier) references.
 
 ### Plugins
 
-JavaScript plugins can use [`walk`](/api/javascript/walk) and its visitor hooks to inspect and transform ASTs. SWC's WebAssembly plugins cannot be loaded yet; support is planned for a future release.
+Existing SWC WebAssembly plugins target SWC's AST and ABI and cannot be loaded directly in SWC Next. Equivalent plugin capabilities will be provided through SWC Next's own plugin ecosystem, including JavaScript plugins built with [`walk`](/api/javascript/walk).
 
 ## AST format
 
