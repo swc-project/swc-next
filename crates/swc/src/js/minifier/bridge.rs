@@ -43,7 +43,9 @@ pub struct MinifyApiOptions {
     /// Newest syntax compression can introduce. Defaults to ES2019.
     #[bridge(ts_type = "MinifyTarget")]
     pub target: Option<JsMinifyTarget>,
-    /// Comment policy.
+    /// Comment policy for generated output.
+    ///
+    /// @default "none"
     pub comments: Option<CommentsOption>,
     /// Minifier configuration.
     #[bridge(ts_type = "MinifierConfig")]

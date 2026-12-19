@@ -46,7 +46,9 @@ pub struct TransformApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
-    /// Comment policy.
+    /// Comment policy for generated output. Also sets `parser.comments` when omitted.
+    ///
+    /// @default "all"
     pub comments: Option<CommentsOption>,
     /// Parser configuration.
     pub parser: Option<JsParserConfig>,
