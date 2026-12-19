@@ -1,0 +1,26 @@
+--- a/dist/cli.js
++++ b/dist/cli.js
+@@ -4332,7 +4332,7 @@
+ 			if (pkg.features && "type-def" in pkg.features ? node.features.includes("type-def") && !node.features.includes("noop") : true) napiDerivePackageIds.add(pkg.id);
+ 		}
+ 		const dependentPackageIds = new Set(resolveNodes.filter((node) => node.deps.some((dep) => isNormalDependency(dep) && napiDerivePackageIds.has(dep.pkg))).map((node) => node.id));
+-		return metadata.packages.filter((crate) => dependentPackageIds.has(crate.id));
++		return metadata.packages.filter((crate) => dependentPackageIds.has(crate.id) || napiDerivePackageIds.size > 0 && crate.dependencies.some((dep) => dep.name === "swc_next_bridge"));
+ 	}
+ 	const rootNode = nodesById.get(rootPackageId);
+ 	if (!rootNode) return [];
+@@ -4459,8 +4459,13 @@
+ 		const features = activatedFeatures.get(pkgId);
+ 		if (pkg.features && "type-def" in pkg.features ? node.features.includes("type-def") && features.has("type-def") && !features.has("noop") : true) napiDerivePackageIds.add(pkg.id);
+ 	}
++	const swcBridgePackageIds = /* @__PURE__ */ new Set();
++	if (napiDerivePackageIds.size > 0) for (const pkgId of activatedFeatures.keys()) {
++		const pkg = packagesById.get(pkgId);
++		if (pkg && pkg.name === "swc_next_bridge") swcBridgePackageIds.add(pkgId);
++	}
+ 	const dependentPackageIds = /* @__PURE__ */ new Set();
+-	for (const [pkgId, activeDeps] of activeNormalDepsByPkg) for (const depPkgId of activeDeps) if (napiDerivePackageIds.has(depPkgId)) {
++	for (const [pkgId, activeDeps] of activeNormalDepsByPkg) for (const depPkgId of activeDeps) if (napiDerivePackageIds.has(depPkgId) || swcBridgePackageIds.has(depPkgId)) {
+ 		dependentPackageIds.add(pkgId);
+ 		break;
+ 	}
