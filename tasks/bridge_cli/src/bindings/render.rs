@@ -264,7 +264,7 @@ fn has_js_plugin_callback(function: &BridgeFunction, has_js_plugin_import: bool)
         && function
             .parameters
             .last()
-            .is_some_and(|parameter| parameter.rust_name == "plugin_stages")
+            .is_some_and(|parameter| parameter.rust_name == "plugin_plan")
 }
 
 fn render_function(
@@ -277,8 +277,8 @@ fn render_function(
         .parameters
         .iter()
         .map(|parameter| {
-            if uses_plugin_callback && parameter.rust_name == "plugin_stages" {
-                format!("{} = 0", parameter.js_name)
+            if uses_plugin_callback && parameter.rust_name == "plugin_plan" {
+                format!("{} = new Uint8Array(0)", parameter.js_name)
             } else {
                 parameter.js_name.clone()
             }

@@ -1,5 +1,6 @@
+use crate::document::Document;
 use swc_next_markdown_parser::{
-    Document, Inline, InlineKind, Link, LinkTarget, Span, delimiter_flanking, span_text,
+    Inline, InlineKind, Link, LinkTarget, Span, delimiter_flanking, span_text,
 };
 
 use super::{bit, source_marker};

@@ -1,9 +1,12 @@
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
 import { decodeJsOutput } from "@swc-next/protocol/output";
-import { createJsPluginRunner } from "@swc-next/protocol/js-plugins";
+import { createJsPluginRunner, mergePlugins } from "@swc-next/protocol/js-plugins";
 import { decode, hasDiagnostics } from "@swc-next/protocol/ast/decode";
-import { encodeParserConfig } from "@swc-next/protocol/parser";
+import {
+  decodeWithSemantic,
+  encodeParseApiOptions,
+} from "@swc-next/protocol/parser";
 import { encode } from "@swc-next/protocol/ast/encode";
 import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
 
@@ -15,12 +18,16 @@ export function createApi(binding) {
   } = binding;
 
   function parseSync(source, options) {
-    const parserConfig = encodeParserConfig(options);
+    const parserConfig = encodeParseApiOptions(options);
     const buffer = __parseSync(encodeSource(source), source.length, parserConfig);
-    if (!options?.errorRecovery && hasDiagnostics(buffer)) {
-      throw decode(buffer, source).diagnostics[0];
+    if (options?.semantic === true) {
+      return decodeWithSemantic(buffer, source, options.errorRecovery);
+    } else {
+      if (!options?.errorRecovery && hasDiagnostics(buffer)) {
+        throw decode(buffer, source).diagnostics[0];
+      }
+      return decode(buffer, source);
     }
-    return decode(buffer, source);
   }
 
   function generateSync(program, options) {
@@ -52,5 +59,5 @@ export function createApi(binding) {
     return decodeJsOutput(output, source, options?.filename);
   }
 
-  return { parseSync, generateSync, transformSync };
+  return { parseSync, generateSync, transformSync, mergePlugins };
 }

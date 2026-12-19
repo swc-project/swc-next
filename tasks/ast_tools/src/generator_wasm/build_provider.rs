@@ -54,7 +54,10 @@ pub(crate) fn build_provider() -> std::io::Result<()> {
     }
     let output = command
         .args([
-            "build",
+            "rustc",
+            "--lib",
+            "--crate-type",
+            "cdylib",
             "--locked",
             "-p",
             "swc_next_ecma_ast_provider",
@@ -63,6 +66,8 @@ pub(crate) fn build_provider() -> std::io::Result<()> {
             "--profile",
             "wasm-release",
             "--message-format=json-render-diagnostics",
+            "--",
+            "-Clink-arg=--export=__stack_pointer",
         ])
         .stderr(Stdio::inherit())
         .output()?;

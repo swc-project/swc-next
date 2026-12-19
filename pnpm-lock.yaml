@@ -477,6 +477,8 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
+  plugins/wasm/react-compiler: {}
+
   tasks/benchmark/js-plugin:
     dependencies:
       '@formatjs/icu-messageformat-parser':

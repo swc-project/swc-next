@@ -1,5 +1,5 @@
 use std::{
-    alloc::{Layout, handle_alloc_error},
+    alloc::{GlobalAlloc, Layout, handle_alloc_error},
     cell::UnsafeCell,
     marker::PhantomData,
     ptr::{self, NonNull},
@@ -11,9 +11,36 @@ use bumpalo::AllocErr;
 
 #[link(wasm_import_module = "swc_ast")]
 unsafe extern "C" {
-    fn ast_allocator_alloc(handle: u32, size: usize, align: usize) -> *mut u8;
-    fn ast_allocator_allocated_bytes(handle: u32) -> usize;
+    fn swc_provider_heap_alloc(size: usize, align: usize) -> *mut u8;
+    fn swc_provider_heap_dealloc(ptr: *mut u8, size: usize, align: usize);
+    fn swc_provider_heap_realloc(
+        ptr: *mut u8,
+        size: usize,
+        align: usize,
+        new_size: usize,
+    ) -> *mut u8;
+    fn swc_provider_arena_alloc(handle: u32, size: usize, align: usize) -> *mut u8;
+    fn swc_provider_arena_allocated_bytes(handle: u32) -> usize;
 }
+
+struct ProviderHeap;
+
+// SAFETY: The provider uses the same linear memory and implements Rust's
+// allocation contract for all relinked instances in a worker.
+unsafe impl GlobalAlloc for ProviderHeap {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { swc_provider_heap_alloc(layout.size(), layout.align()) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { swc_provider_heap_dealloc(ptr, layout.size(), layout.align()) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        unsafe { swc_provider_heap_realloc(ptr, layout.size(), layout.align(), new_size) }
+    }
+}
+
+#[global_allocator]
+static HEAP: ProviderHeap = ProviderHeap;
 
 /// A reference to the provider's arena in shared linear memory.
 #[repr(transparent)]
@@ -24,7 +51,7 @@ pub(super) struct Arena {
 
 impl Arena {
     pub(super) fn allocated_bytes(&self) -> usize {
-        unsafe { ast_allocator_allocated_bytes(self.handle) }
+        unsafe { swc_provider_arena_allocated_bytes(self.handle) }
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -59,8 +86,10 @@ impl Arena {
                 NonNull::new_unchecked(ptr::without_provenance_mut(layout.align()))
             });
         }
-        NonNull::new(unsafe { ast_allocator_alloc(self.handle, layout.size(), layout.align()) })
-            .ok_or(AllocErr)
+        NonNull::new(unsafe {
+            swc_provider_arena_alloc(self.handle, layout.size(), layout.align())
+        })
+        .ok_or(AllocErr)
     }
 
     pub(super) fn alloc_layout(&self, layout: Layout) -> NonNull<u8> {

@@ -7,9 +7,11 @@ use std::{
     sync::Arc,
 };
 
+use swc_next_simd::prelude::{SimdPartialEq, u8x64};
+
 /// Half-open UTF-8 byte offsets into the original input.
 ///
-/// Pass a span or a `start..end` range to [`crate::Document::text`] or [`span_text`].
+/// Pass a span or a `start..end` range to [`span_text`].
 pub type Span = Range<u32>;
 
 fn indices(span: impl Into<Span>) -> Range<usize> {
@@ -72,6 +74,12 @@ impl SharedLines {
     #[inline]
     fn as_slice(&self) -> &[SourceLine] {
         &self.rows[self.start as usize..self.end.get() as usize]
+    }
+}
+
+impl Default for SourceLines {
+    fn default() -> Self {
+        Self(LineStorage::Local(None))
     }
 }
 
@@ -194,27 +202,74 @@ impl fmt::Debug for SourceLines {
 }
 
 pub(crate) fn lines(source: &str) -> SourceLines {
-    let mut bytes = source.as_bytes();
-    let mut lines = smallvec::SmallVec::<[SourceLine; 8]>::new();
+    let bytes = source.as_bytes();
+    // Estimate the first allocation without counting newlines in a separate pass.
+    // Bound it for documents dominated by a single long line.
+    let mut lines = smallvec::SmallVec::<[SourceLine; 8]>::with_capacity(
+        (bytes.len() / 32).min(4096).next_power_of_two(),
+    );
     let mut start = 0;
-    while !bytes.is_empty() {
-        let len = memchr::memchr2(b'\r', b'\n', bytes).unwrap_or(bytes.len());
-        let end = start + len as u32;
-        let ending = match &bytes[len..] {
-            [b'\r', b'\n', ..] => 2,
-            [] => 0,
-            _ => 1,
-        };
-        let next = end + ending;
-        let mut line = SourceLine::new(Span { start, end }, (end..next).into());
-        if start == 0 && source.starts_with('\u{feff}') {
-            line.content.start = 3;
+    scan_line_endings(bytes, |end| {
+        // A batch can include the LF of a CRLF already consumed, even
+        // when the CR was the last byte of the previous batch.
+        if end < start {
+            return start;
         }
-        lines.push(line);
-        bytes = &bytes[len + ending as usize..];
+        let crlf = bytes[end] == b'\r' && bytes.get(end + 1) == Some(&b'\n');
+        let next = end + 1 + usize::from(crlf);
+        lines.push(SourceLine::new(
+            (start as u32..end as u32).into(),
+            (end as u32..next as u32).into(),
+        ));
         start = next;
+        next
+    });
+    if start < source.len() {
+        let end = source.len() as u32;
+        lines.push(SourceLine::new(
+            (start as u32..end).into(),
+            (end..end).into(),
+        ));
+    }
+    if source.starts_with('\u{feff}') {
+        lines[0].content.start = 3;
     }
     SourceLines::from(lines.as_slice())
+}
+
+// Process all breaks in a chunk together. After two chunks without a
+// break, search for individual endings until a short line resumes.
+// The callback returns the next line's start, accounting for CRLF.
+fn scan_line_endings(bytes: &[u8], mut push_line: impl FnMut(usize) -> usize) {
+    const WIDTH: usize = u8x64::LEN;
+    let mut offset = 0;
+    loop {
+        let mut previous_empty = false;
+        while let Some(chunk) = bytes[offset..].first_chunk::<WIDTH>() {
+            let block = u8x64::from_array(*chunk);
+            let mut ends = block.simd_eq(u8x64::splat(b'\r')).to_bitmask()
+                | block.simd_eq(u8x64::splat(b'\n')).to_bitmask();
+            let empty = ends == 0;
+            while ends != 0 {
+                push_line(offset + ends.trailing_zeros() as usize);
+                ends &= ends - 1;
+            }
+            offset += WIDTH;
+            if empty && previous_empty {
+                break;
+            }
+            previous_empty = empty;
+        }
+        loop {
+            let Some(next) = memchr::memchr2(b'\r', b'\n', &bytes[offset..]) else {
+                return;
+            };
+            offset = push_line(offset + next);
+            if next < WIDTH {
+                break;
+            }
+        }
+    }
 }
 
 /// The source already contains these logical lines joined by single line feeds.
@@ -359,7 +414,7 @@ impl SourceLine {
         self.advance(columns);
         self
     }
-    pub(crate) fn clipped(&self, span: Span) -> Option<Self> {
+    pub fn clipped(&self, span: Span) -> Option<Self> {
         if span.end <= self.start() || self.ending().end <= span.start {
             return None;
         }

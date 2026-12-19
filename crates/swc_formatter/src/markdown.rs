@@ -1,7 +1,9 @@
-//! Source and AST formatting for Markdown.
+//! Source and AST formatting for Markdown and MDX.
 //!
-//! The native host supplies [`BuiltinFormatters`] by default. Pass an
-//! [`EmbeddedDispatcher`] to choose how to format fenced content.
+//! Set [`SyntaxOptions::dialect`] to [`Dialect::Mdx`] for MDX source. For AST input,
+//! parse with [`SyntaxOptions::parse`] to apply the same dialect.
+//! The native host uses [`BuiltinFormatters`] for embedded code by default.
+//! Pass an [`EmbeddedDispatcher`] to customize how embedded code is formatted.
 
 use std::range::Range;
 
@@ -9,9 +11,9 @@ use swc_next_formatter_core::{Doc, PrintOptions};
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatSession};
 use swc_next_formatter_markdown::ast_to_writer;
 pub use swc_next_formatter_markdown::{
-    FormatRangeError, MarkdownDocumentProducer, ProseWrap, SyntaxOptions,
+    BlockKind, Dialect, Document, FormatRangeError, MarkdownDocumentProducer, ParseOptions,
+    ProseWrap, SyntaxOptions, parse_document, parse_document_with_options,
 };
-use swc_next_markdown_parser::Document;
 
 pub use crate::FormatEdit;
 use crate::{BuiltinFormatters, print_source_document_with_capacity, printed_edit};
@@ -23,7 +25,7 @@ pub struct FormatOptions {
     pub layout: PrintOptions,
     /// Markdown prose and punctuation.
     pub syntax: SyntaxOptions,
-    /// Whether to format code fences and how deeply they may nest.
+    /// Whether to format embedded code and how deeply it may nest.
     pub embedded: EmbeddedOptions,
 }
 

@@ -128,7 +128,11 @@ pub struct JsParserConfig {
 }
 
 /// Options accepted by the standalone parser API.
-pub type JsParseApiOptions = JsParserConfig;
+#[derive(Clone, Copy, Debug, Default)]
+pub struct JsParseApiOptions {
+    pub parser: JsParserConfig,
+    pub semantic: bool,
+}
 
 impl From<JsParserConfig> for Options {
     fn from(options: JsParserConfig) -> Self {
@@ -165,7 +169,9 @@ pub mod bridge {
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
     use swc_next_ecma_ast::ffi::ast as ast_ffi;
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
-    use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
+    use swc_next_ecma_semantic::{
+        AnalyzeOptions, SyntaxChecks, analyze, check_syntax, ffi as semantic_ffi,
+    };
 
     use super::{JsLang, JsParseApiOptions, JsParserConfig as ParserConfig, JsSourceType};
     use crate::js::CommentsOption;
@@ -246,7 +252,7 @@ pub mod bridge {
         source_utf16_len: u32,
         options: u32,
     ) -> napi::Result<swc_next_bridge::RawBuffer> {
-        let options = <Option<ParserConfig> as swc_next_bridge::BridgeDecode>::decode(options)
+        let options = <Option<JsParseApiOptions> as swc_next_bridge::BridgeDecode>::decode(options)
             .ok_or_else(|| {
                 napi::Error::new(
                     napi::Status::InvalidArg,
@@ -277,27 +283,74 @@ pub mod bridge {
         let source = unsafe { std::str::from_utf8_unchecked(source) };
         let allocator = PooledAllocator::acquire();
         let options = options.unwrap_or_default();
-        let mut parser_options = Options::from(options);
+        let mut parser_options = Options::from(options.parser);
         parser_options.decode_jsx_html_entities = true;
         let result = Parser::init(&allocator, source, parser_options, NoTokenParserConfig).parse();
 
         let mut diagnostics = result.diagnostics;
-        if options.semantic_errors.unwrap_or(false) {
-            diagnostics.extend(check_syntax(&result.ast, SyntaxChecks::all()));
-        }
+        let check_syntax_flags = if options.parser.semantic_errors.unwrap_or(false) {
+            SyntaxChecks::all()
+        } else {
+            SyntaxChecks::empty()
+        };
 
-        let required = ast_ffi::buffer_size(&result.ast, &diagnostics);
-        allocate(required, &mut |dst| {
-            let written = unsafe {
-                ast_ffi::serialize_into_ptr(
-                    &result.ast,
-                    &diagnostics,
-                    dst,
-                    required,
-                    source_utf16_len as usize,
-                )
-            };
-            debug_assert_eq!(written, required);
+        let analyzed = if options.semantic {
+            let analyzed = analyze(
+                &result.ast,
+                AnalyzeOptions {
+                    check_syntax: check_syntax_flags,
+                },
+            );
+            diagnostics.extend(analyzed.diagnostics);
+            Some(analyzed.semantic)
+        } else {
+            if !check_syntax_flags.is_empty() {
+                diagnostics.extend(check_syntax(&result.ast, check_syntax_flags));
+            }
+            None
+        };
+
+        let ast_size = ast_ffi::buffer_size(&result.ast, &diagnostics);
+        let (total, ast_offset, sem_layout) = if let Some(analyzed) = &analyzed {
+            let sem_size = semantic_ffi::buffer_size(analyzed.semantic());
+            let sem_offset = (8 + ast_size + 3) & !3;
+            let ast_len = u32::try_from(ast_size).expect("AST buffer size exceeds u32");
+            let sem_offset_u32 =
+                u32::try_from(sem_offset).expect("semantic buffer offset exceeds u32");
+            (
+                sem_offset + sem_size,
+                8,
+                Some((ast_len, sem_offset_u32, sem_offset, sem_size)),
+            )
+        } else {
+            (ast_size, 0, None)
+        };
+
+        allocate(total, &mut |dst| unsafe {
+            if let Some((ast_len, sem_offset_u32, _, _)) = sem_layout {
+                std::ptr::copy_nonoverlapping(ast_len.to_le_bytes().as_ptr(), dst, 4);
+                std::ptr::copy_nonoverlapping(sem_offset_u32.to_le_bytes().as_ptr(), dst.add(4), 4);
+            }
+            let ast_written = ast_ffi::serialize_into_ptr(
+                &result.ast,
+                &diagnostics,
+                dst.add(ast_offset),
+                ast_size,
+                source_utf16_len as usize,
+            );
+            debug_assert_eq!(ast_written, ast_size);
+            if let (Some(analyzed), Some((_, _, sem_offset, sem_size))) = (&analyzed, sem_layout) {
+                let pad = sem_offset - (8 + ast_size);
+                if pad != 0 {
+                    std::ptr::write_bytes(dst.add(8 + ast_size), 0, pad);
+                }
+                let sem_written = semantic_ffi::serialize_into_ptr(
+                    analyzed.semantic(),
+                    dst.add(sem_offset),
+                    sem_size,
+                );
+                debug_assert_eq!(sem_written, sem_size);
+            }
         })
     }
 
@@ -319,6 +372,9 @@ pub mod bridge {
 
     const SEMANTIC_ERRORS_SHIFT: u32 = 11;
     const SEMANTIC_ERRORS_MASK: u32 = 0b11 << SEMANTIC_ERRORS_SHIFT;
+
+    const SEMANTIC_SHIFT: u32 = 13;
+    const SEMANTIC_MASK: u32 = 0b11 << SEMANTIC_SHIFT;
 
     const KNOWN_MASK: u32 = OPTIONS_PRESENT
         | SOURCE_TYPE_MASK
@@ -383,6 +439,29 @@ pub mod bridge {
                 comments,
                 semantic_errors,
             }))
+        }
+    }
+
+    #[bridge]
+    impl BridgeDecodeOptional for JsParseApiOptions {
+        type Wire = u32;
+
+        fn decode_optional(value: Self::Wire) -> Option<Option<Self>> {
+            if value == 0 {
+                return Some(None);
+            }
+            if value & OPTIONS_PRESENT == 0 {
+                return None;
+            }
+            let semantic = match field(value, SEMANTIC_MASK, SEMANTIC_SHIFT) {
+                0 | 1 => false,
+                2 => true,
+                _ => return None,
+            };
+            let parser = <Option<ParserConfig> as swc_next_bridge::BridgeDecode>::decode(
+                value & !SEMANTIC_MASK,
+            )??;
+            Some(Some(Self { parser, semantic }))
         }
     }
 

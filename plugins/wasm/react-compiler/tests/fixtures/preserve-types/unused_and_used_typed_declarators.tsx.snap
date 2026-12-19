@@ -1,0 +1,22 @@
+---
+source: plugins/wasm/react-compiler/tests/fixtures.rs
+---
+import { c as _c } from "react/compiler-runtime";
+export function App(t0: {
+  value: number;
+}) {
+  "use memo";
+  const $ = _c(3);
+  const { value } = t0;
+  const used: string = String(value);
+  let t1;
+  if ($[0] !== used || $[1] !== value) {
+    t1 = <div title={used}>{value}</div>;
+    $[0] = used;
+    $[1] = value;
+    $[2] = t1;
+  } else {
+    t1 = $[2];
+  }
+  return t1;
+}

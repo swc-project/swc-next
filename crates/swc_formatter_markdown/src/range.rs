@@ -1,10 +1,11 @@
 use std::range::Range;
 
+use crate::document::{Block, BlockExtension, BlockKind, Document};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{
     EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer, selected_text,
 };
-use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Document, Ignore, parse};
+use swc_next_markdown_parser::Ignore;
 
 use crate::{DeferredBlock, EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
 
@@ -24,7 +25,7 @@ impl RangeDocumentProducer for MarkdownDocumentProducer {
         let Some(selected) = selection(source, requested)? else {
             return Ok(None);
         };
-        Formatter::new(&parse(source), context, *options, None)
+        Formatter::new(&options.parse(source), context, *options, None)
             .range(selected)
             .map_err(Into::into)
     }
@@ -147,7 +148,7 @@ fn selected_blocks(blocks: &[Block], requested: Range<u32>) -> Option<Range<usiz
                 siblings.find(|(_, b)| matches!(b.kind, BlockKind::Ignore(Ignore::End)));
                 continue;
             }
-            BlockKind::Ignore(_) | BlockKind::Recovery(_) | BlockKind::Raw | BlockKind::Html => {
+            BlockKind::Ignore(_) | BlockKind::Recovery(_) | BlockKind::Html => {
                 continue;
             }
             BlockKind::List(list) => {

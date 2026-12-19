@@ -1,8 +1,8 @@
 use std::cell::OnceCell;
 
+use crate::document::{BlockKind, Document, parse_document_with_options};
 use swc_next_markdown_parser::{
-    BlockKind, Document, Inline, InlineKind, ParseOptions, Span, delimiter_flanking,
-    emphasis_runs_match, parse_with_options, span_text,
+    Inline, InlineKind, ParseOptions, Span, delimiter_flanking, emphasis_runs_match, span_text,
 };
 
 mod literals;
@@ -261,7 +261,7 @@ impl<'a> EmphasisScope<'a> {
         if !word.contains([':', '.']) {
             return false;
         }
-        let doc = parse_with_options(
+        let doc = parse_document_with_options(
             word,
             ParseOptions {
                 dialect: self.document.dialect(),

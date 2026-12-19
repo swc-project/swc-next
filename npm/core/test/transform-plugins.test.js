@@ -3,12 +3,15 @@ import test from "node:test";
 import vm from "node:vm";
 
 import { SourceMapConsumer } from "source-map";
-import { transformSync as transformCore } from "@swc-next/core";
-import { transformSync as transformStandalone } from "@swc-next/transformer";
+import { merge, mergePlugins as mergePluginsCore, transformSync as transformCore } from "@swc-next/core";
+import {
+  mergePlugins as mergePluginsStandalone,
+  transformSync as transformStandalone,
+} from "@swc-next/transformer";
 
 const transforms = [
-  ["@swc-next/core", transformCore],
-  ["@swc-next/transformer", transformStandalone],
+  ["@swc-next/core", transformCore, mergePluginsCore],
+  ["@swc-next/transformer", transformStandalone, mergePluginsStandalone],
 ];
 
 const removeDebuggerPlugin = {
@@ -104,10 +107,10 @@ test("transformSync preserves pure annotations across beforeCodegen", () => {
   }
 });
 
-test("same-stage plugins share one pass in plugin order with shared controls", () => {
+test("same-stage plugins run separate walks in plugin order with isolated controls", () => {
   for (const [, transformSync] of transforms) {
     const order = [];
-    const { code } = transformSync("a; b; c;", {
+    const { code } = transformSync("a; b; c; d;", {
       plugins: [
         {
           name: "first",
@@ -140,16 +143,118 @@ test("same-stage plugins share one pass in plugin order with shared controls", (
         },
       ],
     });
-    assert.equal(code, "a2;\nb;\nc;\n");
+    assert.equal(code, "a2;\nb;\nc;\nd;\n");
+    assert.deepEqual(order, [
+      "first:a",
+      "first:b",
+      "first:c",
+      "second:a1",
+      "second:b",
+      "second:c",
+      "second:d",
+      "beforeCodegen:a2",
+      "beforeCodegen:b",
+      "beforeCodegen:c",
+      "beforeCodegen:d",
+    ]);
+  }
+});
+
+test("mergePlugins combines non-semantic same-stage plugins into one walk", () => {
+  for (const [, transformSync, mergePlugins] of transforms) {
+    const order = [];
+    const a = {
+      name: "first",
+      visitor: {
+        Identifier(node, ctx) {
+          order.push(`first:${node.name}`);
+          if (node.name === "a") node.name = "a1";
+          if (node.name === "b") ctx.skip();
+          if (node.name === "c") ctx.stop();
+        },
+      },
+    };
+    const b = {
+      name: "second",
+      visitor: {
+        Identifier(node) {
+          order.push(`second:${node.name}`);
+          if (node.name === "a1") node.name = "a2";
+        },
+      },
+    };
+    const c = {
+      name: "third",
+      visitor: {
+        Identifier(node) {
+          order.push(`third:${node.name}`);
+        },
+      },
+    };
+
+    const merged = mergePlugins([a, b]);
+    assert.equal(merged.name, "first+second");
+    assert.equal(merged.stage, "afterParse");
+
+    const { code } = transformSync("a; b; c; d;", {
+      plugins: [merged, c],
+    });
+    assert.equal(code, "a2;\nb;\nc;\nd;\n");
     assert.deepEqual(order, [
       "first:a",
       "second:a1",
       "first:b",
       "first:c",
-      "beforeCodegen:a2",
-      "beforeCodegen:b",
-      "beforeCodegen:c",
+      "third:a2",
+      "third:b",
+      "third:c",
+      "third:d",
     ]);
+
+    // Preserves beforeCodegen stage, handles empty arrays, and supports nested merging.
+    const before = mergePlugins([
+      { name: "bc1", stage: "beforeCodegen", visitor: {} },
+      { name: "bc2", stage: "beforeCodegen", visitor: {} },
+    ]);
+    assert.equal(before.stage, "beforeCodegen");
+    assert.equal(before.name, "bc1+bc2");
+    assert.equal(transformSync("const x = 1;", { plugins: [mergePlugins([]), before] }).code, "const x = 1;\n");
+
+    const nestedOrder = [];
+    const nested = mergePlugins([
+      mergePlugins([
+        { name: "n1", visitor: { Identifier() { nestedOrder.push("n1"); } } },
+        { name: "n2", visitor: { Identifier() { nestedOrder.push("n2"); } } },
+      ]),
+      { name: "n3", visitor: { Identifier() { nestedOrder.push("n3"); } } },
+    ]);
+    transformSync("x;", { plugins: [nested] });
+    assert.deepEqual(nestedOrder, ["n1", "n2", "n3"]);
+
+    // Rejects semantic plugins, mixed stages, and invalid inputs.
+    assert.throws(
+      () => mergePlugins([{ name: "sem", semantic: true, visitor: {} }]),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        mergePlugins([
+          { name: "plain", visitor: {} },
+          { name: "sem", semantic: true, visitor: {} },
+        ]),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        mergePlugins([
+          { name: "ap", stage: "afterParse", visitor: {} },
+          { name: "bc", stage: "beforeCodegen", visitor: {} },
+        ]),
+      TypeError,
+    );
+    assert.throws(() => mergePlugins(null), TypeError);
+    assert.throws(() => mergePlugins([,]), TypeError);
+    assert.throws(() => mergePlugins([{ name: "", visitor: {} }]), TypeError);
   }
 });
 
@@ -456,6 +561,243 @@ test("plugin validation, cross-realm objects, and inherited options", () => {
     assert.throws(() => transformSync("const x = 1;", { plugins: [new Map()] }), TypeError);
     assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "", visitor: {} }] }), TypeError);
     assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", stage: "bad", visitor: {} }] }), TypeError);
+    assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", semantic: "yes", visitor: {} }] }), TypeError);
     assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", extra: 1, visitor: {} }] }), TypeError);
+  }
+});
+
+test("semantic plugins run in isolated passes and expose scope and bindingOf only when enabled", () => {
+  for (const [, transformSync] of transforms) {
+    const events = [];
+    const { code } = transformSync(
+      "const a: number = 1; let b = 2; b = 3; function f() { return a + b; }",
+      {
+        filename: "input.ts",
+        plugins: [
+          {
+            name: "plain-1",
+            visitor: {
+              Program(_node, ctx) {
+                events.push(["plain-1:Program", "scope" in ctx, "bindingOf" in ctx]);
+              },
+              VariableDeclaration(node) {
+                if (node.declarations[0]?.id?.name === "a") events.push("plain-1:a");
+              },
+            },
+          },
+          {
+            name: "plain-2",
+            visitor: {
+              Program(node, ctx) {
+                events.push(["plain-2:Program", "scope" in ctx, "bindingOf" in ctx]);
+                node.body.unshift({
+                  type: "VariableDeclaration",
+                  kind: "const",
+                  declarations: [
+                    {
+                      type: "VariableDeclarator",
+                      id: { type: "Identifier", name: "inserted" },
+                      init: { type: "Literal", value: 42 },
+                    },
+                  ],
+                });
+              },
+              VariableDeclaration(node) {
+                if (node.declarations[0]?.id?.name === "a") events.push("plain-2:a");
+              },
+            },
+          },
+          {
+            name: "sem-after-parse",
+            semantic: true,
+            visitor: {
+              Program(_node, ctx) {
+                events.push([
+                  "sem-after:Program",
+                  "scope" in ctx,
+                  typeof ctx.bindingOf === "function",
+                  "semantic" in ctx,
+                ]);
+              },
+              ReturnStatement(_node, ctx) {
+                const a = ctx.scope.getBinding("a");
+                const b = ctx.scope.getBinding("b");
+                const inserted = ctx.scope.getBinding("inserted");
+                events.push([
+                  "sem-after:Return",
+                  ctx.scope.kind,
+                  a?.kind,
+                  a?.isConstant,
+                  b?.isConstant,
+                  inserted?.kind,
+                  inserted?.isReferenced,
+                ]);
+              },
+            },
+          },
+          {
+            name: "plain-3",
+            visitor: {
+              Program(_node, ctx) {
+                events.push(["plain-3:Program", "scope" in ctx, "bindingOf" in ctx]);
+              },
+            },
+          },
+          {
+            name: "sem-before-codegen",
+            stage: "beforeCodegen",
+            semantic: true,
+            visitor: {
+              Program(_node, ctx) {
+                events.push(["sem-before:Program", ctx.scope.hasBinding("inserted")]);
+              },
+            },
+          },
+        ],
+      },
+    );
+
+    assert.deepEqual(events, [
+      ["plain-1:Program", false, false],
+      "plain-1:a",
+      ["plain-2:Program", false, false],
+      "plain-2:a",
+      ["sem-after:Program", true, true, false],
+      ["sem-after:Return", "function", "const", true, false, "const", false],
+      ["plain-3:Program", false, false],
+      ["sem-before:Program", true],
+    ]);
+    assert.match(code, /const inserted = 42;/);
+    assert.doesNotMatch(code, /: number/);
+  }
+});
+
+test("semantic scope, bindingOf, and generateUid across JS and TypeScript", () => {
+  for (const [, transformSync] of transforms) {
+    const info = {};
+    const { code } = transformSync(
+      'import { Button } from "antd"; import type { Props } from "antd"; function f(console: Props) { const g = () => arguments; console.log(Button); return g; } console.log(1);',
+      {
+        filename: "App.tsx",
+        plugins: [
+          {
+            name: "semantic-inspect",
+            semantic: true,
+            visitor: merge([
+              {
+                ImportDeclaration(node, ctx) {
+                  for (const spec of node.specifiers) {
+                    const binding = ctx.bindingOf(spec.local);
+                    info[spec.local.name] = {
+                      kind: binding?.kind,
+                      isValue: binding?.isValue,
+                      isType: binding?.isType,
+                      isReferenced: binding?.isReferenced,
+                      isConstant: binding?.isConstant,
+                      refs: binding?.references.map((r) => [r.isRead, r.isWrite, r.isType]),
+                    };
+                  }
+                },
+                FunctionDeclaration(node, ctx) {
+                  info.fnOwn = [ctx.scope.hasOwnBinding("console"), ctx.scope.hasOwnBinding("Button")];
+                  info.fnChain = [ctx.scope.hasBinding("Button"), ctx.scope.hasBinding("Props")];
+                  // Mutating node.name must not corrupt snapshot binding names.
+                  node.id = ctx.scope.generateUidIdentifier("@scope/f");
+                },
+                Identifier(node, ctx) {
+                  if (ctx.parent?.type === "FunctionDeclaration" && ctx.key === "id") {
+                    info.newFnIdScope = ctx.scope.kind;
+                  }
+                },
+                MemberExpression(node, ctx) {
+                  if (node.object.type === "Identifier" && node.object.name === "console") {
+                    const binding = ctx.bindingOf(node.object);
+                    info[binding ? "localConsole" : "globalConsole"] = {
+                      scope: ctx.scope.kind,
+                      kind: binding?.kind ?? null,
+                      uid: ctx.scope.generateUidIdentifier("Button").name,
+                    };
+                  }
+                },
+              },
+            ]),
+          },
+        ],
+      },
+    );
+
+    assert.deepEqual(info.Button, {
+      kind: "import",
+      isValue: true,
+      isType: true,
+      isReferenced: true,
+      isConstant: true,
+      refs: [[true, false, false]],
+    });
+    assert.deepEqual(info.Props, {
+      kind: "type",
+      isValue: false,
+      isType: true,
+      isReferenced: true,
+      isConstant: true,
+      refs: [[false, false, true]],
+    });
+    assert.deepEqual(info.fnOwn, [true, false]);
+    assert.deepEqual(info.fnChain, [true, false]);
+    assert.equal(info.newFnIdScope, "module");
+    assert.deepEqual(info.localConsole, { scope: "function", kind: "param", uid: "_Button" });
+    assert.deepEqual(info.globalConsole, { scope: "module", kind: null, uid: "_Button2" });
+    assert.match(code, /function _scope_f\(/);
+  }
+});
+
+test("semantic referenceOf, scope.root, and binding.declarations", () => {
+  for (const [, transformSync] of transforms) {
+    const info = { devRefs: [], helperRefs: [] };
+    transformSync(
+      'const helper = () => 1; function format(x: string): number; function format(x: any) { return x; } enum E { A } namespace N { export const v = 1; } const obj = { __DEV__: 1 }; function run(a: typeof helper) { return [obj.__DEV__, __DEV__, helper(), format("a"), E.A, N.v, a]; }',
+      {
+        filename: "mod.ts",
+        plugins: [
+          {
+            name: "query-apis",
+            semantic: true,
+            visitor: {
+              Program(_node, ctx) {
+                info.formatDeclCount = ctx.scope.getBinding("format")?.declarations.length;
+                info.enumKind = ctx.scope.getBinding("E")?.kind;
+                info.nsKind = ctx.scope.getBinding("N")?.kind;
+              },
+              ReturnStatement(_node, ctx) {
+                info.rootSameAsParent = ctx.scope.root === ctx.scope.parent;
+                info.rootKind = ctx.scope.root.kind;
+              },
+              Identifier(node, ctx) {
+                if (node.name === "__DEV__") {
+                  const ref = ctx.referenceOf(node);
+                  info.devRefs.push(ref ? [ref.binding === null, ref.isRead, ref.isWrite, ref.isType] : null);
+                } else if (node.name === "helper") {
+                  const ref = ctx.referenceOf(node);
+                  if (ref) info.helperRefs.push([ref.binding?.name, ref.isType, ref.isRead]);
+                }
+              },
+            },
+          },
+        ],
+      },
+    );
+
+    assert.equal(info.formatDeclCount, 2);
+    assert.equal(info.enumKind, "enum");
+    assert.equal(info.nsKind, "namespace");
+    assert.equal(info.rootSameAsParent, true);
+    assert.equal(info.rootKind, "global");
+    // `{ __DEV__: 1 }` -> null, `obj.__DEV__` -> null, `__DEV__` -> global read ref
+    assert.deepEqual(info.devRefs, [null, null, [true, true, false, false]]);
+    // `typeof helper` -> type ref, `helper()` -> value read ref
+    assert.deepEqual(info.helperRefs, [
+      ["helper", true, false],
+      ["helper", false, true],
+    ]);
   }
 });

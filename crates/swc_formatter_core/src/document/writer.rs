@@ -83,6 +83,81 @@ impl<'a> Writer<'a> {
         let _ = self.elements.try_reserve(additional);
     }
 
+    /// Append a candidate directly to this writer. An error discards its
+    /// instructions and restores the enclosing layout and group numbering.
+    ///
+    /// The callback may append new scopes, but must not change earlier ones.
+    /// Close new scopes on success. Discard handles and group IDs created by
+    /// a failed attempt. Capacity, arena allocations and external side effects
+    /// are retained.
+    #[inline]
+    pub fn try_write<T, E>(
+        &mut self,
+        write: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let start = self.elements.len();
+        let facts = self.facts;
+        let group_count = self.group_count;
+        let indent_levels = self.indent_levels;
+        let last_unmeasured_group_end = self.last_unmeasured_group_end;
+        let result = write(self);
+        if result.is_err() {
+            self.elements.truncate(start);
+            self.facts = facts;
+            self.group_count = group_count;
+            self.indent_levels = indent_levels;
+            self.last_unmeasured_group_end = last_unmeasured_group_end;
+        }
+        result
+    }
+
+    /// Call `start` once, then `write` for each item. Reject an empty sequence
+    /// or any missing item. A clone must yield the same remaining items.
+    ///
+    /// If each callback appends at most `max_instructions` instructions, a
+    /// rejected sequence never grows the instruction buffer. The same scope
+    /// restrictions as [`Self::try_write`] apply.
+    #[inline]
+    pub fn try_write_sequence<T>(
+        &mut self,
+        mut items: impl Iterator<Item = Option<T>> + Clone,
+        max_instructions: usize,
+        start: impl FnOnce(&mut Self),
+        mut write: impl FnMut(&mut Self, T),
+    ) -> bool {
+        let Some(Some(mut item)) = items.next() else {
+            return false;
+        };
+        self.try_write(|writer| {
+            // Check the unprocessed tail only when a speculative append
+            // could grow the instruction buffer.
+            let mut checked = writer.elements.capacity() - writer.elements.len() < max_instructions;
+            if checked && items.clone().any(|item| item.is_none()) {
+                return Err(());
+            }
+            let before = writer.elements.len();
+            start(writer);
+            debug_assert!(writer.elements.len() - before <= max_instructions);
+            loop {
+                let before = writer.elements.len();
+                if !checked && writer.elements.capacity() - before < max_instructions {
+                    if items.clone().any(|item| item.is_none()) {
+                        return Err(());
+                    }
+                    checked = true;
+                }
+                write(writer, item);
+                debug_assert!(writer.elements.len() - before <= max_instructions);
+                match items.next() {
+                    None => return Ok(()),
+                    Some(Some(next)) => item = next,
+                    Some(None) => return Err(()),
+                }
+            }
+        })
+        .is_ok()
+    }
+
     /// Appends one string whose complete source width participates in layout.
     /// Internal newlines do not reset the layout column or expand groups; LF is
     /// converted to the selected output line ending. Use [`Self::literal_text`]

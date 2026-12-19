@@ -1,6 +1,8 @@
-import type { WalkHooks } from "@swc-next/walker";
+import type { MergedWalkHooks, WalkContext, WalkHooks } from "@swc-next/walker";
+import type { Binding, Reference, Scope, Semantic } from "@swc-next/types/semantic";
 import type { Node, Program } from "@swc-next/types";
 export type * from "@swc-next/types";
+export type * from "@swc-next/types/semantic";
 export * from "@swc-next/walker";
 
 import type {
@@ -44,6 +46,8 @@ export type GenerateApiOptions = GeneratorConfig;
 export interface ParseApiOptions extends ParserConfig {
   /** Return diagnostics and the recovered AST instead of throwing the first diagnostic. @default false */
   errorRecovery?: boolean;
+  /** Analyze scopes, bindings, and references and attach a read-only `semantic` snapshot to the result. @default false */
+  semantic?: boolean;
 }
 
 export interface Comment {
@@ -60,10 +64,23 @@ export interface ParseResult {
   readonly diagnostics: Diagnostic[];
 }
 
+export interface SemanticParseResult extends ParseResult {
+  /** Read-only semantic snapshot for the parsed AST. */
+  readonly semantic: Semantic;
+}
+
+export declare function parseSync(
+  source: string,
+  options: ParseApiOptions & { semantic: true },
+): SemanticParseResult;
+export declare function parseSync(
+  source: string,
+  options?: (ParseApiOptions & { semantic?: false | undefined }) | undefined | null,
+): ParseResult;
 export declare function parseSync(
   source: string,
   options?: ParseApiOptions | undefined | null,
-): ParseResult;
+): ParseResult & { readonly semantic?: Semantic };
 
 export declare function generateSync(
   program: Program,
@@ -83,13 +100,50 @@ export declare function transformSync(
   options?: TransformApiOptions | undefined | null,
 ): JsOutput;
 
-/** Synchronous AST plugin. Same-stage visitors share one walk with callbacks in array order. */
-export interface JsPlugin {
+/** Traversal context for `semantic: true` plugins, exposing `scope`, `referenceOf`, and `bindingOf`. */
+export interface PluginContext extends WalkContext<unknown, Node> {
+  /** Enclosing lexical scope of the current node. */
+  readonly scope: Scope<Node>;
+  /**
+   * Look up the reference at `node` (only returns non-null for reference
+   * `Identifier` / `JSXIdentifier` sites; returns `null` for declarations,
+   * property names, labels, or newly created nodes).
+   */
+  referenceOf(node: Node): Reference<Node> | null;
+  /**
+   * Look up the binding for a declaration `Identifier` or resolved reference
+   * `Identifier` / `JSXIdentifier`. Returns `null` for unresolved globals,
+   * property names, or newly created nodes.
+   */
+  bindingOf(node: Node): Binding<Node> | null;
+}
+
+/** Non-semantic synchronous AST plugin. */
+export interface PlainJsPlugin {
   name: string;
   /** Run before built-in transforms (default) or after them, just before printing. */
   stage?: "afterParse" | "beforeCodegen";
-  visitor: WalkHooks<unknown, Node>;
+  semantic?: false;
+  visitor: WalkHooks<unknown, Node> | MergedWalkHooks<unknown>;
 }
+
+/** Semantic synchronous AST plugin with `ctx.scope`, `ctx.referenceOf`, and `ctx.bindingOf`. */
+export interface SemanticJsPlugin {
+  name: string;
+  /** Run before built-in transforms (default) or after them, just before printing. */
+  stage?: "afterParse" | "beforeCodegen";
+  semantic: true;
+  visitor: WalkHooks<unknown, Node, PluginContext> | MergedWalkHooks<unknown>;
+}
+
+/** Synchronous AST plugin. Each plugin runs its own walk in array order; `semantic: true` plugins run in isolated passes with `ctx.scope` and `ctx.bindingOf`. */
+export type JsPlugin = PlainJsPlugin | SemanticJsPlugin;
+
+/**
+ * Merge non-semantic plugins in the same stage into a single plugin that runs in one walk.
+ * Throws a `TypeError` if any plugin enables `semantic: true` or if plugins have different stages.
+ */
+export declare function mergePlugins(plugins: readonly PlainJsPlugin[]): PlainJsPlugin;
 
 export interface TransformApiOptions extends BindingTransformApiOptions {
   plugins?: readonly JsPlugin[];

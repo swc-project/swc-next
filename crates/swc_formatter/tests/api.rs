@@ -885,6 +885,37 @@ fn javascript_template_dispatch() {
 }
 
 #[test]
+fn graphql_templates() {
+    let parser = ParserOptions::default();
+    let options = FormatOptions::prettier();
+
+    let output = format_checked("gql`query{a} ${fragment}`", parser, options);
+    assert_eq!(output, "gql`\n  query {\n    a\n  }\n  ${fragment}\n`;\n");
+
+    let output = format_checked("graphql(schema, `query{one two}`)", parser, options);
+    assert_eq!(
+        output,
+        "graphql(\n  schema,\n  `\n    query {\n      one\n      two\n    }\n  `,\n);\n"
+    );
+
+    let compact = FormatOptions {
+        bracket_spacing: false,
+        ..options
+    };
+    let output = format_checked("gql`{ f(x:{a:1 b:2}) }`", parser, compact);
+    assert_eq!(output, "gql`\n  {\n    f(x: {a: 1, b: 2})\n  }\n`;\n");
+
+    let output = format_checked(r#"gql`{ f(x:"\\n") }`"#, parser, options);
+    assert_eq!(output, "gql`\n  {\n    f(x: \"\\\\n\")\n  }\n`;\n");
+
+    let output = format_checked("gql`{ f(x:${user}) }`", parser, options);
+    assert_eq!(output, "gql`{ f(x:${user}) }`;\n");
+
+    let output = format_checked("gql`# ${user}`", parser, options);
+    assert_eq!(output, "gql`# ${user}`;\n");
+}
+
+#[test]
 fn markdown_template_layout() {
     let parser = ParserOptions {
         comments: CommentMode::Flat,
@@ -2245,6 +2276,12 @@ fn json_line_breaks() {
     let output = format_json("{\"a\":1,\n\"b\":2}", json, layout);
     assert_eq!(output, "{ \"a\": 1, \"b\": 2 }\n");
 
+    let output = format_json("{\"a\":1\n\n,\"b\":2}", json, layout);
+    assert_eq!(output, "{\n  \"a\": 1,\n\n  \"b\": 2\n}\n");
+
+    let output = format_json("{\"a\":1\n,\n\"b\":2}", json, layout);
+    assert_eq!(output, "{ \"a\": 1, \"b\": 2 }\n");
+
     let output = format_json("[\n1,\n2\n]", json, layout);
     assert_eq!(output, "[1, 2]\n");
 
@@ -2359,6 +2396,30 @@ fn json_comments() {
     let output = format_json("{\"a\":[1,2],\"b\":/* note */true}", jsonc, layout);
     assert_eq!(output, "{ \"a\": [1, 2], \"b\": /* note */ true }\n");
 
+    let output = format_json("{\"a\": // note\ntrue}", jsonc, layout);
+    assert_eq!(output, "{\n  // note\n  \"a\": true,\n}\n");
+
+    let output = format_json("{\"a\":\n// note\ntrue}", jsonc, layout);
+    assert_eq!(output, "{\n  \"a\":\n    // note\n    true,\n}\n");
+
+    let output = format_json("{\"a\":\n// note\n{\n\"b\":1},\"c\":2}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"a\":\n    // note\n    {\n      \"b\": 1,\n    },\n  \"c\": 2,\n}\n"
+    );
+
+    let output = format_json("{\n/**\r\n\t* note  \r\n*/\n\"a\":1}", jsonc, layout);
+    assert_eq!(output, "{\n  /**\n   * note  \n   */\n  \"a\": 1,\n}\n");
+
+    let output = format_json("{\n/*\n  note\n*/\n\"a\":1}", jsonc, layout);
+    assert_eq!(output, "{\n  /*\n  note\n*/\n  \"a\": 1,\n}\n");
+
+    let output = format_json("{\"a\":1,/*\n* note\n*/\n\"b\":2}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"a\": 1 /*\n   * note\n   */,\n  \"b\": 2,\n}\n"
+    );
+
     let output = format_json("{\"a\":1 // last\n}", jsonc, layout);
     assert_eq!(output, "{\n  \"a\": 1, // last\n}\n");
 
@@ -2428,6 +2489,31 @@ fn json_ignore() {
 
     let output = format_json("{\"x\": // prettier-ignore\n [1,2]}", jsonc, layout);
     assert_eq!(output, "{ \"x\": // prettier-ignore\n [1,2] }\n");
+
+    let output = format_json("{\"x\":\n// prettier-ignore\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    // prettier-ignore\n    [1,2],\n}\n"
+    );
+
+    let output = format_json("{\"x\": // prettier-ignore\n// note\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    // prettier-ignore\n    // note\n    [1,2],\n}\n"
+    );
+
+    let source = "{\"x\": /* prettier-ignore */ // note\n[1,2]}";
+    let output = format_json(source, jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  \"x\":\n    /* prettier-ignore */ // note\n    [1,2],\n}\n"
+    );
+
+    let output = format_json("{\"x\": // note\n// prettier-ignore\n[1,2]}", jsonc, layout);
+    assert_eq!(
+        output,
+        "{\n  // note\n  \"x\":\n    // prettier-ignore\n    [1,2],\n}\n"
+    );
 
     assert!(format("// prettier-ignore\n[", jsonc, Default::default()).is_err());
     assert!(format("// prettier-ignore\n[1,,2]", jsonc, Default::default()).is_err());
@@ -2559,6 +2645,81 @@ fn json_range_validation() {
     assert!(matches!(invalid, Err(FormatRangeError::Format(_))));
 }
 
+#[test]
+fn graphql_documents() {
+    use swc_next_formatter::graphql::{FormatOptions, format};
+
+    let mut options = FormatOptions::default();
+    options.layout.line_ending = LineEnding::CrLf;
+    options.insert_pragma = true;
+    let output = format("\u{feff}{a}", options).unwrap();
+    assert_eq!(output, "\u{feff}# @format\r\n\r\n{\r\n  a\r\n}\r\n");
+    assert_eq!(format(&output, options).unwrap(), output);
+
+    options.require_pragma = true;
+    let output = format("query{a}", options).unwrap();
+    assert_eq!(output, "query{a}");
+
+    let output = format("# @prettier\nquery{a}", options).unwrap();
+    assert_eq!(output, "# @prettier\r\nquery {\r\n  a\r\n}\r\n");
+
+    let source = "query { f(x: \"😀\") ? }";
+    let error = format(source, FormatOptions::default()).unwrap_err();
+    assert_eq!(error.span, text_range(source, "?"));
+}
+
+#[test]
+fn graphql_ranges() {
+    use swc_next_formatter::graphql::{FormatOptions, format_range};
+
+    let options = FormatOptions::default();
+    let source = "# 😀\nquery A{a}\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "b"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.source_range, text_range(source, "query B{b}"));
+    assert_eq!(
+        apply_edit(source, edit),
+        "# 😀\nquery A{a}\nquery B {\n  b\n}\n"
+    );
+
+    let result = format_range(source, 3..4, options);
+    assert!(result.is_err());
+
+    let source = "# prettier-ignore\nquery A{a}\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "a"), options).unwrap();
+    assert!(edit.is_none());
+
+    let source = "query A{a} # prettier-ignore\nquery B{b}\n";
+    let edit = format_range(source, text_range(source, "a"), options).unwrap();
+    assert!(edit.is_none());
+
+    let edit = format_range(source, text_range(source, "b"), options)
+        .unwrap()
+        .unwrap();
+    assert_eq!(edit.source_range, text_range(source, "query B{b}"));
+    assert_eq!(
+        apply_edit(source, edit),
+        "query A{a} # prettier-ignore\nquery B {\n  b\n}\n"
+    );
+
+    let source = "query A{a} # prettier-ignore\n# prettier-ignore\nquery B{b}\n";
+    let edit = format_range(source, 0..source.len() as u32 - 1, options).unwrap();
+    assert!(edit.is_none());
+}
+
+#[test]
+fn markdown_graphql() {
+    use swc_next_formatter::markdown::{FormatOptions, format};
+
+    let options = FormatOptions::default();
+    let output = format("```gql\nquery{a}\n```\n", options).unwrap();
+    assert_eq!(output, "```gql\nquery {\n  a\n}\n```\n");
+
+    let source = "```graphql\nquery{  a\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
+}
+
 fn format_yaml(source: &str, options: swc_next_formatter::yaml::FormatOptions) -> String {
     use swc_next_formatter::yaml::format;
 
@@ -2649,8 +2810,11 @@ fn markdown_json_fences() {
     let output = format("```json\n{\"a\":1,}\n```\n", options).unwrap();
     assert_eq!(output, "```json\n{ \"a\": 1 }\n```\n");
 
-    let output = format("```json-stringify\n[1,2]\n```\n", options).unwrap();
-    assert_eq!(output, "```json-stringify\n[\n  1,\n  2\n]\n```\n");
+    let output = format("```json.stringify\n[1,2]\n```\n", options).unwrap();
+    assert_eq!(output, "```json.stringify\n[\n  1,\n  2\n]\n```\n");
+
+    let source = "```json-stringify\n[1,2]\n```\n";
+    assert_eq!(format(source, options).unwrap(), source);
 
     let source = "```json\n{\"a\":}\n```\n";
     assert_eq!(format(source, options).unwrap(), source);
@@ -2680,6 +2844,167 @@ fn markdown_yaml() {
     assert_eq!(output, "---\nmessage: |+\n  value\n\n---\n");
 }
 
+fn mdx_options() -> swc_next_formatter::markdown::FormatOptions {
+    use swc_next_formatter::markdown::{Dialect, FormatOptions};
+    let mut options = FormatOptions::default();
+    options.syntax.dialect = Dialect::Mdx;
+    options
+}
+
+fn check_mdx(source: &str, expected: &str) {
+    use swc_next_formatter::markdown::{format, format_ast};
+    let options = mdx_options();
+    let doc = options.syntax.parse(source);
+    assert_eq!(format(source, options).unwrap(), expected);
+    assert_eq!(format_ast(&doc, options).unwrap(), expected);
+    assert_eq!(format(expected, options).unwrap(), expected);
+}
+
+#[test]
+fn mdx_expressions() {
+    check_mdx(
+        "Total: {price * quantity * tax}",
+        "Total: {price * quantity * tax}\n",
+    );
+
+    check_mdx("Hello   {name ?? 'a  b'}!", "Hello {name ?? 'a  b'}!\n");
+
+    check_mdx(
+        "A {/}/.test(s) ? `}` : 'a   b'}",
+        "A {/}/.test(s) ? `}` : 'a   b'}\n",
+    );
+
+    check_mdx(
+        "Start {ok &&\n <Tag n={1+2}/>} end",
+        "Start {ok &&\n <Tag n={1+2}/>} end\n",
+    );
+}
+
+#[test]
+fn mdx_modules() {
+    check_mdx(
+        "export const s = `a\n\nb  c`\n\n#  title",
+        "export const s = `a\n\nb  c`;\n\n# title\n",
+    );
+
+    check_mdx(
+        "export const count = 2\n \n- first\n- second",
+        "export const count = 2;\n\n- first\n- second\n",
+    );
+
+    check_mdx(
+        "export const code = `start\n{/* prettier-ignore */}\nend`",
+        "export const code = `start\n{/* prettier-ignore */}\nend`;\n",
+    );
+
+    check_mdx(
+        "export const x = ;\n\n#   Next",
+        "export const x = ;\n\n# Next\n",
+    );
+
+    check_mdx("import x from 'x'\nrun()", "import x from 'x'\nrun()\n");
+
+    let body = "A paragraph.\n\n".repeat(30);
+    let source = format!("export const copy = `{body}End.`\n\n#   Next\n");
+    let expected = format!("export const copy = `{body}End.`;\n\n# Next\n");
+    check_mdx(&source.replace('\n', "\r\n"), &expected);
+
+    let items = "  1,\n\n".repeat(80);
+    let source = format!("export const items = [\n{items}]\n\n- first\n- second\n");
+    check_mdx(&source, &source);
+}
+
+#[test]
+fn mdx_components() {
+    check_mdx(
+        "<Card>**title**</Card>\nmore",
+        "<Card>**title**</Card>\nmore\n",
+    );
+
+    check_mdx(
+        "A <X {...props} />  **end**",
+        "A <X {...props} /> **end**\n",
+    );
+
+    check_mdx(
+        "Try <Demo markdown=\"Note[^1]\n[^1]: Details\" />.",
+        "Try <Demo markdown=\"Note[^1]\n[^1]: Details\" />.\n",
+    );
+
+    check_mdx(
+        "Use <Demo source=\"Name\n| --- |\nAlice\" />.",
+        "Use <Demo source=\"Name\n| --- |\nAlice\" />.\n",
+    );
+
+    check_mdx(
+        "Text <Badge\n  active={a > b}\n  label=\"one\n#   two\"\n/>.\n#   Next",
+        "Text <Badge\n  active={a > b}\n  label=\"one\n#   two\"\n/>.\n\n# Next\n",
+    );
+
+    check_mdx(
+        "Before\n<Demo\n  text=\"Note\n[^a]: hi\"\n/> after.",
+        "Before\n<Demo\n  text=\"Note\n[^a]: hi\"\n/> after.\n",
+    );
+
+    check_mdx(
+        "<Card>\n<Demo\n title=\"One\nTwo\" /> after.\n</Card>",
+        "<Card>\n<Demo\n title=\"One\nTwo\" /> after.\n</Card>\n",
+    );
+
+    check_mdx(
+        "Text <Badge title=\"oops\n#   Real",
+        "Text <Badge title=\"oops\n\n# Real\n",
+    );
+
+    check_mdx(
+        "Example `code\n<Tag title='`\n# Title\n`'/>`",
+        "Example `code\n<Tag title='`\n\n# Title\n\n`'/>`\n",
+    );
+
+    check_mdx(
+        "Example \\<Tag title='\n# Title\n'/>",
+        "Example \\<Tag title='\n\n# Title\n\n'/>\n",
+    );
+
+    check_mdx("<A/><B>text</B>", "<A/><B>text</B>\n");
+
+    check_mdx("<Card>\n#   Title\n</Card>", "<Card>\n# Title\n</Card>\n");
+
+    check_mdx("<Note>\n-   one\n</Note>", "<Note>\n- one\n</Note>\n");
+
+    check_mdx("> <UI.Card n={a+b}/>", "> <UI.Card n={a + b} />\n");
+
+    check_mdx("> <X\r\n>   n={a+b}\r\n> />", "> <X n={a + b} />\n");
+
+    check_mdx("<A/><B/>", "<A />\n<B />\n");
+
+    check_mdx("<A v={1+} />", "<A v={1+} />\n");
+
+    check_mdx(
+        "{/* prettier-ignore */}\n<A n={a+b}/>",
+        "{/* prettier-ignore */}\n<A n={a+b}/>\n",
+    );
+
+    check_mdx(
+        "```mdx\n<A n={1+2}/>\n```",
+        "```mdx\n<A n={1 + 2} />\n```\n",
+    );
+
+    let mut options = mdx_options();
+    options.syntax.prose_wrap = swc_next_formatter::markdown::ProseWrap::Always;
+    options.layout.line_width = 10;
+    let text = swc_next_formatter::markdown::format("{ok && <X/>} next", options).unwrap();
+    assert_eq!(text, "{ok && <X/>} next\n");
+
+    let text =
+        swc_next_formatter::markdown::format("<A>\n<B>hello world</B>\n</A>", options).unwrap();
+    assert_eq!(text, "<A>\n  <B>hello world</B>\n</A>\n");
+
+    options.embedded.enabled = false;
+    let text = swc_next_formatter::markdown::format("<A n={1+2}/>", options).unwrap();
+    assert_eq!(text, "<A n={1+2}/>\n");
+}
+
 #[test]
 fn markdown_source_and_ast() {
     use swc_next_formatter::markdown::{FormatOptions, format, format_ast};
@@ -2691,7 +3016,11 @@ fn markdown_source_and_ast() {
     let output = format(input, options).unwrap();
     assert_eq!(output, expected);
     assert_eq!(
-        format_ast(&swc_next_markdown_parser::parse(input), options).unwrap(),
+        format_ast(
+            &swc_next_formatter::markdown::parse_document(input),
+            options
+        )
+        .unwrap(),
         expected
     );
     assert_eq!(format(&output, options).unwrap(), output);
@@ -2705,9 +3034,28 @@ fn markdown_edit(
     use swc_next_formatter::markdown::{format_ast_range, format_range};
     let requested = text_range(source, selected);
     let edit = format_range(source, requested, options).unwrap();
-    let ast = swc_next_markdown_parser::parse(source);
+    let ast = options.syntax.parse(source);
     assert_eq!(format_ast_range(&ast, requested, options).unwrap(), edit);
     edit
+}
+
+#[test]
+fn mdx_range() {
+    let source = "😀\n\n<X n={1+2}/>\n\n#   Title\n";
+    let edit = markdown_edit(source, "1+2", mdx_options()).unwrap();
+    assert_eq!(edit.original_text(source), "<X n={1+2}/>");
+    assert_eq!(
+        apply_edit(source, edit),
+        "😀\n\n<X n={1 + 2} />\n\n#   Title\n"
+    );
+
+    let source = "😀\n\nexport const count = 2\r\n \t\r\n- first\r\n- second\r\n";
+    let edit = markdown_edit(source, "count", mdx_options()).unwrap();
+    assert_eq!(edit.original_text(source), "export const count = 2");
+    assert_eq!(
+        apply_edit(source, edit),
+        "😀\n\nexport const count = 2;\r\n \t\r\n- first\r\n- second\r\n"
+    );
 }
 
 #[test]
@@ -2869,8 +3217,8 @@ fn markdown_range_embeds() {
     let start = source.find("number").unwrap() as u32;
     assert!(markdown::format_range(source, start..start + 1, limited).is_err());
 
-    let mut ast = swc_next_markdown_parser::parse(source);
-    let swc_next_markdown_parser::BlockKind::Heading(heading) = &mut ast.blocks[0].kind else {
+    let mut ast = swc_next_formatter::markdown::parse_document(source);
+    let swc_next_formatter_markdown::BlockKind::Heading(heading) = &mut ast.blocks[0].kind else {
         unreachable!()
     };
     heading.level = 2;
@@ -3002,7 +3350,7 @@ fn markdown_embedded_host() {
         producer: EcmaDocumentProducer::default(),
         syntax: formatters.js,
     };
-    let ast = swc_next_markdown_parser::parse(input);
+    let ast = swc_next_formatter::markdown::parse_document(input);
     let output = markdown::format_ast_with_dispatcher(&ast, options, &dispatcher).unwrap();
     assert_eq!(output, input);
 }
@@ -3010,7 +3358,7 @@ fn markdown_embedded_host() {
 #[test]
 fn markdown_front_matter_dispatch() {
     use swc_next_formatter::markdown;
-    use swc_next_markdown_parser::{BlockKind, parse};
+    use swc_next_formatter_markdown::{BlockKind, parse_document};
 
     struct Guest<'a>(&'a str);
 
@@ -3031,7 +3379,7 @@ fn markdown_front_matter_dispatch() {
         let options = markdown::FormatOptions::default();
         let dispatcher = Guest(guest);
         let formatted = markdown::format_with_dispatcher(source, options, &dispatcher).unwrap();
-        let parsed = parse(&formatted);
+        let parsed = parse_document(&formatted);
         let [block] = parsed.blocks.as_slice() else {
             panic!("expected one front matter block");
         };

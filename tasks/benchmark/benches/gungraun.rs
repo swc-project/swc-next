@@ -40,9 +40,10 @@ use swc_next_ecma_transformer_v1::{
     typescript::TypeScriptOptions as V1TypeScriptOptions,
 };
 use swc_next_formatter::js::{FormatOptions, format_ast};
-use swc_next_formatter::{json, markdown, yaml};
+use swc_next_formatter::markdown::{Document, parse_document};
+use swc_next_formatter::{graphql, json, markdown, yaml};
 use swc_next_json_parser::{self as json_parser, ParseOptions as JsonParseOptions};
-use swc_next_markdown_parser::{Document, parse as parse_markdown};
+use swc_next_markdown_parser as markdown_parser;
 use swc_next_type_strip::strip_types;
 
 const MINIFIER_SEMANTIC: &str =
@@ -65,6 +66,11 @@ const HONO_TYPES: &str = include_str!("../files/hono-types.ts");
 const EXCALIDRAW_APP: &str = include_str!("../files/App.tsx");
 const RADIX_UI_ADOPTION: &str = include_str!("../files/RadixUIAdoptionSection.jsx");
 const KITCHEN_SINK: &str = include_str!("../files/kitchen-sink.tsx");
+const GRAPHQL_BASE_INTROSPECTION: &str =
+    include_str!("../fixtures/graphql/base-introspection.graphql");
+const GRAPHQL_SUPERGRAPH: &str = include_str!("../fixtures/graphql/supergraph.graphql");
+const GRAPHQL_VSCODE_PULL_REQUESTS: &str =
+    include_str!("../fixtures/graphql/vscode-pull-requests.graphql");
 const SWC_NEXT_PACKAGE: &str = include_str!("../fixtures/json/swc-next-package.json");
 const VSCODE_EMMET: &str = include_str!("../fixtures/json/vscode-emmet.json");
 const TYPESCRIPT_DIAGNOSTICS: &str = include_str!("../fixtures/json/typescript-diagnostics.json");
@@ -110,6 +116,22 @@ mod parser_benches {
         );
     }
 
+    // Keep parser calls outside the function where Callgrind toggles collection.
+    #[inline(never)]
+    fn parse_graphql(source: &str) {
+        swc_next_graphql_parser::parse(source, |event| {
+            black_box(event);
+        });
+    }
+
+    #[library_benchmark]
+    #[bench::base_introspection(GRAPHQL_BASE_INTROSPECTION)]
+    #[bench::supergraph(GRAPHQL_SUPERGRAPH)]
+    #[bench::vscode_pull_requests(GRAPHQL_VSCODE_PULL_REQUESTS)]
+    pub fn bench_graphql(source: &str) {
+        parse_graphql(black_box(source));
+    }
+
     fn parse_json(source: &str, options: JsonParseOptions) {
         json_parser::parse(black_box(source), options, |event| {
             black_box(event);
@@ -133,12 +155,19 @@ mod parser_benches {
         parse_json(source, JsonParseOptions::JSONC);
     }
 
+    #[inline(never)]
+    fn parse_markdown(source: &str) {
+        markdown_parser::parse(source, markdown_parser::ParseOptions::default(), |event| {
+            black_box(event);
+        });
+    }
+
     #[library_benchmark]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
     #[bench::nix_changelog(NIX_CHANGELOG)]
-    pub fn bench_markdown(source: &'static str) -> Document<'static> {
-        parse_markdown(black_box(source))
+    pub fn bench_markdown(source: &str) {
+        parse_markdown(black_box(source));
     }
 
     // Callgrind toggles collection at bench_yaml. Keep the parser out of
@@ -162,6 +191,7 @@ mod parser_benches {
         name = parser,
         benchmarks = [
             bench_javascript,
+            bench_graphql,
             bench_json,
             bench_jsonc,
             bench_markdown,
@@ -334,7 +364,15 @@ mod formatter_benches {
         .unwrap()
     }
 
-    #[library_benchmark(setup = parse_markdown)]
+    #[library_benchmark]
+    #[bench::base_introspection(GRAPHQL_BASE_INTROSPECTION)]
+    #[bench::supergraph(GRAPHQL_SUPERGRAPH)]
+    #[bench::vscode_pull_requests(GRAPHQL_VSCODE_PULL_REQUESTS)]
+    pub fn bench_graphql(source: &str) -> String {
+        graphql::format(black_box(source), graphql::FormatOptions::default()).unwrap()
+    }
+
+    #[library_benchmark(setup = parse_document)]
     #[bench::biome_readme(BIOME_README)]
     #[bench::prettier_options(PRETTIER_OPTIONS)]
     #[bench::nix_changelog(NIX_CHANGELOG)]
@@ -362,6 +400,7 @@ mod formatter_benches {
             bench_javascript,
             bench_json,
             bench_jsonc,
+            bench_graphql,
             bench_markdown,
             bench_yaml
         ]

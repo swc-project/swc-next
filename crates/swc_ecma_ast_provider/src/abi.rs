@@ -1,4 +1,4 @@
-//! Host/provider ABI for transferring AST tables through linear memory.
+//! Wasm plugin ABI for loading PIC modules and transferring AST tables through shared memory.
 //!
 //! The descriptor stores the root and metadata flags followed by an offset
 //! and byte length for each section, relative to the shared linear memory.
@@ -7,7 +7,9 @@ use std::mem::size_of;
 
 use swc_next_ecma_ast::{AstCtx, Comment, Lang, NodeId, NodeKind, SourceType, ffi::repr};
 
-pub const ABI_VERSION: u64 = 3;
+/// After the first release, bump when changing guest/provider contracts or loader
+/// semantics, including changes that must invalidate previously compiled modules.
+pub const ABI_VERSION: u64 = 1;
 pub const SECTION_COUNT: usize = 8;
 pub const DESCRIPTOR_WORDS: usize = 2 + 2 * SECTION_COUNT;
 

@@ -1,8 +1,7 @@
+use crate::document::{Block, BlockKind};
 use swc_next_formatter_core::{LabelId, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
-use swc_next_markdown_parser::{
-    Block, BlockKind, FrontMatter, front_matter_opener, is_front_matter_closing_line,
-};
+use swc_next_markdown_parser::{FrontMatter, front_matter_opener, is_front_matter_closing_line};
 
 use crate::{
     EmbeddedBlock, Formatter,

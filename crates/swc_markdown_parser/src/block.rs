@@ -3,7 +3,7 @@ mod delimited;
 mod html;
 mod table;
 
-use std::{borrow::Cow, cell::Cell};
+use std::{borrow::Cow, sync::Arc};
 
 use self::container::{ContainerCursor, ContainerInput, ProjectedDelimiters};
 use self::delimited::{DelimitedBlocks, math_open};
@@ -11,75 +11,87 @@ pub use self::delimited::{liquid_block_delimiter, starts_display_math};
 use self::html::{HtmlEnd, complete_html_tag, html_mode};
 pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
 pub use self::table::is_table_delimiter_row;
-use crate::ItemBlocks;
 use crate::{
-    Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, DefinitionIndex,
-    Description, DescriptionEntry, Dialect, Fence, FrontMatter, Heading, Ignore, ParseOptions,
-    RecoveryReason, SourceLine, SourceLines, Span, Task, inline, link, source::span_bytes,
+    Block, BlockEvent, CodeSource, Definition, DefinitionEntry, DefinitionIndex, Dialect, Fence,
+    FrontMatter, Heading, Ignore, ParseOptions, RecoveryReason, SourceLine, SourceLines, Span,
+    Task, inline, link, source::span_bytes,
 };
-use std::sync::Arc;
 
 pub(crate) struct Parser<'a> {
     source: &'a str,
     options: ParseOptions,
-    indexed_definitions: Option<&'a DefinitionIndex>,
     /// Reused to collect one container's projected rows before building its children.
     projected_lines: Vec<SourceLine>,
-    inline_scratch: inline::Scratch,
-    inline_store: &'a mut crate::inline_store::InlineStore,
-    pub needs_reference_lookup: Cell<bool>,
+    /// Preorder block records. Containers reserve their position before parsing
+    /// children, then fill in the final extent and number of direct children.
+    pub records: Vec<Block>,
+    pub chunks: Vec<Vec<Block>>,
     pub definitions: Vec<DefinitionEntry>,
     pub definition_index: DefinitionIndex,
+}
+
+// Release consumed records while the sink builds its output. Split only between
+// top-level blocks so that all open container slots remain in the current buffer.
+const CHUNK_SIZE: usize = 512;
+// Leave room for a container's children before the next split point.
+const SPLIT_AT: usize = CHUNK_SIZE - CHUNK_SIZE / 8;
+
+// Lookahead belongs to one container, including its projected logical lines.
+#[derive(Default)]
+struct BlockLookahead {
+    delimited: DelimitedBlocks,
+    #[cfg(feature = "mdx")]
+    projected: Option<crate::mdx::Projection>,
 }
 
 enum BlockScope<'a> {
     Document,
     Nested,
-    ListItem(&'a mut Option<Task>),
-    Footnote,
+    ListItem {
+        end: usize,
+        task: &'a mut Option<Task>,
+    },
+    Footnote {
+        end: usize,
+    },
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(
-        source: &'a str,
-        options: ParseOptions,
-        inline_store: &'a mut crate::inline_store::InlineStore,
-    ) -> Self {
+    pub fn new(source: &'a str, options: ParseOptions) -> Self {
         Self {
             source,
             options,
-            inline_store,
-            inline_scratch: Default::default(),
-            indexed_definitions: None,
             projected_lines: Vec::new(),
-            needs_reference_lookup: Cell::new(false),
+            records: Vec::new(),
+            chunks: Vec::new(),
             definitions: Vec::new(),
             definition_index: DefinitionIndex::default(),
         }
     }
 
-    pub fn with_definition_index(mut self, definitions: &'a DefinitionIndex) -> Self {
-        self.indexed_definitions = Some(definitions);
-        self
-    }
-
-    fn inline_options(&mut self) -> inline::Options<'_> {
-        inline::Options {
-            parse: self.options,
-            store: self.inline_store,
-            scratch: &mut self.inline_scratch,
-            table_cell: false,
-            references: match self.indexed_definitions {
-                Some(definitions) => inline::References::Indexed(definitions),
-                None => inline::References::Pending(&self.needs_reference_lookup),
-            },
+    pub fn blocks(&mut self, lines: SourceLines) -> usize {
+        if self
+            .options
+            .max_input_bytes
+            .is_some_and(|limit| self.source.len() > limit)
+        {
+            self.records.push(Block {
+                lines,
+                kind: BlockEvent::Recovery(RecoveryReason::InputSize),
+            });
+            return 1;
         }
+        self.records.reserve_exact(lines.len().min(CHUNK_SIZE));
+        self.blocks_in(lines, 0, BlockScope::Document, None).1
     }
 
-    pub fn blocks(&mut self, lines: SourceLines) -> Vec<Block> {
-        self.blocks_in(lines, 0, BlockScope::Document, None)
-            .1
-            .into_vec()
+    fn reserve_container(&mut self) -> usize {
+        let slot = self.records.len();
+        self.records.push(Block {
+            lines: SourceLines::default(),
+            kind: BlockEvent::Blank,
+        });
+        slot
     }
 
     fn blocks_in(
@@ -87,50 +99,76 @@ impl<'a> Parser<'a> {
         lines: SourceLines,
         depth: usize,
         scope: BlockScope<'_>,
+        containers: Option<ContainerCursor<'_>>,
+    ) -> (usize, usize) {
+        #[cfg(feature = "mdx")]
+        if self.options.dialect == Dialect::Mdx {
+            return self.blocks_for::<true>(lines, depth, scope, containers);
+        }
+        self.blocks_for::<false>(lines, depth, scope, containers)
+    }
+
+    // Keep the default block and paragraph loops free of MDX probes.
+    fn blocks_for<const MDX: bool>(
+        &mut self,
+        lines: SourceLines,
+        depth: usize,
+        scope: BlockScope<'_>,
         mut containers: Option<ContainerCursor<'_>>,
-    ) -> (usize, ItemBlocks) {
+    ) -> (usize, usize) {
         let source = self.source;
-        // Final blank rows can separate items. Only an open fence, possibly
-        // inside another item or footnote, owns them as literal content.
-        let end = match scope {
-            BlockScope::ListItem(_) | BlockScope::Footnote => lines
-                .iter()
-                .rposition(|line| !line.blank(source))
-                .map_or(1, |i| i + 1),
-            _ => lines.len(),
-        };
         let root = matches!(scope, BlockScope::Document);
-        let mut first_task = match scope {
-            BlockScope::ListItem(task) => Some(task),
-            _ => None,
+        let (end, mut first_task) = match scope {
+            BlockScope::ListItem { end, task } => (end, Some(task)),
+            BlockScope::Footnote { end } => (end, None),
+            BlockScope::Document | BlockScope::Nested => (lines.len(), None),
         };
-        let mut result = ItemBlocks::new();
-        let mut delimited = DelimitedBlocks::default();
+        let mut lookahead = BlockLookahead::default();
+        #[cfg(feature = "mdx")]
+        if MDX && !root {
+            lookahead.projected = crate::mdx::Projection::new(source, &lines[..end]);
+        }
+        let mut count = 0;
         let mut projected_delimiters = ProjectedDelimiters::default();
         let mut last_description = None;
         let mut p = 0;
         let mut definition_paragraph = false;
         while p < end {
+            let slot = self.records.len();
             let rest = &lines[p..end];
             let line = lines[p];
             let first = line.first_content_byte(source);
+            let opening = || {
+                if root
+                    && p == 0
+                    && let Some(front) = frontmatter(source, rest, self.options.dialect)
+                {
+                    return Some(front);
+                }
+                #[cfg(feature = "mdx")]
+                if MDX && matches!(first, Some(b'<' | b'{' | b'i' | b'e')) {
+                    let (text, rows) = lookahead
+                        .projected
+                        .as_ref()
+                        .map_or((source, rest), |view| view.from(p));
+                    return crate::mdx::block(text, rows, root);
+                }
+                None
+            };
             let (n, kind) = if depth >= self.options.max_nesting {
-                (rest.len(), BlockKind::Recovery(RecoveryReason::Nesting))
+                (rest.len(), BlockEvent::Recovery(RecoveryReason::Nesting))
             } else if definition_paragraph && continues_paragraph(source, line) {
                 // Leading definitions are removed from the open paragraph. Its
                 // remaining lines still follow paragraph continuation rules.
                 self.definition(rest)
-                    .unwrap_or_else(|| self.paragraph(rest, p, &mut delimited))
+                    .unwrap_or_else(|| self.paragraph::<MDX>(rest, p, &mut lookahead))
             } else if first.is_none() {
                 (
                     1 + rest[1..].iter().take_while(|l| l.blank(source)).count(),
-                    BlockKind::Blank,
+                    BlockEvent::Blank,
                 )
-            } else if let Some(front) = (root && p == 0)
-                .then(|| frontmatter(source, rest, self.options.dialect))
-                .flatten()
-            {
-                front
+            } else if let Some(block) = opening() {
+                block
             } else if line.indent(source) >= 4 {
                 self.indented(rest)
             } else if matches!(first, Some(b'\x60' | b'~'))
@@ -138,11 +176,11 @@ impl<'a> Parser<'a> {
             {
                 self.fence(&lines, p, mark)
             } else if first == Some(b'#')
-                && let Some(head) = atx(source, line, self.inline_options())
+                && let Some(head) = atx(source, line)
             {
-                (1, BlockKind::Heading(head))
+                (1, BlockEvent::Heading(head))
             } else if matches!(first, Some(b'*' | b'_' | b'-')) && thematic(source, line) {
-                (1, BlockKind::ThematicBreak)
+                (1, BlockEvent::ThematicBreak)
             } else if first == Some(b'>')
                 && let Some(inner) = quote(source, line)
             {
@@ -169,7 +207,8 @@ impl<'a> Parser<'a> {
             {
                 special
             } else if matches!(first, Some(b'{' | b'$'))
-                && let Some(block) = delimited
+                && let Some(block) = lookahead
+                    .delimited
                     .at(source, rest, p, self.options.dialect)
                     .and_then(|block| block.finish(source, rest, p))
             {
@@ -179,7 +218,7 @@ impl<'a> Parser<'a> {
             {
                 definition
             } else if first == Some(b'<')
-                && let Some(special) = html_block(source, rest)
+                && let Some(special) = html_block::<MDX>(source, rest)
             {
                 special
             } else if self.options.dialect == Dialect::Extended
@@ -193,14 +232,13 @@ impl<'a> Parser<'a> {
             {
                 list
             } else {
-                self.paragraph(rest, p, &mut delimited)
+                self.paragraph::<MDX>(rest, p, &mut lookahead)
             };
-            definition_paragraph = matches!(kind, BlockKind::Definition(_));
+            definition_paragraph = matches!(kind, BlockEvent::Definition(_));
+            count += 1;
             if p == 0 && n == lines.len() {
-                return (
-                    n,
-                    smallvec::smallvec![self.finish_block(lines, kind, first_task)],
-                );
+                self.finish_block(slot, lines, kind, first_task);
+                return (n, count);
             }
             let block_lines = if n == 1 {
                 line.into()
@@ -209,50 +247,58 @@ impl<'a> Parser<'a> {
             };
             // A marker-only list opening leaves a blank source row before the
             // first content block, which determines whether the item is a task.
-            let task = if matches!(kind, BlockKind::Blank) {
+            let task = if matches!(kind, BlockEvent::Blank) {
                 None
             } else {
                 first_task.take()
             };
-            result.push(self.finish_block(block_lines, kind, task));
+            self.finish_block(slot, block_lines, kind, task);
             p += n;
+            if root && self.records.len() >= SPLIT_AT && p < end {
+                let next = Vec::with_capacity((end - p).min(CHUNK_SIZE));
+                self.chunks.push(std::mem::replace(&mut self.records, next));
+            }
         }
-        (p, result)
+        (p, count)
     }
 
     #[inline(always)]
     fn finish_block(
         &mut self,
+        slot: usize,
         mut lines: SourceLines,
-        mut kind: BlockKind,
+        kind: BlockEvent,
         first_task: Option<&mut Option<Task>>,
-    ) -> Block {
-        if let BlockKind::Paragraph(children) = &mut kind {
-            if let Some(task) = first_task {
-                *task = container::strip_task(self.source, &mut lines);
-            }
-            *children = paragraph_inline(self.source, &lines, self.inline_options());
+    ) {
+        if let Some(task) = first_task
+            && matches!(kind, BlockEvent::Paragraph)
+        {
+            *task = container::strip_task(self.source, &mut lines);
         }
-        Block { lines, kind }
+        let block = Block { lines, kind };
+        if self.records.len() == slot {
+            self.records.push(block);
+        } else {
+            self.records[slot] = block;
+        }
     }
 
-    fn definition(&mut self, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
+    fn definition(&mut self, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> {
         let (n, definition) = parse_definition(self.source, lines)?;
         let definition = Arc::new(definition);
-        if self.indexed_definitions.is_none() {
-            self.definition_index
-                .links
-                .entry(definition.identifier.clone())
-                .or_insert(self.definitions.len());
-            self.definitions.push(DefinitionEntry {
-                span: extent(&lines[..n]),
-                definition: definition.clone(),
-            });
-        }
-        Some((n, BlockKind::Definition(definition)))
+        self.definition_index
+            .links
+            .0
+            .entry(crate::DefinitionKey(definition.clone()))
+            .or_insert(self.definitions.len());
+        self.definitions.push(DefinitionEntry {
+            span: extent(&lines[..n]),
+            definition: definition.clone(),
+        });
+        Some((n, BlockEvent::Definition(definition)))
     }
 
-    fn fence(&self, lines: &SourceLines, start: usize, mark: FenceMark) -> (usize, BlockKind) {
+    fn fence(&self, lines: &SourceLines, start: usize, mark: FenceMark) -> (usize, BlockEvent) {
         let source = self.source;
         let body_start = start + 1;
         let close = lines[body_start..]
@@ -289,18 +335,21 @@ impl<'a> Parser<'a> {
         };
         (
             n,
-            BlockKind::Fence(Box::new(Fence {
+            BlockEvent::Fence(Box::new(Fence {
                 opening: mark.run,
                 closing,
                 info: (!info.is_empty()).then_some(info),
                 lang,
                 meta,
-                code: Code::from_lines(source, body, first.ending().end),
+                code: CodeSource {
+                    lines: body,
+                    empty_origin: first.ending().end,
+                },
             })),
         )
     }
 
-    fn indented(&self, lines: &[SourceLine]) -> (usize, BlockKind) {
+    fn indented(&self, lines: &[SourceLine]) -> (usize, BlockEvent) {
         let source = self.source;
         let mut n = 1;
         while n < lines.len() && (lines[n].blank(source) || lines[n].indent(source) >= 4) {
@@ -312,42 +361,67 @@ impl<'a> Parser<'a> {
         let body = lines[..n].iter().map(|l| l.strip(source, 4)).collect();
         (
             n,
-            BlockKind::IndentedCode(Box::new(Code::from_lines(
-                source,
-                body,
-                lines[0].content.start,
-            ))),
+            BlockEvent::IndentedCode(Box::new(CodeSource {
+                lines: body,
+                empty_origin: lines[0].content.start,
+            })),
         )
     }
 
-    fn paragraph(
+    fn paragraph<const MDX: bool>(
         &mut self,
         lines: &[SourceLine],
         start: usize,
-        delimited: &mut DelimitedBlocks,
-    ) -> (usize, BlockKind) {
+        lookahead: &mut BlockLookahead,
+    ) -> (usize, BlockEvent) {
         let source = self.source;
+        #[cfg(feature = "mdx")]
+        let (text, rows) = lookahead
+            .projected
+            .as_ref()
+            .map_or((source, lines), |view| view.from(start));
+        #[cfg(feature = "mdx")]
+        let mut cursor = rows[0].content.start as usize;
         let mut n = 1;
         while let Some(&line) = lines.get(n) {
-            match paragraph_continuation(source, lines[n - 1], line) {
+            let markdown = || paragraph_continuation(source, lines[n - 1], line);
+            let next = match MDX {
+                #[cfg(feature = "mdx")]
+                true => {
+                    let boundary = match crate::mdx::continues_paragraph(text, &rows[n..]) {
+                        Some(true) => ParagraphContinuation::Text,
+                        Some(false) => ParagraphContinuation::End(None),
+                        None => markdown(),
+                    };
+                    if !matches!(boundary, ParagraphContinuation::Text)
+                        && let Some(end) = crate::mdx::continued_inline(text, rows, n, &mut cursor)
+                    {
+                        n = end;
+                        continue;
+                    }
+                    boundary
+                }
+                _ => markdown(),
+            };
+            match next {
                 ParagraphContinuation::Text => {}
                 ParagraphContinuation::End(Some(b'{' | b'$'))
-                    if delimited
+                    if lookahead
+                        .delimited
                         .at(source, &lines[n..], start + n, self.options.dialect)
                         .is_none_or(|block| !block.interrupts_paragraph()) => {}
                 ParagraphContinuation::End(_) => break,
                 ParagraphContinuation::Heading(level, closing) => {
-                    let children = paragraph_inline(source, &lines[..n], self.inline_options());
                     return (
                         n + 1,
-                        BlockKind::Heading(Heading {
+                        BlockEvent::Heading(Heading {
                             level,
                             opening: (0..0).into(),
                             closing: Some(closing),
-                            children,
                         }),
                     );
                 }
+                ParagraphContinuation::Table(_) if n > 1 && MDX => {}
                 ParagraphContinuation::Table(header) => {
                     if n == 1 {
                         return self.table(lines, header);
@@ -359,16 +433,15 @@ impl<'a> Parser<'a> {
             }
             n += 1;
         }
-        // Parse the inlines after removing a task marker in the first paragraph of a list item.
-        (n, BlockKind::Paragraph(crate::InlineNodes::default()))
+        (n, BlockEvent::Paragraph)
     }
 }
 
-pub(crate) fn extent(lines: &[SourceLine]) -> Span {
+pub fn extent(lines: &[SourceLine]) -> Span {
     Span::from(lines[0].start()..lines[lines.len() - 1].content.end)
 }
 
-pub(crate) fn trim(source: &str, span: impl Into<Span>) -> Span {
+pub fn trim(source: &str, span: impl Into<Span>) -> Span {
     let span = span.into();
     let bytes = span_bytes(source, span);
     let start = bytes
@@ -386,7 +459,7 @@ pub(crate) fn trim(source: &str, span: impl Into<Span>) -> Span {
 fn visible(source: &str, line: SourceLine) -> Option<SourceLine> {
     visible_with_width(source, line).map(|(line, _)| line)
 }
-#[inline]
+#[inline(always)]
 fn visible_with_width(source: &str, line: SourceLine) -> Option<(SourceLine, usize)> {
     if line.virtual_spaces == 0 && !matches!(line.content_bytes(source).first(), Some(b' ' | b'\t'))
     {
@@ -395,18 +468,25 @@ fn visible_with_width(source: &str, line: SourceLine) -> Option<(SourceLine, usi
     let (stripped, width) = line.strip_with_width(source, 4);
     (width < 4).then_some((stripped, width))
 }
-fn paragraph_inline(
+pub(crate) fn paragraph_inline<'s>(
     source: &str,
     lines: &[SourceLine],
-    options: inline::Options<'_>,
-) -> crate::InlineNodes {
+    options: inline::Options<'_, 's>,
+) -> &'s [crate::Inline] {
+    if let [line] = lines {
+        let mut body = *line;
+        body.virtual_spaces = 0;
+        body.content = trim(source, line.content);
+        return inline::parse(source, &[body], options);
+    }
     let mut body = Cow::Borrowed(lines);
     for (index, &line) in lines.iter().enumerate() {
-        let indent = line.indent(source);
-        let mut normalized = if indent == 0 {
-            line
+        let indented = line.virtual_spaces != 0
+            || matches!(line.content_bytes(source).first(), Some(b' ' | b'\t'));
+        let mut normalized = if indented {
+            line.strip(source, usize::MAX)
         } else {
-            line.strip(source, indent)
+            line
         };
         if index + 1 == lines.len() {
             normalized.content.end = normalized.content.start
@@ -415,11 +495,11 @@ fn paragraph_inline(
                     .trim_end_matches([' ', '\t'])
                     .len() as u32;
         }
-        if indent != 0 || normalized.content.end != line.content.end {
+        if indented || normalized.content.end != line.content.end {
             body.to_mut()[index] = normalized;
         }
     }
-    inline::parse_with_original_lines(source, &body, lines, options)
+    inline::parse(source, &body, options)
 }
 fn setext(source: &str, line: SourceLine) -> Option<(u8, Span)> {
     if line.lazy {
@@ -439,16 +519,18 @@ fn thematic(source: &str, line: SourceLine) -> bool {
     let Some(line) = visible(source, line) else {
         return false;
     };
-    let mut bytes = line
-        .content_bytes(source)
-        .iter()
-        .copied()
-        .filter(|b| !matches!(b, b' ' | b'\t'));
-    let Some(mark @ (b'-' | b'*' | b'_')) = bytes.next() else {
+    let [mark @ (b'-' | b'*' | b'_'), rest @ ..] = line.content_bytes(source) else {
         return false;
     };
+    thematic_tail(*mark, rest)
+}
+
+fn thematic_tail(mark: u8, rest: &[u8]) -> bool {
     let mut n = 1;
-    for b in bytes {
+    for &b in rest {
+        if matches!(b, b' ' | b'\t') {
+            continue;
+        }
         if b != mark {
             return false;
         }
@@ -456,8 +538,8 @@ fn thematic(source: &str, line: SourceLine) -> bool {
     }
     n >= 3
 }
-fn atx(source: &str, line: SourceLine, options: inline::Options<'_>) -> Option<Heading> {
-    let mut line = visible(source, line)?;
+fn atx(source: &str, line: SourceLine) -> Option<Heading> {
+    let line = visible(source, line)?;
     let bytes = line.content_bytes(source);
     if bytes.first() != Some(&b'#') {
         return None;
@@ -466,22 +548,10 @@ fn atx(source: &str, line: SourceLine, options: inline::Options<'_>) -> Option<H
     if n > 6 || bytes.get(n).is_some_and(|b| !matches!(b, b' ' | b'\t')) {
         return None;
     }
-    let opening = line.content_prefix(n);
-    line = line.marker(n);
-    let after = line.content;
-    line.content = trim(source, after);
-    let value = line.content_text(source);
-    let rest = value.trim_end_matches('#');
-    let closing = (rest.len() != value.len() && (rest.is_empty() || rest.ends_with([' ', '\t'])))
-        .then(|| Span::from(line.content.start + rest.len() as u32..line.content.end));
-    if let Some(close) = closing {
-        line.content = trim(source, line.content.start..close.start);
-    }
     Some(Heading {
         level: n as u8,
-        opening,
-        closing,
-        children: inline::parse(source, &[line], options),
+        opening: line.content_prefix(n),
+        closing: None,
     })
 }
 
@@ -492,8 +562,7 @@ struct FenceMark {
     indent: usize,
 }
 fn fence_open(source: &str, line: SourceLine) -> Option<FenceMark> {
-    let indent = line.indent(source);
-    let line = visible(source, line)?;
+    let (line, indent) = visible_with_width(source, line)?;
     let text = line.content_bytes(source);
     let &byte @ (b'\x60' | b'~') = text.first()? else {
         return None;
@@ -547,6 +616,14 @@ pub(crate) struct Marker {
     delimiter: u8,
     number: Option<u32>,
 }
+
+impl Marker {
+    fn is_thematic(&self, source: &str) -> bool {
+        matches!(self.delimiter, b'-' | b'*')
+            && thematic_tail(self.delimiter, self.body.content_bytes(source))
+    }
+}
+
 pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
     let (start, i) = visible_with_width(source, line)?;
     let bytes = start.content_bytes(source);
@@ -571,16 +648,20 @@ pub(crate) fn list_marker(source: &str, line: SourceLine) -> Option<Marker> {
         }
         _ => return None,
     };
-    if bytes.get(n).is_some_and(|b| !matches!(b, b' ' | b'\t')) {
-        return None;
-    }
     let token = start.content_prefix(n);
     let after = start.marker(n);
-    let (stripped, indent) = after.strip_with_width(source, 5);
-    let (body, pad) = if (1..=4).contains(&indent) && !stripped.content.is_empty() {
-        (stripped, indent)
-    } else {
-        (after.strip(source, 1), 1)
+    let (body, pad) = match &bytes[n..] {
+        [] => (after, 1),
+        [b' ', rest @ ..] if !matches!(rest.first(), Some(b' ' | b'\t')) => (after.marker(1), 1),
+        [b' ' | b'\t', ..] => {
+            let (stripped, indent) = after.strip_with_width(source, 5);
+            if indent <= 4 && !stripped.content.is_empty() {
+                (stripped, indent)
+            } else {
+                (after.strip(source, 1), 1)
+            }
+        }
+        _ => return None,
     };
     Some(Marker {
         token,
@@ -704,6 +785,8 @@ fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
                 || list_marker(source, line)
                     .is_some_and(|m| m.number.is_none_or(|n| n == 1) && !m.body.blank(source))
         }
+        #[cfg(feature = "mdx")]
+        b'<' if dialect == Dialect::Mdx && crate::mdx::starts_tag(s) => true,
         b'<' => html_interrupts_paragraph(s),
         _ => false,
     }
@@ -723,15 +806,19 @@ pub fn front_matter_opener(line: &str, dialect: Dialect) -> Option<(&str, &str)>
     }
     let language = remainder.trim();
     let valid = match dialect {
-        Dialect::Markdown => language
+        Dialect::Extended => remainder.trim_matches([' ', '\t']).is_empty(),
+        _ => language
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
-        Dialect::Extended => remainder.trim_matches([' ', '\t']).is_empty(),
     };
     valid.then_some((delimiter, language))
 }
 
-fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(usize, BlockKind)> {
+fn frontmatter(
+    source: &str,
+    lines: &[SourceLine],
+    dialect: Dialect,
+) -> Option<(usize, BlockEvent)> {
     let (mark, language) = front_matter_opener(lines[0].content_text(source), dialect)?;
     let i = lines[1..]
         .iter()
@@ -740,7 +827,7 @@ fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(
     let body = Span::from(lines[0].ending().end..lines[i].raw.start);
     Some((
         i + 1,
-        BlockKind::FrontMatter(FrontMatter {
+        BlockEvent::FrontMatter(FrontMatter {
             opening: lines[0].content_prefix(3),
             closing: lines[i].content_prefix(3),
             body,
@@ -893,8 +980,12 @@ fn definition_title<'a>(
     }
 }
 
-fn html_block(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
+fn html_block<const MDX: bool>(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockEvent)> {
     let first = visible(source, lines[0])?;
+    #[cfg(feature = "mdx")]
+    if MDX && crate::mdx::starts_tag(first.content_text(source)) {
+        return None;
+    }
     let s = first.content_text(source).trim_end_matches([' ', '\t']);
     if let Some(content) = s.strip_prefix("<!--").and_then(|s| s.strip_suffix("-->")) {
         let kind = match content.trim() {
@@ -904,7 +995,7 @@ fn html_block(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockKind)> 
             _ => None,
         };
         if let Some(kind) = kind {
-            return Some((1, BlockKind::Ignore(kind)));
+            return Some((1, BlockEvent::Ignore(kind)));
         }
     }
     let mode = html_mode(s)?;
@@ -913,7 +1004,7 @@ fn html_block(source: &str, lines: &[SourceLine]) -> Option<(usize, BlockKind)> 
         .iter()
         .position(|&line| mode.closes_on(source, line))
         .map_or(lines.len(), |i| i + usize::from(includes_closer));
-    Some((n, BlockKind::Html))
+    Some((n, BlockEvent::Html))
 }
 
 /// The label at the start of a line immediately after a block quote marker in Extended Markdown.
@@ -943,10 +1034,10 @@ impl Parser<'_> {
         &mut self,
         input: ContainerInput<'_>,
         depth: usize,
-    ) -> Option<(usize, BlockKind)> {
+    ) -> Option<(usize, BlockEvent)> {
         let first = visible(self.source, input.lines[0])?;
         let label = footnote_label(first.content_text(self.source))?;
-        if self.options.dialect == Dialect::Extended && self.indexed_definitions.is_none() {
+        if self.options.dialect == Dialect::Extended {
             self.definition_index
                 .footnotes
                 .insert(link::identifier(label));
@@ -961,7 +1052,7 @@ impl Parser<'_> {
         &mut self,
         lines: &[SourceLine],
         depth: usize,
-    ) -> Option<(usize, BlockKind)> {
+    ) -> Option<(usize, BlockEvent)> {
         let source = self.source;
         let marker = |line: SourceLine| -> Option<SourceLine> {
             let line = visible(source, line)?;
@@ -987,27 +1078,21 @@ impl Parser<'_> {
             marker(*lines.get(definition)?)?;
             Some((end, definition))
         };
-        let mut groups = Vec::new();
+        let mut groups = 0;
         let mut count = 0;
         let mut group = terms_end(0)?;
+        self.reserve_container();
         loop {
             let (term_end, definition) = group;
-            let terms = lines[count..term_end]
-                .iter()
-                .map(|line| {
-                    let line = std::slice::from_ref(line);
-                    Block {
-                        lines: line.into(),
-                        kind: BlockKind::Paragraph(paragraph_inline(
-                            source,
-                            line,
-                            self.inline_options(),
-                        )),
-                    }
-                })
-                .collect();
+            let entry = self.reserve_container();
+            let terms = term_end - count;
+            self.records
+                .extend(lines[count..term_end].iter().map(|&line| Block {
+                    lines: line.into(),
+                    kind: BlockEvent::Term,
+                }));
             count = definition;
-            let mut descriptions = Vec::new();
+            let mut descriptions = 0;
             while let Some(start) = lines.get(count).and_then(|&line| marker(line)) {
                 let colon = start.content_prefix(1);
                 let first = start.marker(1);
@@ -1037,19 +1122,21 @@ impl Parser<'_> {
                     );
                     count = i + 1;
                 }
-                descriptions.push(Description {
+                let slot = self.reserve_container();
+                let (_, children) =
+                    self.blocks_in(body.into(), depth + 1, BlockScope::Nested, None);
+                self.records[slot].kind = BlockEvent::Description {
                     marker: colon,
                     span: extent(&lines[begin..count]),
-                    blocks: self
-                        .blocks_in(body.into(), depth + 1, BlockScope::Nested, None)
-                        .1
-                        .into_vec(),
-                });
+                    children,
+                };
+                descriptions += 1;
             }
-            groups.push(DescriptionEntry {
+            self.records[entry].kind = BlockEvent::Entry {
                 terms,
                 descriptions,
-            });
+            };
+            groups += 1;
             let next = count
                 + lines[count..]
                     .iter()
@@ -1061,9 +1148,6 @@ impl Parser<'_> {
             group = next_group;
             count = next;
         }
-        Some((
-            count,
-            BlockKind::Extension(BlockExtension::DescriptionList { entries: groups }),
-        ))
+        Some((count, BlockEvent::DescriptionList(groups)))
     }
 }

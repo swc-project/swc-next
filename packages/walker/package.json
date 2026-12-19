@@ -16,6 +16,11 @@
       "types": "./dist/index.d.ts",
       "module-sync": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "module-sync": "./dist/internal.js",
+      "default": "./dist/internal.js"
     }
   },
   "files": [

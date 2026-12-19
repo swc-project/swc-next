@@ -10,10 +10,25 @@ pipelines. Run commands from the workspace root.
 cargo bench -p benchmark --bench parser
 ```
 
-Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `json`, `markdown`, or `yaml`
-instead of `parser` for those components. The `codegen` benchmark measures the default,
+Select `visit`, `semantic`, `type_strip`, `minifier`, `codegen`, `formatter`, `graphql`,
+`json`, `markdown`, or `yaml` instead of `parser` for those components.
+The `codegen` benchmark measures the default,
 `minify`, and `sourcemap` generator options on a parsed AST. The `formatter` target formats
 parsed JS/TS programs with the Prettier options.
+
+The `graphql` target measures time and throughput separately for parsing and formatting three
+[documents](fixtures/graphql) using [Lumink's size ranges](https://github.com/swc-project/lumink/blob/24727afd3527d90b93ae2147320165c03ced5a2a/tools/benchmarks/README.md#inputs).
+The parsing benchmark consumes each event without storing it.
+
+| Size | Input | Content |
+| --- | --- | --- |
+| Small (2.63 KiB) | `base-introspection.graphql` | Apollo Kotlin's schema introspection query and three fragments |
+| Medium (7.32 KiB) | `supergraph.graphql` | Apollo supergraph schema |
+| Large (29.32 KiB) | `vscode-pull-requests.graphql` | Queries, mutations and fragments from the GitHub Pull Requests extension for VS Code |
+
+```sh
+cargo bench --locked -p benchmark --bench graphql
+```
 
 The `json` target measures parsing and formatting separately for three JSON and
 three JSONC [documents](fixtures/json). The parser emits events without storing
@@ -36,8 +51,9 @@ cargo bench --locked -p benchmark --bench yaml
 ```
 
 The [CodSpeed workflow](../../.github/workflows/codspeed.yml) measures the
-`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `json`, `markdown`, and `yaml`
-benchmarks on CodSpeed Macro Runners. Pushes to `main` run on arm64. Manual
+`parser`, `visit`, `semantic`, `minifier`, `codegen`, `formatter`, `graphql`, `json`,
+`markdown`, and `yaml` benchmarks on CodSpeed Macro Runners. GitHub-hosted runners build the
+benchmarks, so the Macro Runners only run them. Pushes to `main` run on arm64. Manual
 dispatches and pull requests with the `Codspeed` label run on x86_64 and arm64.
 CodSpeed must be enabled for the repository, and the organization's runner
 group must allow this public repository to use Macro Runners.
@@ -83,6 +99,12 @@ cargo test --locked -p benchmark --bench gungraun -- --test '*::transform::*'
 
 For the JavaScript N-API boundary, use [JavaScript API Gungraun](js/README.md).
 
+The `parser` and `formatter` groups measure the same three inputs as the `graphql` wall-time target.
+
+```sh
+cargo bench --locked -p benchmark --bench gungraun -- --allow-aslr=yes '*::bench_graphql::*'
+```
+
 The `parser` and `formatter` groups use the same six [documents](fixtures/json)
 as the `json` wall-time target. The filter below selects both JSON and JSONC.
 
@@ -110,24 +132,33 @@ pnpm install --frozen-lockfile
 pnpm --filter @swc-next/core build:js
 pnpm --filter @swc-next/core build --release
 pnpm --filter @swc-next/core-ffi2 build:ffi2 --release
-cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown --profile wasm-release -- -C link-arg=--global-base=1114112
+cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
+  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+  --target wasm32-unknown-unknown --profile wasm-release -- \
+  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
+  -Clink-arg=--export-if-defined=__wasm_call_ctors
 cargo build --locked -p benchmark-wasm-plugin --features compare --release
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
 ```
 
+Building PIC guests from source requires `rustup toolchain install nightly --profile minimal --component rust-src`.
 The AST provider is bundled into `swc_next`. Regenerate it with
 `cargo run --locked -p ast_tools` in a separate invocation from the guest
 build. The generator builds the provider with the default native AST backend.
 
-The Wasm worker reuses the guest AST allocator across inputs. The native path
+The Wasm worker reuses the provider AST allocator across inputs. The native path
 creates a fresh allocator for each input.
 
 For `react-remove-properties`, rebuild the guest with its matching feature and
 pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
 
 ```sh
-cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- -C link-arg=--global-base=1114112
+cargo +nightly rustc -Zbuild-std=std,panic_abort --locked -p benchmark-wasm-plugin --lib --crate-type cdylib \
+  --config 'target.wasm32-unknown-unknown.rustflags=["-Crelocation-model=pic"]' \
+  --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- \
+  -Clink-arg=--shared -Clink-arg=-Bsymbolic \
+  -Clink-arg=--export-if-defined=__wasm_call_ctors
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm react-remove-properties
 ```
@@ -139,6 +170,7 @@ to the directory where SWC should store compiled modules. Use an empty directory
 to measure cold loading or reuse a populated directory to measure cache hits.
 
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
+The parser benchmark consumes each event without storing it.
 The formatter receives a parsed document and preserves fenced code as plain text.
 
 ```sh

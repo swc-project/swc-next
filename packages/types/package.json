@@ -7,10 +7,14 @@
   "exports": {
     ".": {
       "types": "./index.d.ts"
+    },
+    "./semantic": {
+      "types": "./semantic.d.ts"
     }
   },
   "files": [
     "index.d.ts",
+    "semantic.d.ts",
     "README.md"
   ],
   "repository": {

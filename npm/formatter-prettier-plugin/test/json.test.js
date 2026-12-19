@@ -131,6 +131,24 @@ test("reports UTF-16 positions for syntax errors", async () => {
   });
 });
 
+test("resolves JSON Markdown fences by language name", async (t) => {
+  const parse = t.mock.method(json.parsers["swc-json-stringify"], "parse");
+  const options = { parser: "swc-markdown", plugins: [markdown, json] };
+
+  const stringify = "```json.stringify\n[1,2]\n```\n";
+  assert.equal(
+    await prettier.format(stringify, options),
+    "```json.stringify\n[\n  1,\n  2\n]\n```\n",
+  );
+  assert.equal(parse.mock.callCount(), 1);
+
+  const unknown = "```json-stringify\n[1,2]\n```\n";
+  assert.equal(await prettier.format(unknown, options), unknown);
+
+  const plain = "```json\n[1,2]\n```\n";
+  assert.equal(await prettier.format(plain, options), "```json\n[1, 2]\n```\n");
+});
+
 test("formats JSONC Markdown fences with the registered plugin", async () => {
   const source = '~~~jsonc\n{"key":1,}\n~~~\n';
   const result = await prettier.format(source, {

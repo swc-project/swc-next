@@ -1,0 +1,110 @@
+import type { Identifier, Node } from "./index.js";
+
+export type ScopeKind =
+  | "global"
+  | "module"
+  | "function"
+  | "block"
+  | "class"
+  | "staticBlock"
+  | "with"
+  | "tsModule";
+
+export type BindingKind =
+  | "var"
+  | "let"
+  | "const"
+  | "param"
+  | "catch"
+  | "function"
+  | "class"
+  | "import"
+  | "enum"
+  | "namespace"
+  | "type";
+
+/** A single identifier reference site in the semantic model. */
+export interface Reference<TNode = Node> {
+  /** Referencing `Identifier` / `JSXIdentifier` AST node. */
+  readonly node: TNode | undefined;
+  /** Enclosing lexical scope of this reference. */
+  readonly scope: Scope<TNode>;
+  /** Resolved binding, or `null` when unresolved (e.g. a global reference). */
+  readonly binding: Binding<TNode> | null;
+  /** Whether evaluating this reference reads the binding. */
+  readonly isRead: boolean;
+  /** Whether evaluating this reference writes to the binding. */
+  readonly isWrite: boolean;
+  /** Whether this reference occurs in a TypeScript type position. */
+  readonly isType: boolean;
+}
+
+/** A declared binding in the semantic model. */
+export interface Binding<TNode = Node> {
+  /** Immutable original identifier spelling captured at snapshot time. */
+  readonly name: string;
+  /** Coarse declaration kind of this binding. */
+  readonly kind: BindingKind;
+  /** Primary declaration `Identifier` AST node. */
+  readonly node: TNode | undefined;
+  /** All declaration AST nodes contributing to this binding in source order (e.g. TS overloads or merged declarations). */
+  readonly declarations: readonly TNode[];
+  /** Scope owning this binding's primary declaration. */
+  readonly scope: Scope<TNode>;
+  /** All resolved references targeting this binding in source order. */
+  readonly references: readonly Reference<TNode>[];
+  /** Whether this binding has at least one resolved reference. */
+  readonly isReferenced: boolean;
+  /** Whether this binding has no write references and at most one runtime value declaration. */
+  readonly isConstant: boolean;
+  /** Whether this binding is visible in runtime value space. */
+  readonly isValue: boolean;
+  /** Whether this binding is visible in TypeScript type space. */
+  readonly isType: boolean;
+}
+
+/** A lexical scope in the semantic model. */
+export interface Scope<TNode = Node> {
+  /** Coarse lexical scope kind. */
+  readonly kind: ScopeKind;
+  /** AST node that created this scope. */
+  readonly node: TNode | undefined;
+  /** Enclosing parent scope, or `null` at the root. */
+  readonly parent: Scope<TNode> | null;
+  /** Top-level program scope. */
+  readonly root: Scope<TNode>;
+  /** Value-space bindings declared directly in this scope (lazily built). */
+  readonly bindings: ReadonlyMap<string, Binding<TNode>>;
+
+  /** Look up a value-space binding by walking up the lexical scope chain. */
+  getBinding(name: string): Binding<TNode> | null;
+  /** Whether a value-space binding named `name` is visible from this scope. */
+  hasBinding(name: string): boolean;
+  /** Look up a value-space binding declared directly in this scope. */
+  getOwnBinding(name: string): Binding<TNode> | null;
+  /** Whether this scope directly declares a value-space binding named `name`. */
+  hasOwnBinding(name: string): boolean;
+
+  /** Generate a file-wide collision-free identifier name (does not mutate AST). */
+  generateUid(name?: string): string;
+  /** Generate an ESTree `Identifier` node with a unique name (does not mutate AST). */
+  generateUidIdentifier(name?: string): Identifier;
+}
+
+/** Read-only semantic snapshot attached to a parsed AST. */
+export interface Semantic<TNode = Node> {
+  /** Top-level program scope. */
+  readonly rootScope: Scope<TNode>;
+  /** Scope created directly by `node`, or `null` if `node` does not create a scope. */
+  scopeOf(node: TNode): Scope<TNode> | null;
+  /** Reference record for an identifier reference node, or `null` otherwise. */
+  referenceOf(node: TNode): Reference<TNode> | null;
+  /** Binding declared or referenced by `node`, or `null` if unresolved or unrelated. */
+  bindingOf(node: TNode): Binding<TNode> | null;
+  /** All lexical scopes in the file (lazily materialized). */
+  readonly scopes: readonly Scope<TNode>[];
+  /** All declared bindings in the file (lazily materialized). */
+  readonly bindings: readonly Binding<TNode>[];
+  /** All identifier references in the file (lazily materialized). */
+  readonly references: readonly Reference<TNode>[];
+}

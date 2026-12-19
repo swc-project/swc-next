@@ -1,6 +1,6 @@
 //! Link grammar shared by inline links and block reference definitions.
 
-use std::range::Range;
+use std::{borrow::Cow, range::Range};
 
 use swc_next_simd::memchr::AsciiByteSet;
 
@@ -31,6 +31,18 @@ pub(super) fn check_label(label: &str) -> Result<(), LabelError> {
         has_text
     };
     has_text.then_some(()).ok_or(LabelError::Blank)
+}
+
+/// Already normalized ASCII labels can be looked up in the completed index directly.
+pub(super) fn lookup_key(label: &str) -> Cow<'_, str> {
+    if label
+        .bytes()
+        .all(|b| b.is_ascii_graphic() && !b.is_ascii_uppercase())
+    {
+        Cow::Borrowed(label)
+    } else {
+        Cow::Owned(identifier(label))
+    }
 }
 
 pub(super) fn identifier(label: &str) -> String {

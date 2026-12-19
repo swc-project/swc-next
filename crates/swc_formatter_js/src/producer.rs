@@ -107,6 +107,75 @@ impl EcmaDocumentProducer {
     }
 }
 
+/// JavaScript embedded directly in a Markdown document.
+#[derive(Clone, Copy)]
+pub enum MdxBlock {
+    Esm,
+    Jsx,
+    JsxCode,
+}
+
+/// Decline invalid fragments so the caller can preserve their source.
+pub fn mdx_to_doc<'a>(
+    context: FormatContext<'a, '_>,
+    source: &'a str,
+    syntax: SyntaxOptions,
+    kind: MdxBlock,
+) -> Option<Doc<'a>> {
+    use swc_next_ecma_ast::{Lang, SourceType, StmtData};
+    let producer = EcmaDocumentProducer::new(ParserOptions {
+        lang: Lang::Jsx,
+        source_type: SourceType::Module,
+        ..Default::default()
+    });
+    // Adjacent JSX siblings are valid here. Their synthetic parent never
+    // enters the Markdown source map or appears in the resulting Doc.
+    let source = match kind {
+        MdxBlock::Esm | MdxBlock::JsxCode => source,
+        MdxBlock::Jsx => context.allocator().alloc_str(&format!("<>{source}</>")),
+    };
+    let parsed = producer.parse_in(context, source).ok()?;
+    match kind {
+        MdxBlock::Esm => {
+            // SAFETY: All handles below come from this one parsed program.
+            let ast = unsafe { parsed.ast() };
+            let program = ast.root_program();
+            if !program.directives(ast).is_empty()
+                || !program.body(ast).iter().all(|id| {
+                    matches!(
+                        ast.stmt_data(ast.get_node_in_sub_range(id)),
+                        StmtData::ImportDeclaration(_)
+                            | StmtData::ExportDefaultDeclaration(_)
+                            | StmtData::ExportNamedDeclaration(_)
+                            | StmtData::ExportAllDeclaration(_)
+                    )
+                })
+            {
+                return None;
+            }
+            ast_to_writer(parsed, context, syntax)
+                .ok()
+                .map(Writer::finish)
+        }
+        MdxBlock::Jsx | MdxBlock::JsxCode => {
+            let mut writer = Writer::new(context.allocator());
+            let mut printer = program_formatter(parsed, context, syntax, None);
+            if printer
+                .format_mdx_jsx(&mut writer, matches!(kind, MdxBlock::Jsx))
+                .is_none()
+            {
+                return match kind {
+                    MdxBlock::JsxCode => ast_to_writer(parsed, context, syntax)
+                        .ok()
+                        .map(Writer::finish),
+                    _ => None,
+                };
+            }
+            Some(writer.finish())
+        }
+    }
+}
+
 impl DocumentProducer for EcmaDocumentProducer {
     type Options = SyntaxOptions;
     type Error = FormatError;

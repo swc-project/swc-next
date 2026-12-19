@@ -1,0 +1,7 @@
+---
+source: plugins/wasm/react-compiler/tests/fixtures.rs
+---
+import { Infinity } from "./icons";
+export function View() {
+  return <Infinity max={1 / 0} />;
+}

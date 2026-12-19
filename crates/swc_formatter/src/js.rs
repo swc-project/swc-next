@@ -26,6 +26,9 @@ use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_sourc
 fn builtins(options: FormatOptions) -> BuiltinFormatters {
     BuiltinFormatters {
         js: options.into(),
+        graphql: crate::graphql::SyntaxOptions {
+            bracket_spacing: options.bracket_spacing,
+        },
         json: crate::json::SyntaxOptions {
             bracket_spacing: options.bracket_spacing,
             preserve_object_breaks: options.object_wrap == formatter::ObjectWrap::Preserve,

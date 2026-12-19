@@ -3,7 +3,42 @@
 //! Experimental and unstable. APIs, document formats, and formatting output may
 //! change without notice.
 
+pub mod graphql;
 pub mod javascript;
 pub mod json;
 pub mod markdown;
 pub mod yaml;
+
+use swc_next_formatter::bridge::{FormatDocOutput, utf8_range, utf16_range_record};
+use swc_next_formatter_core::Writer;
+use swc_next_formatter_host::{FormatRangeError, FormatSession, RangeDocumentProducer};
+
+fn format_range<P, E: std::fmt::Display>(
+    source: &str,
+    requested: impl Into<std::range::Range<u32>>,
+    producer: &P,
+    syntax: &P::Options,
+    parse_error: impl FnOnce(E) -> FormatDocOutput,
+) -> Result<FormatDocOutput, String>
+where
+    P: RangeDocumentProducer<RangeError = FormatRangeError<E>>,
+{
+    let session = FormatSession::default();
+    let requested = utf8_range(source, requested)?;
+    let selected = match session.produce_range(producer, source, requested, syntax) {
+        Ok(Some(selected)) => selected,
+        Ok(None) => {
+            return Ok(FormatDocOutput::Document(
+                Writer::new(session.allocator()).finish().encode(),
+            ));
+        }
+        Err(FormatRangeError::Format(error)) => return Ok(parse_error(error)),
+        Err(error) => return Err(error.to_string()),
+    };
+    let bounds = utf16_range_record(source, selected.source_range());
+    selected
+        .into_document()
+        .encode_with_label_data(&[bounds])
+        .map(FormatDocOutput::Document)
+        .map_err(|error| error.to_string())
+}

@@ -1,6 +1,7 @@
+use crate::document::{Block, BlockKind};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
-use swc_next_markdown_parser::{Block, BlockKind, Dialect, SourceLine, Span};
+use swc_next_markdown_parser::{Dialect, SourceLine, Span};
 
 use crate::{
     Formatter, Prefix, ProseWrap,

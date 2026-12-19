@@ -241,6 +241,18 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
+## GraphQL benchmark fixtures
+
+The fixtures in `tasks/benchmark/fixtures/graphql` include the following files.
+
+- `base-introspection.graphql` comes from
+  [Apollo Kotlin](https://github.com/apollographql/apollo-kotlin/blob/ce7030fd385fda06d9f74d9f914ffbc728d89668/libraries/apollo-tooling/src/main/resources/base-introspection.graphql).
+- `supergraph.graphql` comes from
+  [Apollo Parser](https://github.com/apollographql/apollo-rs/blob/c87a6fa2a99aa993b288a3366742d9523f47a209/crates/apollo-parser/test_data/parser/ok/0032_supergraph.graphql).
+  Copyright 2021 Apollo Graph, Inc. Licensed under [Apache-2.0](LICENSE).
+- `vscode-pull-requests.graphql` comes from
+  [GitHub Pull Requests for Visual Studio Code](https://github.com/microsoft/vscode-pull-request-github/blob/38c0085fb59e2fb3d4d7aa3c7bf150043853a239/src/github/queriesShared.gql).
+
 ## JSON benchmark fixtures
 
 The fixtures in `tasks/benchmark/fixtures/json` include the following files.
@@ -299,21 +311,31 @@ The fixtures in `tasks/benchmark/fixtures/yaml` include the following files.
   Copyright The Kubernetes Authors. Licensed under [Apache-2.0](LICENSE).
 - `vscode-pr.yml` comes from [Visual Studio Code](https://github.com/microsoft/vscode/blob/21c0903dad8b20a8617300fe95acf7177f085658/.github/workflows/pr.yml).
 
-## Prettier YAML formatter and MIT-licensed benchmark fixtures
+## Prettier formatting rules and MIT-licensed benchmark fixtures
 
-The YAML formatter in `crates/swc_formatter_yaml` adapts the printing rules from
-[Prettier](https://github.com/prettier/prettier/tree/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-yaml).
+The formatters in `crates/swc_formatter_graphql` and `crates/swc_formatter_yaml`
+adapt Prettier's printing rules for
+[GraphQL](https://github.com/prettier/prettier/tree/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-graphql)
+and [YAML](https://github.com/prettier/prettier/tree/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-yaml).
 
-The following license covers the Prettier YAML formatter, the JSON and YAML
-fixtures from Biome and Visual Studio Code, and the Markdown fixtures from
-Biome, Prettier, and nix.
+The MDX support in `npm/formatter-prettier-plugin` adapts Prettier's
+[embedding of module declarations and JSX](https://github.com/prettier/prettier/blob/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-markdown/embed.js).
+`crates/swc_formatter_js` adapts Prettier's
+[JSX whitespace handling for MDX](https://github.com/prettier/prettier/blob/deda65fd47c285b974e2a4397f26a33cfc1746b8/src/language-js/print/jsx.js).
+
+The following license covers these Prettier rules, the GraphQL fixtures
+from Apollo Kotlin and GitHub Pull Requests for Visual Studio Code, the JSON
+and YAML fixtures from Biome and Visual Studio Code, and the Markdown fixtures
+from Biome, Prettier, and nix.
 
 ```text
 MIT License
 
+Copyright (c) 2016-2024 Apollo Graph, Inc. (Formerly Meteor Development Group, Inc.)
 Copyright (c) 2023-present Biome Developers and Contributors.
 Copyright (c) 2020-2023 Rome Tools is Rome Tools, Inc. and its affiliates.
 Copyright (c) 2015 - present Microsoft Corporation
+Copyright (c) Microsoft Corporation. All rights reserved.
 Copyright © James Long and contributors
 Copyright (c) 2015 Carl Lerche + nix-rust Authors
 
@@ -381,6 +403,35 @@ The package manifest field order follows
 MIT License
 
 Copyright (c) 2015 Keith Cirkel
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## React Compiler
+
+`plugins/wasm/react-compiler` adapts the SWC React Compiler frontend and
+includes its diagnostic conversion code.
+
+```text
+MIT License
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

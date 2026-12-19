@@ -197,6 +197,7 @@ struct Formatter<'a> {
 struct Container {
     group: GroupScope,
     indent: IndentScope,
+    value_indent: Option<IndentScope>,
     items: Items,
 }
 
@@ -387,7 +388,10 @@ impl<'a> Formatter<'a> {
         if !pending.comments.is_empty() || matches!(event.kind, LineComment | BlockComment) {
             return self.commented(event, pending);
         }
-        if !self.scopes.is_empty() && self.previous.is_some_and(|e| ends_value(e.kind)) {
+        if !self.scopes.is_empty()
+            && let Some(previous) = self.previous
+            && ends_value(previous.kind)
+        {
             match event.kind {
                 Comma => {
                     pending.comma = Some(event);
@@ -400,8 +404,12 @@ impl<'a> Formatter<'a> {
                     }
                 }
                 _ => {
-                    self.previous = pending.comma.take();
+                    let comma = pending.comma.take().unwrap();
                     self.writer.text(",");
+                    let before = if event.kind == Key { previous } else { comma };
+                    self.item_separator(gap(self.source, before, event), event.kind != Key);
+                    self.previous = Some(event);
+                    return self.write_token(event);
                 }
             }
         }
@@ -419,7 +427,7 @@ impl<'a> Formatter<'a> {
             match pending.ignore.observe(self.source, event) {
                 Action::Format => {}
                 Action::Skip => return,
-                Action::Verbatim(first) => return self.verbatim(first, event, pending),
+                Action::Verbatim(target) => return self.verbatim(target, event, pending),
             }
         }
         match event.kind {
@@ -443,35 +451,100 @@ impl<'a> Formatter<'a> {
                     self.writer.soft_line();
                     self.comments_only(&pending.comments);
                     pending.comments.clear();
-                    let group = self.close_group(event.kind);
-                    self.writer.soft_line();
-                    self.writer.text(span_text(self.source, event.span));
-                    self.writer.end_group(group);
+                    self.close_group(event.kind, |f| f.writer.soft_line());
                     self.previous = Some(event);
                     return;
                 }
             }
             _ => {}
         }
-        self.flush_comments(pending);
+        let indent = self.flush_comments(pending, event, event.span.start);
         self.token(event);
+        if let Some(indent) = indent {
+            // A container's value ends only after its matching delimiter.
+            if matches!(event.kind, ArrayStart | ObjectStart) {
+                self.scopes.last_mut().unwrap().value_indent = Some(indent);
+            } else {
+                self.writer.end_indent(indent);
+            }
+        }
     }
 
-    fn verbatim(&mut self, first: Event, last: Event, pending: &mut PendingSeparator) {
-        let start = if let Some(key) = self.pending_key
+    fn property_prefix(
+        &mut self,
+        key: Event,
+        colon: Event,
+        comments: &[Event],
+        value: Event,
+        leading_limit: u32,
+    ) -> Option<IndentScope> {
+        let mut breaks = comments
+            .iter()
+            .enumerate()
+            .filter(|&(_, &comment)| ends_line(self.source, comment));
+        // A comment ending the key's line can move above the property only
+        // if the entire line precedes any directive protecting the value.
+        let (leading, own_line) = match breaks.next() {
+            Some((index, comment))
+                if comment.span.end <= leading_limit
+                    && !has_newline(gap(self.source, colon, comments[0])) =>
+            {
+                (index + 1, breaks.next().is_some())
+            }
+            Some(_) => (0, true),
+            None => (0, false),
+        };
+        let (leading, comments) = comments.split_at(leading);
+        if let Some(&last) = leading.last() {
+            self.write_comments(leading);
+            self.writer.hard_line();
+            let next = comments.first().copied().unwrap_or(value);
+            if has_blank_line(gap(self.source, last, next)) {
+                self.writer.hard_line();
+            }
+        }
+        self.writer.text(span_text(self.source, key.span));
+        self.writer.text(":");
+        let indent = if own_line {
+            let indent = self.writer.begin_indent();
+            self.writer.hard_line();
+            Some(indent)
+        } else {
+            self.writer.space();
+            None
+        };
+        if let Some(&last) = comments.last() {
+            self.write_comments(comments);
+            self.comment_separator(last, value);
+        }
+        indent
+    }
+
+    fn write_comments(&mut self, comments: &[Event]) {
+        for (index, &comment) in comments.iter().enumerate() {
+            if index != 0 {
+                self.comment_separator(comments[index - 1], comment);
+            }
+            write_token_text(&mut self.writer, self.source, comment);
+        }
+    }
+
+    fn verbatim(&mut self, target: ignore::Target, last: Event, pending: &mut PendingSeparator) {
+        let first = target.first;
+        let (start, indent) = if let Some(key) = self.pending_key
             && let [comment] = pending.comments.as_slice()
             && ends_line_after(self.source, *comment, ':')
         {
             // The separator before the key is already written.
             self.pending_key = None;
             pending.comments.clear();
-            key.span.start
+            (key.span.start, None)
         } else {
-            self.flush_comments(pending);
+            let indent = self.flush_comments(pending, first, target.directive);
             if let Some(previous) = self.previous {
                 self.separator(previous, first);
             }
-            first.span.start
+            (first.span.start, indent)
         };
         self.previous = Some(last);
         if let Some(container) = self.scopes.last_mut() {
@@ -484,9 +557,27 @@ impl<'a> Formatter<'a> {
         } else {
             self.writer.text(text);
         }
+        if let Some(indent) = indent {
+            self.writer.end_indent(indent);
+        }
     }
 
-    fn flush_comments(&mut self, pending: &mut PendingSeparator) {
+    fn flush_comments(
+        &mut self,
+        pending: &mut PendingSeparator,
+        next: Event,
+        leading_limit: u32,
+    ) -> Option<IndentScope> {
+        if let Some(colon) = self.previous
+            && colon.kind == EventKind::Colon
+            && let Some(key) = self.pending_key.take()
+        {
+            let indent = self.property_prefix(key, colon, &pending.comments, next, leading_limit);
+            pending.comments.clear();
+            // The property prefix already includes the separator before the value.
+            self.previous = None;
+            return indent;
+        }
         if self.previous.is_some_and(|e| ends_value(e.kind)) {
             self.finish_value(pending.comma.take(), &pending.comments);
             pending.comments.clear();
@@ -495,6 +586,7 @@ impl<'a> Formatter<'a> {
                 self.token(comment);
             }
         }
+        None
     }
 
     fn comments_only(&mut self, comments: &[Event]) {
@@ -538,7 +630,12 @@ impl<'a> Formatter<'a> {
             {
                 self.writer.text(",")
             }
-            Some(comma) => self.token(comma),
+            Some(mut comma) => {
+                // A block moved before its comma has already consumed its source
+                // lines. Only the gap after both can contain a blank line.
+                comma.span.end = comma.span.end.max(self.previous.unwrap().span.end);
+                self.token(comma);
+            }
             None if self.options.trailing_commas => self.writer.if_break(","),
             None => {}
         }
@@ -567,10 +664,7 @@ impl<'a> Formatter<'a> {
             }
         }
         if matches!(event.kind, ObjectEnd | ArrayEnd) {
-            let group = self.close_group(event.kind);
-            self.separator(previous.unwrap(), event);
-            self.writer.text(span_text(self.source, event.span));
-            self.writer.end_group(group);
+            self.close_group(event.kind, |f| f.separator(previous.unwrap(), event));
             return;
         }
         if let Some(previous) = previous {
@@ -600,7 +694,7 @@ impl<'a> Formatter<'a> {
     fn property(&mut self, key: Event, value: Event) {
         use EventKind::*;
 
-        if gap(self.source, key, value) != ": " {
+        if gap(self.source, key, value) != b": " {
             self.writer.text(span_text(self.source, key.span));
             self.writer.text(": ");
         } else if matches!(value.kind, String | Integer | True | False | Null) {
@@ -645,11 +739,12 @@ impl<'a> Formatter<'a> {
         self.scopes.push(Container {
             group,
             indent,
+            value_indent: None,
             items: Items::default(),
         });
     }
 
-    fn close_group(&mut self, kind: EventKind) -> GroupScope {
+    fn close_group(&mut self, kind: EventKind, edge: impl FnOnce(&mut Self)) {
         use EventKind::*;
         let container = self
             .scopes
@@ -665,7 +760,12 @@ impl<'a> Formatter<'a> {
                 .push((container.items.count > 1).then_some(kind));
         }
         self.writer.end_indent(container.indent);
-        container.group
+        edge(self);
+        self.writer.text(if kind == ObjectEnd { "}" } else { "]" });
+        self.writer.end_group(container.group);
+        if let Some(indent) = container.value_indent {
+            self.writer.end_indent(indent);
+        }
     }
 
     fn group_edge(&mut self, object: bool) {
@@ -673,6 +773,14 @@ impl<'a> Formatter<'a> {
             self.writer.line();
         } else {
             self.writer.soft_line();
+        }
+    }
+
+    fn item_separator(&mut self, gap: &[u8], array_item: bool) {
+        if has_blank_line(gap) {
+            self.blank_line(array_item);
+        } else {
+            self.writer.line();
         }
     }
 
@@ -706,8 +814,7 @@ impl<'a> Formatter<'a> {
             (ObjectStart, _) | (_, ObjectEnd) => self.group_edge(true),
             (ArrayStart, _) | (_, ArrayEnd) => self.group_edge(false),
             (_, Colon) => {}
-            (Comma, _) if has_blank_line(gap()) => self.blank_line(next.kind != Key),
-            (Comma, _) => self.writer.line(),
+            (Comma, _) => self.item_separator(gap(), next.kind != Key),
             _ => self.writer.space(),
         }
     }
@@ -721,7 +828,9 @@ impl<'a> Formatter<'a> {
             self.writer.hard_line();
             // A comma moved before the comment still occupied its own
             // source line. Count only blank lines after the original comma.
-            if !closing && has_blank_line(text.split_once(',').map_or(text, |(_, after)| after)) {
+            if !closing
+                && has_blank_line(text.splitn(2, |&byte| byte == b',').nth(1).unwrap_or(text))
+            {
                 self.writer.hard_line();
             }
             return;
@@ -748,25 +857,98 @@ impl<'a> Formatter<'a> {
     }
 }
 
-fn gap(source: &str, previous: Event, next: Event) -> &str {
-    span_text(source, (previous.span.end..next.span.start).into())
+fn gap(source: &str, previous: Event, next: Event) -> &[u8] {
+    &source.as_bytes()[previous.span.end as usize..next.span.start as usize]
 }
 
 fn ends_line_after(source: &str, comment: Event, punctuation: char) -> bool {
     source[..comment.span.start as usize]
         .trim_end_matches([' ', '\t'])
         .ends_with(punctuation)
-        && source[comment.span.end as usize..]
-            .trim_start_matches([' ', '\t'])
-            .starts_with(['\r', '\n'])
+        && ends_line(source, comment)
+}
+
+fn ends_line(source: &str, comment: Event) -> bool {
+    starts_with_line_break(&source.as_bytes()[comment.span.end as usize..])
+}
+
+fn starts_with_line_break(bytes: &[u8]) -> bool {
+    for &byte in bytes {
+        match byte {
+            b' ' | b'\t' => continue,
+            b'\r' | b'\n' => return true,
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn write_token_text<'a>(writer: &mut Writer<'a>, source: &'a str, event: Event) {
     let text = span_text(source, event.span);
     match event.kind {
         EventKind::Number => writer.text(format_number(text)),
-        EventKind::BlockComment => writer.literal_text(text),
+        EventKind::BlockComment => {
+            let Some(end) = memchr::memchr2(b'\n', b'\r', text.as_bytes()) else {
+                return writer.text(text);
+            };
+            write_multiline_comment(writer, text, end);
+        }
         _ => writer.text(text),
+    }
+}
+
+// Keep multiline layout out of the path shared by all commented JSON tokens.
+#[inline(never)]
+fn write_multiline_comment<'a>(writer: &mut Writer<'a>, text: &'a str, first_end: usize) {
+    let (first, mut rest) = text.split_at(first_end);
+    let whitespace = |ch: char| ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}');
+    let skip_newline = |s: &'a str| &s[1 + usize::from(s.starts_with("\r\n"))..];
+    // Reuse the first match. Each continuation starts at its preceding CR, LF or CRLF.
+    let lines = std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let tail = skip_newline(rest);
+        let end = memchr::memchr2(b'\n', b'\r', tail.as_bytes()).unwrap_or(tail.len());
+        let (line, next) = tail.split_at(end);
+        rest = next;
+        let mut line = line.trim_ascii_start();
+        if !line.starts_with('*') {
+            // Vertical tabs and non-ASCII whitespace use the full JSON predicate.
+            line = line.trim_start_matches(whitespace);
+        }
+        Some(line.starts_with('*').then_some(line))
+    });
+
+    let doc = first.starts_with("/**") && !first.starts_with("/***");
+    let mut hard_break = false;
+    let aligned = writer.try_write_sequence(
+        lines,
+        4, // Break, space, content and optional trailing spaces.
+        |writer| {
+            writer.line_suffix_boundary();
+            writer.text(first.trim_end_matches(whitespace));
+        },
+        |writer, line| {
+            if hard_break {
+                writer.literal_line_with_indent();
+            } else {
+                writer.hard_line();
+            }
+            writer.space();
+            let content = line.trim_end_matches(whitespace);
+            writer.text(content);
+            // Two trailing spaces mark a Markdown hard break in a doc comment.
+            hard_break = doc && content != "*" && line.ends_with("  ");
+            if hard_break {
+                writer.text("  ");
+            }
+        },
+    );
+    if !aligned {
+        writer.text(first);
+        writer.literal_line();
+        writer.literal_text(skip_newline(rest));
     }
 }
 
@@ -779,20 +961,20 @@ fn ends_value(kind: EventKind) -> bool {
     )
 }
 
-fn has_newline(gap: &str) -> bool {
-    gap.bytes().any(|b| matches!(b, b'\r' | b'\n'))
+fn has_newline(gap: &[u8]) -> bool {
+    gap.iter().any(|&b| matches!(b, b'\r' | b'\n'))
 }
 
-fn has_blank_line(gap: &str) -> bool {
+fn has_blank_line(gap: &[u8]) -> bool {
     if gap.len() < 2 {
         return false;
     }
-    let mut bytes = gap.as_bytes().iter();
+    let mut bytes = gap.iter();
     let Some(&first) = bytes.find(|&&b| matches!(b, b'\r' | b'\n')) else {
         return false;
     };
     if first == b'\r' && bytes.as_slice().first() == Some(&b'\n') {
         bytes.next();
     }
-    bytes.any(|&b| matches!(b, b'\r' | b'\n'))
+    starts_with_line_break(bytes.as_slice())
 }

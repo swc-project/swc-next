@@ -1,0 +1,94 @@
+#![cfg(all(not(target_family = "wasm"), target_endian = "little"))]
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
+
+use swc_next::js::wasm_plugin::{WasmPluginModule, WasmPluginRuntime};
+use swc_next_allocator::Allocator;
+use swc_next_ecma_ast::{Lang, SourceType};
+use swc_next_ecma_codegen::{Options as PrintOptions, generate};
+use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
+
+fn plugin_module() -> Option<&'static WasmPluginModule> {
+    static MODULE: OnceLock<Option<WasmPluginModule>> = OnceLock::new();
+    MODULE
+        .get_or_init(|| {
+            let wasm = if let Some(path) = env::var_os("REACT_COMPILER_WASM") {
+                fs::read(&path).unwrap_or_else(|e| {
+                    panic!("failed to read REACT_COMPILER_WASM ({path:?}): {e}")
+                })
+            } else {
+                let default = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+                    "../../../target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_react_compiler.wasm",
+                );
+                if !default.is_file() {
+                    return None;
+                }
+                fs::read(&default)
+                    .unwrap_or_else(|e| panic!("failed to read {}: {e}", default.display()))
+            };
+            let cache = tempfile::tempdir().unwrap();
+            let runtime = WasmPluginRuntime::new(Some(cache.path())).unwrap();
+            // SAFETY: the test runs the trusted guest built from the same checkout.
+            Some(unsafe { runtime.compile(&wasm) }.unwrap())
+        })
+        .as_ref()
+}
+
+fn run_snapshots(subdir: &str, comments: bool) {
+    let Some(module) = plugin_module() else {
+        return;
+    };
+    let mut worker = module.instantiate().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(subdir);
+    insta::glob!(&root, "**/*.{js,jsx,ts,tsx}", |path| {
+        let source = fs::read_to_string(path).unwrap();
+        let parser = ParserOptions {
+            lang: Lang::from_path(path.to_str().unwrap()),
+            source_type: SourceType::Unambiguous,
+            ..Default::default()
+        };
+        let arena = Allocator::new();
+        let mut ast = Parser::init(&arena, &source, parser, NoTokenParserConfig)
+            .parse()
+            .ast;
+        worker
+            .transform(&mut ast)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let code = generate(
+            &ast,
+            PrintOptions {
+                comments,
+                ..Default::default()
+            },
+        )
+        .code;
+
+        let directory = path.parent().unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let mut settings = insta::Settings::clone_current();
+        settings.set_snapshot_path(directory);
+        settings.set_prepend_module_to_snapshot(false);
+        settings.set_omit_expression(true);
+        settings.remove_snapshot_suffix();
+        settings.remove_input_file();
+        settings.bind(|| {
+            insta::assert_snapshot!(name, code);
+        });
+    });
+}
+
+#[test]
+fn swc() {
+    run_snapshots("swc", false);
+}
+
+#[test]
+fn fixtures() {
+    run_snapshots("fixtures", true);
+}

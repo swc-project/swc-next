@@ -1,5 +1,8 @@
 // Internal bridge option word; this API and format do not follow semver.
 // Keep in sync with crates/swc/src/js/parser.rs.
+import { decode, hasDiagnostics } from "./ast/decode.js";
+import { createSemanticDecodeResult } from "./ast/decode-result.js";
+import { createSemantic } from "./semantic/view.js";
 
 export function encodeParserConfig(options) {
   if (options === undefined || options === null) return 0;
@@ -56,4 +59,74 @@ export function encodeParserConfig(options) {
   }
 
   return value >>> 0;
+}
+
+export function encodeParseApiOptions(options) {
+  if (options === undefined || options === null) return 0;
+  let value = encodeParserConfig(options);
+  const { semantic } = options;
+  if (semantic !== undefined && semantic !== null) {
+    if (typeof semantic !== "boolean") {
+      throw new TypeError("semantic must be a boolean");
+    }
+    value |= (semantic ? 2 : 1) << 13;
+  }
+  return value >>> 0;
+}
+
+function readHeaderU32(buffer, offset) {
+  return (
+    (buffer[offset] |
+      (buffer[offset + 1] << 8) |
+      (buffer[offset + 2] << 16) |
+      (buffer[offset + 3] << 24)) >>>
+    0
+  );
+}
+
+/**
+ * Decode a packed `[astLen: u32, semOffset: u32, astBytes..., pad..., semBytes...]`
+ * buffer returned by `parseSync` when `semantic: true` is enabled.
+ */
+export function decodeWithSemantic(buffer, source, errorRecovery) {
+  const astLen = readHeaderU32(buffer, 0);
+  const semOffset = readHeaderU32(buffer, 4);
+  const astBuffer = buffer.subarray(8, 8 + astLen);
+  if (!errorRecovery && hasDiagnostics(astBuffer)) {
+    throw decode(astBuffer, source).diagnostics[0];
+  }
+
+  let semantic = null;
+  let decoded = null;
+  const ensureDecoded = () => {
+    if (decoded === null) {
+      decoded = decode(astBuffer, source);
+    }
+    return decoded;
+  };
+  const ensureProgramWithSemantic = () => {
+    if (semantic === null) {
+      semantic = createSemantic(buffer.subarray(semOffset));
+      decoded = decode(astBuffer, source, {
+        metadata: {
+          semantic: {
+            nodeSemantic: semantic.raw.nodeSemantic,
+            nodesById: semantic.nodesById,
+            nodeNames: semantic.nodeNames,
+          },
+        },
+      });
+    }
+    return decoded.program;
+  };
+
+  return createSemanticDecodeResult(
+    ensureProgramWithSemantic,
+    () => ensureDecoded().comments,
+    () => ensureDecoded().diagnostics,
+    () => {
+      ensureProgramWithSemantic();
+      return semantic;
+    },
+  );
 }

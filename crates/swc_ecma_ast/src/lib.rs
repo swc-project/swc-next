@@ -24,6 +24,7 @@ cfg_select! {
         #[doc(hidden)]
         pub mod __private {
             pub use crate::wasm_plugin::run_wasm_plugin;
+            pub use swc_next_allocator::Allocator;
         }
     }
     _ => {

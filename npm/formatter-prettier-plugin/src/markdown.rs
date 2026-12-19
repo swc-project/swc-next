@@ -11,12 +11,12 @@ use swc_next_formatter::{
 use swc_next_formatter_core::{IndentStyle, IndentWidth, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::FormatSession;
 use swc_next_formatter_markdown::{
-    EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_range_to_doc,
+    Dialect, EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_range_to_doc,
     bridge::{DeferredBlock, FenceBlankLines, deferred_document, deferred_range_document},
 };
 
 #[bridge(
-    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean",
+    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean",
     ts_return_type = "Uint8Array"
 )]
 /// Produces a SWCD document with optional records for deferred Markdown blocks.
@@ -33,8 +33,10 @@ pub fn format_markdown_doc_buffer_sync(
     use_tabs: bool,
     line_ending: u32,
     include_embeds: bool,
+    mdx: bool,
 ) -> Result<Vec<u8>, String> {
     let (layout, options) = markdown_options(
+        mdx,
         prose_wrap,
         single_quote,
         line_width,
@@ -51,9 +53,8 @@ pub fn format_markdown_doc_buffer_sync(
         return Ok(doc.encode());
     }
     u32::try_from(source.len()).map_err(|_| "Markdown source exceeds u32::MAX bytes")?;
-    let (doc, blocks) =
-        deferred_document(&swc_next_markdown_parser::parse(&source), context, options)
-            .map_err(|error| error.to_string())?;
+    let (doc, blocks) = deferred_document(&options.parse(&source), context, options)
+        .map_err(|error| error.to_string())?;
     let records = blocks
         .into_iter()
         .map(|block| encode_block(block, &session))
@@ -63,7 +64,7 @@ pub fn format_markdown_doc_buffer_sync(
 }
 
 #[bridge(
-    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, start: number, end: number, deferEmbeds: boolean",
+    ts_args_type = "source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, mdx: boolean, start: number, end: number, deferEmbeds: boolean",
     ts_return_type = "Uint8Array"
 )]
 /// Produces a selected Markdown Doc with any deferred block records followed by its actual UTF-16 bounds.
@@ -80,11 +81,13 @@ pub fn format_markdown_range_doc_buffer_sync(
     use_tabs: bool,
     line_ending: u32,
     include_embeds: bool,
+    mdx: bool,
     start: u32,
     end: u32,
     defer_embeds: bool,
 ) -> Result<Vec<u8>, String> {
     let (layout, options) = markdown_options(
+        mdx,
         prose_wrap,
         single_quote,
         line_width,
@@ -94,7 +97,7 @@ pub fn format_markdown_range_doc_buffer_sync(
     )?;
     let session = FormatSession::new(layout);
     let requested = utf8_range(&source, start..end)?;
-    let ast = swc_next_markdown_parser::parse(&source);
+    let ast = options.parse(&source);
     let builtin = BuiltinFormatters::for_markdown(options);
     let selected = if include_embeds && defer_embeds {
         deferred_range_document(&ast, requested, session.context(), options)
@@ -123,6 +126,7 @@ pub fn format_markdown_range_doc_buffer_sync(
 }
 
 fn markdown_options(
+    mdx: bool,
     prose_wrap: u32,
     single_quote: bool,
     line_width: u32,
@@ -137,6 +141,7 @@ fn markdown_options(
         _ => return Err("invalid Markdown prose wrap option".into()),
     };
     let options = SyntaxOptions {
+        dialect: if mdx { Dialect::Mdx } else { Dialect::Markdown },
         prose_wrap,
         single_quote,
     };
@@ -165,6 +170,17 @@ fn encode_block<'a>(
     session: &'a FormatSession,
 ) -> Result<Vec<u8>, String> {
     let mut record = match request.block {
+        EmbeddedBlock::Mdx {
+            start,
+            end,
+            language,
+            body,
+            body_width,
+        } => {
+            let mut record = block_record(2, start, end, &[language, &body])?;
+            record.extend(u32::from(body_width).to_le_bytes());
+            Ok(record)
+        }
         EmbeddedBlock::Fence(fence) => block_record(
             0,
             fence.start,

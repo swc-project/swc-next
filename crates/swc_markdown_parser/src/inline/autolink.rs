@@ -106,27 +106,52 @@ fn is_bare_email(text: &str) -> bool {
     bare_email(text, &mut work) == Some(text.len())
 }
 
+const HTTPS: &[u8] = b"https://";
+const HTTP: &[u8] = b"http://";
+const FTP: &[u8] = b"ftp://";
+const WWW: &[u8] = b"www.";
+pub(super) const MAX_PREFIX: usize = HTTPS.len();
+
+/// Locate a possible literal URL from the punctuation in its prefix.
+/// The regular link parser checks the dialect, boundary and host.
+#[inline]
+pub(super) fn url_start(bytes: &[u8], pos: usize) -> Option<usize> {
+    let prefix_start = |end: usize, prefix: &[u8]| {
+        let start = end.checked_sub(prefix.len())?;
+        bytes[start..end]
+            .eq_ignore_ascii_case(prefix)
+            .then_some(start)
+    };
+    if bytes[pos] == b'.' {
+        return prefix_start(pos + 1, WWW);
+    }
+    if !bytes[pos + 1..].starts_with(b"//") {
+        return None;
+    }
+    [HTTPS, HTTP, FTP]
+        .into_iter()
+        .find_map(|prefix| prefix_start(pos + 3, prefix))
+}
+
 fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize) -> Option<usize> {
-    const WWW_PREFIX: &str = "www.";
-    let lower_prefix = |prefix: &str| {
-        text.get(..prefix.len())
+    let lower_prefix = |prefix: &[u8]| {
+        text.as_bytes()
+            .get(..prefix.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
     };
-    let scheme = if lower_prefix("https://") {
-        8
-    } else if lower_prefix("http://") {
-        7
-    } else if dialect == Dialect::Extended && lower_prefix("ftp://") {
-        6
-    } else if lower_prefix(WWW_PREFIX) {
-        if previous.is_some_and(|byte| {
-            !byte.is_ascii_whitespace() && !matches!(byte, b'*' | b'_' | b'~' | b'(')
-        }) {
-            return None;
+    let scheme = match text.as_bytes()[0].to_ascii_lowercase() {
+        b'h' if lower_prefix(HTTPS) => HTTPS.len(),
+        b'h' if lower_prefix(HTTP) => HTTP.len(),
+        b'f' if dialect == Dialect::Extended && lower_prefix(FTP) => FTP.len(),
+        b'w' if lower_prefix(WWW) => {
+            if previous.is_some_and(|byte| {
+                !byte.is_ascii_whitespace() && !matches!(byte, b'*' | b'_' | b'~' | b'(')
+            }) {
+                return None;
+            }
+            0
         }
-        0
-    } else {
-        return None;
+        _ => return None,
     };
     let after_scheme = &text[scheme..];
     if !after_scheme.starts_with(autolink_host_start) {
@@ -163,9 +188,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
         host_end
     };
     let url = &text[..end];
-    let mut extra_closes = memchr::memchr_iter(b')', url.as_bytes())
-        .count()
-        .saturating_sub(memchr::memchr_iter(b'(', url.as_bytes()).count());
+    let mut extra_closes = None;
     // GFM excludes a trailing entity-shaped suffix from a literal URL, even
     // when the name itself is unknown.
     let mut adjusted = url;
@@ -177,8 +200,17 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
             && before.len() + 2 < adjusted.len()
         {
             adjusted = before;
-        } else if *last == b')' && extra_closes > 0 {
-            extra_closes -= 1;
+        } else if *last == b')' {
+            // Only a trailing ')' needs the parenthesis balance, once per URL.
+            let remaining = extra_closes.get_or_insert_with(|| {
+                memchr::memchr_iter(b')', url.as_bytes())
+                    .count()
+                    .saturating_sub(memchr::memchr_iter(b'(', url.as_bytes()).count())
+            });
+            if *remaining == 0 {
+                break;
+            }
+            *remaining -= 1;
             adjusted = &adjusted[..adjusted.len() - 1];
         } else if matches!(
             last,
@@ -189,7 +221,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
             break;
         }
     }
-    (scheme != 0 || adjusted.len() > WWW_PREFIX.len()).then_some(adjusted.len())
+    (scheme != 0 || adjusted.len() > WWW.len()).then_some(adjusted.len())
 }
 
 fn bare_email(text: &str, work: &mut usize) -> Option<usize> {

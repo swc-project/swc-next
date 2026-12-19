@@ -69,6 +69,7 @@ mod effects;
 mod equiv;
 mod extract;
 mod fold;
+mod function_context;
 mod iife;
 mod inline;
 mod loops;
@@ -4609,71 +4610,34 @@ impl Compressor {
         body: reduce::WrapperBody,
     ) -> Expr {
         let span = call.span(ast);
-        let arguments = call.arguments(ast);
         let mut kept_effects = Vec::new();
+        let mut returned = None;
+        for (position, id) in call.arguments(ast).iter().enumerate() {
+            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+                continue;
+            };
+            match body.argument(position) {
+                reduce::WrapperArgument::Returned => returned = Some(arg),
+                // Only a suffix of pure arguments can be dropped.
+                reduce::WrapperArgument::Dropped => break,
+                reduce::WrapperArgument::Effects => {
+                    if self.options.side_effects {
+                        if let Some(effect) = self.drop_value(ast, arg) {
+                            kept_effects.push(effect);
+                        }
+                    } else if may_have_side_effects(ast, arg) {
+                        kept_effects.push(arg);
+                    }
+                }
+            }
+        }
         let value = match body {
-            reduce::WrapperBody::Param {
-                index,
-                keep_trailing,
-            } => {
-                let arg_count = arguments.len();
-                let returned = if index < arg_count {
-                    match ast.argument_data(arguments.get_node(ast, index).unwrap()) {
-                        ArgumentData::Expr(expr) => expr,
-                        ArgumentData::SpreadElement(_) => unreachable!(),
-                    }
-                } else {
-                    undefined(ast, span)
-                };
-                for i in 0..index.min(arg_count) {
-                    if let ArgumentData::Expr(arg) =
-                        ast.argument_data(arguments.get_node(ast, i).unwrap())
-                    {
-                        if self.options.side_effects {
-                            if let Some(effect) = self.drop_value(ast, arg) {
-                                kept_effects.push(effect);
-                            }
-                        } else if may_have_side_effects(ast, arg) {
-                            kept_effects.push(arg);
-                        }
-                    }
-                }
-                if keep_trailing && index + 1 < arg_count {
-                    for i in (index + 1)..arg_count {
-                        if let ArgumentData::Expr(arg) =
-                            ast.argument_data(arguments.get_node(ast, i).unwrap())
-                        {
-                            if self.options.side_effects {
-                                if let Some(effect) = self.drop_value(ast, arg) {
-                                    kept_effects.push(effect);
-                                }
-                            } else if may_have_side_effects(ast, arg) {
-                                kept_effects.push(arg);
-                            }
-                        }
-                    }
-                }
-                returned
-            }
+            reduce::WrapperBody::Param { .. } => returned,
             reduce::WrapperBody::Constant(constant) => {
-                for id in arguments.iter() {
-                    if let ArgumentData::Expr(arg) =
-                        ast.argument_data(ast.get_node_in_sub_range(id))
-                    {
-                        if self.options.side_effects {
-                            if let Some(effect) = self.drop_value(ast, arg) {
-                                kept_effects.push(effect);
-                            }
-                        } else if may_have_side_effects(ast, arg) {
-                            kept_effects.push(arg);
-                        }
-                    }
-                }
-                let value = constant.value(ast);
-                self.value_expr(ast, span, value)
-                    .unwrap_or_else(|| undefined(ast, span))
+                self.value_expr(ast, span, constant.value(ast))
             }
-        };
+        }
+        .unwrap_or_else(|| undefined(ast, span));
         if kept_effects.is_empty() {
             value
         } else {

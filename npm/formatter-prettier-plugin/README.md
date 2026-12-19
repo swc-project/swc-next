@@ -1,6 +1,6 @@
 # @swc-next/formatter-prettier-plugin
 
-JavaScript, TypeScript, JSON, JSONC, Markdown, and YAML formatting for Prettier, powered by SWC Next.
+JavaScript, TypeScript, JSON, JSONC, GraphQL, Markdown, MDX, and YAML formatting for Prettier, powered by SWC Next.
 
 **Experimental and unstable.** Syntax support is incomplete, and output can differ from Prettier's built-in formatters.
 
@@ -21,6 +21,12 @@ const code = await prettier.format("const answer:number=42", {
 ```
 
 Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX. Set `filepath` instead of `parser` to infer the language, including declaration files and CommonJS extensions.
+
+Prettier checks the leading block comment after an optional shebang. Skipped files keep their original text and cursor position.
+
+- `requirePragma: true` formats only files marked with `@format` or `@prettier`.
+- `insertPragma: true` adds `@format` to unmarked files during whole-file formatting. Prettier ignores this option when `requirePragma` is enabled.
+- `checkIgnorePragma: true` skips files marked with `@noformat` or `@noprettier`, even when they also have a formatting tag.
 
 Prettier formats these embedded languages. SWC formats the surrounding JavaScript or TypeScript and each `${…}` interpolation.
 
@@ -81,6 +87,30 @@ import `formatRange` from `@swc-next/formatter-prettier-plugin/json/native`
 and pass its result to `printRange` from `@swc-next/formatter`. Provide
 `filepath` for inference or set `lang` explicitly.
 
+### GraphQL
+
+Use `swc-graphql` for operations, fragments and schemas, or set `filepath` to a
+`.graphql`, `.gql` or `.graphqls` path. The plugin honors `bracketSpacing` for
+object values and supports GraphQL pragmas and `# prettier-ignore`.
+
+```js
+import * as prettier from "prettier";
+import * as graphql from "@swc-next/formatter-prettier-plugin/graphql";
+
+const query = await prettier.format("query Q{viewer{id}}", {
+  plugins: [graphql],
+  parser: "swc-graphql",
+});
+```
+
+Load this plugin alongside the JavaScript or Markdown plugin to format
+GraphQL templates or fenced code blocks with SWC.
+
+On a Prettier host with `printer.getRangeNodes`, selections expand to complete
+top-level definitions. For native or Wasm formatting, pass the result of
+`formatRange` from `@swc-next/formatter-prettier-plugin/graphql/native` to
+`printRange` from `@swc-next/formatter`. Both use UTF-16 offsets.
+
 ### YAML
 
 Use `swc-yaml` for a complete YAML stream or infer the parser from a `.yaml`
@@ -101,7 +131,7 @@ Load both the Markdown and YAML plugins to use SWC for YAML fences and front mat
 
 ### Markdown
 
-Load the Markdown entry to use the `swc-markdown` parser or infer it from a Markdown file path.
+Load the Markdown entry for the `swc-markdown` and `swc-mdx` parsers. Prettier selects `swc-mdx` for `.mdx` files. MDX uses embedded formatting for module declarations and JSX blocks and preserves inline expressions.
 
 ```js
 import * as prettier from "prettier";
@@ -125,7 +155,7 @@ Formatting runs in Node.js through native or WebAssembly bindings. Browser stand
 
 Prettier's `--debug-check` checks formatting idempotence and skips AST equivalence while the plugins expose source wrappers.
 
-All three Prettier entries reject pragma options.
+The JSON and Markdown plugins reject pragma options.
 
 ## Testing
 

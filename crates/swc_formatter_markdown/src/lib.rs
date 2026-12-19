@@ -1,4 +1,4 @@
-//! Source-backed Markdown formatting and embedded code fence composition.
+//! Source-backed Markdown and MDX formatting with embedded code.
 //!
 //! Experimental and unstable. Use the Markdown parser's source spans to retain
 //! constructs that require verbatim output.
@@ -8,6 +8,7 @@
 
 mod blocks;
 pub mod bridge;
+mod document;
 mod extensions;
 mod fences;
 mod front_matter;
@@ -17,19 +18,40 @@ mod range;
 mod tables;
 
 use bridge::DeferredBlock;
+pub use document::{
+    Block, BlockExtension, BlockKind, CodeBlock, Description, DescriptionEntry, Document, Heading,
+    ItemBlocks, List, ListItem, Table, TableCell, parse_document, parse_document_with_options,
+};
 pub use range::{FormatRangeError, ast_range_to_doc, plugin_range_document};
 pub use swc_next_formatter_core::ProseWrap;
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
-use swc_next_markdown_parser::{Block, BlockKind, Document, RecoveryReason, Span, parse};
+pub use swc_next_markdown_parser::{
+    Dialect, Inline, InlineKind, InlineNodes, Link, LinkTarget, ParseOptions,
+};
+use swc_next_markdown_parser::{RecoveryReason, Span};
 
 /// Markdown options independent of shared document layout.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SyntaxOptions {
+    /// Input dialect when formatting source. Preparsed documents carry their own.
+    pub dialect: Dialect,
     /// How to wrap paragraphs and other prose.
     pub prose_wrap: ProseWrap,
     /// Prefer single quotes for link titles when both quote styles fit.
     pub single_quote: bool,
+}
+
+impl SyntaxOptions {
+    pub fn parse(self, source: &str) -> Document<'_> {
+        parse_document_with_options(
+            source,
+            ParseOptions {
+                dialect: self.dialect,
+                ..Default::default()
+            },
+        )
+    }
 }
 
 /// Metadata for a fenced code block whose fallback has a caller-owned label.
@@ -53,6 +75,13 @@ pub struct FenceSlot {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum EmbeddedBlock {
     Fence(FenceSlot),
+    Mdx {
+        start: u32,
+        end: u32,
+        language: &'static str,
+        body: String,
+        body_width: u16,
+    },
     FrontMatter {
         start: u32,
         end: u32,
@@ -83,7 +112,7 @@ impl MarkdownDocumentProducer {
         syntax: SyntaxOptions,
     ) -> Result<Writer<'a>, EmbeddedError> {
         u32::try_from(source.len()).map_err(EmbeddedError::new)?;
-        ast_to_writer(&parse(source), context, syntax)
+        ast_to_writer(&syntax.parse(source), context, syntax)
     }
 }
 

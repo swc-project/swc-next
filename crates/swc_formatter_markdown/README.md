@@ -17,7 +17,9 @@ let document = session.produce(
 let formatted = document.print(session.print_options());
 ```
 
-Use `ast_to_writer` with a parsed Markdown document. Print with `Writer::with_doc` or call `Writer::finish` to retain a `Doc`. Configure layout through the formatting session and Markdown syntax through `SyntaxOptions`.
+The formatter explicitly enables the parser's `mdx` feature. Set `SyntaxOptions::dialect` to `Dialect::Mdx` for MDX source. The host can format import and export declarations and complete JSX blocks. Inline expressions, inline JSX tags and incomplete embedded code retain their source spelling.
+
+Use `parse_document` or `parse_document_with_options` to build a formatter tree from Markdown events, then pass the document to `ast_to_writer`. Print with `Writer::with_doc` or call `Writer::finish` to retain a `Doc`. Configure layout through the formatting session and Markdown syntax through `SyntaxOptions`.
 
 `FormatSession::produce_range` and `ast_range_to_doc` accept a single UTF-8 byte range and return a replacement Doc with its actual block boundaries.
 

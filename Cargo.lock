@@ -222,6 +222,7 @@ dependencies = [
  "swc_next_ecma_transformer",
  "swc_next_ecma_transformer_v1",
  "swc_next_formatter",
+ "swc_next_graphql_parser",
  "swc_next_json_parser",
  "swc_next_markdown_parser",
  "swc_next_type_strip",
@@ -1460,6 +1461,12 @@ name = "hmac-sha1-compact"
 version = "1.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5286b48a73829e3541cd9f533359c01150f7879e2716796eda0631ad5fe7e668"
+
+[[package]]
+name = "hmac-sha256"
+version = "1.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31a17b77a21a02f480e364d98169d1ffff4d510db7fbd968bcc1f7a501decef9"
 
 [[package]]
 name = "hstr"
@@ -3090,6 +3097,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde-transcode"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "655b0cffa180a1a71ed523dc0a9aa9a2711f5d172c2f066393e76f386e9bba3c"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "serde_core"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4108,6 +4124,170 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_fork_react_compiler"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f8b81e2d454a2b793ef2dae36fb0fe8da57fb935a18e613091d1324d10a6b92"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "swc_fork_react_compiler_ast",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+ "swc_fork_react_compiler_inference",
+ "swc_fork_react_compiler_lowering",
+ "swc_fork_react_compiler_optimization",
+ "swc_fork_react_compiler_reactive_scopes",
+ "swc_fork_react_compiler_ssa",
+ "swc_fork_react_compiler_typeinference",
+ "swc_fork_react_compiler_validation",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_ast"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d214bbb9ce9ff6301847c246ff5d8526cff7f539a18fccec1e3dd1c7086b781"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "serde",
+ "serde-transcode",
+ "serde_json",
+ "swc_fork_react_compiler_diagnostics",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_diagnostics"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d99381590ca543adbefaeb6c64b8c53f5caf62fd8c4a8f06b07ba1bd113ca5b6"
+dependencies = [
+ "rustc-hash",
+ "serde",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_hir"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4951dce4496451bf8cd7178f71c5feaa508da5bd59ef9be18929c3e381d91b4"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "swc_fork_react_compiler_diagnostics",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_inference"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6748a56c2eb624d522f634020aef35ac383839e51768968760234489c295a5e1"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+ "swc_fork_react_compiler_lowering",
+ "swc_fork_react_compiler_optimization",
+ "swc_fork_react_compiler_ssa",
+ "swc_fork_react_compiler_utils",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_lowering"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "601a12ccd652d86e54f7173a7dc1b7d77df85e6d308f04b158ca7ce93a64f335"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "serde_json",
+ "swc_fork_react_compiler_ast",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_optimization"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "91a4bb01d608567783c12efb98cae0d63f017b634247bcf82e572e15564cb6cb"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+ "swc_fork_react_compiler_lowering",
+ "swc_fork_react_compiler_ssa",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_reactive_scopes"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85c59baab8ea793b956ad567c3c4ed1db9b9b0f56366a9e64de28708f37cab7f"
+dependencies = [
+ "hmac-sha256",
+ "indexmap",
+ "rustc-hash",
+ "serde_json",
+ "swc_fork_react_compiler_ast",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_ssa"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2720c8328176c35134b63a7f0b6a8827fe08c4614a7a10ca6c1bdc94edb8a3d8"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_typeinference"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5423b0c4308771adc468e52f9bb3c9fdde1260bdc2874caf579f1e877d9dbb01"
+dependencies = [
+ "rustc-hash",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+ "swc_fork_react_compiler_ssa",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_utils"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07f163437131f4a3357734fda98a9427bbc87ebd4a60937f9edb95994c7fc734"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+]
+
+[[package]]
+name = "swc_fork_react_compiler_validation"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7899dfa0ed3bba08eac4bc45d8aa7f229c633865de9979461442de0718440a6c"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+]
+
+[[package]]
 name = "swc_macros_common"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4126,6 +4306,7 @@ dependencies = [
  "directories",
  "serde",
  "sha2",
+ "sourcemap",
  "swc_next_allocator",
  "swc_next_bridge",
  "swc_next_ecma_ast",
@@ -4136,6 +4317,7 @@ dependencies = [
  "swc_next_ecma_semantic",
  "swc_next_ecma_transformer",
  "swc_next_ecma_transformer_v1",
+ "tempfile",
  "wasm-encoder 0.264.0",
  "wasmparser 0.264.0",
  "wasmtime",
@@ -4279,6 +4461,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_ecma_react_compiler"
+version = "0.11.0"
+dependencies = [
+ "insta",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "swc_fork_react_compiler",
+ "swc_fork_react_compiler_ast",
+ "swc_fork_react_compiler_diagnostics",
+ "swc_fork_react_compiler_hir",
+ "swc_next",
+ "swc_next_allocator",
+ "swc_next_ecma_ast",
+ "swc_next_ecma_codegen",
+ "swc_next_ecma_parser",
+ "swc_next_ecma_semantic",
+ "tempfile",
+]
+
+[[package]]
 name = "swc_next_ecma_semantic"
 version = "0.11.0"
 dependencies = [
@@ -4353,12 +4556,12 @@ dependencies = [
  "swc_next_ecma_ast",
  "swc_next_ecma_parser",
  "swc_next_formatter_core",
+ "swc_next_formatter_graphql",
  "swc_next_formatter_host",
  "swc_next_formatter_js",
  "swc_next_formatter_json",
  "swc_next_formatter_markdown",
  "swc_next_formatter_yaml",
- "swc_next_markdown_parser",
  "tempfile",
 ]
 
@@ -4380,6 +4583,16 @@ dependencies = [
  "swc_next_allocator",
  "swc_next_simd",
  "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "swc_next_formatter_graphql"
+version = "0.11.0"
+dependencies = [
+ "memchr",
+ "swc_next_formatter_core",
+ "swc_next_formatter_host",
+ "swc_next_graphql_parser",
 ]
 
 [[package]]
@@ -4408,6 +4621,7 @@ dependencies = [
 name = "swc_next_formatter_json"
 version = "0.11.0"
 dependencies = [
+ "memchr",
  "swc_next_formatter_core",
  "swc_next_formatter_host",
  "swc_next_json_parser",
@@ -4418,6 +4632,7 @@ name = "swc_next_formatter_markdown"
 version = "0.11.0"
 dependencies = [
  "memchr",
+ "smallvec",
  "swc_next_formatter_core",
  "swc_next_formatter_host",
  "swc_next_markdown_parser",
@@ -4436,7 +4651,6 @@ dependencies = [
  "swc_next_formatter_core",
  "swc_next_formatter_host",
  "swc_next_formatter_markdown",
- "swc_next_markdown_parser",
 ]
 
 [[package]]
@@ -4455,6 +4669,13 @@ dependencies = [
  "napi-build",
  "swc_next",
  "swc_next_bridge",
+]
+
+[[package]]
+name = "swc_next_graphql_parser"
+version = "0.11.0"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -4490,6 +4711,8 @@ dependencies = [
  "html-escape",
  "memchr",
  "smallvec",
+ "swc_next_allocator",
+ "swc_next_ecma_parser",
  "swc_next_simd",
  "unicase",
  "unicode-properties",
@@ -4704,7 +4927,6 @@ dependencies = [
  "swc_next_formatter_core",
  "swc_next_formatter_host",
  "swc_next_formatter_js",
- "swc_next_markdown_parser",
 ]
 
 [[package]]

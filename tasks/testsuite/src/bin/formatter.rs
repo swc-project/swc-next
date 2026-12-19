@@ -3,8 +3,8 @@ use std::{fs, process::ExitCode};
 use clap::Parser;
 use testsuite::{
     formatter::{
-        ConformanceConfig, JAVASCRIPT, TYPESCRIPT, run_conformance, run_json_conformance,
-        run_markdown_conformance, run_yaml_conformance,
+        ConformanceConfig, JAVASCRIPT, TYPESCRIPT, run_conformance, run_graphql_conformance,
+        run_json_conformance, run_markdown_conformance, run_yaml_conformance,
     },
     util::crate_root,
 };
@@ -12,10 +12,13 @@ use testsuite::{
 #[derive(Parser)]
 #[command(about = "Compare SWC formatter output with Prettier snapshots")]
 struct Args {
+    /// Run only the GraphQL conformance suite.
+    #[arg(long)]
+    graphql: bool,
     /// Run only the JSON, JSONC and JSON.stringify conformance suites.
     #[arg(long)]
     json: bool,
-    /// Run only the Markdown conformance suite.
+    /// Run only the Markdown suite, including MDX.
     #[arg(long, alias = "markdown-prettier-fences")]
     markdown: bool,
     /// Run only the YAML conformance suite.
@@ -25,12 +28,15 @@ struct Args {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let all = !args.json && !args.markdown && !args.yaml;
+    let all = !args.graphql && !args.json && !args.markdown && !args.yaml;
     let mut failed = false;
     if all {
         for config in [JAVASCRIPT, TYPESCRIPT] {
             failed |= update_snapshot(config);
         }
+    }
+    if all || args.graphql {
+        failed |= update_report("graphql", run_graphql_conformance());
     }
     if all || args.json {
         failed |= update_json_snapshots();

@@ -10,11 +10,13 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, ValueEnum};
 use swc_next_ecma_ast::{Lang, Severity, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter::{js, json, markdown, yaml};
+use swc_next_formatter::{graphql, js, json, markdown, yaml};
 use tempfile::NamedTempFile;
 
 #[derive(Parser)]
-#[command(about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, Markdown, or YAML")]
+#[command(
+    about = "Format JavaScript, JSX, TypeScript, TSX, JSON, JSONC, GraphQL, Markdown, MDX, or YAML"
+)]
 struct Args {
     /// Files to format. With no files, read stdin.
     #[arg(required_unless_present_any = ["stdin_filepath", "parser"])]
@@ -50,19 +52,23 @@ enum InputParser {
     Ts,
     Tsx,
     Dts,
+    #[value(alias = "gql")]
+    Graphql,
     Json,
     Jsonc,
     JsonStringify,
     #[value(alias = "md")]
     Markdown,
+    Mdx,
     #[value(alias = "yml")]
     Yaml,
 }
 
 enum InputFormat {
     Ecma(ParserOptions),
+    Graphql,
     Json(json::SourceKind),
-    Markdown,
+    Markdown(markdown::Dialect),
     Yaml,
 }
 
@@ -78,6 +84,9 @@ impl InputFormat {
             .unwrap_or_default();
         let extension = Path::new(&filename).extension().and_then(OsStr::to_str);
         let lang = match (parser, extension) {
+            (Some(InputParser::Graphql), _) | (None, Some("graphql" | "gql" | "graphqls")) => {
+                return Ok(Self::Graphql);
+            }
             (Some(InputParser::Json), _) => return Ok(Self::Json(json::SourceKind::Json)),
             (Some(InputParser::Jsonc), _) => {
                 return Ok(Self::Json(json::SourceKind::Jsonc));
@@ -89,12 +98,15 @@ impl InputFormat {
                 }));
             }
             (Some(InputParser::Yaml), _) | (None, Some("yaml" | "yml")) => return Ok(Self::Yaml),
+            (Some(InputParser::Mdx), _) | (None, Some("mdx")) => {
+                return Ok(Self::Markdown(markdown::Dialect::Mdx));
+            }
             (Some(InputParser::Markdown), _)
             | (
                 None,
                 Some("md" | "markdown" | "mdown" | "mdwn" | "mkd" | "mkdn" | "mkdown" | "ronn"),
             ) => {
-                return Ok(Self::Markdown);
+                return Ok(Self::Markdown(markdown::Dialect::Markdown));
             }
             (Some(InputParser::Js | InputParser::Jsx), _)
             | (None, Some("js" | "jsx" | "mjs" | "cjs")) => Lang::Jsx,
@@ -122,7 +134,12 @@ impl InputFormat {
                 options.syntax.sort_package_json = args.sort_package_json;
                 Ok(json::format(source, kind, options)?)
             }
-            Self::Markdown => Ok(markdown::format(source, Default::default())?),
+            Self::Markdown(dialect) => {
+                let mut options = markdown::FormatOptions::default();
+                options.syntax.dialect = dialect;
+                Ok(markdown::format(source, options)?)
+            }
+            Self::Graphql => Ok(graphql::format(source, Default::default())?),
             Self::Yaml => Ok(yaml::format(source, Default::default())?),
         }
     }

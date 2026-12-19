@@ -36,6 +36,7 @@ use crate::{
 mod binder;
 mod builder;
 mod ecmascript;
+pub mod ffi;
 pub mod scope;
 mod scope_model;
 mod scope_table;
@@ -124,6 +125,7 @@ pub struct Semantic<'a> {
 /// (`1` = Symbol, `2` = Reference, `3` = Scope) and the low 30 bits store
 /// the index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(transparent)]
 struct NodeSemanticId(u32);
 
 impl NodeSemanticId {

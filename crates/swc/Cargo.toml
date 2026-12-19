@@ -52,4 +52,6 @@ wasmparser                 = { workspace = true, optional = true }
 wasmtime                   = { workspace = true, optional = true }
 
 [dev-dependencies]
-wat = { workspace = true }
+sourcemap = { workspace = true }
+tempfile  = { workspace = true }
+wat       = { workspace = true }

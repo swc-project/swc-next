@@ -1,6 +1,6 @@
 use swc_next::js::parser::{JsLang, JsSourceType};
 #[cfg(target_family = "wasm")]
-use swc_next::js::parser::{JsParserConfig as ParserConfig, bridge::parse_to_buffer};
+use swc_next::js::parser::{JsParseApiOptions, bridge::parse_to_buffer};
 use swc_next_bridge::bridge;
 #[cfg(not(target_family = "wasm"))]
 use swc_next_bridge::{napi, napi_derive::napi};
@@ -17,7 +17,7 @@ use swc_next_ecma_ast::{Lang, SourceType};
 pub unsafe fn parse_sync(
     source: &[u8],
     source_utf16_len: u32,
-    options: Option<ParserConfig>,
+    options: Option<JsParseApiOptions>,
 ) -> Vec<u8> {
     unsafe { parse_to_buffer(source, source_utf16_len, options) }
 }

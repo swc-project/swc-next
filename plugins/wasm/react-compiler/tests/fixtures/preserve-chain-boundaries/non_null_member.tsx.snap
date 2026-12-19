@@ -1,0 +1,5 @@
+---
+source: plugins/wasm/react-compiler/tests/fixtures.rs
+---
+const pick = (v: any) => v?.profile!.name;
+export const Card = () => <article />;

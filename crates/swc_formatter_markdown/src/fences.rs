@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 
+use crate::document::{Block, CodeBlock};
 use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
-use swc_next_markdown_parser::{Block, Code, Document, Fence};
+use swc_next_markdown_parser::{CodeSource, Fence, SourceLine};
 
 use crate::{
     BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix,
@@ -134,40 +135,55 @@ enum CodeLayout {
     Indented,
 }
 
-// The Markdown AST joins lines without their final terminator. A guest
-// parses the complete document, including the last physical line ending.
-fn fence_document<'a>(document: &Document<'a>, code: &Code) -> Cow<'a, str> {
-    let Some((first, last)) = code.lines.first().zip(code.lines.last()) else {
-        return Cow::Owned(code.value.clone());
+// The guest consumes a whole document. Literal printing instead walks the
+// projected lines directly, even in containers and with CRLF input.
+fn fence_document<'a>(source: &'a str, block: &CodeBlock<Fence>) -> Cow<'a, str> {
+    let code = block.original();
+    let Some(edit) = &block.replacement else {
+        return code.document(source);
     };
-    let ending = last.ending();
-    let terminated = !ending.is_empty();
-    // Borrow a contiguous LF body unless the AST was edited or container
-    // prefixes and line endings need normalization.
-    let raw = document.text(first.content.start..ending.end);
-    let value = if terminated {
-        raw.strip_suffix('\n')
-    } else {
-        Some(raw)
-    };
-    if value == Some(code.value.as_str()) {
-        return Cow::Borrowed(raw);
+    let mut text = edit.clone();
+    if code
+        .lines
+        .last()
+        .is_some_and(|line| !line.ending().is_empty())
+    {
+        text.push('\n');
     }
-    let mut body = String::with_capacity(code.value.len() + usize::from(terminated));
-    body.push_str(&code.value);
-    if terminated {
-        body.push('\n');
+    Cow::Owned(text)
+}
+
+#[derive(Clone)]
+enum CodeLines<'a, 'b> {
+    Source(&'a str, std::slice::Iter<'b, SourceLine>),
+    Edited(std::str::Split<'a, char>),
+}
+
+impl<'a> Iterator for CodeLines<'a, '_> {
+    type Item = (u8, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Source(source, lines) => {
+                let line = lines.next()?;
+                Some((
+                    line.virtual_spaces,
+                    swc_next_markdown_parser::span_text(source, line.content),
+                ))
+            }
+            Self::Edited(lines) => Some((0, lines.next()?)),
+        }
     }
-    Cow::Owned(body)
 }
 
 impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn fence(
         &mut self,
         block: &Block,
-        fence: &Fence,
+        code: &CodeBlock<Fence>,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
+        let fence = &code.syntax;
         let mut keep_spelling = false;
         let mut decode = |span, is_language| {
             let field = link_text::decoded(self.text(span));
@@ -197,14 +213,13 @@ impl<'a> Formatter<'a, '_, '_> {
             Some(raw) => self.fence_info(raw, None),
             None => self.fence_info(language, meta),
         };
-        let code = &fence.code;
 
         if language.is_empty() || (self.slots.is_none() && !self.context.embedding_enabled()) {
             self.source_fence(writer, info, code);
             return Ok(());
         }
 
-        let body = fence_document(self.document, code);
+        let body = fence_document(self.document.source, code);
         let layout = FenceLayout {
             info,
             body_width: usize::from(self.context.print_options().line_width)
@@ -229,16 +244,22 @@ impl<'a> Formatter<'a, '_, '_> {
                 }),
                 fence: Some(layout),
             });
-            writer.label(id, |writer| {
-                self.source_fence(writer, info, code);
-            });
+            writer.label(id, |writer| self.source_fence(writer, info, code));
             return Ok(());
         }
 
         let mut child_options = self.context.print_options();
         child_options.line_width = layout.body_width;
         let child = self.context.with_print_options(child_options);
-        match child.embed_text(language, InputKind::Document, body)? {
+        let (language, kind) = if self.document.dialect() == swc_next_markdown_parser::Dialect::Mdx
+            && language.eq_ignore_ascii_case("jsx")
+            && body.trim_start().starts_with('<')
+        {
+            ("mdx-jsx-code", InputKind::Fragment)
+        } else {
+            (language, InputKind::Document)
+        };
+        match child.embed_text(language, kind, body)? {
             DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
                 // Measure and emit the same layout when the guest can produce
@@ -291,23 +312,45 @@ impl<'a> Formatter<'a, '_, '_> {
         );
     }
 
-    pub(super) fn unlabelled_fence(&self, code: &Code, writer: &mut Writer<'a>) {
+    fn code_lines<'b, T: AsRef<CodeSource>>(&self, code: &'b CodeBlock<T>) -> CodeLines<'a, 'b> {
+        let lines = &code.original().lines;
+        match &code.replacement {
+            // The AST may have a shorter lifetime than the resulting Doc.
+            Some(edit) if !edit.is_empty() || !lines.is_empty() => {
+                CodeLines::Edited(self.context.allocator().alloc_str(edit).split('\n'))
+            }
+            _ => CodeLines::Source(self.document.source, lines.iter()),
+        }
+    }
+
+    pub(super) fn unlabelled_fence(&self, code: &CodeBlock<CodeSource>, writer: &mut Writer<'a>) {
         self.source_fence(writer, self.fence_info("", None), code);
     }
 
-    fn source_fence(&self, writer: &mut Writer<'a>, info: FenceInfo<'a>, code: &Code) {
-        let delimiter = self.delimiter(info, maximum_run(&code.value, info.marker));
+    fn source_fence<T: AsRef<CodeSource>>(
+        &self,
+        writer: &mut Writer<'a>,
+        info: FenceInfo<'a>,
+        code: &CodeBlock<T>,
+    ) {
+        let lines = self.code_lines(code);
+        let longest = lines
+            .clone()
+            .map(|(_, text)| maximum_run(text, info.marker))
+            .max()
+            .unwrap_or(0);
+        let delimiter = self.delimiter(info, longest);
         info.write(
             writer,
             |writer| writer.text(delimiter),
-            |writer| self.write_code_lines(writer, code, CodeLayout::Fence),
+            |writer| self.write_code_lines(writer, lines, CodeLayout::Fence),
         );
     }
 
-    pub(super) fn indented_code(&mut self, code: &Code, writer: &mut Writer<'a>) {
+    pub(super) fn indented_code(&mut self, code: &CodeBlock<CodeSource>, writer: &mut Writer<'a>) {
         writer.text("    ");
         self.aligned(Prefix::Indent("    "), writer, |formatter, writer| {
-            formatter.write_code_lines(writer, code, CodeLayout::Indented);
+            formatter.write_code_lines(writer, formatter.code_lines(code), CodeLayout::Indented);
         });
     }
 
@@ -322,28 +365,31 @@ impl<'a> Formatter<'a, '_, '_> {
         }
     }
 
-    fn write_code_lines(&self, writer: &mut Writer<'a>, code: &Code, layout: CodeLayout) {
+    fn write_code_lines(
+        &self,
+        writer: &mut Writer<'a>,
+        lines: CodeLines<'a, '_>,
+        layout: CodeLayout,
+    ) {
         let fenced = matches!(layout, CodeLayout::Fence);
-        let mut lines = code.value.split('\n');
-        // Zero lines and one blank line have the same cooked value.
-        if code.value.is_empty() && code.lines.is_empty() {
-            let _ = lines.next();
-        }
-        let mut previous = None;
-        for line in lines {
-            if fenced || previous.is_some() {
-                self.line_after_code(writer, previous.unwrap_or_default());
+        let mut previous_blank = true;
+        for (i, (spaces, text)) in lines.enumerate() {
+            if fenced || i != 0 {
+                self.line_after_code(writer, previous_blank);
             }
-            writer.text_copied(line);
-            previous = Some(line);
+            if spaces != 0 {
+                writer.text(&"   "[..usize::from(spaces)]);
+            }
+            writer.text(text);
+            previous_blank = spaces == 0 && text.is_empty();
         }
         if fenced {
-            self.line_after_code(writer, previous.unwrap_or_default());
+            self.line_after_code(writer, previous_blank);
         }
     }
 
-    fn line_after_code(&self, writer: &mut Writer<'_>, previous: &str) {
-        if previous.is_empty() {
+    fn line_after_code(&self, writer: &mut Writer<'_>, blank: bool) {
+        if blank {
             self.blank_line(writer);
         } else {
             writer.literal_line_with_indent();

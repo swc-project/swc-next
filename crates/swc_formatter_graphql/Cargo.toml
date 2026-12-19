@@ -1,0 +1,15 @@
+[package]
+description          = "GraphQL document formatting for SWC Next"
+edition              = "2024"
+homepage.workspace   = true
+keywords             = ["graphql", "formatting"]
+license.workspace    = true
+name                 = "swc_next_formatter_graphql"
+repository.workspace = true
+version              = "0.11.0"
+
+[dependencies]
+memchr                  = { workspace = true }
+swc_next_formatter_core = { workspace = true }
+swc_next_formatter_host = { workspace = true }
+swc_next_graphql_parser = { workspace = true }

@@ -1,4 +1,5 @@
 import { builders, utils } from "prettier/doc";
+import { requestedRange } from "../range.js";
 import { frontMatterCloser } from "../markdown/front-matter.js";
 import { interpolationSlot } from "./templates.js";
 
@@ -135,7 +136,10 @@ function graphqlComments(lines) {
   if (parts.length) return join(hardline, parts);
 }
 
-function graphql({ quasis }) {
+function graphql({ quasis }, options) {
+  const parser = options.plugins.some((plugin) => plugin.parsers?.["swc-graphql"])
+    ? "swc-graphql"
+    : "graphql";
   return async (textToDoc) => {
     const parts = [];
     for (const [index, { cooked }] of quasis.entries()) {
@@ -144,7 +148,7 @@ function graphql({ quasis }) {
       if (!last && /#[^\n\r]*$/u.test(lines.at(-1))) return;
       const doc = lines.every((s) => /^\s*(?:#[^\n\r]*)?$/u.test(s))
         ? graphqlComments(lines)
-        : await textToDoc(cooked, { parser: "graphql" });
+        : await textToDoc(cooked, { parser, [requestedRange]: undefined });
       const leading = lines.length > 2 && !lines[0].trim() && !lines[1].trim();
       const trailing =
         lines.length > 2 && !lines.at(-1).trim() && !lines.at(-2).trim();
@@ -229,7 +233,7 @@ export function embedTemplate(site, options) {
     case "angular":
       return html(site, options);
     case "graphql":
-      return graphql(site);
+      return graphql(site, options);
     case "markdown":
       return markdown(site);
   }
