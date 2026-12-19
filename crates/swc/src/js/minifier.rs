@@ -611,7 +611,12 @@ mod tests {
         );
 
         let source = "function logError() {\n  const error = new Error('ssr-error-log')\n  console.error(error)\n}\n\nexport default function Page() {\n  logError()\n  return null\n}";
-        let output = minify_mapped(source, None);
+        // Keep the moved function body as a call, which `collapse_vars` would remove.
+        let keep_call = JsCompressConfig {
+            collapse_vars: Some(false),
+            ..JsCompressConfig::default()
+        };
+        let output = minify_mapped(source, Some(keep_call));
         assert_eq!(
             output.code,
             "export default function Page(){return(()=>{let r=Error(\"ssr-error-log\");console.error(r)})(),null}"
