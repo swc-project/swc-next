@@ -15,3 +15,4 @@ export function k(o) { class C { [o.#b]() {} #b; } let D = class { [#c in o]() {
 export function l(d) { function key(name) { d(name); return name; } class A { m() { return B; } } class B { [key("b")]() {} m() { return A; } } return 1; }
 export function m(d) { class A { static k = d(); m() { return B; } } class B { [A.k]() {} } return 1; }
 export class n { #k = Symbol(); m(d) { class C { [this.#k]() { d(); } } return 1; } }
+export function p(d) { var r = d(); class A { [(() => { function x() { return y() || r; } function y() { return x(); } return d(); })()]() {} m() { return B; } } class B { m() { return A; } } return 1; }

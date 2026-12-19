@@ -199,10 +199,12 @@ impl Reduction {
             .collect();
         queued.sort_unstable_by_key(|&(_, extent)| extent.start);
         // A member inside another member goes away with it, and the removal
-        // of the other member drops the references in it.
+        // of the other member drops the references in it, unless it is in a
+        // computed key of a class, which the traversal keeps.
         let mut outer = NO_EXTENT;
         for &(symbol, extent) in &queued {
-            if extent.end != 0 && outer.contains(extent) {
+            let inside = extent.end != 0 && outer.contains(extent);
+            if inside && !declarations.in_class_key(outer, extent) {
                 self.unused_states[symbol.index()] = UnusedState::None;
                 self.removed_symbols.insert(symbol);
                 if self.write_only.contains(symbol) {
@@ -210,7 +212,7 @@ impl Reduction {
                 }
                 continue;
             }
-            if extent.end != 0 {
+            if extent.end != 0 && !inside {
                 outer = extent;
             }
             self.unused_states[symbol.index()] = UnusedState::Pending;
