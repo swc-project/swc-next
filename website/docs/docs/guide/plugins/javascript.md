@@ -50,6 +50,7 @@ const addBanner = {
       node.body.unshift({
         type: "ExpressionStatement",
         expression: { type: "Literal", value: "use strict" },
+        directive: "use strict",
       });
     },
   },
