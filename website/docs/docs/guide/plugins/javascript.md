@@ -94,7 +94,7 @@ Because `ctx.bindingOf(callee.object)` returns `null` for unresolved globals and
 
 ### Tracking bindings and generating safe names
 
-You can also inspect declarations and generate collision-free identifiers with `ctx.scope.generateUidIdentifier()` (or `ctx.scope.generateUid()`):
+You can inspect declarations with `ctx.bindingOf()` and generate collision-free identifiers with `ctx.scope.generateUidIdentifier()` (or `ctx.scope.generateUid()`):
 
 ```js
 const aliasUsedImports = {
@@ -102,7 +102,7 @@ const aliasUsedImports = {
   semantic: true,
   visitor: {
     ImportDeclaration(node, ctx) {
-      if (node.source.value !== "ui-kit") return;
+      if (node.source.value !== "http-client") return;
 
       for (const spec of node.specifiers) {
         if (spec.type !== "ImportSpecifier") continue;
@@ -111,13 +111,18 @@ const aliasUsedImports = {
         // Skip type-only or unused imports
         if (!binding?.isValue || !binding.isReferenced) continue;
 
-        const safeName = ctx.scope.generateUid(spec.local.name);
-        spec.local.name = safeName;
-        for (const ref of binding.references) {
-          if (ref.node && ref.node.type === "Identifier") {
-            ref.node.name = safeName;
-          }
-        }
+        const helperId = ctx.scope.generateUidIdentifier(spec.local.name);
+        ctx.insertAfter({
+          type: "VariableDeclaration",
+          kind: "const",
+          declarations: [
+            {
+              type: "VariableDeclarator",
+              id: helperId,
+              init: { type: "Identifier", name: spec.local.name },
+            },
+          ],
+        });
       }
     },
   },
