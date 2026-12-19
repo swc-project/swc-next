@@ -27,7 +27,7 @@ const { program } = parseSync("const answer = 42;");
 console.log(generateSync(program, { minify: true }).code); // const answer=42;
 ```
 
-`minify` controls printing and whitespace. It does not perform the optimizations described under [Minifier](/api/components/minifier). Printing TypeScript also preserves types.
+`minify` controls printing and whitespace. It does not perform the optimizations described under [Minifier](/api/javascript/minifier). Printing TypeScript also preserves types.
 
 ## Reference
 

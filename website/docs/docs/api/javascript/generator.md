@@ -94,7 +94,7 @@ generateSync(program, { minify: true }).code;
 // 'const answer=1+2;'
 ```
 
-`minify` does not evaluate `1 + 2`, remove unused declarations, or shorten variable names. Compression and name mangling belong to the separate [Minifier component](/api/components/minifier). Printing preserves TypeScript and JSX syntax with either setting.
+`minify` does not evaluate `1 + 2`, remove unused declarations, or shorten variable names. Compression and name mangling belong to the separate [Minifier](/api/javascript/minifier). Printing preserves TypeScript and JSX syntax with either setting.
 
 Printing infers JavaScript or TypeScript from the AST and reads source type from `program.sourceType`. It preserves TypeScript types and JSX syntax. Single type parameter arrow functions without a constraint receive a trailing comma, so their output is valid in both TS and TSX.
 
