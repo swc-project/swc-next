@@ -12,7 +12,11 @@ description: parseSync inputs, parser options, results, and diagnostics.
 ```ts
 declare function parseSync(
   source: string,
-  options?: ParseApiOptions | null,
+  options: ParseApiOptions & { semantic: true },
+): SemanticParseResult;
+declare function parseSync(
+  source: string,
+  options?: (ParseApiOptions & { semantic?: false }) | null,
 ): ParseResult;
 ```
 

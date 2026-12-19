@@ -84,7 +84,8 @@ const removeGlobalConsole = {
         callee.object.name === "console" &&
         ctx.bindingOf(callee.object) === null
       ) {
-        ctx.remove();
+        if (ctx.index !== null) ctx.remove();
+        else ctx.replace({ type: "EmptyStatement" });
       }
     },
   },
@@ -109,8 +110,9 @@ const aliasUsedImports = {
         if (spec.type !== "ImportSpecifier") continue;
 
         const binding = ctx.bindingOf(spec.local);
+        const hasValueRef = binding?.references.some((ref) => !ref.isType);
         // Skip type-only or unused imports
-        if (!binding?.isValue || !binding.isReferenced) continue;
+        if (!binding?.isValue || !hasValueRef) continue;
 
         const helperId = ctx.scope.generateUidIdentifier(spec.local.name);
         ctx.insertAfter({
@@ -133,7 +135,7 @@ const aliasUsedImports = {
 See the [Semantic API](/api/javascript/semantic) for `ctx.scope`, `ctx.bindingOf`, `ctx.referenceOf`, and the full `Scope`, `Binding`, and `Reference` reference.
 
 :::note
-Semantic data is a **read-only snapshot** taken at the start of your plugin's pass. Editing the AST during the walk does not update the snapshot mid-pass, and newly created nodes return `null`. Generated UIDs remain unique across the file and across repeated calls in the same pass.
+Semantic data is a **read-only snapshot** taken at the start of your plugin's pass. Editing the AST during the walk does not update the snapshot mid-pass, and newly created nodes return `null`. Generated UIDs avoid collisions with identifiers in the snapshot and with earlier `generateUid` calls in the same pass.
 :::
 
 ## Designing plugins for performance
