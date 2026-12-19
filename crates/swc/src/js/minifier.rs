@@ -227,8 +227,8 @@ pub struct JsCompressConfig {
     /// `console`, and built-in prototypes are unmodified to simplify builtin
     /// calls, remove unused `new Map()`, `new Set()`, `new WeakMap()`, and
     /// `new WeakSet()` without arguments (with a `target` of ES2015 or later),
-    /// and move values past reads of their properties, except those of
-    /// `RegExp`.
+    /// and move values past reads of static properties of built-in namespaces,
+    /// such as `Math.max`, and of `console` methods, such as `console.log`.
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,

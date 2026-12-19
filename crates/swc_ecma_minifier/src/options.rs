@@ -216,8 +216,9 @@ pub struct CompressOptions {
     /// unmodified to simplify builtin calls, remove unused `new Map()`,
     /// `new Set()`, `new WeakMap()`, and `new WeakSet()` without arguments
     /// (with a `target` of ES2015 or later), and allow `collapse_vars` to move
-    /// values past their property reads, except those of `RegExp`, whose legacy
-    /// static properties such as `RegExp.$1` change. Enabled by default.
+    /// values past reads of the static properties of `Object`, `Array`, `Math`,
+    /// `JSON`, `Number`, `String`, `Symbol`, `Reflect`, and `Promise`, and of
+    /// the Console Standard methods of `console`. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten ASCII string, canonical integer, and constant computed property
     /// keys (`a["b"]` -> `a.b`, `a["404"]` -> `a[404]`, `{ ["a"]: b }` ->
