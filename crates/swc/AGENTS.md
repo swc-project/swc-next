@@ -6,7 +6,7 @@
 - **Precedence**: Resolve shared settings in order: (1) explicit component option, (2) explicit top-level option, (3) default value. Preserve explicit `false` rather than treating it as omitted. Final behavior depends on every participating stage's resolved config and capabilities.
 - **JavaScript-only options**: Keep runtime-only JS options (e.g. `errorRecovery`, future JS plugins) in the JavaScript wrapper types rather than adding unused fields to Rust structs.
 - **Standalone generator exception**: `GeneratorConfig` covers printing options (`minify`, `asciiOnly`, `inlineScript`), while comment preservation and source maps live on source-to-source APIs (`transformSync`, `minifySync`).
-- **Legacy `.swcrc` compatibility**: Map supported `.swcrc` capabilities into this model when designing equivalents; full `.swcrc` schema compatibility is a non-goal.
+- **Legacy `.swcrc` compatibility**: `.swcrc` compatibility is a non-goal; when designing equivalent modern capabilities, model them natively in this config structure rather than mirroring `.swcrc` schemas.
 
 # Imports and Feature Organization
 
