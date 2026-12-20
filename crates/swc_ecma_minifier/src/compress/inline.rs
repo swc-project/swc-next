@@ -138,13 +138,41 @@ impl MovedFunctions {
         declarations: &Declarations,
     ) -> Vec<(ScopeId, SymbolId)> {
         let semantic = context.semantic;
-        // No capture can enter a new scope without a cross-scope use.
+        // Only cross-scope uses can introduce captures. The declaration
+        // index also includes arbitrary aliases and conditional initializers.
+        // Avoid evaluating branches for a file if none can name a helper.
         if !context.in_function.iter().any(|symbol| {
-            declarations.may_declare_function_or_alias(symbol)
-                && semantic
+            if !declarations.may_declare_function_or_alias(symbol)
+                || !semantic
                     .uses(symbol)
                     .iter()
                     .any(|&id| semantic.reference(id).scope != semantic.scope_of_symbol(symbol))
+            {
+                return false;
+            }
+            if semantic
+                .symbol_flags(symbol)
+                .contains(SymbolFlags::FUNCTION)
+            {
+                return true;
+            }
+            let binding = semantic
+                .declaration(semantic.symbol_declaration(symbol))
+                .node;
+            let Some(init) = declarations
+                .statement(symbol, binding)
+                .and_then(|decl| decl.init)
+            else {
+                return false;
+            };
+            match ast.expr_data(folded(ast, context, init)) {
+                ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => true,
+                ExprData::IdentifierReference(id) => semantic
+                    .reference_of(id.node_id())
+                    .and_then(|id| semantic.reference(id).symbol)
+                    .is_some_and(|source| declarations.may_declare_function_or_alias(source)),
+                _ => false,
+            }
         }) {
             return Vec::new();
         }
