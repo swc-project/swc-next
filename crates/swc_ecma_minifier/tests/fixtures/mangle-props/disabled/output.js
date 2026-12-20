@@ -1,1 +1,1 @@
-let t={firstItem:1,secondItem:2,method(){return this.firstItem}};t.firstItem=t.secondItem+t.method();const{firstItem,secondItem:alias}=t;class Widget{field=1;get value(){return this.field}}Object.defineProperty(t,"third",{value:"firstItem"in t});export{firstItem,alias,Widget};
+let e={firstItem:1,secondItem:2,method(){return this.firstItem}};e.firstItem=e.secondItem+e.method();const{firstItem:t,secondItem:alias}=e;class Widget{field=1;get value(){return this.field}}Object.defineProperty(e,"third",{value:"firstItem"in e});export{t as firstItem,alias,Widget};
