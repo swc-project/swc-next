@@ -490,7 +490,7 @@ impl<S: Sink + ?Sized> Parser<'_, S> {
                 self.comment(line, offset, at);
                 return;
             }
-        } else if self.flow.is_empty() && indent == 0 && line.get(at) == Some(&b'%') {
+        } else if self.flow.is_empty() && line.first() == Some(&b'%') {
             let end = line
                 .iter()
                 .enumerate()

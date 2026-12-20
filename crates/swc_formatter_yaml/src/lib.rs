@@ -417,6 +417,10 @@ impl<'a> Formatter<'a> {
     }
 
     fn needs_indent(&self, text: &str) -> bool {
+        // At column zero a recovered plain scalar could become a directive.
+        if text.starts_with('%') {
+            return true;
+        }
         if self.options.prose_wrap == ProseWrap::Always {
             text.split_ascii_whitespace().any(starts_document_marker)
         } else {

@@ -387,6 +387,16 @@ fn documents() {
         ]
     );
 
+    let result = events("\u{feff}%TAG !e!\t!example/\n---\n");
+    assert_eq!(result[0], (Directive, "%TAG !e!\t!example/", false));
+
+    let result = events("\t%YAML 1.1\n---\nflag: on");
+    assert_eq!(result[0], (scalar(Plain), "%YAML 1.1", false));
+    assert_eq!(result[1], (DocumentStart, "---", false));
+
+    let result = events("\t %TAG !e! !example/\n");
+    assert_eq!(result, [(scalar(Plain), "%TAG !e! !example/", false)]);
+
     let result = events("---text\n...more\n---\n  ...\n...\n");
     assert_eq!(
         result,
