@@ -84,7 +84,7 @@ function utf16OffsetToLineColumn(source, offset) {
 }
 
 /** Throw a SyntaxError for the first error diagnostic, attaching all diagnostics. */
-function throwIfErrors(diagnostics, source = "", filename) {
+export function throwIfErrors(diagnostics, source = "", filename) {
   const diagnostic = diagnostics.find((item) => item.severity === "error");
   if (diagnostic === undefined) return;
   const { line, column } = utf16OffsetToLineColumn(source, diagnostic.start);

@@ -8,8 +8,12 @@ import type { Diagnostic, ParserConfig } from "./binding.js";
 export { langFromPath, sourceTypeFromPath } from "./binding.js";
 export type { CommentMode, Diagnostic, DiagnosticLabel, ParserConfig } from "./binding.js";
 
+export interface DiagnosticError extends SyntaxError {
+  readonly diagnostics: Diagnostic[];
+}
+
 export interface ParseApiOptions extends ParserConfig {
-  /** Return diagnostics and the recovered AST instead of throwing the first diagnostic. @default false */
+  /** Return diagnostics and the recovered AST instead of throwing a `DiagnosticError`. @default false */
   errorRecovery?: boolean;
   /** Analyze scopes, bindings, and references and attach a read-only `semantic` snapshot to the result. @default false */
   semantic?: boolean;

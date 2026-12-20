@@ -1,4 +1,5 @@
 import { decodeJsOutput } from "@swc-next/protocol/output";
+import type { Diagnostic, DiagnosticError } from "@swc-next/protocol/output";
 import {
   decodeWithSemantic,
   encodeParseApiOptions,
@@ -212,15 +213,29 @@ self.onmessage = async ({ data }: MessageEvent<CompileRequest>) => {
     const start = performance.now();
     const sourceBytes = encodeSource(data.source);
     const apiOptions = toApiOptions(data.options);
-    const transformed = decodeJsOutput(
-      transformSync(
-        sourceBytes,
-        data.source.length,
-        encodeTransformApiOptions(apiOptions),
-      ),
-      data.source,
-      apiOptions.filename,
-    );
+    let code = "";
+    let diagnostics: Diagnostic[] = [];
+    try {
+      const transformed = decodeJsOutput(
+        transformSync(
+          sourceBytes,
+          data.source.length,
+          encodeTransformApiOptions(apiOptions),
+        ),
+        data.source,
+        apiOptions.filename,
+      );
+      code = transformed.code;
+    } catch (error) {
+      if (
+        error instanceof SyntaxError &&
+        Array.isArray((error as DiagnosticError).diagnostics)
+      ) {
+        diagnostics = (error as DiagnosticError).diagnostics;
+      } else {
+        throw error;
+      }
+    }
     const parsed = decodeWithSemantic(
       parseSync(
         sourceBytes,
@@ -235,10 +250,10 @@ self.onmessage = async ({ data }: MessageEvent<CompileRequest>) => {
     // Materialize the decoder's lazy getters before crossing the Worker boundary.
     response = {
       id: data.id,
-      code: transformed.code,
+      code,
       ast: structuredClone(program),
       semantic,
-      diagnostics: transformed.diagnostics,
+      diagnostics,
       duration: performance.now() - start,
     };
   } catch (error) {

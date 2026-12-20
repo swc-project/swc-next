@@ -1,6 +1,6 @@
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
-import { decodeJsOutput } from "@swc-next/protocol/output";
+import { decodeJsOutput, throwIfErrors } from "@swc-next/protocol/output";
 import { createJsPluginRunner, mergePlugins } from "@swc-next/protocol/js-plugins";
 import { decode, hasDiagnostics } from "@swc-next/protocol/ast/decode";
 import {
@@ -24,7 +24,7 @@ export function createApi(binding) {
       return decodeWithSemantic(buffer, source, options.errorRecovery);
     } else {
       if (!options?.errorRecovery && hasDiagnostics(buffer)) {
-        throw decode(buffer, source).diagnostics[0];
+        throwIfErrors(decode(buffer, source).diagnostics, source);
       }
       return decode(buffer, source);
     }

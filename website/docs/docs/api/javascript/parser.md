@@ -24,7 +24,7 @@ declare function parseSync(
 ): ParseResult & { readonly semantic?: Semantic };
 ```
 
-`source` is the complete source text. Omitting `options` or passing `null` uses the defaults below. Parsing is synchronous. By default, the first diagnostic is thrown; enable `errorRecovery` to return diagnostics and a recovered AST.
+`source` is the complete source text. Omitting `options` or passing `null` uses the defaults below. Parsing is synchronous. By default, error diagnostics throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached); enable `errorRecovery` to return diagnostics and a recovered AST.
 
 ## ParseApiOptions
 
@@ -34,7 +34,7 @@ declare function parseSync(
 | [`sourceType`](#sourcetype) | `"module" \| "script" \| "commonjs" \| "unambiguous"` | `"module"` | Select module, script, or CommonJS parsing rules, or detect them from the source. |
 | [`preserveParens`](#preserveparens) | `boolean` | `true` | Keep explicit nodes for parenthesized expressions and types. |
 | [`comments`](#comments) | `"all" \| "none"` | `"all"` | Collect comments in a separate list, or skip collection. |
-| [`errorRecovery`](#errorrecovery) | `boolean` | `false` | Return diagnostics and a recovered AST instead of throwing the first diagnostic. |
+| [`errorRecovery`](#errorrecovery) | `boolean` | `false` | Return diagnostics and a recovered AST instead of throwing a `DiagnosticError`. |
 | [`semanticErrors`](#semanticerrors) | `boolean` | `false` | Also check semantic early errors that require an AST pass. |
 | [`semantic`](#semantic) | `boolean` | `false` | Attach a read-only `semantic` snapshot (`scopes`, `bindings`, `references`) to the result. |
 
@@ -157,7 +157,7 @@ Type: `boolean`
 
 Default: `false`
 
-When parsing produces diagnostics, the default behavior throws the first `Diagnostic` object. Set `errorRecovery: true` to return the AST and diagnostics instead. The AST may be incomplete for invalid input. This also applies to semantic diagnostics when `semanticErrors` is enabled.
+When parsing produces error diagnostics, the default behavior throws a `DiagnosticError` (`SyntaxError` with all diagnostics attached on `error.diagnostics`). Set `errorRecovery: true` to return the AST and diagnostics instead. The AST may be incomplete for invalid input. This also applies to semantic diagnostics when `semanticErrors` is enabled.
 
 ### semanticErrors
 

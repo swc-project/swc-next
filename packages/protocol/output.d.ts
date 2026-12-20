@@ -12,6 +12,10 @@ export interface Diagnostic extends DiagnosticLabel {
   labels: DiagnosticLabel[];
 }
 
+export interface DiagnosticError extends SyntaxError {
+  readonly diagnostics: Diagnostic[];
+}
+
 export interface SourceMap {
   version: number;
   sources: string[];
@@ -25,8 +29,15 @@ export interface JsOutput {
   map?: SourceMap;
 }
 
+/** Throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached) if any error diagnostic is present. */
+export declare function throwIfErrors(
+  diagnostics: Diagnostic[],
+  source?: string,
+  filename?: string,
+): void;
+
 /** Decode a native fast-path result or a packed native/Wasm buffer.
- * Throws a SyntaxError (with `diagnostics` attached) if any error diagnostic is present.
+ * Throws a `DiagnosticError` (`SyntaxError` with `diagnostics` attached) if any error diagnostic is present.
  * Internal API/format, not covered by semver. Use a matching SWC Next binding.
  */
 export declare function decodeJsOutput(

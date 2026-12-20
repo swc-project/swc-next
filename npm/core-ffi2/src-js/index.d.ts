@@ -4,6 +4,7 @@ export { readAst, AstView, NodeView, NodeKind, AstList } from "#protocol/index";
 import type { AstView, AstNode, Program } from "#protocol/index";
 
 import type {
+  Diagnostic,
   GeneratorConfig,
   GenerateOutput,
   ParserConfig,
@@ -25,10 +26,14 @@ export type {
   JsOutput,
 } from "./binding.js";
 
+export interface DiagnosticError extends SyntaxError {
+  readonly diagnostics: Diagnostic[];
+}
+
 export type GenerateApiOptions = GeneratorConfig;
 
 export interface ParseApiOptions extends ParserConfig {
-  /** Return diagnostics and the recovered AST instead of throwing the first diagnostic. @default false */
+  /** Return diagnostics and the recovered AST instead of throwing a `DiagnosticError`. @default false */
   errorRecovery?: boolean;
 }
 
@@ -53,7 +58,7 @@ export declare function generateSync(
 /** Parse and print source synchronously.
  * Built-in transformations, including TypeScript type erasure and JSX lowering,
  * are not currently implemented by this API.
- * Error diagnostics throw a `SyntaxError` with `diagnostics` attached.
+ * Error diagnostics throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached).
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.
  */

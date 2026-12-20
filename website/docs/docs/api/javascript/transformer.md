@@ -18,7 +18,7 @@ declare function transformSync(
 
 `source` is the complete source text. Omitting `options` or passing `null` uses the defaults below. Transformation is synchronous.
 
-Syntax, semantic, configuration, and transform errors throw a `SyntaxError`. Invalid option types or unknown option fields throw a `TypeError`.
+Syntax, semantic, configuration, and transform errors throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached). Invalid option types or unknown option fields throw a `TypeError`.
 
 Options encoding is not reentrant. Option getters and `Proxy` traps must not call `transformSync` again while it is encoding options.
 

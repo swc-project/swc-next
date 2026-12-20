@@ -197,7 +197,7 @@ test("parseSync forwards shared comment policies", () => {
   }
 });
 
-test("errorRecovery controls whether the first diagnostic is thrown", () => {
+test("errorRecovery controls whether diagnostics throw a DiagnosticError", () => {
   for (const parse of [parseSync, parseStandalone]) {
     const source = "const a; const b;";
     const recovered = parse(source, { errorRecovery: true });
@@ -205,15 +205,17 @@ test("errorRecovery controls whether the first diagnostic is thrown", () => {
     assert.ok(recovered.program.body.length > 0);
     for (const options of [undefined, null, {}, { errorRecovery: false }]) {
       assert.throws(() => parse(source, options), (error) => {
-        assert.deepEqual(error, recovered.diagnostics[0]);
+        assert.ok(error instanceof SyntaxError);
+        assert.deepEqual(error.diagnostics, recovered.diagnostics);
         return true;
       });
     }
     const semantic = "let a; let a;";
     const options = { semanticErrors: true, errorRecovery: true };
-    const first = parse(semantic, options).diagnostics[0];
+    const semanticDiagnostics = parse(semantic, options).diagnostics;
     assert.throws(() => parse(semantic, { semanticErrors: true }), (error) => {
-      assert.deepEqual(error, first);
+      assert.ok(error instanceof SyntaxError);
+      assert.deepEqual(error.diagnostics, semanticDiagnostics);
       return true;
     });
     assert.deepEqual(parse("let a;", { errorRecovery: true }).diagnostics, []);
@@ -545,7 +547,11 @@ test("parseSync semantic option returns a read-only semantic snapshot", () => {
 
 test("parseSync semantic option combines with semanticErrors, errorRecovery, and TypeScript", () => {
   const dupSource = "let x = 1; let x = 2;";
-  assert.throws(() => parseSync(dupSource, { semantic: true, semanticErrors: true }));
+  assert.throws(() => parseSync(dupSource, { semantic: true, semanticErrors: true }), (error) => {
+    assert.ok(error instanceof SyntaxError);
+    assert.ok(Array.isArray(error.diagnostics) && error.diagnostics.length > 0);
+    return true;
+  });
 
   const recoveredSemantic = parseSync(dupSource, {
     semantic: true,
@@ -556,7 +562,11 @@ test("parseSync semantic option combines with semanticErrors, errorRecovery, and
   assert.equal(recoveredSemantic.semantic.rootScope.hasOwnBinding("x"), true);
 
   const syntaxErrSource = "const x = 1; const y;";
-  assert.throws(() => parseSync(syntaxErrSource, { semantic: true }));
+  assert.throws(() => parseSync(syntaxErrSource, { semantic: true }), (error) => {
+    assert.ok(error instanceof SyntaxError);
+    assert.ok(Array.isArray(error.diagnostics) && error.diagnostics.length > 0);
+    return true;
+  });
 
   const recoveredSyntax = parseSync(syntaxErrSource, {
     semantic: true,

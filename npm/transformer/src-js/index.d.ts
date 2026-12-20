@@ -3,6 +3,7 @@ import type { Binding, Reference, Scope } from "@swc-next/types/semantic";
 import type { Node } from "@swc-next/types";
 export type * from "@swc-next/types/semantic";
 import type {
+  Diagnostic,
   TransformApiOptions as BindingTransformApiOptions,
   TransformerConfig,
   JsOutput,
@@ -32,10 +33,14 @@ export type {
   UmdModuleConfig,
 } from "./binding.js";
 
+export interface DiagnosticError extends SyntaxError {
+  readonly diagnostics: Diagnostic[];
+}
+
 export type ModuleConfig = NonNullable<TransformerConfig["module"]>;
 
 /** Transform JavaScript or TypeScript source synchronously.
- * Error diagnostics throw a `SyntaxError` with `diagnostics` attached.
+ * Error diagnostics throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached).
  * Source maps and preserved comments use positions in the original source.
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.
