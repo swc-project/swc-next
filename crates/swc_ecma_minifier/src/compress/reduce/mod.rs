@@ -37,8 +37,8 @@ use std::cell::RefCell;
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, AstWtf8, BinaryOperator, CallExpression, ExportSpecifier, Expr, ExprData,
-    IdentifierReference, JsxIdentifier, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
-    VariableKind, Visit, VisitWith,
+    FormalParameters, IdentifierReference, JsxIdentifier, NodeId, NodeKind, NodeKindData, ScopeId,
+    SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -127,6 +127,8 @@ pub(super) struct Reduction {
     /// Lazily computed call-constant index (eligible local function
     /// declarations and `CallExpression` nodes that may fold to constants).
     constant_calls: RefCell<ConstantCallsState>,
+    /// Functions whose only live statement is now a return with a value.
+    reduced_returns: FxHashMap<NodeId, (FormalParameters, Expr)>,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,
@@ -307,7 +309,7 @@ pub(super) struct Reduction {
     /// the group search checks only the declarations around and in them.
     dead_expressions: Vec<NodeId>,
     /// The number of inlined reads when branches were last decided, plus
-    /// one. Tests read only constants, so they change only with new ones.
+    /// one. A newly resolved function also forces a recheck.
     decided_with: usize,
 }
 
@@ -891,13 +893,7 @@ impl Reduction {
             let moved_pending_before = self.moved.pending_len();
             // A kept branch can move `var` declarations to the top level,
             // where they can be inlined.
-            let joined = options.dead_code && self.decide_branches(ast, context, declarations);
-            // A decided branch can always jump.
-            if options.dead_code {
-                let mut ready = std::mem::take(&mut self.ready);
-                self.remove_unreachable(ast, context, declarations, &mut ready);
-                self.ready = ready;
-            }
+            let joined = options.dead_code && self.reduce_branches(ast, context, declarations);
             if options.unused {
                 self.remove_unused(ast, context, declarations);
             }

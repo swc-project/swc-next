@@ -29,7 +29,7 @@ use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags};
 
 use super::{
     Context, Declarations, Reduction, References,
-    eval::{Eval, keeps_left},
+    eval::{Eval, MAX_CALL_CONSTANT_DEPTH, keeps_left},
 };
 use crate::{
     compress::{
@@ -101,19 +101,44 @@ impl BranchCache {
 }
 
 impl Reduction {
-    /// Decides the branches whose tests became constant, and removes the
-    /// code that they skip. Returns whether a kept branch adds `var`
-    /// declarations to the top level.
-    pub(super) fn decide_branches(
+    /// A newly resolved function can decide another test without inlining any
+    /// new reads. Bound chains of such calls like nested constant evaluation.
+    pub(super) fn reduce_branches(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &mut Declarations,
     ) -> bool {
-        if self.decided_with == self.inlined.len() + 1 {
+        let mut joined = false;
+        for round in 0..=MAX_CALL_CONSTANT_DEPTH {
+            let before = (self.decided_if_starts.len(), self.dead_revision);
+            joined |= self.decide_branches(ast, context, declarations, round != 0);
+            let mut ready = std::mem::take(&mut self.ready);
+            self.remove_unreachable(ast, context, declarations, &mut ready);
+            self.ready = ready;
+            if before == (self.decided_if_starts.len(), self.dead_revision)
+                || !self.resolve_returns(ast, declarations)
+            {
+                break;
+            }
+        }
+        joined
+    }
+
+    /// Decides the branches whose tests became constant, and removes the
+    /// code that they skip. Returns whether a kept branch adds `var`
+    /// declarations to the top level.
+    fn decide_branches(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &mut Declarations,
+        recheck_calls: bool,
+    ) -> bool {
+        if !recheck_calls && self.decided_with == self.inlined.len() + 1 {
             return false;
         }
-        let fresh = self.decided_with == 0;
+        let fresh = self.decided_with == 0 || recheck_calls;
         let recheck_extents = std::mem::take(&mut self.recheck_extents);
         self.decided_with = self.inlined.len() + 1;
         if !fresh && self.pending_branches.is_empty() && recheck_extents.is_empty() {
@@ -137,6 +162,9 @@ impl Reduction {
         if fresh {
             let mut pending = Vec::new();
             for &(node, branch_start) in &declarations.branches {
+                if recheck_calls && self.branches_set.contains(node) {
+                    continue;
+                }
                 match self.branch(ast, context, declarations, node, &mut cache) {
                     BranchDecision::Pending => {
                         pending.push((node, branch_start));

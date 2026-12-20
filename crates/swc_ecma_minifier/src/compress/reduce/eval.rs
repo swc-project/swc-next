@@ -22,17 +22,18 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, FormalParameterItemData,
     FormalParameterPatternData, FormalParameters, Function, LogicalOperator, MemberExpression,
-    NodeId, NodeKindData, SymbolId, UnaryOperator,
+    NodeId, NodeKindData, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
 };
 use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
 use super::{
     Context, Declarations, Reduction,
-    declarations::{DECL_TAG_FUNCTION, DECL_TAG_MASK},
+    declarations::{DECL_TAG_FUNCTION, DECL_TAG_MASK, PendingReturn},
 };
 use crate::{
     compress::{
         effects::may_have_side_effects,
+        function_context::ContextCheck,
         iife,
         inline::noinline,
         quoted_length, substitution_length,
@@ -40,6 +41,8 @@ use crate::{
     },
     id_set::IdSet,
 };
+
+pub(super) const MAX_CALL_CONSTANT_DEPTH: u8 = 4;
 
 /// Lazily built index of eligible local function declarations and callee
 /// identifier nodes whose calls may fold to constants (`call_constant` /
@@ -135,6 +138,97 @@ enum BodyConstness {
 }
 
 impl Reduction {
+    /// A decided branch can expose a return even when no binding was inlined.
+    /// Promote each such body once, then let the usual call index resolve
+    /// wrappers that depend on it.
+    pub(super) fn resolve_returns(
+        &mut self,
+        ast: &Ast<'_>,
+        declarations: &mut Declarations,
+    ) -> bool {
+        if declarations.pending_returns.is_empty() {
+            return false;
+        }
+        let before = self.reduced_returns.len();
+        declarations.pending_returns.retain(|&candidate| {
+            let (node, params, body) = match candidate {
+                PendingReturn::Function(f, _) => (f.node_id(), f.params(ast), f.body(ast)),
+                PendingReturn::Arrow(arrow, body) => (arrow.node_id(), arrow.params(ast), body),
+            };
+            let Some(value) = self.live_return(ast, body.body(ast)) else {
+                return true;
+            };
+            match candidate {
+                PendingReturn::Function(function, Some(list)) => {
+                    declarations.wrapper_functions.push((
+                        function.id(ast).unwrap().node_id(),
+                        function,
+                        list,
+                        Some(value),
+                    ));
+                }
+                _ => {
+                    let arrow = matches!(candidate, PendingReturn::Arrow(..));
+                    if ContextCheck::blocks_inline_body(ast, arrow, params, Some(value)) {
+                        return false;
+                    }
+                }
+            }
+            self.reduced_returns.insert(node, (params, value));
+            false
+        });
+        if before == self.reduced_returns.len() {
+            return false;
+        }
+        *self.constant_calls.get_mut() = ConstantCallsState::Uninit;
+        true
+    }
+
+    /// Follow only decided tests. Any other live statement can have effects
+    /// or prevent the return from running.
+    fn live_return(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<Expr> {
+        let mut result = None;
+        for id in list.iter() {
+            let mut stmt = ast.get_node_in_sub_range(id);
+            while !self.dead.contains(stmt.node_id()) {
+                match ast.stmt_data(stmt) {
+                    StmtData::IfStatement(branch) => {
+                        stmt = if *self.branches.get(&stmt.node_id())? {
+                            branch.consequent(ast)
+                        } else if let Some(other) = branch.alternate(ast) {
+                            other
+                        } else {
+                            break;
+                        };
+                    }
+                    StmtData::BlockStatement(block) if result.is_none() => {
+                        result = Some(self.live_return(ast, block.body(ast))?);
+                        break;
+                    }
+                    StmtData::ReturnStatement(ret) if result.is_none() => {
+                        result = Some(ret.argument(ast)?);
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        result
+    }
+
+    fn returned_value(&self, ast: &Ast<'_>, function: Function) -> Option<Expr> {
+        iife::returned_value(ast, function.body(ast)).or_else(|| {
+            self.reduced_returns
+                .get(&function.node_id())
+                .map(|&(_, value)| value)
+        })
+    }
+
+    fn inlinable_callee(&self, ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
+        iife::inlinable(ast, callee)
+            .or_else(|| self.reduced_returns.get(&callee.node_id()).copied())
+    }
+
     /// Classifies `call` if it is a non-optional call whose callee is an
     /// eligible local function declaration, a movable non-function binding, or
     /// an inlinable IIFE.
@@ -157,7 +251,7 @@ impl Reduction {
                     .then_some(PotentialConstantCall::Ident(callee_id))
             }
             ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
-                let (params, value) = iife::inlinable(ast, callee)?;
+                let (params, value) = self.inlinable_callee(ast, callee)?;
                 Some(PotentialConstantCall::Iife(params, value))
             }
             _ => None,
@@ -312,7 +406,7 @@ impl Reduction {
         // body contains a call expression against `inlinable_symbols`,
         // `moved.may_move`, and inlinable IIFEs (up to call-constant depth 4).
         if !call_wrappers.is_empty() {
-            for _ in 0..4 {
+            for _ in 0..MAX_CALL_CONSTANT_DEPTH {
                 let mut added = false;
                 let mut write = 0;
                 for read in 0..call_wrappers.len() {
@@ -523,7 +617,7 @@ impl Reduction {
                 {
                     return None;
                 }
-                let value = iife::returned_value(ast, function.body(ast))?;
+                let value = self.returned_value(ast, function)?;
                 Some((function.params(ast), value))
             });
         match result {
@@ -594,7 +688,6 @@ impl Reduction {
         outer: Option<&FxHashMap<SymbolId, Value<'a>>>,
         depth: u8,
     ) -> Option<Value<'a>> {
-        const MAX_CALL_CONSTANT_DEPTH: u8 = 4;
         if depth >= MAX_CALL_CONSTANT_DEPTH {
             return None;
         }
@@ -651,7 +744,7 @@ impl Reduction {
                     && self.moved.may_move(symbol)
                     && let Some(func) = self.moved.candidate_function(use_id)
                 {
-                    iife::inlinable(ast, func)?
+                    self.inlinable_callee(ast, func)?
                 } else {
                     return None;
                 }
@@ -760,7 +853,7 @@ impl Reduction {
                     && self.moved.may_move(symbol)
                 {
                     if let Some(func) = self.moved.candidate_function(use_id) {
-                        let Some(inlinable) = iife::inlinable(ast, func) else {
+                        let Some(inlinable) = self.inlinable_callee(ast, func) else {
                             return Eval::Never;
                         };
                         inlinable
@@ -1591,15 +1684,10 @@ impl Reduction {
             return None;
         }
         let function = declarations.function(symbol, declaration.node)?;
-        let body = function.body(ast);
-        if body.body(ast).len() != 1
-            || !body.directives(ast).is_empty()
-            || function.generator(ast)
-            || function.r#async(ast)
-        {
+        if function.generator(ast) || function.r#async(ast) {
             return None;
         }
-        let value = iife::returned_value(ast, body)?;
+        let value = self.returned_value(ast, function)?;
         if !self.may_become_constant_body(ast, context, value) {
             return None;
         }
@@ -1822,7 +1910,7 @@ impl Reduction {
                         }
                     }
                     ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
-                        if iife::inlinable(ast, callee).is_some() =>
+                        if self.inlinable_callee(ast, callee).is_some() =>
                     {
                         BodyConstness::Ready
                     }

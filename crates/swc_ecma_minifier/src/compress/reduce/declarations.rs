@@ -2,10 +2,11 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern, BindingPatternData,
-    CallExpression, Class, Expr, ExprData, Function, MemberExpression, NodeId, NodeKind,
-    NodeKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
-    VariableDeclaration, VariableDeclarator, VariableKind,
+    ArrowFunctionExpression, AssignmentExpression, Ast, AstWtf8, BinaryExpression, BindingPattern,
+    BindingPatternData, CallExpression, Class, Expr, ExprData, Function, FunctionBody,
+    MemberExpression, NodeId, NodeKind, NodeKindData, PropertyKeyData, ScopeId,
+    SimpleAssignmentTargetData, Stmt, SubRange, SymbolId, VariableDeclaration, VariableDeclarator,
+    VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, Semantic, SymbolFlags};
 
@@ -13,6 +14,13 @@ use crate::{
     compress::{effects::pure_arguments, order::Extent, parameters, value::skip_parentheses},
     id_set::IdSet,
 };
+
+/// A function that can become a single-return wrapper after dead-code removal.
+#[derive(Clone, Copy)]
+pub(super) enum PendingReturn {
+    Function(Function, Option<parameters::ParamList>),
+    Arrow(ArrowFunctionExpression, FunctionBody),
+}
 
 /// Metadata for a collected statement list.
 #[derive(Clone, Copy)]
@@ -179,6 +187,8 @@ pub(in crate::compress) struct Declarations {
     /// single-`return` body (without directives, async, or generator),
     /// collected during `scan` for `Reduction::collect_wrapper_candidates`.
     pub(super) wrapper_functions: Vec<(NodeId, Function, parameters::ParamList, Option<Expr>)>,
+    /// Short bodies starting with a conditional or a non-final return.
+    pub(super) pending_returns: Vec<PendingReturn>,
     /// Nested statement lists in tree order, for return-guard analysis.
     pub(in crate::compress) statement_lists: Vec<StatementListInfo>,
     /// Statement lists (`len >= 2`) with at least one non-final statement that
