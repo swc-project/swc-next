@@ -245,7 +245,7 @@ impl Reduction {
                 match second_info {
                     None => {
                         if declarations.callees.contains(read_node)
-                            && let init = folded(ast, context, init).node_id()
+                            && let init = self.callee_alias_init(ast, context, init).node_id()
                             && self.moved.is_callee_alias(init)
                         {
                             callee_aliases.insert(read_node, (init, symbol, ref1.scope));
@@ -401,6 +401,35 @@ impl Reduction {
                 );
             }
         }
+    }
+
+    /// Follow the branches already decided by reduction, including tests
+    /// that became constant only after inlining local bindings.
+    fn callee_alias_init(&self, ast: &Ast<'_>, context: &Context<'_, '_>, init: Expr) -> Expr {
+        let mut expr = skip_parentheses(ast, init);
+        while let Some(&first) = self.branches.get(&expr.node_id()) {
+            expr = skip_parentheses(
+                ast,
+                match ast.expr_data(expr) {
+                    ExprData::ConditionalExpression(cond) => {
+                        if first {
+                            cond.consequent(ast)
+                        } else {
+                            cond.alternate(ast)
+                        }
+                    }
+                    ExprData::LogicalExpression(logical) => {
+                        if first {
+                            logical.left(ast)
+                        } else {
+                            logical.right(ast)
+                        }
+                    }
+                    _ => break,
+                },
+            );
+        }
+        folded(ast, context, expr)
     }
 }
 
