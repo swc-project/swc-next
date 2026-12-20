@@ -135,6 +135,7 @@ impl MovedFunctions {
         let semantic = context.semantic;
         let mut reads = Vec::new();
         let mut captures = FxHashMap::default();
+        let mut seen = Vec::new();
         let live = |symbol| match semantic.uses(symbol) {
             [id] => LiveUses::One(*id),
             [] => LiveUses::None,
@@ -186,13 +187,17 @@ impl MovedFunctions {
             let start = reads.len();
             let refs = context.sorted_references();
             let first = refs.partition_start(extent.start);
+            // Each reference to a redeclared var would otherwise scan every
+            // declaration. Mark each binding with the last candidate that saw it.
+            seen.resize(semantic.symbol_count(), None);
             refs.find_in_range(first, extent.end, |_, id| {
-                let symbol = semantic.reference(id).symbol?;
-                if semantic
-                    .declarations(symbol)
-                    .any(|decl| !extent.contains(context.order.extent(decl.node)))
+                let binding = semantic.reference(id).symbol?;
+                if seen[binding.index()].replace(symbol) != Some(symbol)
+                    && semantic
+                        .declarations(binding)
+                        .any(|decl| !extent.contains(context.order.extent(decl.node)))
                 {
-                    reads.push((usage.scope, symbol));
+                    reads.push((usage.scope, binding));
                 }
                 None::<()>
             });
