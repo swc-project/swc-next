@@ -283,7 +283,7 @@ impl Reduction {
                     },
                     WrapperKind::Empty => WrapperBody::Constant(Constant::Undefined),
                     WrapperKind::Expr(expr) => {
-                        match self.eval::<true, false, true>(ast, context, declarations, expr) {
+                        match self.eval::<true, true, true>(ast, context, declarations, expr) {
                             Eval::Constant(value) => {
                                 let constant = match value {
                                     Value::Undefined => Constant::Undefined,
