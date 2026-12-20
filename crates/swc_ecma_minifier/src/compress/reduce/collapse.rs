@@ -235,7 +235,7 @@ impl Reduction {
                     && declarations.callees.contains(read_node)
                     && self
                         .moved
-                        .blocks_callee_alias(skip_parentheses(ast, init).node_id())
+                        .blocks_callee_alias(folded(ast, context, init).node_id())
                 {
                     continue;
                 }
