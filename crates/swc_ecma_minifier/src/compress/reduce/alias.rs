@@ -95,7 +95,7 @@ struct AliasCandidate {
 impl Declarations {
     /// Append alias target reads for the original scopes and possible function
     /// move destinations. On entry, `reads` holds the free reads from
-    /// `MovedFunctions::free_reads`, sorted by symbol.
+    /// `MovedFunctions::plan`.
     #[inline(never)]
     pub(in crate::compress) fn alias_references(
         &self,
@@ -105,7 +105,22 @@ impl Declarations {
     ) {
         let (semantic, in_function, not_read_only) =
             (context.semantic, context.in_function, context.not_read_only);
-        let moved_len = reads.len();
+        // Only moves that capture an alias can add sites for its targets.
+        let mut moved = Vec::new();
+        if !reads.is_empty() {
+            let mut aliases = IdSet::with_capacity(semantic.symbol_count());
+            for &(alias, _, _) in &self.ident_declarators {
+                aliases.insert(alias);
+            }
+            moved.extend(
+                reads
+                    .iter()
+                    .copied()
+                    .filter(|&(_, id)| aliases.contains(id)),
+            );
+            moved.sort_unstable_by_key(|&(scope, id)| (id.index(), scope.index()));
+            moved.dedup();
+        }
         for &(alias, init_id, _) in &self.ident_declarators {
             if !in_function.contains(alias) || not_read_only.contains(alias) {
                 continue;
@@ -121,10 +136,8 @@ impl Declarations {
             else {
                 continue;
             };
-            // Free reads at possible move destinations precede the alias
-            // reads we append below and are sorted by symbol.
-            let start = reads[..moved_len].partition_point(|&(_, id)| id.index() < alias.index());
-            let end = start + reads[start..moved_len].partition_point(|&(_, id)| id == alias);
+            let start = moved.partition_point(|&(_, id)| id.index() < alias.index());
+            let end = start + moved[start..].partition_point(|&(_, id)| id == alias);
             let mut cur_init_id = init_id;
             for hop in 0..MAX_ALIAS_CHAIN {
                 let Some(target) = semantic
@@ -150,8 +163,8 @@ impl Declarations {
                         last_scope = scope;
                     }
                 }
-                for i in start..end {
-                    reads.push((reads[i].0, target));
+                for &(scope, _) in &moved[start..end] {
+                    reads.push((scope, target));
                 }
                 if hop + 1 == MAX_ALIAS_CHAIN {
                     break;

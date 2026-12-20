@@ -122,76 +122,55 @@ struct MovedFunctionsInner {
     await_slot: Option<Option<usize>>,
 }
 
+/// The mangler never generates the reserved word `await`, but it can
+/// rename an existing binding with that name.
+enum AwaitCheck<'a> {
+    /// A speculative destination for a pending binding only reserves names.
+    Skip,
+    Planning(&'a mut bool),
+    Printed(&'a mut Option<Option<usize>>),
+}
+
 impl MovedFunctions {
     /// Plan for the free names that single-use functions can bring into a
     /// nested scope. The reduction decides whether each move is safe later.
     #[inline(never)]
-    pub(super) fn free_reads(
+    pub(super) fn plan(
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> (Option<Self>, Vec<(ScopeId, SymbolId)>) {
+        let mut saw_await = false;
+        let moved = Self::collect(ast, context, declarations, Some(&mut saw_await));
+        let reads = moved.free_reads(ast, context, declarations);
+        // Reuse the entire collection unless the printed names can affect it.
+        ((!saw_await).then_some(moved), reads)
+    }
+
+    fn free_reads(
+        &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> Vec<(ScopeId, SymbolId)> {
         let semantic = context.semantic;
+        let Some(inner) = &self.inner else {
+            return Vec::new();
+        };
         let mut reads = Vec::new();
         let mut captures = FxHashMap::default();
         let mut bindings = Vec::new();
         let mut seen = Vec::new();
-        let mut loops = None;
-        let mut decl_scope_cache = None;
-        let mut between = Vec::new();
-        let live = |symbol| initial_uses(ast, context, declarations, symbol);
-        declarations.for_each_function_like_symbol(|symbol, raw| {
-            if !context.in_function.contains(symbol) {
-                return;
-            }
-            let (use_id, recursive) = match live(symbol) {
-                LiveUses::One(id) => (id, false),
-                LiveUses::OneRecursive(id) => (id, true),
-                LiveUses::Many if declarations.is_pure_callee_candidate(symbol) => {
-                    let Some(id) = single_destination(semantic, declarations, symbol) else {
-                        return;
-                    };
-                    (id, false)
-                }
-                _ => return,
-            };
-            let usage = semantic.reference(use_id);
-            // Only an alias can bring a helper from another scope into
-            // a same-scope call. Skip local functions before resolving them.
-            let nested = usage.scope != semantic.scope_of_symbol(symbol);
-            if !nested && declarations.is_pure_callee_candidate(symbol) {
-                return;
-            }
-            let Some((flags, declaration, resolved)) =
-                match_function_like_decl(ast, context, declarations, symbol, raw)
-            else {
-                return;
-            };
-            between.clear();
-            let Found::Candidate(candidate) = candidate_with_decl::<true>(
-                ast,
-                context,
-                declarations,
-                loops.get_or_insert_with(|| Loops::new(&declarations.loops)),
-                &mut decl_scope_cache,
-                &mut None,
-                &mut between,
-                &live,
-                symbol,
-                flags,
-                declaration,
-                resolved,
-                use_id,
-                recursive,
-            ) else {
-                return;
-            };
+        let mut record = |candidate: &Candidate, propagate: bool| {
+            let symbol = candidate.symbol;
+            let usage = semantic.reference(candidate.use_id);
+            let nested = usage.scope != candidate.scope;
             // A local alias can call a helper declared outside the enclosing
             // function. The enclosing move sees the source read in the alias
             // initializer, and checks the helper's extent even if it stays.
             let outer_source = candidate
                 .source
-                .filter(|&source| semantic.scope_of_symbol(source) != declaration.scope);
+                .filter(|&source| semantic.scope_of_symbol(source) != candidate.scope);
             if !nested && outer_source.is_none() {
                 return;
             }
@@ -209,7 +188,9 @@ impl MovedFunctions {
                         .declarations(binding)
                         .any(|decl| !extent.contains(context.order.extent(decl.node)))
                 {
-                    bindings.push(binding);
+                    if propagate {
+                        bindings.push(binding);
+                    }
                     if nested {
                         reads.push((usage.scope, binding));
                     }
@@ -217,15 +198,66 @@ impl MovedFunctions {
                 None::<()>
             });
             if bindings.len() > start {
-                // Propagate captures through single-use chains only.
-                if nested && (semantic.uses(symbol).len() == 1 || recursive) {
+                if nested {
                     captures.insert(symbol, start..bindings.len());
                 }
                 if let Some(source) = outer_source {
                     captures.insert(source, start..bindings.len());
                 }
             }
-        });
+        };
+        for candidate in &inner.candidates {
+            record(candidate, true);
+        }
+
+        // Only pending bindings can gain a destination during reduction.
+        // A branch may join its parent or a second use may disappear.
+        let mut between = Vec::new();
+        let mut decl_scope_cache = None;
+        let live = |symbol| initial_uses(ast, context, declarations, symbol);
+        for &(symbol, waits) in &inner.pending {
+            let use_id = if waits {
+                let [id] = semantic.uses(symbol) else {
+                    continue;
+                };
+                *id
+            } else if declarations.is_pure_callee_candidate(symbol) {
+                let Some(id) = single_destination(semantic, declarations, symbol) else {
+                    continue;
+                };
+                // A recursive call is not a second removable use.
+                if inner
+                    .nested_recursive_uses
+                    .contains(semantic.reference(id).node)
+                {
+                    continue;
+                }
+                id
+            } else {
+                continue;
+            };
+            let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
+            between.clear();
+            if let Found::Candidate(candidate) = candidate_with_decl::<true>(
+                ast,
+                context,
+                declarations,
+                &inner.loops,
+                &mut decl_scope_cache,
+                AwaitCheck::Skip,
+                &mut between,
+                &live,
+                symbol,
+                semantic.symbol_flags(symbol),
+                declaration,
+                KnownDecl::Lookup,
+                use_id,
+                false,
+            ) {
+                // Propagate captures through single-use chains only.
+                record(&candidate, waits);
+            }
+        }
 
         // A helper that moves into another candidate brings its captures
         // to that candidate's destination too. Follow each helper once per
@@ -249,20 +281,18 @@ impl MovedFunctions {
             }
             start = end;
         }
-        // Group destinations by symbol for alias planning. Multiple reads
-        // at the same destination need only one reservation.
-        reads.sort_unstable_by_key(|&(scope, symbol)| (symbol.index(), scope.index()));
-        reads.dedup();
         reads
     }
 
     /// Collects the local bindings that may name a function that moves, and
-    /// immediately evaluates those that already have a single use.
+    /// immediately evaluates those that already have a single use. Before
+    /// mangling, report any arrow parameters that need a second check.
     #[inline(never)]
     pub(super) fn collect(
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
+        mut saw_await: Option<&mut bool>,
     ) -> Self {
         let semantic = context.semantic;
         let mut inner: Option<Box<MovedFunctionsInner>> = None;
@@ -280,6 +310,7 @@ impl MovedFunctions {
                 context,
                 declarations,
                 &mut inner,
+                saw_await.as_deref_mut(),
                 &mut decl_scope_cache,
                 symbol,
                 raw,
@@ -620,6 +651,7 @@ impl MovedFunctionsInner {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         inner: &mut Option<Box<Self>>,
+        saw_await: Option<&mut bool>,
         decl_scope_cache: &mut Option<(ScopeId, Extent)>,
         symbol: SymbolId,
         raw: u32,
@@ -671,7 +703,10 @@ impl MovedFunctionsInner {
             declarations,
             &moved.loops,
             decl_scope_cache,
-            &mut moved.await_slot,
+            match saw_await {
+                Some(saw_await) => AwaitCheck::Planning(saw_await),
+                None => AwaitCheck::Printed(&mut moved.await_slot),
+            },
             &mut moved.between_scopes,
             &initial_live,
             symbol,
@@ -798,7 +833,7 @@ impl MovedFunctionsInner {
                 declarations,
                 &self.loops,
                 &mut decl_scope_cache,
-                &mut self.await_slot,
+                AwaitCheck::Printed(&mut self.await_slot),
                 &mut self.between_scopes,
                 &live,
                 symbol,
@@ -2027,7 +2062,7 @@ fn candidate_with_decl<const PLANNING: bool>(
     declarations: &Declarations,
     loops: &Loops,
     decl_scope_cache: &mut Option<(ScopeId, Extent)>,
-    await_slot: &mut Option<Option<usize>>,
+    await_check: AwaitCheck<'_>,
     between_scopes: &mut Vec<ScopeId>,
     live: &impl Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
@@ -2179,16 +2214,24 @@ fn candidate_with_decl<const PLANNING: bool>(
     // enclosing function is async.
     // Only the reduction knows whether a binding will print as `await`.
     let await_params = match arrow_params {
-        _ if PLANNING => false,
         Some(formal) if !formal.items(ast).is_empty() || formal.rest(ast).is_some() => {
-            let slot = *await_slot.get_or_insert_with(|| {
-                context
-                    .renames
-                    .names
-                    .iter()
-                    .position(|&name| name.len() == 5 && ast.get_utf8(name) == "await")
-            });
-            params_have_await(ast, context, formal, slot)
+            match await_check {
+                AwaitCheck::Skip => false,
+                AwaitCheck::Planning(saw_await) => {
+                    *saw_await = *saw_await || params_have_await(ast, context, formal, None);
+                    false
+                }
+                AwaitCheck::Printed(await_slot) => {
+                    let slot = *await_slot.get_or_insert_with(|| {
+                        context
+                            .renames
+                            .names
+                            .iter()
+                            .position(|&name| name.len() == 5 && ast.get_utf8(name) == "await")
+                    });
+                    params_have_await(ast, context, formal, slot)
+                }
+            }
         }
         _ => false,
     };

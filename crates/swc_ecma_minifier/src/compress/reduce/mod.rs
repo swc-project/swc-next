@@ -403,6 +403,7 @@ impl Reduction {
         ast: &mut Ast<'a>,
         context: &Context<'s, 'a>,
         declarations: &mut Declarations,
+        planned_moves: Option<MovedFunctions>,
     ) -> Self {
         let mut reduction = Self::default();
         let options = context.options;
@@ -448,7 +449,8 @@ impl Reduction {
             }
         }
         if options.reduce_funcs {
-            reduction.moved = MovedFunctions::collect(ast, context, declarations);
+            reduction.moved = planned_moves
+                .unwrap_or_else(|| MovedFunctions::collect(ast, context, declarations, None));
             if reduction.moved.has_pending() {
                 reduction.lost_uses = Some(IdSet::default());
             }

@@ -1174,18 +1174,21 @@ impl Candidates {
             collections: &candidates.collections,
         };
 
-        let renames = if let Some(mangle) = mangle {
-            let mut reads = if options.reduce_funcs {
-                MovedFunctions::free_reads(ast, &context, &declarations)
+        let (moved, renames) = if let Some(mangle) = mangle {
+            let (moved, mut reads) = if options.reduce_funcs {
+                MovedFunctions::plan(ast, &context, &declarations)
             } else {
-                Vec::new()
+                (None, Vec::new())
             };
             if options.reduce_vars && !declarations.ident_declarators.is_empty() {
                 declarations.alias_references(ast, &context, &mut reads);
             }
-            Renames::build(ast, &semantic, &dynamic, mangle, reads)
+            (
+                moved,
+                Renames::build(ast, &semantic, &dynamic, mangle, reads),
+            )
         } else {
-            Renames::default()
+            (None, Renames::default())
         };
         let name_length = |ast: &Ast<'_>, node: NodeId| match semantic
             .symbol_of(node)
@@ -1196,7 +1199,7 @@ impl Candidates {
         };
         context.name_length = &name_length;
         context.renames = &renames;
-        let mut reduction = Reduction::build(ast, &context, &mut declarations);
+        let mut reduction = Reduction::build(ast, &context, &mut declarations, moved);
         if has_stable_symbols && !reduction.alias_reads.is_empty() {
             candidates
                 .stable_bindings
