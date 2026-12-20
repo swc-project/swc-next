@@ -14,7 +14,7 @@
 
 use std::cell::Cell;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BindingPattern, Expr, ExprData, FormalParameterItemData,
     FormalParameterPatternData, FormalParameters, Function, FunctionType, IdentifierReference,
@@ -134,6 +134,7 @@ impl MovedFunctions {
     ) -> Vec<(ScopeId, SymbolId)> {
         let semantic = context.semantic;
         let mut reads = Vec::new();
+        let mut captures = FxHashMap::default();
         let live = |symbol| match semantic.uses(symbol) {
             [id] => LiveUses::One(*id),
             [] => LiveUses::None,
@@ -182,6 +183,7 @@ impl MovedFunctions {
             if extent.contains(context.order.extent(usage.node)) {
                 return;
             }
+            let start = reads.len();
             let refs = context.sorted_references();
             let first = refs.partition_start(extent.start);
             refs.find_in_range(first, extent.end, |_, id| {
@@ -194,7 +196,33 @@ impl MovedFunctions {
                 }
                 None::<()>
             });
+            if reads.len() > start {
+                captures.insert(symbol, start..reads.len());
+            }
         });
+
+        // A helper that moves into another candidate brings its captures
+        // to that candidate's destination too. Follow each helper once per
+        // destination, up to the same nesting limit as the move decision.
+        let mut expanded = FxHashSet::default();
+        let mut start = 0;
+        for _ in 1..MAX_MOVE_DEPTH {
+            let end = reads.len();
+            for i in start..end {
+                let (scope, symbol) = reads[i];
+                if let Some(range) = captures.get(&symbol)
+                    && expanded.insert((scope, symbol))
+                {
+                    for j in range.clone() {
+                        reads.push((scope, reads[j].1));
+                    }
+                }
+            }
+            if reads.len() == end {
+                break;
+            }
+            start = end;
+        }
         // Group destinations by symbol for alias planning. Multiple reads
         // at the same destination need only one reservation.
         reads.sort_unstable_by_key(|&(scope, symbol)| (symbol.index(), scope.index()));
