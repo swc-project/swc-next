@@ -21,7 +21,7 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, CommentKind, ExprData, NodeId, NodeKindData, Span, Visit,
+    Ast, CallExpression, ChainExpression, CommentKind, ExprData, NodeId, Span, Visit, VisitWith,
 };
 
 /// The annotations that mark a call as pure, as the code generator
@@ -62,14 +62,8 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     if !ast.comments().iter().any(is_pure) {
         return;
     }
-    let mut calls = Calls {
-        ast,
-        calls: FxHashMap::default(),
-        chained: FxHashSet::default(),
-    };
-    calls.visit_program(ast.root_program());
-    let calls = calls.calls;
-    let mut marked = Vec::new();
+    let mut targets = Vec::new();
+    let mut positions = FxHashMap::default();
     // An annotation applies to the first code after it, past white space
     // and the comments that follow it.
     let comments = ast.comments();
@@ -101,13 +95,21 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
                 .position(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
                 .unwrap_or(rest.len()) as u32;
         kept[index] = false;
-        if let Some(call) = [applies_to, parenthesized]
-            .into_iter()
-            .find_map(|start| calls.get(&start))
-        {
-            marked.push(*call);
+        // Compression can leave either the outer call or the one inside
+        // the parentheses. Prefer the original position when both survive.
+        positions.insert(applies_to, None);
+        if parenthesized != applies_to {
+            positions.insert(parenthesized, None);
         }
+        targets.push((applies_to, parenthesized));
     }
+    let mut calls = Calls {
+        ast,
+        positions,
+        chained: FxHashSet::default(),
+    };
+    calls.visit_program(ast.root_program());
+    let positions = calls.positions;
     let mut retained = ArenaVec::new_in(ast.allocator());
     for (comment, kept) in comments.iter().zip(kept) {
         if kept {
@@ -115,15 +117,17 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         }
     }
     ast.set_attached_comments(retained);
-    for call in marked {
-        call.set_pure(ast, true);
+    for (start, inner) in targets {
+        if let Some(call) = positions[&start].or_else(|| positions[&inner]) {
+            call.set_pure(ast, true);
+        }
     }
 }
 
-/// Collects the outermost call that starts at each position in a tree.
+/// Collects the outermost call at each possible annotation target.
 struct Calls<'a, 'b> {
     ast: &'b Ast<'a>,
-    calls: FxHashMap<u32, CallExpression>,
+    positions: FxHashMap<u32, Option<CallExpression>>,
     /// Calls in the middle of an optional chain, as `a?.b()` in
     /// `a?.b().c`, found before they are entered. The parentheses that the
     /// code generator prints around a marked call would end the chain.
@@ -137,30 +141,30 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
         self.ast
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
+    fn visit_chain_expression(&mut self, chain: ChainExpression) {
         let ast = self.ast;
-        match node {
-            NodeKindData::ChainExpression(chain) => {
-                let mut expr = chain.expression(ast);
-                loop {
-                    expr = match ast.expr_data(expr) {
-                        ExprData::MemberExpression(member) => member.object(ast),
-                        ExprData::CallExpression(call) => call.callee(ast),
-                        _ => break,
-                    };
-                    if let ExprData::CallExpression(call) = ast.expr_data(expr) {
-                        self.chained.insert(call.node_id());
-                    }
-                }
+        let mut expr = chain.expression(ast);
+        loop {
+            expr = match ast.expr_data(expr) {
+                ExprData::MemberExpression(member) => member.object(ast),
+                ExprData::CallExpression(call) => call.callee(ast),
+                _ => break,
+            };
+            if let ExprData::CallExpression(call) = ast.expr_data(expr) {
+                self.chained.insert(call.node_id());
             }
-            // A call is entered before the calls in its callee.
-            NodeKindData::CallExpression(call) if !self.chained.contains(&call.node_id()) => {
-                self.calls
-                    .entry(ast.span(call.node_id()).start)
-                    .or_insert(call);
-            }
-            _ => {}
         }
+        chain.visit_children_with(self);
+    }
+
+    fn visit_call_expression(&mut self, call: CallExpression) {
+        // A call is entered before the calls in its callee.
+        if let Some(target) = self.positions.get_mut(&self.ast.span(call.node_id()).start)
+            && !self.chained.contains(&call.node_id())
+        {
+            target.get_or_insert(call);
+        }
+        call.visit_children_with(self);
     }
 }
 
