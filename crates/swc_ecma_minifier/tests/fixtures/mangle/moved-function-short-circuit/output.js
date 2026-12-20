@@ -1,1 +1,1 @@
-register(function(){var n=load(),e=load();if(enabled)var i=function(){n()};listen(function(n){e(),enabled&&i(),observe(n)})});
+register(function(){var n=load(),e=load();if(enabled)var i=function(){n()};listen(function(f){e(),enabled&&i(),observe(f)})});

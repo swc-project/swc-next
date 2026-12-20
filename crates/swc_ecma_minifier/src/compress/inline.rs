@@ -30,9 +30,7 @@ pub(super) use super::annotations::{noinline, pure_annotation};
 use super::{
     annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
     order::Extent,
-    reduce::{
-        Context, Declarations, Declarator, FunctionLikeDecl, Reduction, keeps_left, reads_follow,
-    },
+    reduce::{Context, Declarations, Declarator, FunctionLikeDecl, keeps_left, reads_follow},
     value::{Value, skip_parentheses},
 };
 use crate::{id_set::IdSet, mangle::Renames, node_flags::NodeFlags};
@@ -129,51 +127,11 @@ impl MovedFunctions {
     /// nested scope. The reduction decides whether each move is safe later.
     #[inline(never)]
     pub(super) fn free_reads(
-        ast: &mut Ast<'_>,
+        ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> Vec<(ScopeId, SymbolId)> {
         let semantic = context.semantic;
-        // Only cross-scope uses can introduce captures. The declaration
-        // index also includes arbitrary aliases and conditional initializers.
-        // Avoid evaluating branches for a file if none can name a helper.
-        if !context.in_function.iter().any(|symbol| {
-            if !declarations.may_declare_function_or_alias(symbol)
-                || !semantic
-                    .uses(symbol)
-                    .iter()
-                    .any(|&id| semantic.reference(id).scope != semantic.scope_of_symbol(symbol))
-            {
-                return false;
-            }
-            if semantic
-                .symbol_flags(symbol)
-                .contains(SymbolFlags::FUNCTION)
-            {
-                return true;
-            }
-            let binding = semantic
-                .declaration(semantic.symbol_declaration(symbol))
-                .node;
-            let Some(init) = declarations
-                .statement(symbol, binding)
-                .and_then(|decl| decl.init)
-            else {
-                return false;
-            };
-            match ast.expr_data(folded(ast, context, init)) {
-                ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => true,
-                ExprData::IdentifierReference(id) => semantic
-                    .reference_of(id.node_id())
-                    .and_then(|id| semantic.reference(id).symbol)
-                    .is_some_and(|source| declarations.may_declare_function_or_alias(source)),
-                _ => false,
-            }
-        }) {
-            return Vec::new();
-        }
-        let mut planning = Reduction::default();
-        let joined = planning.plan_moves(ast, context, declarations);
         let mut reads = Vec::new();
         let mut captures = FxHashMap::default();
         let mut bindings = Vec::new();
@@ -181,16 +139,7 @@ impl MovedFunctions {
         let mut loops = None;
         let mut decl_scope_cache = None;
         let mut between = Vec::new();
-        let live = |symbol| {
-            live_uses_with_count(
-                ast,
-                context,
-                declarations,
-                planning.live_use_count(semantic, symbol),
-                &|id| planning.is_removed(id),
-                symbol,
-            )
-        };
+        let live = |symbol| initial_uses(ast, context, declarations, symbol);
         declarations.for_each_function_like_symbol(|symbol, raw| {
             if !context.in_function.contains(symbol) {
                 return;
@@ -198,7 +147,13 @@ impl MovedFunctions {
             let (use_id, recursive) = match live(symbol) {
                 LiveUses::One(id) => (id, false),
                 LiveUses::OneRecursive(id) => (id, true),
-                LiveUses::None | LiveUses::Many => return,
+                LiveUses::Many if declarations.is_pure_callee_candidate(symbol) => {
+                    let Some(id) = single_destination(semantic, declarations, symbol) else {
+                        return;
+                    };
+                    (id, false)
+                }
+                _ => return,
             };
             let usage = semantic.reference(use_id);
             // Only an alias can bring a helper from another scope into
@@ -213,8 +168,7 @@ impl MovedFunctions {
                 return;
             };
             between.clear();
-            let Found::Candidate(candidate) = candidate_with_decl(
-                Some(&joined),
+            let Found::Candidate(candidate) = candidate_with_decl::<true>(
                 ast,
                 context,
                 declarations,
@@ -249,11 +203,6 @@ impl MovedFunctions {
             // declaration. Mark each binding with the last candidate that saw it.
             seen.resize(semantic.symbol_count(), None);
             refs.find_in_range(first, extent.end, |_, id| {
-                if planning.is_removed(id)
-                    || planning.inlined_set.contains(semantic.reference(id).node)
-                {
-                    return None;
-                }
                 let binding = semantic.reference(id).symbol?;
                 if seen[binding.index()].replace(symbol) != Some(symbol)
                     && semantic
@@ -268,7 +217,8 @@ impl MovedFunctions {
                 None::<()>
             });
             if bindings.len() > start {
-                if nested {
+                // Propagate captures through single-use chains only.
+                if nested && (semantic.uses(symbol).len() == 1 || recursive) {
                     captures.insert(symbol, start..bindings.len());
                 }
                 if let Some(source) = outer_source {
@@ -715,8 +665,7 @@ impl MovedFunctionsInner {
         };
         let semantic = context.semantic;
         let initial_live = |symbol| initial_uses(ast, context, declarations, symbol);
-        let found = candidate_with_decl(
-            None,
+        let found = candidate_with_decl::<false>(
             ast,
             context,
             declarations,
@@ -843,8 +792,7 @@ impl MovedFunctionsInner {
             let semantic = context.semantic;
             let flags = semantic.symbol_flags(symbol);
             let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
-            let found = candidate_with_decl(
-                None,
+            let found = candidate_with_decl::<false>(
                 ast,
                 context,
                 declarations,
@@ -1738,6 +1686,33 @@ fn eligible_candidate_function(
     (declarator.end <= candidate.use_extent.start && !nested).then_some(candidate.function)
 }
 
+/// Allow for one dropped call or unused alias without evaluating branches.
+/// If both reads could introduce a shadow, they must agree on the scope.
+/// Only reduction decides whether a single live use remains.
+fn single_destination(
+    semantic: &Semantic<'_>,
+    declarations: &Declarations,
+    symbol: SymbolId,
+) -> Option<ReferenceId> {
+    let [first, second] = semantic.uses(symbol) else {
+        return None;
+    };
+    let home = semantic.scope_of_symbol(symbol);
+    let destination = |id| {
+        let usage = semantic.reference(id);
+        (usage.scope != home
+            && declarations.callees.contains(usage.node)
+            && semantic.bindings(usage.scope).next().is_some())
+        .then_some(usage.scope)
+    };
+    match (destination(*first), destination(*second)) {
+        (Some(a), Some(b)) if a != b => None,
+        (Some(_), _) => Some(*first),
+        (_, Some(_)) => Some(*second),
+        _ => None,
+    }
+}
+
 /// Before reduction, self-references do not count as additional uses.
 fn initial_uses(
     ast: &Ast<'_>,
@@ -2046,8 +2021,7 @@ enum Found {
 /// only use outside removed code, and every check that does not depend on
 /// other moves passes.
 #[expect(clippy::too_many_arguments)]
-fn candidate_with_decl(
-    planned_joins: Option<&IdSet<NodeId>>,
+fn candidate_with_decl<const PLANNING: bool>(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
@@ -2076,8 +2050,7 @@ fn candidate_with_decl(
         declarator,
         source,
         recursive_symbol,
-    } = match function_of_resolved(
-        planned_joins,
+    } = match function_of_resolved::<PLANNING>(
         ast,
         context,
         declarations,
@@ -2185,7 +2158,7 @@ fn candidate_with_decl(
         };
         // Collapsing a callee alias can turn a value into a direct call.
         // Check that hypothetical call against the remaining move rules.
-        if planned_joins.is_some()
+        if PLANNING
             || !context.options.collapse_vars
             || callee
             || call_boundary == Boundary::None
@@ -2206,7 +2179,7 @@ fn candidate_with_decl(
     // enclosing function is async.
     // Only the reduction knows whether a binding will print as `await`.
     let await_params = match arrow_params {
-        _ if planned_joins.is_some() => false,
+        _ if PLANNING => false,
         Some(formal) if !formal.items(ast).is_empty() || formal.rest(ast).is_some() => {
             let slot = *await_slot.get_or_insert_with(|| {
                 context
@@ -2551,8 +2524,7 @@ struct ResolvedFunction {
 /// binding whose only use initializes `symbol` when `symbol` is an alias, and
 /// the recursive function declaration symbol if it has live self-references.
 #[expect(clippy::too_many_arguments)]
-fn function_of_resolved(
-    planned_joins: Option<&IdSet<NodeId>>,
+fn function_of_resolved<const PLANNING: bool>(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
@@ -2611,9 +2583,9 @@ fn function_of_resolved(
     let holder = declarator.holder.node_id();
     let dominates = match declarator.kind {
         VariableKind::Var if declarations.top_level.contains(holder) => true,
-        // A runtime guard keeps the initializer conditional. Reserving its
-        // captures can prevent an unrelated helper from moving.
-        VariableKind::Var if let Some(joined) = planned_joins => joined.contains(holder),
+        // Reserve names for branches that could join without evaluating
+        // their tests. The actual move still requires a top-level initializer.
+        VariableKind::Var if PLANNING => declarations.joinable(holder),
         VariableKind::Var => {
             return Err(if declarations.joinable(holder) {
                 Found::NotYet
@@ -2658,8 +2630,7 @@ fn function_of_resolved(
             };
             let source_flags = semantic.symbol_flags(source);
             let source_decl = semantic.declaration(semantic.symbol_declaration(source));
-            let resolved = function_of_resolved(
-                planned_joins,
+            let resolved = function_of_resolved::<PLANNING>(
                 ast,
                 context,
                 declarations,

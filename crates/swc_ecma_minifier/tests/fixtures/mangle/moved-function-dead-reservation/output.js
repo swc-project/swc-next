@@ -1,1 +1,1 @@
-register(function(){var f=(load(),load());listen(function(n){f(),observe(n)})});
+register(function(){var f=(load(),load());listen(function(o){f(),observe(o)})});

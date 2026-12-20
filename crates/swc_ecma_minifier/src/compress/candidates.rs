@@ -1161,10 +1161,9 @@ impl Candidates {
             exposed_consts: &exposed_consts,
             globals: &candidates.globals,
             globals_filter: reduce::GlobalsFilter::new(&candidates.globals, &candidates.flags),
-            // Plan only substitutions that pay off even for one-byte names.
-            name_length: &|_, _| 1,
+            name_length: &original_length,
             renames: &Renames::default(),
-            removed_reads: &reduce::removed_reads(ast, &semantic, &removed_code),
+            removed_code: &removed_code,
             dropped_calls: &candidates.dropped_calls,
             dynamic: &dynamic,
             own_arguments: &own_arguments,

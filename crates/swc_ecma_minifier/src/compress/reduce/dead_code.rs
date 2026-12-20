@@ -75,16 +75,6 @@ pub(super) struct BranchCache {
 }
 
 impl BranchCache {
-    /// The first scan sees every branch. Preallocate its negative results
-    /// for large files in both name planning and reduction.
-    fn new(ast: &Ast<'_>, declarations: &Declarations) -> Self {
-        let mut cache = Self::default();
-        if declarations.branches.len() >= 256 {
-            cache.never = IdSet::with_capacity(ast.node_count());
-        }
-        cache
-    }
-
     #[inline]
     pub(super) fn contains_never(&self, node: NodeId) -> bool {
         self.last_never == Some(node) || self.never.contains(node)
@@ -111,88 +101,6 @@ impl BranchCache {
 }
 
 impl Reduction {
-    /// Estimate live reads and the `var` declarations that can join the top
-    /// level before choosing names. Keep call evaluation separate from the
-    /// reduction, where the cache depends on which functions can move.
-    #[inline(never)]
-    pub(in crate::compress) fn plan_moves(
-        &mut self,
-        ast: &mut Ast<'_>,
-        context: &Context<'_, '_>,
-        declarations: &Declarations,
-    ) -> IdSet<NodeId> {
-        self.collect_global_members(ast, context);
-        self.remove_initial_reads(ast, context, declarations);
-        if context.options.reduce_vars {
-            self.collect_inline_candidates::<true>(ast, context, declarations);
-            self.inline(ast, context, declarations);
-        }
-        let mut joined = Declarations::default();
-        if context.options.dead_code {
-            let mut cache = BranchCache::new(ast, declarations);
-            let mut ready = Vec::new();
-            // Branches follow their children, so a kept branch can already
-            // resolve nested ifs. Keep these declarations local to planning.
-            let check_joins = !declarations.joinable.is_empty();
-            for &(node, branch_start) in &declarations.branches {
-                let BranchDecision::Decided { first, dead } =
-                    self.branch(ast, context, declarations, node, &mut cache)
-                else {
-                    continue;
-                };
-                if let Some(Skipped::Stmt(stmt)) = dead[0]
-                    && hoists_function(ast, stmt)
-                {
-                    continue;
-                }
-                if let NodeKindData::IfStatement(statement) = ast.kind_data(node) {
-                    self.branches.insert(node, first);
-                    self.branches_set.insert(node);
-                    self.decided_if_starts.push(branch_start);
-                    if check_joins && declarations.top_level_ifs.contains(node) {
-                        joined.top_level_statement(
-                            ast,
-                            Stmt::IfStatement(statement),
-                            &self.branches,
-                        );
-                    }
-                }
-                for skipped in dead.into_iter().flatten() {
-                    self.remove_dead(ast, context, skipped, &mut ready);
-                }
-            }
-            self.remove_unreachable(ast, context, declarations, &mut ready);
-        }
-        if context.options.unused {
-            // An unused helper or alias can account for the only other
-            // read of a function. Use the same worklist as unused reduction.
-            declarations.for_each_function_like_symbol(|symbol, raw| {
-                if !context.in_function.contains(symbol) {
-                    return;
-                }
-                let extent = match super::removable_kind(ast, context, declarations, symbol, raw) {
-                    Some(super::RemovableKind::Trackable { extent }) => extent,
-                    Some(super::RemovableKind::TrackableVar { declarator, .. }) => {
-                        if declarations.is_function_var(symbol)
-                            && !declarations.ident_declarators.is_empty()
-                            && declarator.kind != VariableKind::Var
-                        {
-                            self.group_members.push((symbol, declarator.extent, true));
-                        }
-                        declarator.extent
-                    }
-                    _ => return,
-                };
-                self.trackable.push((symbol, extent));
-            });
-            if !self.trackable.is_empty() {
-                self.collect_initialized_function_reads(ast, context, declarations);
-                self.remove_unused(ast, context, declarations);
-            }
-        }
-        joined.top_level
-    }
-
     /// A newly resolved function can decide another test without inlining any
     /// new reads. Bound chains of such calls like nested constant evaluation.
     pub(super) fn reduce_branches(
@@ -242,10 +150,15 @@ impl Reduction {
         // split into those that may still become constant and those that never
         // will. Branches are listed after their children, so a subexpression
         // comes before the expression or statement that holds it.
-        let mut cache = if fresh {
-            BranchCache::new(ast, declarations)
-        } else {
-            BranchCache::default()
+        let mut cache = BranchCache {
+            last_pending: None,
+            last_never: None,
+            pending: IdSet::default(),
+            never: if fresh && declarations.branches.len() >= 256 {
+                IdSet::with_capacity(ast.node_count())
+            } else {
+                IdSet::default()
+            },
         };
         if fresh {
             let mut pending = Vec::new();

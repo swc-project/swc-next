@@ -25,6 +25,9 @@ use swc_next_ecma_semantic::{Declaration, ReferenceId, Semantic, SymbolFlags};
 
 use super::{
     Constant, Context, Declarations, Declarator, Reduction, cost,
+    declarations::{
+        DECL_EMPTY, DECL_INDEX_MASK, DECL_OVERFLOW, DECL_TAG_DECLARATOR, DECL_TAG_FUNCTION,
+    },
     eval::Eval,
     unused::{Container, UnusedState},
 };
@@ -69,35 +72,24 @@ pub(super) struct DormantWrittenInline {
 impl Reduction {
     /// Collects the bindings declared once by a declarator that runs before
     /// every statement that follows it.
-    pub(super) fn collect_inline_candidates<const PLANNING: bool>(
+    pub(super) fn collect_inline_candidates(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) {
         let semantic = context.semantic;
-        // Name planning only needs initialized statement declarators.
-        // Redeclarations also leave an entry here, so check uniqueness.
-        for &(symbol, binding, declarator) in &declarations.declarator_list {
-            let Some(init) = declarator.init else {
-                continue;
-            };
-            if declarator.in_loop_head
-                || !context.in_function.contains(symbol)
+        let symbol_decls = &declarations.symbol_decls;
+        for symbol in context.in_function.iter() {
+            let raw = symbol_decls
+                .get(symbol.index())
+                .copied()
+                .unwrap_or(DECL_EMPTY);
+            if raw < DECL_TAG_DECLARATOR
+                || (raw >= DECL_TAG_FUNCTION && raw != DECL_OVERFLOW)
                 || semantic.uses(symbol).is_empty()
             {
                 continue;
-            }
-            if PLANNING {
-                // Planning cannot promote a written scalar after dropping
-                // its last write. Record initializers are checked separately.
-                let init = skip_parentheses(ast, init);
-                if !matches!(ast.expr_data(init), ExprData::ObjectExpression(_))
-                    && (context.not_read_only.contains(symbol)
-                        || !self.may_become_constant_init(ast, context, declarations, init))
-                {
-                    continue;
-                }
             }
             let flags = semantic.symbol_flags(symbol);
             if !flags.intersects(
@@ -110,9 +102,19 @@ impl Reduction {
                 continue;
             }
             let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
-            if binding != declaration.node {
-                continue;
-            }
+            let declarator = if raw != DECL_OVERFLOW {
+                let (_, binding, decl) =
+                    declarations.declarator_list[(raw & DECL_INDEX_MASK) as usize];
+                if binding != declaration.node || decl.in_loop_head {
+                    continue;
+                }
+                decl
+            } else {
+                let Some(declarator) = declarations.statement(symbol, declaration.node) else {
+                    continue;
+                };
+                declarator
+            };
             self.try_push_inline_candidate(
                 ast,
                 context,
