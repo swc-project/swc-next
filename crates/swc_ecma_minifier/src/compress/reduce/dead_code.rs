@@ -299,7 +299,7 @@ impl Reduction {
                     Some(statement.consequent(ast))
                 };
                 let dead = dead.map(Skipped::Stmt);
-                (test, [dead, None])
+                (test, [dead, Some(Skipped::Expr(statement.test(ast)))])
             }
             NodeKindData::WhileStatement(statement) => {
                 match eval_test(statement.test(ast), cache) {
