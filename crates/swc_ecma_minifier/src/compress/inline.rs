@@ -136,6 +136,9 @@ impl MovedFunctions {
         let mut reads = Vec::new();
         let mut captures = FxHashMap::default();
         let mut seen = Vec::new();
+        let mut loops = None;
+        let mut decl_scope_cache = None;
+        let mut between = Vec::new();
         let live = |symbol| match semantic.uses(symbol) {
             [id] => LiveUses::One(*id),
             [] => LiveUses::None,
@@ -149,16 +152,7 @@ impl MovedFunctions {
                 return;
             };
             let usage = semantic.reference(*use_id);
-            let home = semantic.scope_of_symbol(symbol);
-            if usage.scope == home || !usage.flags.is_read_only() {
-                return;
-            }
-            // A function used as a value cannot move across a function or
-            // class boundary. Its captures need no slots at that use.
-            if !declarations.callees.contains(usage.node)
-                && context.scopes.enclosing_boundary(usage.scope)
-                    != context.scopes.enclosing_boundary(home)
-            {
+            if usage.scope == semantic.scope_of_symbol(symbol) {
                 return;
             }
             let Some((flags, declaration, resolved)) =
@@ -166,24 +160,26 @@ impl MovedFunctions {
             else {
                 return;
             };
-            let Ok(candidate) = function_of_resolved::<true>(
+            between.clear();
+            let Found::Candidate(candidate) = candidate_with_decl::<true>(
                 ast,
                 context,
                 declarations,
+                loops.get_or_insert_with(|| Loops::new(&declarations.loops)),
+                &mut decl_scope_cache,
+                &mut None,
+                &mut between,
                 &live,
                 symbol,
                 flags,
                 declaration,
                 resolved,
+                *use_id,
                 false,
-                0,
             ) else {
                 return;
             };
-            let extent = context.order.extent(candidate.function.node_id());
-            if extent.contains(context.order.extent(usage.node)) {
-                return;
-            }
+            let extent = candidate.extent;
             let start = reads.len();
             let refs = context.sorted_references();
             let first = refs.partition_start(extent.start);
@@ -616,7 +612,7 @@ impl MovedFunctionsInner {
                 symbol,
             )
         };
-        let found = candidate_with_decl(
+        let found = candidate_with_decl::<false>(
             ast,
             context,
             declarations,
@@ -729,7 +725,7 @@ impl MovedFunctionsInner {
             let semantic = context.semantic;
             let flags = semantic.symbol_flags(symbol);
             let declaration = semantic.declaration(semantic.symbol_declaration(symbol));
-            let found = candidate_with_decl(
+            let found = candidate_with_decl::<false>(
                 ast,
                 context,
                 declarations,
@@ -1897,7 +1893,7 @@ enum Found {
 /// only use outside removed code, and every check that does not depend on
 /// other moves passes.
 #[expect(clippy::too_many_arguments)]
-fn candidate_with_decl(
+fn candidate_with_decl<const PLANNING: bool>(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
@@ -1926,7 +1922,7 @@ fn candidate_with_decl(
         declarator,
         source,
         recursive_symbol,
-    } = match function_of_resolved::<false>(
+    } = match function_of_resolved::<PLANNING>(
         ast,
         context,
         declarations,
@@ -2043,7 +2039,9 @@ fn candidate_with_decl(
     }
     // `await` in the parameters of an arrow function is an operator when the
     // enclosing function is async.
+    // Only the reduction knows whether a binding will print as `await`.
     let await_params = match arrow_params {
+        _ if PLANNING => false,
         Some(formal) if !formal.items(ast).is_empty() || formal.rest(ast).is_some() => {
             let slot = *await_slot.get_or_insert_with(|| {
                 context
