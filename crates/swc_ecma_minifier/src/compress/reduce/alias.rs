@@ -58,6 +58,7 @@ use crate::{
 pub(super) struct AliasScopes<'a> {
     bindings: FxHashMap<ScopeId, Vec<(&'a str, SymbolId)>>,
     conditional_blocks: OnceCell<IdSet<NodeId>>,
+    guarded_switches: FxHashMap<NodeId, bool>,
 }
 
 /// Maximum number of alias hops followed (`c -> b -> a`).
@@ -950,7 +951,7 @@ impl Reduction {
                     .unwrap_or_else(|| ast.get_utf8(semantic.reference_names()[id]));
                 names.insert(name);
             })?;
-        let blocked = |start, read, strict| {
+        let mut blocked = |start, read, strict| {
             let pos = context.order.start(read);
             // A strict value cannot cross the call to a later read.
             if strict && pos >= context.order.extent(semantic.scope(call_scope).node).end {
@@ -964,14 +965,22 @@ impl Reduction {
                 if block.kind != ScopeKind::Block || start > extent.start {
                     break;
                 }
-                if extent.start <= pos
-                    && pos < extent.end
-                    && scopes
-                        .conditional_blocks
-                        .get_or_init(|| self.conditional_blocks(ast, declarations))
-                        .contains(block.node)
-                {
-                    return true;
+                if extent.start <= pos && pos < extent.end {
+                    let guarded = match ast.kind_data(block.node) {
+                        NodeKindData::SwitchStatement(stmt) => *scopes
+                            .guarded_switches
+                            .entry(block.node)
+                            .or_insert_with(|| {
+                                self.guarded_switch(ast, context, declarations, stmt)
+                            }),
+                        _ => scopes
+                            .conditional_blocks
+                            .get_or_init(|| self.conditional_blocks(ast, declarations))
+                            .contains(block.node),
+                    };
+                    if guarded {
+                        return true;
+                    }
                 }
                 enclosing = block.parent;
             }
@@ -1068,6 +1077,37 @@ impl Reduction {
             current = parent;
         }
         Some(shadows)
+    }
+
+    /// A switch with only a default or a known matching case can join
+    /// the enclosing list. A runtime test keeps the cases conditional.
+    fn guarded_switch(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        stmt: swc_next_ecma_ast::SwitchStatement,
+    ) -> bool {
+        let constant = |expr| self.constant(ast, context, declarations, expr);
+        let disc = constant(stmt.discriminant(ast));
+        for id in stmt.cases(ast).iter() {
+            let Some(test) = ast.get_node_in_sub_range(id).test(ast) else {
+                continue;
+            };
+            if !context.options.dead_code {
+                return true;
+            }
+            let Some(equal) = disc
+                .zip(constant(test))
+                .and_then(|(a, b)| crate::compress::values_strict_eq(a, b))
+            else {
+                return true;
+            };
+            if equal {
+                return false;
+            }
+        }
+        false
     }
 
     /// Index conditional arms and exception boundaries only for calls
