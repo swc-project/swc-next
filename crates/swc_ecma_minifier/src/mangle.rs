@@ -3780,7 +3780,7 @@ mod tests {
         let out = minify_script(card, true, default_mangle.clone());
         assert_eq!(
             out,
-            r#"function card(n){var c=n.i(1);n.s(["Card",function({title:n,count:i}){let[r,t]=(0,c.useState)(!1);return(0,c.jsx)("div",{onClick:()=>t(!r),children:[n,i]})}])}"#
+            r#"function card(n){var r=n.i(1);n.s(["Card",function({title:n,count:a}){let[c,d]=(0,r.useState)(!1);return(0,r.jsx)("div",{onClick:()=>d(!c),children:[n,a]})}])}"#
         );
 
         let out = minify_script(list, true, default_mangle);

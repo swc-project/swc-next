@@ -1528,6 +1528,9 @@ mod tests {
 
         let out =
             compress_mangled("function f(){var self=this;self.a();self.b();self.c();self.d()}");
+        assert_eq!(out, "function f(){this.a(),this.b(),this.c(),this.d()}");
+
+        let out = compress_mangled("function f(){var a=this;a.a();a.b();a.c();a.d()}");
         assert_eq!(out, "function f(){var a=this;a.a(),a.b(),a.c(),a.d()}");
 
         let out = compress("function f(x){var self=this;if(x){self.a=1}return self}");

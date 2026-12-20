@@ -1,1 +1,1 @@
-function f(r){var a=g(),e,o,n,u,v;for(x(),u=g(),v=0;v<2;v++)use(v);for(e in r)use(e);for(o of r)use(o);return a&&(n=g(),x(),use(n)),[a,u]}
+function f(r){var a=g(),u,e,o,v,n;for(x(),v=g(),n=0;n<2;n++)use(n);for(u in r)use(u);for(e of r)use(e);return a&&(o=g(),x(),use(o)),[a,v]}

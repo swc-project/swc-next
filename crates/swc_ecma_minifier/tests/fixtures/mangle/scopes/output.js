@@ -1,1 +1,1 @@
-function outer(n,r){return(r=>n+r+a)(r)+(n=>n)(r)}
+function outer(n,i){return(i=>n+i+a)(i)+(n=>n)(i)}

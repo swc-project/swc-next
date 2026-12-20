@@ -1,7 +1,7 @@
 //! JavaScript AST minification for SWC Next.
 //!
-//! Performs in-place compression and name mangling in a single analysis and
-//! traversal pass. Parsing, lowering non-JavaScript syntax, and printing are
+//! Compresses the AST and mangles names in place.
+//! Parsing, lowering non-JavaScript syntax, and printing are
 //! handled separately by `swc_next_ecma_parser` and `swc_next_ecma_codegen`
 //! (print with the code generator's `minify` option for compact output).
 //!
@@ -55,8 +55,9 @@ impl Minifier {
     /// Recompute semantic analysis before querying the transformed program;
     /// do not reuse a model computed before minification.
     ///
-    /// Semantic optimizations and mangling build their own model before the
-    /// single traversal. They skip the bindings of the scopes around a direct
+    /// By default, mangling analyzes the AST after compression. When property
+    /// mangling is enabled, both steps share the original semantic model.
+    /// They skip the bindings of the scopes around a direct
     /// `eval` call or a `with` statement, and the unresolved names that such
     /// dynamic lookup can shadow.
     ///
@@ -83,7 +84,22 @@ impl Minifier {
                 mangle.top_level = true;
             }
         }
-        let compress = options.compress.unwrap_or_else(CompressOptions::disabled);
-        compress::compress(ast, compress, options.mangle.as_ref());
+        let mangle = options.mangle.as_ref();
+        // Plan names after moving single-use functions so prospective renames
+        // cannot block a move. Property mangling needs the original quoted keys.
+        let compress = match options.compress {
+            Some(first) if mangle.is_some_and(|m| m.props.is_none()) => {
+                let target = first.target;
+                compress::compress(ast, first, None);
+                // A rename can make an object property eligible for shorthand.
+                CompressOptions {
+                    target,
+                    ..CompressOptions::disabled()
+                }
+            }
+            Some(compress) => compress,
+            None => CompressOptions::disabled(),
+        };
+        compress::compress(ast, compress, mangle);
     }
 }

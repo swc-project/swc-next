@@ -1,1 +1,1 @@
-export function first(t){return t().b}export function test(t,e){t()&&e()}export function member(t,e){return(t.events[e]||(t.events[e]=[])).push(e)}export function computed(t,e,r){t[e.reset?"reset":"set"](r)}export function shorthand(t){return{value:t()}}export function unused(){}
+export function first(e){return e().b}export function test(e,t){e()&&t()}export function member(e,t){return(e.events[t]||(e.events[t]=[])).push(t)}export function computed(e,t,r){e[t.reset?"reset":"set"](r)}export function shorthand(e){return{value:e()}}export function unused(){}

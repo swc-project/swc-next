@@ -1,1 +1,1 @@
-export function block(){return"a"}export function kept(){return"bad"}export function hoistedCall(){{r();var e="b";function r(){console.log(e)}}}export function labeled(){label:{if(Math.random())break label;var e="c"}return e}
+export function block(){return"a"}export function kept(){return"bad"}export function hoistedCall(){{t();var e="b";function t(){console.log(e)}}}export function labeled(){label:{if(Math.random())break label;var e="c"}return e}

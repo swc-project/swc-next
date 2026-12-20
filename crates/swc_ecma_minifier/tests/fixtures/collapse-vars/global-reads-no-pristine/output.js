@@ -1,1 +1,1 @@
-export function read(o){notify(create(o))}export function report(o){let t=create(o);console.log(t)}
+export function read(e){notify(create(e))}export function report(e){let o=create(e);console.log(o)}

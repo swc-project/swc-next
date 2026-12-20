@@ -1,1 +1,1 @@
-const a=source();{let s=source();use(a,s)}function f(){use(source())}
+const a=source();{let c=source();use(a,c)}function f(){use(source())}

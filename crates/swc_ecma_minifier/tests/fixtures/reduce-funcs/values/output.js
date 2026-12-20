@@ -1,1 +1,1 @@
-function f(t){t.b=function(){return 1}}function h(t){t.b={c:function(){}}}function j(t){function c(){}for(let o of t)o.c=c}function l(){function t(){}return delete t}function n(t){return{o:()=>1}}
+function f(o){o.b=function(){return 1}}function h(o){o.b={c:function(){}}}function j(o){function t(){}for(let c of o)c.c=t}function l(){function o(){}return delete o}function n(o){return{o:()=>1}}

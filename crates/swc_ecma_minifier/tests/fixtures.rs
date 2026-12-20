@@ -154,8 +154,8 @@ fn fixtures() {
         let options = load_options(directory);
 
         let actual = minify_source(&path, &input, &options);
-        // Names are planned before compression removes references, so a second
-        // pass can choose different names. Only compression must be stable.
+        // A second pass can choose different names from the new source's
+        // character frequencies. Only compression must be stable.
         let repeat_options = FixtureOptions {
             source_type: options.source_type,
             lang: options.lang,

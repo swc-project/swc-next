@@ -1,1 +1,1 @@
-function f(n){}function g(n){a(()=>n());var a=n=>()=>n()}function h(n){n();var v=n=>[n];v(n()),v(...n)}function i(n){let r=n=>()=>n();(r=n)(()=>n())}function j(n){var r=n=>()=>n();return function(){r(()=>n())}}function k(n){!function(){return this}(),function*(){}(),(async()=>()=>{})()}
+function f(a){}function g(a){n(()=>a());var n=a=>()=>a()}function h(a){a();var n=a=>[a];n(a()),n(...a)}function i(a){let n=a=>()=>a();(n=a)(()=>a())}function j(a){var n=a=>()=>a();return function(){n(()=>a())}}function k(a){!function(){return this}(),function*(){}(),(async()=>()=>{})()}

@@ -1,4 +1,4 @@
-function f(){return"vercel.ai.error.N"}function g(n){let t="40px";return[t,t]}function h(){return`a
+function f(){return"vercel.ai.error.N"}function g(n){let $="40px";return[$,$]}function h(){return`a
 b
 c
 d

@@ -5328,7 +5328,7 @@ mod tests {
 
         let output =
             minify_with_comments("function f(g){var a=g(1);var b=/*#__PURE__*/g.n(a);return g(2)}");
-        assert!(output.ends_with("{return n(1),n(2)}"));
+        assert!(output.ends_with("{return a(1),a(2)}"));
 
         let output = minify_with_comments("function f(g){var a=g(1);/*#__PURE__*/g.n(a);return 1}");
         assert!(output.ends_with("{return n(1),1}"));
