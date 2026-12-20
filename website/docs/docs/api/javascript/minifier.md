@@ -22,7 +22,7 @@ declare function minifySync(
 
 `source` is JavaScript module source. TypeScript and JSX are not supported; remove them with [`transformSync`](/api/javascript/transformer) first. Omitting `options` or passing `null` uses the defaults below. Minification is synchronous.
 
-Syntax and configuration errors throw a `SyntaxError`. Invalid option types or unknown option fields throw a `TypeError`.
+Syntax and configuration errors throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached). Invalid option types or unknown option fields throw a `TypeError`.
 
 Options encoding is not reentrant. Option getters and `Proxy` traps must not call `minifySync` again while it is encoding options.
 

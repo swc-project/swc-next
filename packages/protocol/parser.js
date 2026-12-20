@@ -1,6 +1,7 @@
 // Internal bridge option word; this API and format do not follow semver.
 // Keep in sync with crates/swc/src/js/parser.rs.
 import { decode, hasDiagnostics } from "./ast/decode.js";
+import { throwIfErrors } from "./output.js";
 import { createSemanticDecodeResult } from "./ast/decode-result.js";
 import { createSemantic } from "./semantic/view.js";
 
@@ -93,7 +94,7 @@ export function decodeWithSemantic(buffer, source, errorRecovery) {
   const semOffset = readHeaderU32(buffer, 4);
   const astBuffer = buffer.subarray(8, 8 + astLen);
   if (!errorRecovery && hasDiagnostics(astBuffer)) {
-    throw decode(astBuffer, source).diagnostics[0];
+    throwIfErrors(decode(astBuffer, source).diagnostics, source);
   }
 
   let semantic = null;

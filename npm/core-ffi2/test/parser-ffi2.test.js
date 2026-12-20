@@ -152,22 +152,24 @@ test("parseSync forwards shared comment policies", () => {
   assert.deepEqual(collected.comments.map(comment => comment.value), [" collected"]);
 });
 
-test("errorRecovery controls whether the first diagnostic is thrown", () => {
+test("errorRecovery controls whether diagnostics throw a DiagnosticError", () => {
   const source = "const a; const b;";
   const recovered = parseSync(source, { errorRecovery: true });
   assert.equal(recovered.diagnostics.length, 2);
   assert.ok(recovered.program.body.length > 0);
   for (const options of [undefined, null, {}, { errorRecovery: false }]) {
     assert.throws(() => parseSync(source, options), (error) => {
-      assert.deepEqual(error, recovered.diagnostics[0]);
+      assert.ok(error instanceof SyntaxError);
+      assert.deepEqual(error.diagnostics, recovered.diagnostics);
       return true;
     });
   }
   const semantic = "let a; let a;";
   const options = { semanticErrors: true, errorRecovery: true };
-  const first = parseSync(semantic, options).diagnostics[0];
+  const semanticDiagnostics = parseSync(semantic, options).diagnostics;
   assert.throws(() => parseSync(semantic, { semanticErrors: true }), (error) => {
-    assert.deepEqual(error, first);
+    assert.ok(error instanceof SyntaxError);
+    assert.deepEqual(error.diagnostics, semanticDiagnostics);
     return true;
   });
   assert.deepEqual(parseSync("let a;", { errorRecovery: true }).diagnostics, []);

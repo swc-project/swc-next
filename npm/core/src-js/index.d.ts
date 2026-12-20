@@ -39,12 +39,16 @@ export type {
   UmdModuleConfig,
 } from "./binding.js";
 
+export interface DiagnosticError extends SyntaxError {
+  readonly diagnostics: Diagnostic[];
+}
+
 export type ModuleConfig = NonNullable<TransformerConfig["module"]>;
 
 export type GenerateApiOptions = GeneratorConfig;
 
 export interface ParseApiOptions extends ParserConfig {
-  /** Return diagnostics and the recovered AST instead of throwing the first diagnostic. @default false */
+  /** Return diagnostics and the recovered AST instead of throwing a `DiagnosticError`. @default false */
   errorRecovery?: boolean;
   /** Analyze scopes, bindings, and references and attach a read-only `semantic` snapshot to the result. @default false */
   semantic?: boolean;
@@ -88,7 +92,7 @@ export declare function generateSync(
 ): GenerateOutput;
 
 /** Transform JavaScript or TypeScript source synchronously.
- * Error diagnostics throw a `SyntaxError` with `diagnostics` attached.
+ * Error diagnostics throw a `DiagnosticError` (`SyntaxError` with `diagnostics` attached).
  * Source maps and preserved comments use positions in the original source.
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.
