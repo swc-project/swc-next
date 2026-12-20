@@ -139,19 +139,17 @@ impl MovedFunctions {
         let mut loops = None;
         let mut decl_scope_cache = None;
         let mut between = Vec::new();
-        let live = |symbol| match semantic.uses(symbol) {
-            [id] => LiveUses::One(*id),
-            [] => LiveUses::None,
-            _ => LiveUses::Many,
-        };
+        let live = |symbol| initial_uses(ast, context, declarations, symbol);
         declarations.for_each_function_like_symbol(|symbol, raw| {
             if !context.in_function.contains(symbol) {
                 return;
             }
-            let [use_id] = semantic.uses(symbol) else {
-                return;
+            let (use_id, recursive) = match live(symbol) {
+                LiveUses::One(id) => (id, false),
+                LiveUses::OneRecursive(id) => (id, true),
+                LiveUses::None | LiveUses::Many => return,
             };
-            let usage = semantic.reference(*use_id);
+            let usage = semantic.reference(use_id);
             if usage.scope == semantic.scope_of_symbol(symbol) {
                 return;
             }
@@ -174,8 +172,8 @@ impl MovedFunctions {
                 flags,
                 declaration,
                 resolved,
-                *use_id,
-                false,
+                use_id,
+                recursive,
             ) else {
                 return;
             };
@@ -602,16 +600,7 @@ impl MovedFunctionsInner {
             }
         };
         let semantic = context.semantic;
-        let initial_live = |symbol: SymbolId| {
-            live_uses_with_count(
-                ast,
-                context,
-                declarations,
-                &|s| semantic.uses(s).len(),
-                &|_| false,
-                symbol,
-            )
-        };
+        let initial_live = |symbol| initial_uses(ast, context, declarations, symbol);
         let found = candidate_with_decl::<false>(
             ast,
             context,
@@ -1610,6 +1599,23 @@ fn eligible_candidate_function(
         )
     });
     (declarator.end <= candidate.use_extent.start && !nested).then_some(candidate.function)
+}
+
+/// Before reduction, self-references do not count as additional uses.
+fn initial_uses(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    declarations: &Declarations,
+    symbol: SymbolId,
+) -> LiveUses {
+    live_uses_with_count(
+        ast,
+        context,
+        declarations,
+        &|s| context.semantic.uses(s).len(),
+        &|_| false,
+        symbol,
+    )
 }
 
 /// Classifies the live uses of `symbol` outside removed code using precomputed
