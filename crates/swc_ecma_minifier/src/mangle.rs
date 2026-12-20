@@ -3,8 +3,8 @@
 //! Assigns the shortest names to the most frequently used bindings using
 //! character frequencies from the rest of the file, reusing names in inner
 //! scopes that do not reference outer bindings. Top-level names of a script
-//! stay intact unless `MangleOptions::top_level` is enabled; exports are
-//! always kept.
+//! stay intact unless `MangleOptions::top_level` is enabled. A local export
+//! specifier can change its local name while keeping the public name.
 //!
 //! ```js
 //! // Before
@@ -23,11 +23,12 @@ use std::cmp::Reverse;
 
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
-    AssignmentOperator, Ast, AstNode, AstUtf8, AstWtf8, BindingIdentifier, ClassType, Expr,
-    ExprData, FunctionType, IdentifierReference, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
+    AssignmentOperator, Ast, AstNode, AstUtf8, AstWtf8, BindingIdentifier, ClassType,
+    ExportSpecifier, Expr, ExprData, FunctionType, GetSpan, IdentifierReference, ModuleExportName,
+    ModuleExportNameData, NodeId, NodeKind, NodeKindData, ScopeId, SourceType, SymbolId,
 };
 use swc_next_ecma_semantic::{
-    ReferenceSpace, Semantic, SymbolFlags,
+    Reference, ReferenceSpace, Semantic, SymbolFlags,
     scope::{ScopeFlags, ScopeKind},
 };
 
@@ -66,6 +67,8 @@ pub(crate) struct Renames {
     slots: Vec<u32>,
     /// Interned name of each slot.
     pub(crate) names: Vec<AstUtf8>,
+    /// Local export specifiers and the bindings they reference.
+    exports: Vec<(ExportSpecifier, SymbolId)>,
 }
 
 /// Words that cannot name a binding, and names whose bindings behave
@@ -580,7 +583,10 @@ impl Renames {
     ) -> Self {
         let scope_cap = semantic.scope_count();
         let sym_count = semantic.symbol_count();
-        if scope_cap < 16
+        let mut kept = named_bindings(ast, semantic, options);
+        let exports = local_exports(ast, semantic, &mut kept);
+        let mut renames = if scope_cap < 16
+            && kept.is_empty()
             && sym_count <= 16
             && ast.source().len() < SAMPLE_BLOCK
             && options.reserved.is_empty()
@@ -597,9 +603,20 @@ impl Renames {
                 < 4096
             && let Some(renames) = try_build_tiny(ast, semantic, options, scope_cap, sym_count)
         {
-            return renames;
-        }
-        Self::build_full(ast, semantic, dynamic, options, scope_cap, alias_reads)
+            renames
+        } else {
+            Self::build_full(
+                ast,
+                semantic,
+                dynamic,
+                options,
+                scope_cap,
+                alias_reads,
+                &kept,
+            )
+        };
+        renames.exports = exports;
+        renames
     }
 
     #[inline(never)]
@@ -610,6 +627,7 @@ impl Renames {
         options: &MangleOptions,
         scope_cap: usize,
         alias_reads: Vec<(ScopeId, SymbolId)>,
+        kept: &FxHashSet<SymbolId>,
     ) -> Self {
         let program = ast.root_program().node_id();
         let mut reserved = Reserved::default();
@@ -628,6 +646,7 @@ impl Renames {
                 dynamic,
                 options,
                 program,
+                kept,
                 alias_reads,
                 scope_cap,
                 is_ts,
@@ -642,6 +661,7 @@ impl Renames {
                 dynamic,
                 options,
                 program,
+                kept,
                 alias_reads,
                 scope_cap,
                 &mut reserved,
@@ -698,6 +718,7 @@ impl Renames {
             return Self {
                 slots,
                 names: generated,
+                exports: Vec::new(),
             };
         }
 
@@ -858,7 +879,11 @@ impl Renames {
             }
             names
         };
-        Self { slots, names }
+        Self {
+            slots,
+            names,
+            exports: Vec::new(),
+        }
     }
 
     /// The slot of a renamed symbol.
@@ -902,19 +927,80 @@ impl Renames {
                 let slot = unsafe { *slots.get_unchecked(symbol.index()) };
                 if slot != KEPT {
                     let node = entry.reference.node;
+                    if entry.reference.flags.space == ReferenceSpace::Any
+                        && ast.node_kind(node) == NodeKind::IdentifierName
+                    {
+                        continue;
+                    }
                     debug_assert_eq!(ast.node_kind(node), NodeKind::IdentifierReference);
                     debug_assert!((slot as usize) < names.len());
-                    // SAFETY: `Renames::build` demotes every symbol with a non-
-                    // `IdentifierReference` reference, writes only `KEPT` or
-                    // `0..names.len()` into `slots`, and no AST node kinds
-                    // change before `Renames::apply`.
+                    // SAFETY: The only other renamable references are local
+                    // export names, handled above. No node kinds change before
+                    // this pass and every assigned slot indexes `names`.
                     let ident = unsafe { IdentifierReference::from_node_id_unchecked(node) };
                     let name = unsafe { *names.get_unchecked(slot as usize) };
                     ident.set_name(ast, name);
                 }
             }
         }
+        for &(specifier, symbol) in &self.exports {
+            if let Some(slot) = self.symbol_slot(symbol) {
+                // In `export { x }`, both sides can share one AST node.
+                // Replace only the local side so the public name survives.
+                let name = ast.identifier_name(specifier.local(ast).span(ast), self.names[slot]);
+                specifier.set_local(ast, ModuleExportName::IdentifierName(name));
+            }
+        }
     }
+}
+
+/// Collect local specifiers before assigning slots so short names that stay
+/// public in shorthand exports can reserve their original spelling.
+fn local_exports(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    kept: &mut FxHashSet<SymbolId>,
+) -> Vec<(ExportSpecifier, SymbolId)> {
+    let mut exports = Vec::new();
+    if ast.source_type() != SourceType::Module || ast.is_ts() {
+        return exports;
+    }
+    for index in ast.root_program().body(ast).iter() {
+        let stmt = ast.get_node_in_sub_range(index);
+        let Some(export) = stmt.as_export_named_declaration(ast) else {
+            continue;
+        };
+        if export.source(ast).is_some() {
+            continue;
+        }
+        for index in export.specifiers(ast).iter() {
+            let specifier = ast.get_node_in_sub_range(index);
+            let local = specifier.local(ast);
+            let Some(symbol) = semantic
+                .reference_of(local.node_id())
+                .and_then(|id| semantic.reference(id).symbol)
+            else {
+                continue;
+            };
+            let public = match ast.module_export_name_data(specifier.exported(ast)) {
+                ModuleExportNameData::IdentifierName(id) => id.name(ast).into(),
+                ModuleExportNameData::StringLiteral(lit) => lit.value(ast),
+            };
+            let name = semantic.symbol_name(symbol);
+            if ast.get_wtf8(name) == ast.get_wtf8(public) {
+                // A one-byte local adds `a as ` to a shorthand export. Keep
+                // the name if even that best case cannot save space overall.
+                let other_uses =
+                    semantic.declarations(symbol).len() + semantic.uses(symbol).len() - 1;
+                if (name.len() as usize - 1) * other_uses <= "a as ".len() {
+                    kept.insert(symbol);
+                    continue;
+                }
+            }
+            exports.push((specifier, symbol));
+        }
+    }
+    exports
 }
 
 /// The scope that the `var` binding of a function declaration would hoist to
@@ -1231,9 +1317,7 @@ fn try_build_tiny(
         if packed == KEPT {
             continue;
         }
-        if reference.flags.space != ReferenceSpace::Value
-            && ast.node_kind(reference.node) != NodeKind::IdentifierReference
-        {
+        if reference.flags.space != ReferenceSpace::Value && !can_rename_reference(ast, reference) {
             return None;
         }
         let home1 = (packed >> 16) as u16;
@@ -1322,6 +1406,7 @@ fn try_build_tiny(
     Some(Renames {
         slots: slots_buf[..sym_count].to_vec(),
         names: generated,
+        exports: Vec::new(),
     })
 }
 
@@ -1358,6 +1443,7 @@ fn collect_and_assign_u16(
     dynamic: &DynamicScopes,
     options: &MangleOptions,
     program: NodeId,
+    kept: &FxHashSet<SymbolId>,
     mut extra_sites: Vec<(ScopeId, SymbolId)>,
     scope_cap: usize,
     is_ts: bool,
@@ -1450,8 +1536,7 @@ fn collect_and_assign_u16(
             cur = scopes[cur as usize].parent;
         }
     }
-    let named = named_bindings(ast, semantic, options);
-    let has_named = !named.is_empty();
+    let has_kept = !kept.is_empty();
 
     let sym_count = semantic.symbol_count();
     let mut own_symbols: Vec<OwnSymbol> = Vec::with_capacity(sym_count);
@@ -1502,8 +1587,8 @@ fn collect_and_assign_u16(
                 semantic,
                 dynamic,
                 options,
-                &named,
-                has_named,
+                kept,
+                has_kept,
                 top_level,
                 id,
                 home,
@@ -1772,7 +1857,7 @@ fn assign_single_scope_slots_u16(
         }
         if all_value_refs_are_ident && reference.flags.space == ReferenceSpace::Value {
             debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
-        } else if ast.node_kind(reference.node) != NodeKind::IdentifierReference {
+        } else if !can_rename_reference(ast, reference) {
             demote_raw(symbol, slots, reserved, renamed_chars.as_deref_mut());
             continue;
         }
@@ -1996,7 +2081,7 @@ fn mark_and_assign_slots_u16(
             }
             if all_value_refs_are_ident && reference.flags.space == ReferenceSpace::Value {
                 debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
-            } else if ast.node_kind(reference.node) != NodeKind::IdentifierReference {
+            } else if !can_rename_reference(ast, reference) {
                 any_demoted = true;
                 demote_symbol_in_slots(
                     ast,
@@ -2061,6 +2146,7 @@ fn collect_and_assign_u32(
     dynamic: &DynamicScopes,
     options: &MangleOptions,
     program: NodeId,
+    kept: &FxHashSet<SymbolId>,
     mut extra_sites: Vec<(ScopeId, SymbolId)>,
     scope_cap: usize,
     reserved: &mut Reserved<'_>,
@@ -2146,8 +2232,7 @@ fn collect_and_assign_u32(
             cur = scopes[cur as usize].parent;
         }
     }
-    let named = named_bindings(ast, semantic, options);
-    let has_named = !named.is_empty();
+    let has_kept = !kept.is_empty();
     let sym_count = semantic.symbol_count();
     let mut own_symbols: Vec<OwnSymbol> = Vec::with_capacity(sym_count);
     let mut slots: Vec<u32> = Vec::with_capacity(sym_count);
@@ -2189,8 +2274,8 @@ fn collect_and_assign_u32(
                 semantic,
                 dynamic,
                 options,
-                &named,
-                has_named,
+                kept,
+                has_kept,
                 top_level,
                 id,
                 home,
@@ -2426,7 +2511,7 @@ fn collect_and_assign_u32(
         }
         if all_value_refs_are_ident && reference.flags.space == ReferenceSpace::Value {
             debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
-        } else if ast.node_kind(reference.node) != NodeKind::IdentifierReference {
+        } else if !can_rename_reference(ast, reference) {
             any_demoted = true;
             mark.last_scope = 0;
             demote_symbol_in_slots(
@@ -3023,9 +3108,7 @@ fn scan_references_chunked_u16(
             }
             continue;
         };
-        if reference.flags.space != ReferenceSpace::Value
-            && is_non_ident_ref_cold(ast, reference.node)
-        {
+        if reference.flags.space != ReferenceSpace::Value && !can_rename_reference(ast, reference) {
             if buf_len > 0 {
                 flush(
                     &buf[..buf_len],
@@ -3051,7 +3134,7 @@ fn scan_references_chunked_u16(
             }
             continue;
         }
-        debug_assert_eq!(ast.node_kind(reference.node), NodeKind::IdentifierReference);
+        debug_assert!(can_rename_reference(ast, reference));
         let sym_idx = symbol.index();
         // SAFETY: `slots.len() == semantic.symbol_count()` and
         // `raw_to_act.len() == total scope slots` were asserted above.
@@ -3223,10 +3306,19 @@ fn insert_short_utf8_cold(ast: &Ast<'_>, name: AstUtf8, reserved: &mut Reserved<
     reserved.insert_short(ast.get_utf8(name).as_bytes());
 }
 
-#[cold]
-#[inline(never)]
-fn is_non_ident_ref_cold(ast: &Ast<'_>, node: NodeId) -> bool {
-    ast.node_kind(node) != NodeKind::IdentifierReference
+/// A local export is an `IdentifierName` in the alias space. Other
+/// `IdentifierName` references, such as type predicates, must keep their names.
+#[inline]
+fn can_rename_reference(ast: &Ast<'_>, reference: Reference) -> bool {
+    match ast.node_kind(reference.node) {
+        NodeKind::IdentifierReference => true,
+        NodeKind::IdentifierName => {
+            reference.flags.space == ReferenceSpace::Any
+                && ast.source_type() == SourceType::Module
+                && !ast.is_ts()
+        }
+        _ => false,
+    }
 }
 
 #[cold]
@@ -3259,8 +3351,8 @@ fn keeps_name(
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     options: &MangleOptions,
-    named: &FxHashSet<SymbolId>,
-    has_named: bool,
+    kept: &FxHashSet<SymbolId>,
+    has_kept: bool,
     top_level: bool,
     id: SymbolId,
     home: ScopeId,
@@ -3299,7 +3391,7 @@ fn keeps_name(
         .union(SymbolFlags::CATCH_VAR)
         .union(SymbolFlags::PARAMETER)
         .union(SymbolFlags::FUNCTION);
-    (has_named && named.contains(&id))
+    (has_kept && kept.contains(&id))
         // Linked symbols share one name across scopes.
         || (flags.intersects(LINKABLE_FLAGS) && semantic.linked_symbols(id).nth(1).is_some())
 }
