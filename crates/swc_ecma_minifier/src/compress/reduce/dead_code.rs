@@ -101,76 +101,82 @@ impl BranchCache {
 }
 
 impl Reduction {
-    /// Reads removed by literal inlining and constant branches, and the
-    /// `var` declarations that the kept branches bring to the top level.
-    /// Keep call evaluation separate from the reduction, where the cache
-    /// depends on which functions can move.
+    /// Estimate live reads and the `var` declarations that can join the top
+    /// level before choosing names. Keep call evaluation separate from the
+    /// reduction, where the cache depends on which functions can move.
     #[inline(never)]
-    pub(in crate::compress) fn plan_branches(
+    pub(in crate::compress) fn plan_moves(
+        &mut self,
         ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-    ) -> (Vec<ReferenceId>, IdSet<NodeId>) {
-        let mut planning = Self::default();
-        planning.collect_global_members(ast, context);
+    ) -> IdSet<NodeId> {
+        self.collect_global_members(ast, context);
+        self.remove_initial_reads(ast, context, declarations);
         if context.options.reduce_vars {
-            planning.collect_inline_candidates(ast, context, declarations);
-            planning.inline(ast, context, declarations);
+            self.collect_inline_candidates(ast, context, declarations);
+            self.inline(ast, context, declarations);
         }
-        let mut references = Vec::new();
-        for &node in &planning.inlined_order {
-            if let Some(id) = context.semantic.reference_of(node) {
-                references.push(id);
-            }
-        }
-        if !context.options.dead_code {
-            return (references, IdSet::default());
-        }
-        let mut cache = BranchCache::default();
-        let mut walker = DeadCode {
-            ast,
-            semantic: context.semantic,
-            dead: &mut IdSet::default(),
-            references,
-        };
-        // Branches follow their children, so a kept branch can already
-        // resolve nested ifs. Keep these declarations local to planning.
-        let check_joins = !declarations.joinable.is_empty();
         let mut joined = Declarations::default();
-        for &(node, branch_start) in &declarations.branches {
-            let BranchDecision::Decided { first, dead } =
-                planning.branch(ast, context, declarations, node, &mut cache)
-            else {
-                continue;
-            };
-            if let Some(Skipped::Stmt(stmt)) = dead[0]
-                && hoists_function(ast, stmt)
-            {
-                continue;
-            }
-            if let NodeKindData::IfStatement(statement) = ast.kind_data(node) {
-                planning.branches.insert(node, first);
-                planning.branches_set.insert(node);
-                planning.decided_if_starts.push(branch_start);
-                if check_joins && declarations.top_level_ifs.contains(node) {
-                    joined.top_level_statement(
-                        ast,
-                        Stmt::IfStatement(statement),
-                        &planning.branches,
-                    );
+        if context.options.dead_code {
+            let mut cache = BranchCache::default();
+            let mut ready = Vec::new();
+            // Branches follow their children, so a kept branch can already
+            // resolve nested ifs. Keep these declarations local to planning.
+            let check_joins = !declarations.joinable.is_empty();
+            for &(node, branch_start) in &declarations.branches {
+                let BranchDecision::Decided { first, dead } =
+                    self.branch(ast, context, declarations, node, &mut cache)
+                else {
+                    continue;
+                };
+                if let Some(Skipped::Stmt(stmt)) = dead[0]
+                    && hoists_function(ast, stmt)
+                {
+                    continue;
+                }
+                if let NodeKindData::IfStatement(statement) = ast.kind_data(node) {
+                    self.branches.insert(node, first);
+                    self.branches_set.insert(node);
+                    self.decided_if_starts.push(branch_start);
+                    if check_joins && declarations.top_level_ifs.contains(node) {
+                        joined.top_level_statement(
+                            ast,
+                            Stmt::IfStatement(statement),
+                            &self.branches,
+                        );
+                    }
+                }
+                for skipped in dead.into_iter().flatten() {
+                    self.remove_dead(ast, context, skipped, &mut ready);
                 }
             }
-            for skipped in dead.into_iter().flatten() {
-                match skipped {
-                    Skipped::Stmt(stmt) => walker.visit_stmt(stmt),
-                    Skipped::Expr(expr) => walker.visit_expr(expr),
-                }
-            }
+            self.remove_unreachable(ast, context, declarations, &mut ready);
         }
-        let mut references = walker.references;
-        planning.remove_unreachable(ast, context, declarations, &mut Vec::new());
-        references.extend(planning.removed_references.iter());
-        (references, joined.top_level)
+        if context.options.unused {
+            // An unused helper can contain the only other call to a candidate.
+            // Walk its body as dead code so nested helpers are visited once.
+            let mut ready = Vec::new();
+            declarations.for_each_function_like_symbol(|symbol, raw| {
+                if !context.in_function.contains(symbol) || self.is_used(context.semantic, symbol) {
+                    return;
+                }
+                let function = match declarations.decode_function_like_decl(raw) {
+                    Some(super::FunctionLikeDecl::Function(_, function)) => {
+                        Expr::Function(function)
+                    }
+                    Some(super::FunctionLikeDecl::FuncDeclarator(_, decl)) => {
+                        let Some(init) = decl.init else { return };
+                        init
+                    }
+                    _ => return,
+                };
+                if super::removable_kind(ast, context, declarations, symbol, raw).is_some() {
+                    self.remove_dead(ast, context, Skipped::Expr(function), &mut ready);
+                }
+            });
+        }
+        joined.top_level
     }
 
     /// A newly resolved function can decide another test without inlining any

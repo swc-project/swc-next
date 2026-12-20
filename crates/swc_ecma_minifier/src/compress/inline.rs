@@ -147,7 +147,8 @@ impl MovedFunctions {
         }) {
             return Vec::new();
         }
-        let (skipped_reads, joined) = Reduction::plan_branches(ast, context, declarations);
+        let mut planning = Reduction::default();
+        let joined = planning.plan_moves(ast, context, declarations);
         let mut reads = Vec::new();
         let mut captures = FxHashMap::default();
         let mut bindings = Vec::new();
@@ -155,32 +156,13 @@ impl MovedFunctions {
         let mut loops = None;
         let mut decl_scope_cache = None;
         let mut between = Vec::new();
-        // A dead call can hide the single live destination.
-        let mut skipped = IdSet::default();
-        let mut counts = FxHashMap::default();
-        for id in skipped_reads
-            .into_iter()
-            .chain(context.removed_reads.iter().copied())
-        {
-            if let Some(symbol) = semantic.reference(id).symbol
-                && skipped.insert(id)
-                && declarations.may_declare_function_or_alias(symbol)
-            {
-                *counts
-                    .entry(symbol)
-                    .or_insert_with(|| semantic.uses(symbol).len()) -= 1;
-            }
-        }
         let live = |symbol| {
-            let Some(&count) = counts.get(&symbol) else {
-                return initial_uses(ast, context, declarations, symbol);
-            };
             live_uses_with_count(
                 ast,
                 context,
                 declarations,
-                count,
-                &|id| skipped.contains(id),
+                planning.live_use_count(semantic, symbol),
+                &|id| planning.is_removed(id),
                 symbol,
             )
         };
@@ -240,7 +222,9 @@ impl MovedFunctions {
             // declaration. Mark each binding with the last candidate that saw it.
             seen.resize(semantic.symbol_count(), None);
             refs.find_in_range(first, extent.end, |_, id| {
-                if skipped.contains(id) {
+                if planning.is_removed(id)
+                    || planning.inlined_set.contains(semantic.reference(id).node)
+                {
                     return None;
                 }
                 let binding = semantic.reference(id).symbol?;

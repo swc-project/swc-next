@@ -408,6 +408,40 @@ impl Reduction {
         }
     }
 
+    /// Remove reads discarded by the traversal before counting live uses.
+    fn remove_initial_reads(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let options = context.options;
+        let mut ready = Vec::new();
+        for &id in context.removed_reads {
+            self.remove_reference(context, id, &mut ready);
+        }
+        // The traversal keeps only the arguments of unused annotated calls.
+        if options.side_effects {
+            for &call in &declarations.unused_calls {
+                let mut finder = References {
+                    ast,
+                    semantic: context.semantic,
+                    found: Vec::new(),
+                };
+                let mut reads = Vec::new();
+                let pure = |node| self.pure_local_read(ast, context, node);
+                dropped_parts(ast, call, context.options, &mut finder, &pure, &mut reads);
+                for read in reads {
+                    self.dropped_reads.insert(read);
+                }
+                for id in finder.found {
+                    self.remove_reference(context, id, &mut ready);
+                }
+            }
+        }
+        self.ready = ready;
+    }
+
     pub(super) fn build<'s, 'a>(
         ast: &mut Ast<'a>,
         context: &Context<'s, 'a>,
@@ -540,30 +574,7 @@ impl Reduction {
         } else if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, declarations);
         }
-        let mut ready = Vec::new();
-        for &id in context.removed_reads {
-            reduction.remove_reference(context, id, &mut ready);
-        }
-        // The traversal keeps only the arguments of unused annotated calls.
-        if options.side_effects {
-            for &call in &declarations.unused_calls {
-                let mut finder = References {
-                    ast,
-                    semantic: context.semantic,
-                    found: Vec::new(),
-                };
-                let mut reads = Vec::new();
-                let pure = |node| reduction.pure_local_read(ast, context, node);
-                dropped_parts(ast, call, context.options, &mut finder, &pure, &mut reads);
-                for read in reads {
-                    reduction.dropped_reads.insert(read);
-                }
-                for id in finder.found {
-                    reduction.remove_reference(context, id, &mut ready);
-                }
-            }
-        }
-        reduction.ready = ready;
+        reduction.remove_initial_reads(ast, context, declarations);
         reduction.reduce(ast, context, declarations);
         if options.inline {
             reduction.collect_wrapper_candidates(ast, context, declarations);
