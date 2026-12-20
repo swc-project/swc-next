@@ -139,7 +139,7 @@ impl Reduction {
         if !recheck_calls && self.decided_with == Some(inputs) {
             return false;
         }
-        let fresh = self.decided_with.replace(inputs).is_none() || recheck_calls;
+        let fresh = self.decided_with.replace(inputs).is_none();
         let recheck_extents = std::mem::take(&mut self.recheck_extents);
         if !fresh && self.pending_branches.is_empty() && recheck_extents.is_empty() {
             return false;
@@ -162,9 +162,6 @@ impl Reduction {
         if fresh {
             let mut pending = Vec::new();
             for &(node, branch_start) in &declarations.branches {
-                if recheck_calls && self.branches_set.contains(node) {
-                    continue;
-                }
                 match self.branch(ast, context, declarations, node, &mut cache) {
                     BranchDecision::Pending => {
                         pending.push((node, branch_start));

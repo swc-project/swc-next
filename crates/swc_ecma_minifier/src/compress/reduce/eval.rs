@@ -267,6 +267,37 @@ impl Reduction {
         }
     }
 
+    /// A direct call can start folding when a short body becomes a single
+    /// return. Keep local calls (including wrappers around that body) and
+    /// IIFEs pending so new returns need no full scan of undecided branches.
+    pub(super) fn call_may_resolve(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        call: CallExpression,
+    ) -> bool {
+        if declarations.pending_returns.is_empty() || call.optional(ast) {
+            return false;
+        }
+        let callee = skip_parentheses(ast, call.callee(ast));
+        match ast.expr_data(callee) {
+            ExprData::IdentifierReference(_) => {
+                let semantic = context.semantic;
+                semantic
+                    .reference_of(callee.node_id())
+                    .and_then(|id| semantic.reference(id).symbol)
+                    .is_some_and(|symbol| {
+                        (context.in_function.contains(symbol)
+                            && declarations.function_index(symbol).is_some())
+                            || self.moved.may_move(symbol)
+                    })
+            }
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => true,
+            _ => false,
+        }
+    }
+
     /// Returns whether `callee_id` is in `ConstantCalls::callees`, initializing
     /// or syncing lazily.
     #[inline]
@@ -1374,10 +1405,13 @@ impl Reduction {
             }
             ExprData::CallExpression(call) => {
                 if context.dropped_calls.contains(expr.node_id()) {
-                    Eval::Constant(Value::Undefined)
-                } else if options.inline
-                    && let Some(target) =
-                        self.classify_potential_constant_call(ast, context, declarations, call)
+                    return Eval::Constant(Value::Undefined);
+                }
+                if !options.inline {
+                    return Eval::Never;
+                }
+                let result = if let Some(target) =
+                    self.classify_potential_constant_call(ast, context, declarations, call)
                 {
                     // A newly exposed return can still depend on a pending
                     // binding, argument or single-use move.
@@ -1398,6 +1432,13 @@ impl Reduction {
                     }
                 } else {
                     Eval::Never
+                };
+                if matches!(result, Eval::Never)
+                    && self.call_may_resolve(ast, context, declarations, call)
+                {
+                    Eval::Pending
+                } else {
+                    result
                 }
             }
             ExprData::ChainExpression(_) => {
