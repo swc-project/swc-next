@@ -29,7 +29,7 @@ use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags};
 
 use super::{
     Context, Declarations, Reduction, References,
-    eval::{Eval, keeps_left},
+    eval::{Eval, MAX_CALL_CONSTANT_DEPTH, keeps_left},
 };
 use crate::{
     compress::{
@@ -101,21 +101,47 @@ impl BranchCache {
 }
 
 impl Reduction {
-    /// Decides the branches whose tests became constant, and removes the
-    /// code that they skip. Returns whether a kept branch adds `var`
-    /// declarations to the top level.
-    pub(super) fn decide_branches(
+    /// A newly resolved function can decide another test without inlining any
+    /// new reads. Bound chains of such calls like nested constant evaluation.
+    pub(super) fn reduce_branches(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &mut Declarations,
     ) -> bool {
-        if self.decided_with == self.inlined.len() + 1 {
+        let mut joined = false;
+        for round in 0..=MAX_CALL_CONSTANT_DEPTH {
+            let if_start = self.decided_if_starts.len();
+            joined |= self.decide_branches(ast, context, declarations, round != 0);
+            let mut ready = std::mem::take(&mut self.ready);
+            let has_unreachable = self.remove_unreachable(ast, context, declarations, &mut ready);
+            self.ready = ready;
+            if (if_start == self.decided_if_starts.len() && !has_unreachable)
+                || !context.options.inline
+                || !self.resolve_returns(ast, context, declarations, if_start, has_unreachable)
+            {
+                break;
+            }
+        }
+        joined
+    }
+
+    /// Decides the branches whose tests became constant, and removes the
+    /// code that they skip. Returns whether a kept branch adds `var`
+    /// declarations to the top level.
+    fn decide_branches(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &mut Declarations,
+        recheck_calls: bool,
+    ) -> bool {
+        let inputs = (self.inlined.len(), self.moved.candidates_len());
+        if !recheck_calls && self.decided_with == Some(inputs) && self.recheck_extents.is_empty() {
             return false;
         }
-        let fresh = self.decided_with == 0;
+        let fresh = self.decided_with.replace(inputs).is_none();
         let recheck_extents = std::mem::take(&mut self.recheck_extents);
-        self.decided_with = self.inlined.len() + 1;
         if !fresh && self.pending_branches.is_empty() && recheck_extents.is_empty() {
             return false;
         }
@@ -271,7 +297,7 @@ impl Reduction {
                     Some(statement.consequent(ast))
                 };
                 let dead = dead.map(Skipped::Stmt);
-                (test, [dead, None])
+                (test, [dead, Some(Skipped::Expr(statement.test(ast)))])
             }
             NodeKindData::WhileStatement(statement) => {
                 match eval_test(statement.test(ast), cache) {
@@ -380,17 +406,17 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         ready: &mut Vec<SymbolId>,
-    ) {
+    ) -> bool {
         // The AST and the semantic model stay fixed during reduction. Only a
         // newly decided `if` branch can change which statements always jump.
         let decided_if_count = self.decided_if_starts.len();
         if self.unreachable_branches.replace(decided_if_count) == Some(decided_if_count) {
-            return;
+            return false;
         }
         let has_always = !declarations.always_jump_lists.is_empty();
         let has_cond = decided_if_count > 0 && !declarations.conditional_jump_lists.is_empty();
         if !has_always && !has_cond {
-            return;
+            return false;
         }
         let semantic = context.semantic;
         // Each unreachable statement, with the references in it.
@@ -457,7 +483,7 @@ impl Reduction {
             }
         }
         if candidates.is_empty() {
-            return;
+            return false;
         }
         // A use in another removed statement is not a use. A statement that
         // stays makes its uses count again, so this repeats until no more
@@ -477,10 +503,12 @@ impl Reduction {
                 break;
             }
         }
+        let any = !candidates.is_empty();
         for (statement, _) in candidates {
             self.unreachable.insert(statement.node_id());
             self.remove_dead(ast, context, Skipped::Stmt(statement), ready);
         }
+        any
     }
 
     /// Marks the references in skipped code as removed. The skipped code is

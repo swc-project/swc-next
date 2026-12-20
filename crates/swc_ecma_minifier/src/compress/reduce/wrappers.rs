@@ -102,6 +102,37 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) {
+        self.collect_wrapper_candidates_inner::<false>(ast, context, declarations, None);
+    }
+
+    /// Re-collects wrapper candidates after newly resolved returns or newly
+    /// inlined omitted parameters make previously skipped wrappers eligible.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn recollect_wrapper_candidates(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let mut existing = IdSet::default();
+        for candidate in &self.wrapper_candidates {
+            existing.insert(candidate.symbol);
+        }
+        let before = self.wrapper_candidates.len();
+        self.collect_wrapper_candidates_inner::<true>(ast, context, declarations, Some(&existing));
+        if self.wrapper_candidates.len() != before {
+            self.wrapper_callee_calls_built = false;
+        }
+    }
+
+    fn collect_wrapper_candidates_inner<const CHECK_EXISTING: bool>(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        existing: Option<&IdSet<SymbolId>>,
+    ) {
         if declarations.callee_calls.is_empty() || declarations.wrapper_functions.is_empty() {
             return;
         }
@@ -112,7 +143,8 @@ impl Reduction {
             let Some(symbol) = semantic.symbol_of(name) else {
                 continue;
             };
-            if self.removed_symbols.contains(symbol)
+            if (CHECK_EXISTING && existing.is_some_and(|existing| existing.contains(symbol)))
+                || self.removed_symbols.contains(symbol)
                 || context.not_read_only.contains(symbol)
                 || !context.in_function.contains(symbol)
                 || self.live_use_count(semantic, symbol) < 2

@@ -316,7 +316,7 @@ impl Reduction {
         let promoted = std::mem::take(&mut dormant.promoted);
         let semantic = context.semantic;
         let dead_code = context.options.dead_code;
-        let need_recheck = dead_code && self.decided_with != 0;
+        let need_recheck = dead_code && self.decided_with.is_some();
         let mut promoted_set = IdSet::default();
         for &symbol in &promoted {
             promoted_set.insert(symbol);
@@ -610,6 +610,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> bool {
+        self.inline_ran = true;
         if self.record_candidates.is_empty() {
             return self.inline_scalars(ast, context, declarations);
         }
