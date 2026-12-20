@@ -382,7 +382,7 @@ impl Reduction {
             let trim = context.options.side_effects
                 && call.arguments() != 0
                 && self.direct_call_would_trim(ast, context, declarations, init, call.call);
-            let mut shadows = self.callee_alias_shadows(
+            let shadows = self.callee_alias_shadows(
                 ast,
                 context,
                 declarations,
@@ -390,10 +390,6 @@ impl Reduction {
                 (symbol, scope),
                 &conditional_blocks,
             );
-            if let Some(bindings) = &mut shadows {
-                bindings.sort_unstable();
-                bindings.dedup();
-            }
             if shadows.is_some() || trim {
                 alias_calls.insert(
                     call.callee,

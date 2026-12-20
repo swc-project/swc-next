@@ -27,7 +27,7 @@
 
 use std::cell::OnceCell;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     ArgumentData, Ast, AstUtf8, CallExpression, ClassElementData, Expr, ExprData,
     IdentifierReference, MethodDefinitionKind, NodeId, NodeKind, NodeKindData, ScopeId, Stmt,
@@ -903,15 +903,18 @@ impl Reduction {
         conditional_blocks: &OnceCell<IdSet<NodeId>>,
     ) -> Option<Vec<NodeId>> {
         let semantic = context.semantic;
-        let mut shadows = Vec::new();
-        self.moved
-            .blocks_callee_alias(context, init, |id, scope, bodies| {
+        // Index printed captures once. A wide scope can have many bindings
+        // and the callee can read the same capture thousands of times.
+        let mut names = FxHashSet::default();
+        let scope = self
+            .moved
+            .visit_callee_alias_reads(context, init, |id, bodies| {
                 let reference = semantic.reference(id);
                 if self.is_removed(id)
                     || self.inlined_set.contains(reference.node)
                     || self.alias_removed_refs.contains(id)
                 {
-                    return false;
+                    return;
                 }
                 // Eliminating a local alias can turn its read into a capture.
                 // Test both locality and the printed name on the final target.
@@ -928,7 +931,7 @@ impl Reduction {
                             .any(|body| body.contains(context.order.extent(decl.node)))
                     })
                 {
-                    return false;
+                    return;
                 }
                 let name = redirected
                     .map(|read| ast.get_utf8(read.target_name))
@@ -937,61 +940,61 @@ impl Reduction {
                             .and_then(|symbol| printed_name(ast, semantic, context.renames, symbol))
                     })
                     .unwrap_or_else(|| ast.get_utf8(semantic.reference_names()[id]));
-                let mut current = call_scope;
-                while current != scope {
-                    if semantic.bindings(current).any(|binding| {
-                        if binding == alias
-                            || printed_name(ast, semantic, context.renames, binding) != Some(name)
-                            || self.is_binding_removed(context, declarations, binding)
-                        {
-                            return false;
-                        }
-                        let node = semantic
-                            .declaration(semantic.symbol_declaration(binding))
-                            .node;
-                        // An effectful initializer outside this list cannot
-                        // move into a conditional arm or past the call to
-                        // a read after the block.
-                        if let Some(&read) = self.collapse_reads.get(&node)
-                            && let block = semantic.scope(call_scope)
-                            && block.kind == ScopeKind::Block
-                            && let extent = context.order.extent(block.node)
-                            && let pos = context.order.start(read)
-                            && pos >= extent.start
-                            && let Some(decl) = declarations.statement(binding, node)
-                            && decl.extent.end <= extent.start
-                            && decl
-                                .init
-                                .is_some_and(|init| may_have_side_effects(ast, init))
-                            && (pos >= extent.end
-                                || conditional_blocks
-                                    .get_or_init(|| self.conditional_blocks(ast, declarations))
-                                    .contains(block.node))
-                        {
-                            return true;
-                        }
-                        if self.collapse_reads.contains_key(&node)
-                            || self.collapse_pairs.contains_key(&node)
-                            || self.collapse_groups.contains_key(&node)
-                            || declarations.statement(binding, node).is_some_and(|decl| {
-                                self.single_writes.has_declarator(decl.node.node_id())
-                            })
-                        {
-                            shadows.push(node);
-                            return false;
-                        }
-                        true
-                    }) {
-                        return true;
-                    }
-                    let Some(parent) = semantic.scope(current).parent else {
-                        break;
-                    };
-                    current = parent;
+                names.insert(name);
+            })?;
+        let mut shadows = Vec::new();
+        let mut current = call_scope;
+        while current != scope && !names.is_empty() {
+            for binding in semantic.bindings(current) {
+                if binding == alias
+                    || !printed_name(ast, semantic, context.renames, binding)
+                        .is_some_and(|name| names.contains(name))
+                    || self.is_binding_removed(context, declarations, binding)
+                {
+                    continue;
                 }
-                false
-            })
-            .then_some(shadows)
+                let node = semantic
+                    .declaration(semantic.symbol_declaration(binding))
+                    .node;
+                // An effectful initializer outside this list cannot
+                // move into a conditional arm or past the call to
+                // a read after the block.
+                if let Some(&read) = self.collapse_reads.get(&node)
+                    && let block = semantic.scope(call_scope)
+                    && block.kind == ScopeKind::Block
+                    && let extent = context.order.extent(block.node)
+                    && let pos = context.order.start(read)
+                    && pos >= extent.start
+                    && let Some(decl) = declarations.statement(binding, node)
+                    && decl.extent.end <= extent.start
+                    && decl
+                        .init
+                        .is_some_and(|init| may_have_side_effects(ast, init))
+                    && (pos >= extent.end
+                        || conditional_blocks
+                            .get_or_init(|| self.conditional_blocks(ast, declarations))
+                            .contains(block.node))
+                {
+                    return None;
+                }
+                if self.collapse_reads.contains_key(&node)
+                    || self.collapse_pairs.contains_key(&node)
+                    || self.collapse_groups.contains_key(&node)
+                    || declarations
+                        .statement(binding, node)
+                        .is_some_and(|decl| self.single_writes.has_declarator(decl.node.node_id()))
+                {
+                    shadows.push(node);
+                    continue;
+                }
+                return None;
+            }
+            let Some(parent) = semantic.scope(current).parent else {
+                break;
+            };
+            current = parent;
+        }
+        Some(shadows)
     }
 
     /// Index the arms that still run conditionally. Only aliases with

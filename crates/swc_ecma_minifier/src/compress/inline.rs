@@ -483,21 +483,15 @@ impl MovedFunctions {
             .is_some_and(|inner| inner.callee_aliases.contains_key(&init))
     }
 
-    /// Whether collapsing an alias would expose a call whose free names
-    /// can move into the call's scope on a second pass.
-    pub(super) fn blocks_callee_alias(
+    /// Visit the reads a direct call would bring to the alias's use site
+    /// and return the original declaration scope.
+    pub(super) fn visit_callee_alias_reads(
         &self,
         context: &Context<'_, '_>,
         init: NodeId,
-        mut shadowed: impl FnMut(ReferenceId, ScopeId, &[Extent]) -> bool,
-    ) -> bool {
-        let Some(&(extent, scope)) = self
-            .inner
-            .as_deref()
-            .and_then(|inner| inner.callee_aliases.get(&init))
-        else {
-            return false;
-        };
+        mut visit: impl FnMut(ReferenceId, &[Extent]),
+    ) -> Option<ScopeId> {
+        let &(extent, scope) = self.inner.as_deref()?.callee_aliases.get(&init)?;
         let refs = context.sorted_references();
         // A helper already moved into the callee contributes its own
         // captures. A declaration inside either body stays local.
@@ -505,24 +499,19 @@ impl MovedFunctions {
         let mut next = 0;
         while let Some(&body) = bodies.get(next) {
             next += 1;
-            let first = refs.partition_start(body.start);
-            if refs
-                .find_in_range(first, body.end, |_, id| {
-                    if let Some(value) = self.moved_use(context.semantic.reference(id).node) {
-                        let moved = context.order.extent(value.node_id());
-                        if !bodies.iter().any(|body| body.contains(moved)) {
-                            bodies.push(moved);
-                        }
-                        return None;
+            for i in refs.partition_start(body.start)..refs.partition_start(body.end) {
+                let id = refs.reference_id(i);
+                if let Some(value) = self.moved_use(context.semantic.reference(id).node) {
+                    let moved = context.order.extent(value.node_id());
+                    if !bodies.iter().any(|body| body.contains(moved)) {
+                        bodies.push(moved);
                     }
-                    shadowed(id, scope, &bodies).then_some(())
-                })
-                .is_some()
-            {
-                return false;
+                } else {
+                    visit(id, &bodies);
+                }
             }
         }
-        true
+        Some(scope)
     }
 
     /// Whether any symbol is still pending a future `update`.
