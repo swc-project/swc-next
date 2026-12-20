@@ -52,6 +52,14 @@ use crate::{
     mangle::Renames,
 };
 
+/// A scope can contain many calls through aliases. Index its printed
+/// names once and keep all bindings that share a name.
+#[derive(Default)]
+pub(super) struct AliasScopes<'a> {
+    bindings: FxHashMap<ScopeId, Vec<(&'a str, SymbolId)>>,
+    conditional_blocks: OnceCell<IdSet<NodeId>>,
+}
+
 /// Maximum number of alias hops followed (`c -> b -> a`).
 const MAX_ALIAS_CHAIN: usize = 8;
 
@@ -893,14 +901,14 @@ impl Reduction {
 
     /// Return the shadows whose survival depends on collapse. A definite
     /// shadow already prevents a second-pass move and needs no check.
-    pub(super) fn callee_alias_shadows(
+    pub(super) fn callee_alias_shadows<'a>(
         &self,
-        ast: &Ast<'_>,
+        ast: &'a Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         init: NodeId,
         (alias, call_scope): (SymbolId, ScopeId),
-        conditional_blocks: &OnceCell<IdSet<NodeId>>,
+        scopes: &mut AliasScopes<'a>,
     ) -> Option<Vec<NodeId>> {
         let semantic = context.semantic;
         // Index printed captures once. A wide scope can have many bindings
@@ -958,7 +966,8 @@ impl Reduction {
                 }
                 if extent.start <= pos
                     && pos < extent.end
-                    && conditional_blocks
+                    && scopes
+                        .conditional_blocks
                         .get_or_init(|| self.conditional_blocks(ast, declarations))
                         .contains(block.node)
                 {
@@ -971,12 +980,26 @@ impl Reduction {
         let mut shadows = Vec::new();
         let mut current = call_scope;
         while current != scope && !names.is_empty() {
-            for binding in semantic.bindings(current) {
-                if binding == alias
-                    || !printed_name(ast, semantic, context.renames, binding)
-                        .is_some_and(|name| names.contains(name))
-                    || self.is_binding_removed(context, declarations, binding)
-                {
+            let bindings = scopes.bindings.entry(current).or_insert_with(|| {
+                let mut entries: Vec<_> = semantic
+                    .bindings(current)
+                    .filter_map(|symbol| {
+                        Some((
+                            printed_name(ast, semantic, context.renames, symbol)?,
+                            symbol,
+                        ))
+                    })
+                    .collect();
+                entries.sort_unstable_by_key(|&(name, _)| name);
+                entries
+            });
+            for &(_, binding) in names.iter().flat_map(|&name| {
+                let first = bindings.partition_point(|&(key, _)| key < name);
+                bindings[first..]
+                    .iter()
+                    .take_while(move |&&(key, _)| key == name)
+            }) {
+                if binding == alias || self.is_binding_removed(context, declarations, binding) {
                     continue;
                 }
                 let node = semantic
