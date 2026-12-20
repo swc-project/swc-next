@@ -961,6 +961,9 @@ impl Scan<'_, '_> {
             NodeKindData::TryStatement(statement) => {
                 let saved = self.top_level_state;
                 self.top_level_state = TopLevelState::None;
+                if self.flag(SCAN_REDUCE_FUNCS) {
+                    self.declarations.try_statements.push(statement);
+                }
                 let _ = self.walk_block_statement(statement.block(ast));
                 if let Some(handler) = statement.handler(ast) {
                     self.walk_catch_clause(handler);

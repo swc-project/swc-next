@@ -942,6 +942,32 @@ impl Reduction {
                     .unwrap_or_else(|| ast.get_utf8(semantic.reference_names()[id]));
                 names.insert(name);
             })?;
+        let blocked = |start, read, strict| {
+            let pos = context.order.start(read);
+            // A strict value cannot cross the call to a later read.
+            if strict && pos >= context.order.extent(semantic.scope(call_scope).node).end {
+                return true;
+            }
+            // A guarded list cannot absorb an outer initializer.
+            let mut enclosing = Some(call_scope);
+            while let Some(id) = enclosing {
+                let block = semantic.scope(id);
+                let extent = context.order.extent(block.node);
+                if block.kind != ScopeKind::Block || start > extent.start {
+                    break;
+                }
+                if extent.start <= pos
+                    && pos < extent.end
+                    && conditional_blocks
+                        .get_or_init(|| self.conditional_blocks(ast, declarations))
+                        .contains(block.node)
+                {
+                    return true;
+                }
+                enclosing = block.parent;
+            }
+            false
+        };
         let mut shadows = Vec::new();
         let mut current = call_scope;
         while current != scope && !names.is_empty() {
@@ -970,32 +996,39 @@ impl Reduction {
                 {
                     continue;
                 }
-                // An effectful initializer outside this list cannot
-                // move into a conditional arm or past the call to
-                // a read after the block.
-                if let Some(&read) = self.collapse_reads.get(&node)
+                let assigned =
+                    decl.is_some_and(|decl| self.single_writes.has_declarator(decl.node.node_id()));
+                let read = self.collapse_reads.get(&node).copied();
+                if let Some(decl) = decl
+                    && (read.is_some() || assigned)
                     && let block = semantic.scope(call_scope)
                     && block.kind == ScopeKind::Block
                     && let extent = context.order.extent(block.node)
-                    && let pos = context.order.start(read)
-                    && pos >= extent.start
-                    && let Some(decl) = decl
                     && decl.extent.end <= extent.start
-                    && decl
-                        .init
-                        .is_some_and(|init| may_have_side_effects(ast, init))
-                    && (pos >= extent.end
-                        || conditional_blocks
-                            .get_or_init(|| self.conditional_blocks(ast, declarations))
-                            .contains(block.node))
                 {
-                    return None;
+                    // A separate assignment is a strict pending value too.
+                    let value = if assigned {
+                        self.live_uses(semantic, binding).find_map(|id| {
+                            let write = semantic.reference(id).node;
+                            let (_, read) = self.single_writes.sole_write(write)?;
+                            Some((context.order.start(write), read, true))
+                        })
+                    } else {
+                        read.zip(decl.init).map(|(read, init)| {
+                            (decl.extent.end, read, may_have_side_effects(ast, init))
+                        })
+                    };
+                    if let Some((start, read, strict)) = value
+                        && start <= extent.start
+                        && blocked(start, read, strict)
+                    {
+                        return None;
+                    }
                 }
-                if self.collapse_reads.contains_key(&node)
+                if read.is_some()
                     || self.collapse_pairs.contains_key(&node)
                     || self.collapse_groups.contains_key(&node)
-                    || decl
-                        .is_some_and(|decl| self.single_writes.has_declarator(decl.node.node_id()))
+                    || assigned
                 {
                     shadows.push(node);
                     continue;
@@ -1010,10 +1043,37 @@ impl Reduction {
         Some(shadows)
     }
 
-    /// Index the arms that still run conditionally. Only aliases with
-    /// a possible shadow in an enclosing list need this index.
+    /// Index conditional arms and exception boundaries only for calls
+    /// with a possible shadow in an enclosing list.
     fn conditional_blocks(&self, ast: &Ast<'_>, declarations: &Declarations) -> IdSet<NodeId> {
         let mut blocks = IdSet::default();
+        for &stmt in &declarations.try_statements {
+            let body = stmt.block(ast);
+            if let Some(handler) = stmt.handler(ast) {
+                blocks.insert(body.node_id());
+                blocks.insert(handler.node_id());
+            }
+            if let Some(finalizer) = stmt.finalizer(ast) {
+                if !finalizer.body(ast).is_empty() {
+                    blocks.insert(body.node_id());
+                }
+                if !body.body(ast).is_empty() {
+                    blocks.insert(finalizer.node_id());
+                }
+            }
+        }
+        // A block after an early exit becomes a conditional arm too.
+        for &(list, _) in &declarations.conditional_jump_lists {
+            let mut guarded = false;
+            for id in list.iter() {
+                let node = ast.get_node_in_sub_range(id).node_id();
+                if guarded && ast.node_kind(node) == NodeKind::BlockStatement {
+                    blocks.insert(node);
+                }
+                guarded = matches!(ast.kind_data(node), NodeKindData::IfStatement(stmt)
+                    if !self.branches_set.contains(node) && crate::compress::statements::always_jumps(ast, stmt.consequent(ast)));
+            }
+        }
         for &(node, _) in &declarations.branches {
             if let NodeKindData::IfStatement(stmt) = ast.kind_data(node)
                 && !self.branches_set.contains(node)

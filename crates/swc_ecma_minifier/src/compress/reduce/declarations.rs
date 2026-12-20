@@ -240,6 +240,8 @@ pub(in crate::compress) struct Declarations {
     /// `FormalParameters` nodes that have decorators, default initializers,
     /// destructuring patterns, or TS parameter properties.
     pub(in crate::compress) complex_params: Vec<NodeId>,
+    /// Exception boundaries for enclosing initializers during alias collapse.
+    pub(super) try_statements: Vec<swc_next_ecma_ast::TryStatement>,
     /// Scopes of `catch` clauses that declare a parameter binding.
     pub(in crate::compress) catch_scopes: Vec<ScopeId>,
     /// Single-symbol declarators whose unwrapped initializer is an identifier
