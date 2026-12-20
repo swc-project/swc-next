@@ -489,7 +489,7 @@ impl MovedFunctions {
         &self,
         context: &Context<'_, '_>,
         init: NodeId,
-        mut shadowed: impl FnMut(ReferenceId, ScopeId, Extent) -> bool,
+        mut shadowed: impl FnMut(ReferenceId, ScopeId, &[Extent]) -> bool,
     ) -> bool {
         let Some(&(extent, scope)) = self
             .inner
@@ -499,10 +499,30 @@ impl MovedFunctions {
             return false;
         };
         let refs = context.sorted_references();
-        refs.find_in_range(refs.partition_start(extent.start), extent.end, |_, id| {
-            shadowed(id, scope, extent).then_some(())
-        })
-        .is_none()
+        // A helper already moved into the callee contributes its own
+        // captures. A declaration inside either body stays local.
+        let mut bodies = vec![extent];
+        let mut next = 0;
+        while let Some(&body) = bodies.get(next) {
+            next += 1;
+            let first = refs.partition_start(body.start);
+            if refs
+                .find_in_range(first, body.end, |_, id| {
+                    if let Some(value) = self.moved_use(context.semantic.reference(id).node) {
+                        let moved = context.order.extent(value.node_id());
+                        if !bodies.iter().any(|body| body.contains(moved)) {
+                            bodies.push(moved);
+                        }
+                        return None;
+                    }
+                    shadowed(id, scope, &bodies).then_some(())
+                })
+                .is_some()
+            {
+                return false;
+            }
+        }
+        true
     }
 
     /// Whether any symbol is still pending a future `update`.

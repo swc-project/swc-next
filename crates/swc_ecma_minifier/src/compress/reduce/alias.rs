@@ -902,11 +902,10 @@ impl Reduction {
         let semantic = context.semantic;
         let mut shadows = Vec::new();
         self.moved
-            .blocks_callee_alias(context, init, |id, scope, extent| {
+            .blocks_callee_alias(context, init, |id, scope, bodies| {
                 let reference = semantic.reference(id);
                 if self.is_removed(id)
                     || self.inlined_set.contains(reference.node)
-                    || self.moved.has_moved_use(reference.node)
                     || self.alias_removed_refs.contains(id)
                 {
                     return false;
@@ -920,9 +919,11 @@ impl Reduction {
                     .map(|i| self.alias_reads[i]);
                 let symbol = redirected.map(|read| read.target).or(reference.symbol);
                 if let Some(symbol) = symbol
-                    && semantic
-                        .declarations(symbol)
-                        .all(|decl| extent.contains(context.order.extent(decl.node)))
+                    && semantic.declarations(symbol).all(|decl| {
+                        bodies
+                            .iter()
+                            .any(|body| body.contains(context.order.extent(decl.node)))
+                    })
                 {
                     return false;
                 }
