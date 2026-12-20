@@ -90,6 +90,8 @@ struct MovedFunctionsInner {
     /// call that would lift such a use out of its nesting relative to that
     /// container, which only a second pass would move then; see `iife`.
     nested_uses: Vec<(NodeId, Option<NodeId>)>,
+    /// Nested value uses that could cross the boundary as direct calls.
+    callee_aliases: IdSet<NodeId>,
     /// The entries of `nested_uses` that came from `Found::NestedRecursive`,
     /// whose bindings stay pending and can still become candidates.
     nested_recursive_uses: IdSet<NodeId>,
@@ -459,6 +461,13 @@ impl MovedFunctions {
             .map_or(&[], |inner| &inner.nested_uses)
     }
 
+    /// Whether collapsing a callee alias could enable a move on the next pass.
+    pub(super) fn blocks_callee_alias(&self, init: NodeId) -> bool {
+        self.inner
+            .as_deref()
+            .is_some_and(|inner| inner.callee_aliases.contains(init))
+    }
+
     /// Whether any symbol is still pending a future `update`.
     #[inline]
     pub(super) fn has_pending(&self) -> bool {
@@ -692,8 +701,15 @@ impl MovedFunctionsInner {
                 }
             }
             Found::Never => {}
-            Found::Nested(use_node, container) => {
+            Found::Nested {
+                use_node,
+                container,
+                can_call,
+            } => {
                 moved.nested_uses.push((use_node, container));
+                if can_call {
+                    moved.callee_aliases.insert(use_node);
+                }
             }
             Found::NestedRecursive {
                 use_node,
@@ -818,8 +834,15 @@ impl MovedFunctionsInner {
                     self.may_move.remove(symbol);
                     false
                 }
-                Found::Nested(use_node, container) => {
+                Found::Nested {
+                    use_node,
+                    container,
+                    can_call,
+                } => {
                     self.nested_uses.push((use_node, container));
+                    if can_call {
+                        self.callee_aliases.insert(use_node);
+                    }
                     self.may_move.remove(symbol);
                     false
                 }
@@ -1948,7 +1971,11 @@ enum Found {
     Never,
     /// The use, which is in a nested function or class, and its declaration's
     /// enclosing execution container when only `Boundary::None` applies.
-    Nested(NodeId, Option<NodeId>),
+    Nested {
+        use_node: NodeId,
+        container: Option<NodeId>,
+        can_call: bool,
+    },
     /// A recursive function declaration whose callee use is in a nested
     /// function or class only because its own self-references expose its
     /// identity; dead code could still remove those self-references.
@@ -2050,40 +2077,28 @@ fn candidate_with_decl<const PLANNING: bool>(
     // enclosing function. A function used as a value must stay in a
     // function that creates it once, and so must a called function that can
     // see its own identity through its name or `arguments.callee`.
-    let (arrow_params, exposes, boundary) = match ast.expr_data(function) {
-        ExprData::Function(func) if declarator.is_none() => {
-            let exposes = callee
-                && (func.generator(ast)
-                    || (!own_strict && context.own_arguments.contains(func.node_id())));
-            let boundary = if callee && !exposes && !is_recursive {
+    let (arrow_params, exposes, call_boundary) = match ast.expr_data(function) {
+        ExprData::Function(func) => {
+            let exposes = exposes_identity(ast, semantic, context.own_arguments, func, own_strict);
+            let boundary = if !exposes && !is_recursive {
                 Boundary::Any
             } else {
                 Boundary::None
             };
             (None, exposes, boundary)
         }
-        ExprData::ArrowFunctionExpression(arrow) => (
-            Some(arrow.params(ast)),
-            false,
-            if callee {
-                Boundary::Arrow
-            } else {
-                Boundary::None
-            },
-        ),
-        ExprData::Function(func) => {
-            let exposes =
-                callee && exposes_identity(ast, semantic, context.own_arguments, func, own_strict);
-            let boundary = if callee && !exposes && !is_recursive {
-                Boundary::Any
-            } else {
-                Boundary::None
-            };
-            (None, exposes, boundary)
+        ExprData::ArrowFunctionExpression(arrow) => {
+            (Some(arrow.params(ast)), false, Boundary::Arrow)
         }
         _ => (None, false, Boundary::None),
     };
+    let boundary = if callee {
+        call_boundary
+    } else {
+        Boundary::None
+    };
     let between_start = between_scopes.len();
+    let mut blocked = Found::Never;
     if reference.scope != declaration.scope
         && !scopes_between(
             ast,
@@ -2110,7 +2125,29 @@ fn candidate_with_decl<const PLANNING: bool>(
                 waits_on_alias: source.is_some(),
             };
         }
-        return Found::Nested(reference.node, container);
+        blocked = Found::Nested {
+            use_node: reference.node,
+            container,
+            can_call: false,
+        };
+        // Collapsing a callee alias can turn a value into a direct call.
+        // Check that hypothetical call against the remaining move rules.
+        if PLANNING
+            || !context.options.collapse_vars
+            || callee
+            || call_boundary == Boundary::None
+            || !scopes_between(
+                ast,
+                semantic,
+                reference.scope,
+                declaration.scope,
+                call_boundary,
+                between_scopes,
+            )
+        {
+            between_scopes.truncate(between_start);
+            return blocked;
+        }
     }
     // `await` in the parameters of an arrow function is an operator when the
     // enclosing function is async.
@@ -2139,7 +2176,7 @@ fn candidate_with_decl<const PLANNING: bool>(
         )
     {
         between_scopes.truncate(between_start);
-        return Found::Never;
+        return blocked;
     }
     if let Some(own) = own_scope {
         scopes_left(
@@ -2158,12 +2195,12 @@ fn candidate_with_decl<const PLANNING: bool>(
     let private = declarations.has_private_name(extent);
     if crosses_class && private {
         between_scopes.truncate(between_start);
-        return Found::Never;
+        return blocked;
     }
     // `delete f` is false for a binding, and true for a function.
     if !callee && declarations.deleted.contains(reference.node) {
         between_scopes.truncate(between_start);
-        return Found::Never;
+        return blocked;
     }
     // A use in a loop would create a function object, and use it as a
     // value, each time it runs.
@@ -2181,7 +2218,7 @@ fn candidate_with_decl<const PLANNING: bool>(
         };
         if loops.holds(decl_scope_extent, use_extent) {
             between_scopes.truncate(between_start);
-            return Found::Never;
+            return blocked;
         }
     }
     // The function would become strict code.
@@ -2192,7 +2229,15 @@ fn candidate_with_decl<const PLANNING: bool>(
             .contains(ScopeFlags::STRICT)
     {
         between_scopes.truncate(between_start);
-        return Found::Never;
+        return blocked;
+    }
+    if let Found::Nested {
+        ref mut can_call, ..
+    } = blocked
+    {
+        *can_call = true;
+        between_scopes.truncate(between_start);
+        return blocked;
     }
     let between_len = (between_scopes.len() - between_start) as u32;
     Found::Candidate(Candidate {

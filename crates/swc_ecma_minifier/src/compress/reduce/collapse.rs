@@ -67,12 +67,6 @@ impl Reduction {
         let mut srw_write_nodes: Vec<NodeId> = Vec::new();
         let mut needed_writes: FxHashSet<NodeId> = FxHashSet::default();
         let mut writes_scratch: Vec<NodeId> = Vec::new();
-        let nested_uses: FxHashSet<_> = self
-            .moved
-            .nested_uses()
-            .iter()
-            .map(|&(node, _)| node)
-            .collect();
 
         for &(symbol, binding, declarator) in &declarations.declarator_list {
             if declarator.in_loop_head
@@ -239,7 +233,9 @@ impl Reduction {
                 // could move only on a second pass.
                 if second_info.is_none()
                     && declarations.callees.contains(read_node)
-                    && nested_uses.contains(&skip_parentheses(ast, init).node_id())
+                    && self
+                        .moved
+                        .blocks_callee_alias(skip_parentheses(ast, init).node_id())
                 {
                     continue;
                 }
