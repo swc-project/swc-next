@@ -509,7 +509,7 @@ impl Declarations {
     /// Whether `symbol` has a single recorded function declaration or
     /// function-initialized variable declarator.
     #[inline]
-    pub(super) fn is_pure_callee_candidate(&self, symbol: SymbolId) -> bool {
+    pub(in crate::compress) fn is_pure_callee_candidate(&self, symbol: SymbolId) -> bool {
         self.symbol_decls.get(symbol.index()).is_some_and(|&slot| {
             matches!(
                 slot & DECL_TAG_MASK,

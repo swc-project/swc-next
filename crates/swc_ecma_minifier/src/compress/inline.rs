@@ -205,15 +205,17 @@ impl MovedFunctions {
                 LiveUses::None | LiveUses::Many => return,
             };
             let usage = semantic.reference(use_id);
+            // Only an alias can bring a helper from another scope into
+            // a same-scope call. Skip local functions before resolving them.
+            let nested = usage.scope != semantic.scope_of_symbol(symbol);
+            if !nested && declarations.is_pure_callee_candidate(symbol) {
+                return;
+            }
             let Some((flags, declaration, resolved)) =
                 match_function_like_decl(ast, context, declarations, symbol, raw)
             else {
                 return;
             };
-            let nested = usage.scope != declaration.scope;
-            if !nested && matches!(resolved, KnownDecl::Function(_)) {
-                return;
-            }
             between.clear();
             let Found::Candidate(candidate) = candidate_with_decl(
                 Some(&joined),

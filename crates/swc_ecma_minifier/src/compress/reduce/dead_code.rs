@@ -75,6 +75,16 @@ pub(super) struct BranchCache {
 }
 
 impl BranchCache {
+    /// The first scan sees every branch. Preallocate its negative results
+    /// for large files in both name planning and reduction.
+    fn new(ast: &Ast<'_>, declarations: &Declarations) -> Self {
+        let mut cache = Self::default();
+        if declarations.branches.len() >= 256 {
+            cache.never = IdSet::with_capacity(ast.node_count());
+        }
+        cache
+    }
+
     #[inline]
     pub(super) fn contains_never(&self, node: NodeId) -> bool {
         self.last_never == Some(node) || self.never.contains(node)
@@ -119,7 +129,7 @@ impl Reduction {
         }
         let mut joined = Declarations::default();
         if context.options.dead_code {
-            let mut cache = BranchCache::default();
+            let mut cache = BranchCache::new(ast, declarations);
             let mut ready = Vec::new();
             // Branches follow their children, so a kept branch can already
             // resolve nested ifs. Keep these declarations local to planning.
@@ -227,15 +237,10 @@ impl Reduction {
         // split into those that may still become constant and those that never
         // will. Branches are listed after their children, so a subexpression
         // comes before the expression or statement that holds it.
-        let mut cache = BranchCache {
-            last_pending: None,
-            last_never: None,
-            pending: IdSet::default(),
-            never: if fresh && declarations.branches.len() >= 256 {
-                IdSet::with_capacity(ast.node_count())
-            } else {
-                IdSet::default()
-            },
+        let mut cache = if fresh {
+            BranchCache::new(ast, declarations)
+        } else {
+            BranchCache::default()
         };
         if fresh {
             let mut pending = Vec::new();
