@@ -67,6 +67,12 @@ impl Reduction {
         let mut srw_write_nodes: Vec<NodeId> = Vec::new();
         let mut needed_writes: FxHashSet<NodeId> = FxHashSet::default();
         let mut writes_scratch: Vec<NodeId> = Vec::new();
+        let nested_uses: FxHashSet<_> = self
+            .moved
+            .nested_uses()
+            .iter()
+            .map(|&(node, _)| node)
+            .collect();
 
         for &(symbol, binding, declarator) in &declarations.declarator_list {
             if declarator.in_loop_head
@@ -228,6 +234,15 @@ impl Reduction {
                         Some((node, start))
                     }
                 };
+                // Collapsing this alias would turn a function value that
+                // cannot cross a scope boundary into a direct call that
+                // could move only on a second pass.
+                if second_info.is_none()
+                    && declarations.callees.contains(read_node)
+                    && nested_uses.contains(&skip_parentheses(ast, init).node_id())
+                {
+                    continue;
+                }
                 // A function stays out of a call annotated with
                 // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
                 if (declarations.noinline.contains(read_node)
