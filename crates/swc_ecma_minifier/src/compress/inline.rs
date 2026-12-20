@@ -147,7 +147,16 @@ impl MovedFunctions {
                 return;
             };
             let usage = semantic.reference(*use_id);
-            if usage.scope == semantic.scope_of_symbol(symbol) || !usage.flags.is_read_only() {
+            let home = semantic.scope_of_symbol(symbol);
+            if usage.scope == home || !usage.flags.is_read_only() {
+                return;
+            }
+            // A function used as a value cannot move across a function or
+            // class boundary. Its captures need no slots at that use.
+            if !declarations.callees.contains(usage.node)
+                && context.scopes.enclosing_boundary(usage.scope)
+                    != context.scopes.enclosing_boundary(home)
+            {
                 return;
             }
             let Some((flags, declaration, resolved)) =
