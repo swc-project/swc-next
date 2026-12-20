@@ -956,6 +956,20 @@ impl Reduction {
                 let node = semantic
                     .declaration(semantic.symbol_declaration(binding))
                     .node;
+                // Extraction preserves the effects, but only an initializer
+                // that needs its inferred name keeps the binding.
+                let decl = declarations.statement(binding, node);
+                if self.extracted.contains(node)
+                    && let Some(init) = decl.and_then(|decl| decl.init)
+                    && !crate::mangle::takes_name(
+                        ast,
+                        init,
+                        context.options.keep_fn_names,
+                        context.options.keep_class_names,
+                    )
+                {
+                    continue;
+                }
                 // An effectful initializer outside this list cannot
                 // move into a conditional arm or past the call to
                 // a read after the block.
@@ -965,7 +979,7 @@ impl Reduction {
                     && let extent = context.order.extent(block.node)
                     && let pos = context.order.start(read)
                     && pos >= extent.start
-                    && let Some(decl) = declarations.statement(binding, node)
+                    && let Some(decl) = decl
                     && decl.extent.end <= extent.start
                     && decl
                         .init
@@ -980,8 +994,7 @@ impl Reduction {
                 if self.collapse_reads.contains_key(&node)
                     || self.collapse_pairs.contains_key(&node)
                     || self.collapse_groups.contains_key(&node)
-                    || declarations
-                        .statement(binding, node)
+                    || decl
                         .is_some_and(|decl| self.single_writes.has_declarator(decl.node.node_id()))
                 {
                     shadows.push(node);
