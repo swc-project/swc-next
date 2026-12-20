@@ -30,7 +30,9 @@ pub(super) use super::annotations::{noinline, pure_annotation};
 use super::{
     annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
     order::Extent,
-    reduce::{Context, Declarations, Declarator, FunctionLikeDecl, keeps_left, reads_follow},
+    reduce::{
+        Context, Declarations, Declarator, FunctionLikeDecl, Reduction, keeps_left, reads_follow,
+    },
     value::{Value, skip_parentheses},
 };
 use crate::{id_set::IdSet, mangle::Renames, node_flags::NodeFlags};
@@ -128,12 +130,22 @@ impl MovedFunctions {
     /// nested scope. The reduction decides whether each move is safe later.
     #[inline(never)]
     pub(super) fn free_reads(
-        ast: &Ast<'_>,
+        ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        skipped_reads: Vec<ReferenceId>,
     ) -> Vec<(ScopeId, SymbolId)> {
         let semantic = context.semantic;
+        // No capture can enter a new scope without a cross-scope use.
+        if !context.in_function.iter().any(|symbol| {
+            declarations.may_declare_function_or_alias(symbol)
+                && semantic
+                    .uses(symbol)
+                    .iter()
+                    .any(|&id| semantic.reference(id).scope != semantic.scope_of_symbol(symbol))
+        }) {
+            return Vec::new();
+        }
+        let skipped_reads = Reduction::initially_skipped(ast, context, declarations);
         let mut reads = Vec::new();
         let mut captures = FxHashMap::default();
         let mut bindings = Vec::new();
@@ -150,6 +162,7 @@ impl MovedFunctions {
         {
             if let Some(symbol) = semantic.reference(id).symbol
                 && skipped.insert(id)
+                && declarations.may_declare_function_or_alias(symbol)
             {
                 *counts
                     .entry(symbol)
