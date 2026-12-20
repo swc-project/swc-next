@@ -1379,7 +1379,9 @@ impl Reduction {
                     && let Some(target) =
                         self.classify_potential_constant_call(ast, context, declarations, call)
                 {
-                    if CALL_MAY_BECOME_CONSTANT {
+                    // A newly exposed return can still depend on a pending
+                    // binding, argument or single-use move.
+                    if CALL_MAY_BECOME_CONSTANT || !self.reduced_returns.is_empty() {
                         self.eval_call::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                             ast,
                             context,

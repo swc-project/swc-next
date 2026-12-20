@@ -308,9 +308,9 @@ pub(super) struct Reduction {
     /// The skipped expressions that `remove_dead` marked, in order, so that
     /// the group search checks only the declarations around and in them.
     dead_expressions: Vec<NodeId>,
-    /// The number of inlined reads when branches were last decided, plus
-    /// one. A newly resolved function also forces a recheck.
-    decided_with: usize,
+    /// Counts of inlined reads and single-use move candidates when branches
+    /// were last decided. A newly resolved return also forces a recheck.
+    decided_with: Option<(usize, usize)>,
 }
 
 /// Fast membership filter for `Context::globals` during `Reduction::build`.
@@ -917,14 +917,17 @@ impl Reduction {
             {
                 inline_may_change = true;
             }
-            if !options.reduce_vars
-                || !inline_may_change
-                || self.removed_count == removed_references && !joined
-            {
-                break;
-            }
+            // A newly movable callee can settle a pending test even if
+            // scalar inlining makes no progress.
+            let retry_calls = !self.reduced_returns.is_empty()
+                && !self.pending_branches.is_empty()
+                && self.moved.candidates_len() != moved_cands_before;
+            let try_inline = options.reduce_vars
+                && inline_may_change
+                && (self.removed_count != removed_references || joined);
             removed_references = self.removed_count;
-            if !self.inline(ast, context, declarations) {
+            let inlined = try_inline && self.inline(ast, context, declarations);
+            if !inlined && !retry_calls {
                 break;
             }
             inline_may_change = true;

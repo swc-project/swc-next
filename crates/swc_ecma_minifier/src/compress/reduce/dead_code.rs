@@ -135,12 +135,12 @@ impl Reduction {
         declarations: &mut Declarations,
         recheck_calls: bool,
     ) -> bool {
-        if !recheck_calls && self.decided_with == self.inlined.len() + 1 {
+        let inputs = (self.inlined.len(), self.moved.candidates_len());
+        if !recheck_calls && self.decided_with == Some(inputs) {
             return false;
         }
-        let fresh = self.decided_with == 0 || recheck_calls;
+        let fresh = self.decided_with.replace(inputs).is_none() || recheck_calls;
         let recheck_extents = std::mem::take(&mut self.recheck_extents);
-        self.decided_with = self.inlined.len() + 1;
         if !fresh && self.pending_branches.is_empty() && recheck_extents.is_empty() {
             return false;
         }
